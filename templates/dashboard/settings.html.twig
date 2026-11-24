@@ -1,0 +1,124 @@
+{% extends 'dashboard/base.html.twig' %}
+
+{% block title %}Settings - Intakt{% endblock %}
+
+{# A read-only row: its value, where the value comes from, and in its words how to change it today (decision D4 of #3746). #}
+{% macro value(value, from) %}<div class="ctl"><span class="v">{{ value }}</span><span class="from">{{ from }}</span></div>{% endmacro %}
+
+{% macro overrides(setting) %}{% for override in setting.overrides %}<p class="d">{{ override.project }} uses <code>{{ override.value }}</code> (project file).</p>{% endfor %}{% endmacro %}
+
+{% block body %}
+{% set clear_cache = '<code>php bin/console cache:clear</code>' %}
+<div class="settings-layout">
+<nav class="snav" aria-label="Setting groups">
+    <a href="#general" aria-current="true">General</a>
+    <a href="#defaults">Project defaults</a>
+    <a href="#notifications">Notifications</a>
+    <a href="#danger">Danger zone</a>
+</nav>
+<div class="settings">
+<div class="page-head">
+    <div>
+        <h1>Settings</h1>
+        <p class="lead">What this install runs with now, and where each value comes from. Nothing changes from this page yet: each row says how to change it today.</p>
+    </div>
+</div>
+
+{# tabindex -1, so a jump from the index moves the keyboard into the group as well as the view. #}
+<section class="sgroup" id="general" aria-labelledby="g-general" tabindex="-1">
+    <h2 id="g-general">General</h2>
+    <p>How you reach the dashboard, and the limits that hold for the whole install.</p>
+    <div class="srow" id="s-port">
+        <div class="txt"><span class="l">Dashboard port</span><p class="d">The dashboard answers on <code>localhost</code> at this port. To change it, set <code>DASHBOARD_PORT</code> and publish the same port, then restart Intakt.</p></div>
+        {{ _self.value(settings.port.value, settings.port.origin.words) }}
+    </div>
+    <div class="srow" id="s-phone">
+        <div class="txt"><span class="l">Phone access</span><p class="d">The dashboard has no login, so it answers only on <code>localhost</code>. Phone access comes with pairing, which is not built yet, so it cannot be turned on today.</p></div>
+        {{ _self.value('Off', 'Not built yet') }}
+    </div>
+    <div class="srow" id="s-file">
+        <div class="txt"><span class="l">Project file</span><p class="d">Where the values marked "Project file" come from. Set <code>INTAKT_CONFIG</code> to use another file. After an edit, run {{ clear_cache|raw }}: until then the values below stay in force.</p></div>
+        <div class="ctl"><span class="v"><code>{{ settings.projectFile }}</code></span></div>
+    </div>
+    <div class="srow" id="s-five-hour">
+        <div class="txt"><span class="l">Five-hour ceiling</span><p class="d">No AI call starts on an account while its use in the five-hour window is at this share. Set <code>budget.ceilings.five-hour</code> in the project file.</p></div>
+        {{ _self.value(settings.fiveHourCeiling.value, settings.fiveHourCeiling.origin.words) }}
+    </div>
+    <div class="srow" id="s-weekly">
+        <div class="txt"><span class="l">Weekly ceiling</span><p class="d">The same for the weekly window. Set <code>budget.ceilings.weekly</code> in the project file.</p></div>
+        {{ _self.value(settings.weeklyCeiling.value, settings.weeklyCeiling.origin.words) }}
+    </div>
+    <div class="srow" id="s-github-reserve">
+        <div class="txt"><span class="l">GitHub allowance kept back</span><p class="d">The part of GitHub's hourly allowance kept for the calls Intakt cannot do without. Set <code>github.reserve_percent</code> in the project file.</p></div>
+        {{ _self.value(settings.githubReserve.value, settings.githubReserve.origin.words) }}
+    </div>
+    <div class="srow" id="s-conversations">
+        <div class="txt"><span class="l">Reviewer conversations kept</span><p class="d">How long a reviewer's conversation is kept after its last message. Set <code>retention.conversation_days</code> in the project file.</p></div>
+        {{ _self.value(settings.conversationsKept.value, settings.conversationsKept.origin.words) }}
+    </div>
+    <div class="srow" id="s-prices">
+        <div class="txt"><span class="l">Model prices</span><p class="d">The prices a review's estimated cost is worked out from. Set <code>budget.prices</code> and <code>budget.price_date</code> in the project file.</p></div>
+        {{ _self.value(settings.prices.value, settings.prices.origin.words) }}
+    </div>
+</section>
+
+<section class="sgroup" id="defaults" aria-labelledby="g-defaults" tabindex="-1">
+    <h2 id="g-defaults">Project defaults</h2>
+    <p>Used by every project unless its section in the project file sets its own.</p>
+    <div class="srow" id="s-label">
+        <div class="txt"><span class="l">Issue label</span><p class="d">Intakt only picks up issues that carry this label. Set <code>watch.eligibility_label</code> in a project's section.</p>{{ _self.overrides(settings.issueLabel) }}</div>
+        {{ _self.value(settings.issueLabel.default.value, settings.issueLabel.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-tier">
+        <div class="txt"><span class="l">Build tier</span><p class="d">The tier an ordinary build starts on. Set <code>build.tier</code> in a project's section.</p>{{ _self.overrides(settings.buildTier) }}</div>
+        {{ _self.value(settings.buildTier.default.value, settings.buildTier.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-protected">
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
+        {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-share">
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
+        {{ _self.value('None', 'Not built yet') }}
+    </div>
+</section>
+
+<section class="sgroup" id="notifications" aria-labelledby="g-notifications" tabindex="-1">
+    <h2 id="g-notifications">Notifications</h2>
+    <p class="rule-note">{{ include('dashboard/components/icon.html.twig', {name: 'info', small: true}, with_context = false) }}<span>Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it, and every such item is notified. Everything else stays on the dashboard. This is not a setting.</span></p>
+    <div class="srow" id="s-channels">
+        <div class="txt"><span class="l">Where notices go</span><p class="d">No notifier is built yet, so nothing is sent. Every item that waits on you is listed under You. Channels, quiet hours and the daily summary come with the first notifier.</p></div>
+        {{ _self.value('Nowhere yet', 'Not built yet') }}
+    </div>
+</section>
+
+<section class="sgroup danger" id="danger" aria-labelledby="g-danger" tabindex="-1">
+    <h2 id="g-danger">Danger zone</h2>
+    <p>These stop work.</p>
+    <div class="srow" id="s-pause">
+        <div class="txt"><span class="l">Pause everything</span><p class="d">Pausing comes with the owner controls, as a console command first. Today, stop Intakt to stop all work.</p></div>
+        {{ _self.value('No pause yet', 'Not built yet') }}
+    </div>
+    <div class="srow" id="s-remove">
+        <div class="txt"><span class="l">Remove a project</span><p class="d">Delete its section under <code>projects</code> in the project file, then run {{ clear_cache|raw }}. Your repository and its issues stay as they are.</p></div>
+        {{ _self.value('No button yet', 'Not built yet') }}
+    </div>
+</section>
+<p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
+</div>
+</div>
+{# Marks the group in view in the index, as the mock does; Turbo runs it again on each visit. #}
+<script>(() => {
+    const links = [...document.querySelectorAll('.snav a')];
+    const groups = document.querySelectorAll('.sgroup');
+    if (links.length === 0 || !('IntersectionObserver' in window)) {
+        return;
+    }
+    const seen = new IntersectionObserver((entries) => entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+            links.forEach((link) => link.setAttribute('aria-current', String(link.hash === '#' + entry.target.id)));
+        }
+    }), { rootMargin: '-20% 0px -70% 0px' });
+    groups.forEach((group) => seen.observe(group));
+})();</script>
+{% endblock %}

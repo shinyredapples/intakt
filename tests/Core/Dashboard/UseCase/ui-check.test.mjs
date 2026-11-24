@@ -84,6 +84,10 @@ test('the first-run page at /setup is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'setup' && page.path === '/setup'));
 });
 
+test('the Settings page at /settings is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'settings' && page.path === '/settings'));
+});
+
 test('the Status page at /lanes is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'status' && page.path === '/lanes'));
 });
