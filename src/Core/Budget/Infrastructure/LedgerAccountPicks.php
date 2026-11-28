@@ -9,6 +9,7 @@ use DateTimeInterface;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
@@ -46,6 +47,17 @@ final readonly class LedgerAccountPicks implements AccountPicks
 
         if (!$appended->succeeded()) {
             $this->logger->error('An account pick of provider {provider} was not recorded.', ['provider' => $pick->provider->value, 'pick' => $payload, 'reason' => $appended->failure]);
+        }
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
+        $payload = $this->serializer->serialize(new AccountHandedOff($handOff->provider->value, $handOff->left->name, $handOff->cause, $handOff->takenBy->name, self::textOf($handOff->at)), JsonEncoder::FORMAT);
+        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::AccountHandedOff, $payload, $handOff->provider->value));
+
+        if (!$appended->succeeded()) {
+            $this->logger->error('A hand-off of provider {provider} was not recorded.', ['provider' => $handOff->provider->value, 'hand_off' => $payload, 'reason' => $appended->failure]);
         }
     }
 

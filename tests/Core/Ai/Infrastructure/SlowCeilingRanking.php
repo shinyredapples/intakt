@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
@@ -41,5 +42,10 @@ final class SlowCeilingRanking implements AccountRanking
     public function record(RankedAccounts $ranked): void
     {
         $this->recorded = $ranked;
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
     }
 }

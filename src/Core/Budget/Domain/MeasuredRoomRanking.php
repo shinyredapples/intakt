@@ -7,6 +7,7 @@ namespace Intakt\Core\Budget\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\AccountRanking;
@@ -50,6 +51,12 @@ final readonly class MeasuredRoomRanking implements AccountRanking
         }
 
         $this->picks->record(new AccountPick($provider, array_first($ranked->inOrder), $ranked->leftOut, $this->clock->now()));
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
+        $this->picks->recordHandOff($handOff);
     }
 
     private function leftOutOf(Account $account, AccountRoom $room): ?LeftOutAccount

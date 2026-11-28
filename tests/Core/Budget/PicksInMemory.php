@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget;
 
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Override;
@@ -19,6 +20,15 @@ final class PicksInMemory implements AccountPicks
     public function record(AccountPick $pick): void
     {
         $this->recorded[] = $pick;
+    }
+
+    /** @var list<AccountHandOff> */
+    public private(set) array $handOffs = [];
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
+        $this->handOffs[] = $handOff;
     }
 
     #[Override]

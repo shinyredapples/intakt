@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\RankedAccounts;
@@ -65,7 +66,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $read = $this->modelWaits->withEnds($routerProvider);
         $waits = $read->waits;
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
-        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recording that hand-off is part 3 of #4016.
+        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recordHandOff() records that move.
         $this->recordPick($decision, $read);
         $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
         if ([] === $free) {
@@ -79,6 +80,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         } catch (RuntimeException $everyAccountFailed) {
             throw $this->typed($everyAccountFailed, $failures, $routerProvider);
         }
+
+        $this->recordHandOff($answer, $decision, $failures);
 
         return $this->typedWhenRead($answer, fn (): Throwable => $this->rejectedWhenRead($answer, $failures, $routerProvider), $options);
     }
@@ -209,6 +212,22 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         $this->logger->info('Account {first} of {provider} is cooling down or ranks lower by measured room, so the call goes to account {next}.', ['provider' => $this->provider->value, 'first' => $first, 'next' => $next]);
+    }
+
+    // One record per call, never one per failed account, and only when the account the pick named was left for its limit, because a rejected key is no hand-off; the account that answered comes from the answer's own metadata.
+    private function recordHandOff(DeferredResult $answer, RankedAccounts $decision, SendFailures $failures): void
+    {
+        $picked = array_first($decision->inOrder);
+        $answered = $this->accountThatAnswered($answer);
+        if (!$picked instanceof Account || $picked->key() === $answered->key() || $failures->wasRejected($picked)) {
+            return;
+        }
+
+        if (null === $failures->limitedWait($picked, $this->clock->now()->getTimestamp()) && $failures->wasTried($picked)) {
+            return;
+        }
+
+        $this->ranking->recordHandOff(new AccountHandOff($this->provider, $picked, AccountHandOff::CAUSE_LIMIT, $answered, $this->clock->now()));
     }
 
     // Judged across calls through the shared cooldowns, because two accounts whose rejections land a moment apart would otherwise each be free in turn and the call would wait forever (one worker's rejection beside another's).

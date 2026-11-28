@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Override;
@@ -20,6 +21,11 @@ final readonly class OwnersOrderRanking implements AccountRanking
     // Records nothing, because the tests that use it are about the call and not the pick.
     #[Override]
     public function record(RankedAccounts $ranked): void
+    {
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
     {
     }
 }

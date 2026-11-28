@@ -11,6 +11,9 @@ interface AccountPicks
     // A failed write is logged and never thrown, because a pick that is not recorded must not stop the call it describes.
     public function record(AccountPick $pick): void;
 
+    // Logged and never thrown like record(), because a hand-off that is not recorded must not stop the call that made it.
+    public function recordHandOff(AccountHandOff $handOff): void;
+
     // Null when the provider's newest pick does not read back, because an older pick no longer says what the ranking last decided.
     public function latestOf(Provider $provider): ?AccountPick;
 }

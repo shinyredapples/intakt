@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
@@ -34,5 +35,10 @@ final class ResetMovingRanking implements AccountRanking
     {
         $this->recorded = $ranked;
         $this->resetsAt = $this->resetsAfterRecord;
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
     }
 }

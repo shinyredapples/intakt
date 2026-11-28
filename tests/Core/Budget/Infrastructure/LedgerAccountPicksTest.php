@@ -7,9 +7,11 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Budget\Infrastructure\AccountHandedOff;
 use Intakt\Core\Budget\Infrastructure\AccountPicked;
 use Intakt\Core\Budget\Infrastructure\LedgerAccountPicks;
 use Intakt\Core\Budget\Infrastructure\PickedLeftOut;
@@ -34,6 +36,8 @@ use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(LedgerAccountPicks::class)]
 #[CoversClass(AccountPicked::class)]
+#[CoversClass(AccountHandedOff::class)]
+#[UsesClass(AccountHandOff::class)]
 #[CoversClass(PickedLeftOut::class)]
 #[UsesClass(AccountPick::class)]
 #[UsesClass(Account::class)]
@@ -123,6 +127,24 @@ final class LedgerAccountPicksTest extends TestCase
         $ledger->expects(self::never())->method('readOfKindAbout');
 
         self::assertSame('team', $this->picks($ledger)->latestOf(Provider::ClaudeCode)?->picked?->name);
+    }
+
+    public function testARecordedHandOffIsOneAccountHandedOffRowAboutTheProviderNamingBothAccountsAndTheLimit(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $this->picks($ledger)->recordHandOff(new AccountHandOff(Provider::ClaudeCode, $this->account('main'), AccountHandOff::CAUSE_LIMIT, $this->account('team'), $this->at()));
+
+        $rows = iterator_to_array($ledger->readOfKindAbout(LedgerEventKind::AccountHandedOff, 'claude_code'), false);
+        self::assertCount(1, $rows);
+        self::assertSame('{"provider":"claude_code","left":"main","cause":"limit","taken_by":"team","at":"'.self::AT.'"}', $rows[0]->event->payload);
+    }
+
+    public function testAFailedHandOffAppendIsLoggedAndNotThrown(): void
+    {
+        $this->picks(new InMemoryLedger(0))->recordHandOff(new AccountHandOff(Provider::ClaudeCode, $this->account('main'), AccountHandOff::CAUSE_LIMIT, $this->account('team'), $this->at()));
+
+        self::assertLoggedError('error', 'A hand-off of provider claude_code was not recorded.');
     }
 
     public function testAFailedAppendIsLoggedAndNotThrown(): void

@@ -18,4 +18,7 @@ interface AccountRanking
 
     // Apart from rank(), because a replay ranks only to print the outcome and must record nothing.
     public function record(RankedAccounts $ranked): void;
+
+    // Apart from record(), because a hand-off happens after the pick, when a call leaves the account the pick named for the next ranked one of the same provider.
+    public function recordHandOff(AccountHandOff $handOff): void;
 }
