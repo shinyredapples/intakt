@@ -182,6 +182,7 @@ final readonly class CheckCommand
             new IgnoredFilesGate(),
             new RouteNamesGate(),
             new SymfonyAiPinsGate(),
+            new RegistrationGate(),
         ];
     }
 

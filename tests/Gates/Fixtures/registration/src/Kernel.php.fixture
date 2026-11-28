@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Fixture;
+
+use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
+use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Kernel as BaseKernel;
+use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+
+final class Kernel extends BaseKernel
+{
+    use MicroKernelTrait;
+
+    public function registerBundles(): iterable
+    {
+        yield new FrameworkBundle();
+    }
+
+    public function getProjectDir(): string
+    {
+        return dirname(__DIR__);
+    }
+
+    protected function configureContainer(ContainerConfigurator $container): void
+    {
+        $container->extension('framework', ['secret' => 'fixture', 'http_method_override' => false]);
+        $container->services()->defaults()->autowire()->autoconfigure()->load('Intakt\\Sandbox\\Attributes\\', __DIR__.'/Sandbox/Attributes/');
+        $container->import($this->getProjectDir().'/config/services/*.{php,yaml}');
+    }
+
+    protected function configureRoutes(RoutingConfigurator $routes): void
+    {
+        $routes->import(__DIR__.'/Sandbox/Attributes/', 'attribute');
+        $routes->import($this->getProjectDir().'/config/routes/*.{php,yaml}');
+    }
+}

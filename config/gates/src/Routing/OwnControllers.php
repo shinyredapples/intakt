@@ -9,7 +9,7 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class OwnControllers
 {
-    private const string OWN_NAMESPACE = 'intakt\\';
+    public const string OWN_NAMESPACE = 'intakt\\';
 
     /**
      * @var array<string, string>
