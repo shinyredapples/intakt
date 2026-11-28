@@ -65,6 +65,12 @@ final readonly class AnnouncedLedger implements Ledger
     }
 
     #[Override]
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        return $this->inner->newestOfKindAbout($kind, $subject);
+    }
+
+    #[Override]
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return $this->inner->readOfKindWithoutSubject($kind);

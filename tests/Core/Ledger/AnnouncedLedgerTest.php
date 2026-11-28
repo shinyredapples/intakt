@@ -193,6 +193,15 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertCount(1, $this->announced);
     }
 
+    public function testTheNewestEventOfAKindAboutASubjectIsReadThroughTheAnnouncedLedger(): void
+    {
+        $older = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, '{"n":1}', 'r1'));
+        $newer = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, '{"n":2}', 'r1'));
+
+        self::assertTrue($older->succeeded());
+        self::assertSame($newer->id?->toRfc4122(), $this->ledger->newestOfKindAbout(LedgerEventKind::ReviewerStarted, 'r1')?->id->toRfc4122());
+    }
+
     public function testAFailedAppendAnnouncesNothing(): void
     {
         $refusing = self::createStub(Ledger::class);
