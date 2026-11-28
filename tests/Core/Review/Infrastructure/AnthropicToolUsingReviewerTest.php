@@ -34,7 +34,7 @@ use Intakt\Core\Review\Infrastructure\StreamedAnswer;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
 use Intakt\Core\Review\Infrastructure\StrictVerdictStreamListener;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -55,7 +55,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Uid\UuidV7;
 
-#[CoversClass(StrictVerdictSubscriber::class)]
+#[CoversClass(StrictVerdictListener::class)]
 #[CoversClass(StrictVerdictConverter::class)]
 #[CoversClass(VerdictInText::class)]
 #[CoversClass(StreamedAnswer::class)]

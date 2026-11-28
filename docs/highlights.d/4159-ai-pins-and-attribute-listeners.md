@@ -1,0 +1,3 @@
+## Tooling
+| EventDispatcher `#[AsEventListener]` as the only way to listen | the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface` and an interface in `src/` that extends it; the strict verdict listener declares its `ResultEvent` listener at priority 10 with the attribute | done | #4159, `config/gates/src/Architecture/Rules/ListenersUseAttributes.php`, `src/Core/Review/Infrastructure/StrictVerdictListener.php` |
+| Composer `VersionParser` (composer/semver) | the `ai-pins` gate of `bin/check` asks Composer's own constraint parser whether each `symfony/ai-*` requirement in `composer.json` pins one exact release | done | #4159, `config/gates/src/SymfonyAiPinsGate.php` |

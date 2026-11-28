@@ -43,7 +43,7 @@ use Intakt\Core\Review\Infrastructure\StreamedTextBatch;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
 use Intakt\Core\Review\Infrastructure\StrictVerdictStreamListener;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UnstreamedModelCatalog;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -102,7 +102,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictUnreadable::class)]
 #[UsesClass(ReviewerToolboxFactory::class)]
 #[UsesClass(ReadFile::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 #[UsesClass(UnstreamedModelCatalog::class)]
 #[UsesClass(FencedText::class)]
 #[UsesClass(PromptAssembly::class)]
