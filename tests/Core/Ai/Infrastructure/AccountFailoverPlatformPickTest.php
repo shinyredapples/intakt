@@ -228,6 +228,26 @@ final class AccountFailoverPlatformPickTest extends TestCase
         $this->readings->record(new WindowReading($this->account($name), UsageWindow::Weekly, new Usage($percent, $this->at($resetsIn))));
     }
 
+    private function platform(AccountCooldowns $cooldowns): AccountFailoverPlatform
+    {
+        return $this->platformRankedBy($cooldowns, $this->ranking($this->picks));
+    }
+
+    private function ranking(AccountPicks $picks): MeasuredRoomRanking
+    {
+        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $picks, $this->clock);
+    }
+
+    private function platformRankedBy(AccountCooldowns $cooldowns, AccountRanking $ranking): AccountFailoverPlatform
+    {
+        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+    }
+
+    private function answering(string $name): PlatformInterface
+    {
+        return MockPlatformFactory::createPlatform($name);
+    }
+
     private function account(string $name): Account
     {
         return new Account(Provider::ClaudeCode, $name);
@@ -252,25 +272,5 @@ final class AccountFailoverPlatformPickTest extends TestCase
         $cooldowns->method('secondsUntilFree')->willReturn($seconds);
 
         return $cooldowns;
-    }
-
-    private function platform(AccountCooldowns $cooldowns): AccountFailoverPlatform
-    {
-        return $this->platformRankedBy($cooldowns, $this->ranking($this->picks));
-    }
-
-    private function ranking(AccountPicks $picks): MeasuredRoomRanking
-    {
-        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $picks, $this->clock);
-    }
-
-    private function platformRankedBy(AccountCooldowns $cooldowns, AccountRanking $ranking): AccountFailoverPlatform
-    {
-        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
-    }
-
-    private function answering(string $name): PlatformInterface
-    {
-        return MockPlatformFactory::createPlatform($name);
     }
 }

@@ -64,7 +64,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $routerProvider = $this->modelWaits->routerProviderOf($model);
         $waits = $this->waits($routerProvider);
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
-        // The ranking at the start of the call, not the account that answers: the check of each account's wait right before it sends and the failover after a refused send can still move the call, and recording that hand-off is part 3 of #4016.
+        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recording that hand-off is part 3 of #4016.
         $this->ranking->record($this->cooling->pickOf($decision, $waits));
         $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
         if ([] === $free) {
