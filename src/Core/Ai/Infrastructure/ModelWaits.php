@@ -44,28 +44,28 @@ final readonly class ModelWaits
      */
     public function perAccount(?string $routerProvider): array
     {
-        $readAt = [];
-
-        return $this->perAccountReadAt($routerProvider, $readAt);
+        return $this->withEnds($routerProvider)->waits;
     }
 
-    // The same read as perAccount() and the time each account's wait was read at, taken right after its own lookup, because the scan over the accounts takes time and a cooldown ends that many seconds after its own read, not after the last one.
-    /**
-     * @param array<string, DateTimeImmutable> $readAt
-     *
-     * @return array<string, int>
-     */
-    public function perAccountReadAt(?string $routerProvider, array &$readAt): array
+    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's.
+    public function withEnds(?string $routerProvider): AccountWaits
     {
         $waits = [];
-        $readAt = [];
+        $ends = [];
 
         foreach ($this->accounts as $name) {
-            $waits[$name] = $this->ofAccount(new Account($this->provider, $name), $routerProvider);
-            $readAt[$name] = $this->clock->now();
+            $account = new Account($this->provider, $name);
+            $own = $this->cooldowns->secondsUntilFree($account);
+            $ends[$name] = $this->endOf($own);
+            $waits[$name] = $own;
+            if (null !== $routerProvider) {
+                $pinned = $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider));
+                $ends[$name] = max($ends[$name], $this->endOf($pinned));
+                $waits[$name] = max($own, $pinned);
+            }
         }
 
-        return $waits;
+        return new AccountWaits($waits, $ends);
     }
 
     // One account's wait by the same read, so AccountPlatform can check every account again right before it sends, the first free one too, since the scan that found it free goes on reading the others (issue #2860).
@@ -74,5 +74,10 @@ final readonly class ModelWaits
         $own = $this->cooldowns->secondsUntilFree($account);
 
         return null === $routerProvider ? $own : max($own, $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider)));
+    }
+
+    private function endOf(int $wait): DateTimeImmutable
+    {
+        return $this->clock->now()->modify(sprintf('+%d seconds', $wait));
     }
 }

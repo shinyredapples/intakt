@@ -35,16 +35,12 @@ final readonly class CoolingAccounts
     }
 
     // The pick also names each account this call drops for a cooldown, because the ranking saw only the rest and the owner must see why every account was not used. It takes the decision rankedWith() built instead of ranking again, because a reading that changes between two rankings would record one reset and wait for another.
-    /**
-     * @param array<string, int>               $waits
-     * @param array<string, DateTimeImmutable> $readAt
-     */
-    public function pickOf(RankedAccounts $decision, array $waits, array $readAt): RankedAccounts
+    public function pickOf(RankedAccounts $decision, AccountWaits $read): RankedAccounts
     {
         $kept = [];
         $held = [];
         foreach ($decision->leftOut as $left) {
-            if (0 < ($waits[$left->account->name] ?? 0)) {
+            if (0 < ($read->waits[$left->account->name] ?? 0)) {
                 $held[$left->account->name] = $left;
             } else {
                 $kept[] = $left;
@@ -52,9 +48,9 @@ final readonly class CoolingAccounts
         }
 
         $cooling = [];
-        foreach ($waits as $name => $wait) {
+        foreach ($read->waits as $name => $wait) {
             if (0 < $wait) {
-                $cooling[] = $this->holdWhileCooling(new Account($this->provider, $name), $readAt[$name]->modify(sprintf('+%d seconds', $wait)), $held[$name] ?? null);
+                $cooling[] = $this->holdWhileCooling(new Account($this->provider, $name), $read->ends[$name], $held[$name] ?? null);
             }
         }
 
