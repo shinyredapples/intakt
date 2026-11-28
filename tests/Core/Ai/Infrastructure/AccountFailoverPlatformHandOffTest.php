@@ -37,7 +37,6 @@ use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Clock\MockClock;
 use Throwable;
 
-// Recorded readings rank the accounts, a scripted limit cuts the first call off, and the ledger double shows the pick and the hand-off.
 #[CoversClass(AccountFailoverPlatform::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
@@ -111,7 +110,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         }
 
         self::assertSame([], $this->picks->handOffs);
-        self::assertSame([Provider::ClaudeCode], array_values(array_unique(array_map(static fn (AccountPick $pick): Provider => $pick->provider, $this->picks->recorded))));
+        self::assertSame([Provider::ClaudeCode], array_map(static fn (AccountPick $pick): Provider => $pick->provider, $this->picks->recorded));
     }
 
     protected function setUp(): void
@@ -123,6 +122,14 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $this->readings->record(new WindowReading($this->account('team'), UsageWindow::Weekly, new Usage(40.0, $this->clock->now()->modify('+2 days'))));
     }
 
+    private function limited(int $resetInSeconds): PlatformInterface
+    {
+        $platform = self::createStub(PlatformInterface::class);
+        $platform->method('invoke')->willThrowException(new RateLimitExceededException($resetInSeconds));
+
+        return $platform;
+    }
+
     /**
      * @param non-empty-array<string, PlatformInterface> $platforms
      */
@@ -131,14 +138,6 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
 
         return new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
-    }
-
-    private function limited(int $resetInSeconds): PlatformInterface
-    {
-        $platform = self::createStub(PlatformInterface::class);
-        $platform->method('invoke')->willThrowException(new RateLimitExceededException($resetInSeconds));
-
-        return $platform;
     }
 
     private function account(string $name): Account

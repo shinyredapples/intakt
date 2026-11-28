@@ -214,22 +214,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $this->logger->info('Account {first} of {provider} is cooling down or ranks lower by measured room, so the call goes to account {next}.', ['provider' => $this->provider->value, 'first' => $first, 'next' => $next]);
     }
 
-    // One record per call, never one per failed account, and only when the account the pick named was left for its limit, because a rejected key is no hand-off; the account that answered comes from the answer's own metadata.
-    private function recordHandOff(DeferredResult $answer, RankedAccounts $decision, SendFailures $failures): void
-    {
-        $picked = array_first($decision->inOrder);
-        $answered = $this->accountThatAnswered($answer);
-        if (!$picked instanceof Account || $picked->key() === $answered->key() || $failures->wasRejected($picked)) {
-            return;
-        }
-
-        if (null === $failures->limitedWait($picked, $this->clock->now()->getTimestamp()) && $failures->wasTried($picked)) {
-            return;
-        }
-
-        $this->ranking->recordHandOff(new AccountHandOff($this->provider, $picked, AccountHandOff::CAUSE_LIMIT, $answered, $this->clock->now()));
-    }
-
     // Judged across calls through the shared cooldowns, because two accounts whose rejections land a moment apart would otherwise each be free in turn and the call would wait forever (one worker's rejection beside another's).
     private function isEveryKeyRejected(SendFailures $failures): bool
     {
@@ -317,6 +301,22 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         return [] === $named ? null : min([...$named, ...$stored]);
+    }
+
+    // One record per call, never one per failed account, and only when the account the pick named was left for its limit, because a rejected key is no hand-off; the account that answered comes from the answer's own metadata.
+    private function recordHandOff(DeferredResult $answer, RankedAccounts $decision, SendFailures $failures): void
+    {
+        $picked = array_first($decision->inOrder);
+        $answered = $this->accountThatAnswered($answer);
+        if (!$picked instanceof Account || $picked->key() === $answered->key() || $failures->wasRejected($picked)) {
+            return;
+        }
+
+        if (null === $failures->limitedWait($picked, $this->clock->now()->getTimestamp()) && $failures->wasTried($picked)) {
+            return;
+        }
+
+        $this->ranking->recordHandOff(new AccountHandOff($this->provider, $picked, AccountHandOff::CAUSE_LIMIT, $answered, $this->clock->now()));
     }
 
     // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.

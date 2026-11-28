@@ -16,14 +16,14 @@ final class PicksInMemory implements AccountPicks
     /** @var list<AccountPick> */
     public private(set) array $recorded = [];
 
+    /** @var list<AccountHandOff> */
+    public private(set) array $handOffs = [];
+
     #[Override]
     public function record(AccountPick $pick): void
     {
         $this->recorded[] = $pick;
     }
-
-    /** @var list<AccountHandOff> */
-    public private(set) array $handOffs = [];
 
     #[Override]
     public function recordHandOff(AccountHandOff $handOff): void
