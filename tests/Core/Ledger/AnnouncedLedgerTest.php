@@ -345,15 +345,6 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock('2026-11-28 12:34:56.789123')), $announcements, $registry, new MockClock());
     }
 
-    private function registry(): ManagerRegistry
-    {
-        $registry = self::createStub(ManagerRegistry::class);
-        $registry->method('getManager')->willReturnCallback(fn (): EntityManager => $this->manager);
-        $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
-
-        return $registry;
-    }
-
     private function appendOne(): void
     {
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
@@ -417,5 +408,14 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertInstanceOf(LoggerInterface::class, $logger);
 
         return new LedgerAnnouncements($this->registry(), $this->dispatcher, $logger);
+    }
+
+    private function registry(): ManagerRegistry
+    {
+        $registry = self::createStub(ManagerRegistry::class);
+        $registry->method('getManager')->willReturnCallback(fn (): EntityManager => $this->manager);
+        $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
+
+        return $registry;
     }
 }

@@ -15,7 +15,7 @@ use Doctrine\DBAL\Driver\Statement;
 use Override;
 use SensitiveParameter;
 
-// Gives SQLite PostgreSQL's handling of a failed statement inside a transaction: the transaction is aborted until a rollback to a savepoint, and a commit of an aborted transaction silently rolls it back.
+// Exists because the tests run on SQLite, which keeps a transaction usable after a failed statement, while PostgreSQL aborts it until a rollback to a savepoint and silently turns its commit into a rollback.
 final readonly class AbortTransactionOnFailedStatement implements Middleware
 {
     #[Override]

@@ -77,23 +77,23 @@ final class LedgerAnnouncements implements ResetInterface
         $this->dropHeld();
     }
 
-    // The row is stored by now, so a listener's failure must not reach the caller as a failed append or commit, which a retry would turn into a second copy.
-    private function dispatch(LedgerEventAppended $appended): void
-    {
-        // Boundary: a stored event, which a failing listener must not report as unstored.
-        try {
-            $this->events->dispatch($appended);
-        } catch (Throwable $failure) {
-            $this->logger->error('A listener failed on the stored ledger event {id}; the event stays stored.', ['id' => $appended->recorded->id->toRfc4122(), 'exception' => $failure]);
-        }
-    }
-
     private function connection(): Connection
     {
         $connection = $this->registry->getConnection();
         assert($connection instanceof Connection);
 
         return $connection;
+    }
+
+    // The row is stored by now, so a listener's failure must not reach the caller as a failed append or commit, which a retry would turn into a second copy.
+    private function dispatch(LedgerEventAppended $appended): void
+    {
+        try {
+            $this->events->dispatch($appended);
+            // Boundary: a stored event, which a failing listener must not report as unstored.
+        } catch (Throwable $failure) {
+            $this->logger->error('A listener failed on the stored ledger event {id}; the event stays stored.', ['id' => $appended->recorded->id->toRfc4122(), 'exception' => $failure]);
+        }
     }
 
     /**
