@@ -21,7 +21,7 @@ final readonly class ComposerState
 
     private const string STABILITY_FLAGS = 'stability-flags';
 
-    // Each section that holds packages, and whether it is a list (true) or a map of names (false).
+    // True for a list and false for a map of names, because a section of another JSON type would read as empty or as the wrong shape.
     private const array SECTIONS = [
         self::MANIFEST => [self::REQUIRE => false, self::REQUIRE_DEV => false],
         self::LOCK => [PackageGroup::Main->value => true, PackageGroup::Development->value => true, self::STABILITY_FLAGS => false],
@@ -104,13 +104,18 @@ final readonly class ComposerState
      */
     private static function checkSections(string $path, stdClass $file): void
     {
-        // Judged on the object decoding, because decoded into arrays a null reads as a missing section and an object keyed "0" as a list; [] passes as a map, because Composer writes an empty map so.
+        // Judged on the object decoding, because decoded into arrays a null reads as a missing section and an object keyed "0" as a list.
         foreach (self::SECTIONS[$path] as $key => $isList) {
-            $value = property_exists($file, $key) ? $file->{$key} : [];
-            if ($isList ? !is_array($value) : (!$value instanceof stdClass && [] !== $value)) {
+            if (property_exists($file, $key) && !self::hasShape($file->{$key}, $isList)) {
                 throw ComposerFileUnreadable::because($path, sprintf($isList ? '%s is no list' : '%s is no map of package names', $key));
             }
         }
+    }
+
+    private static function hasShape(mixed $section, bool $isList): bool
+    {
+        // [] passes as a map, because Composer writes an empty map so.
+        return $isList ? is_array($section) : $section instanceof stdClass || [] === $section;
     }
 
     /**
