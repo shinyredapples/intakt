@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\Evidence;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -19,9 +19,9 @@ use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
-#[CoversClass(StrictVerdictSubscriber::class)]
+#[CoversClass(StrictVerdictListener::class)]
 #[UsesClass(Evidence::class)]
-final class StrictVerdictSubscriberTest extends TestCase
+final class StrictVerdictListenerTest extends TestCase
 {
     public function testAnotherResponseFormatIsLeftToSymfonyAi(): void
     {
@@ -29,7 +29,7 @@ final class StrictVerdictSubscriberTest extends TestCase
         $options = [PlatformSubscriber::RESPONSE_FORMAT => new ResponseFormatFactory()->create(Evidence::class)];
         $event = new ResultEvent(new Model('reviewer'), $deferred, $options, 'Review the change.');
 
-        new StrictVerdictSubscriber(new ResponseFormatFactory(), self::createStub(SerializerInterface::class), self::createStub(ValidatorInterface::class))->processResult($event);
+        new StrictVerdictListener(new ResponseFormatFactory(), self::createStub(SerializerInterface::class), self::createStub(ValidatorInterface::class))->processResult($event);
 
         self::assertSame($deferred, $event->getDeferredResult());
     }
