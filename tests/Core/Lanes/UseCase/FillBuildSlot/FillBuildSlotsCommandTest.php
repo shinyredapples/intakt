@@ -36,7 +36,7 @@ final class FillBuildSlotsCommandTest extends TestCase
 
     public function testASingleSlotQueuesOneFill(): void
     {
-        (void) $this->tester(1, ['project' => 'alpha', '--remote' => 'https://example.test/alpha.git', '--image' => 'intakt-job/alpha:build']);
+        $this->tester(1, ['project' => 'alpha', '--remote' => 'https://example.test/alpha.git', '--image' => 'intakt-job/alpha:build']);
 
         self::assertCount(1, $this->queued);
     }
