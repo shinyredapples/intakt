@@ -105,19 +105,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return array_first($this->platforms)->getModelCatalog();
     }
 
-    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. The cooldown ends count from the read of the waits, never from now, because a slow ranking would push a cooldown past a ceiling that really ends later.
-    /**
-     * @param array<string, int> $waits
-     */
-    private function recordPick(RankedAccounts $decision, array $waits, DateTimeImmutable $readAt): void
-    {
-        if ($this->isEveryKeyRejected(new SendFailures())) {
-            return;
-        }
-
-        $this->ranking->record($this->cooling->pickOf($decision, $waits, $readAt));
-    }
-
     // Through ModelWaits, because tier selection must read the same values that decide which accounts are free and how long the call waits.
     /**
      * @return array<string, int>
@@ -141,6 +128,19 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         return $this->ranking->rank($accounts);
+    }
+
+    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. The cooldown ends count from the read of the waits, never from now, because a slow ranking would push a cooldown past a ceiling that really ends later.
+    /**
+     * @param array<string, int> $waits
+     */
+    private function recordPick(RankedAccounts $decision, array $waits, DateTimeImmutable $readAt): void
+    {
+        if ($this->isEveryKeyRejected(new SendFailures())) {
+            return;
+        }
+
+        $this->ranking->record($this->cooling->pickOf($decision, $waits, $readAt));
     }
 
     /**
