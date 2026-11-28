@@ -12,7 +12,7 @@ use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Override;
 use SensitiveParameter;
 
-// At the driver, because DBAL calls it only for the outermost transaction (a nested one is a savepoint), which is the commit that stores the ledger's rows.
+// At the driver, because DBAL calls its commit only for the outermost transaction, which is the commit that stores the ledger's rows; a nested one reaches it as savepoint statements, which AnnouncingConnection follows.
 #[AsMiddleware(connections: ['default'])]
 final readonly class AnnounceAfterCommit implements Middleware
 {

@@ -114,6 +114,65 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertCount(1, iterator_to_array($this->ledger->readInOrder()));
     }
 
+    public function testAnEventOfANestedTransactionThatRollsBackIsNotAnnouncedWhenTheOuterOneCommits(): void
+    {
+        $this->connection->transactional(function (): void {
+            try {
+                $this->connection->transactional(function (): void {
+                    $this->appendOne();
+
+                    throw new LogicException('the inner work failed');
+                });
+            } catch (LogicException) {
+                $this->manager->clear();
+            }
+        });
+
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+        self::assertSame([], $this->announced);
+    }
+
+    public function testTheOuterTransactionsEventsAreStillAnnouncedAfterANestedOneRollsBack(): void
+    {
+        $kept = $this->connection->transactional(function (): string {
+            $kept = $this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->id?->toRfc4122() ?? '';
+            $this->connection->beginTransaction();
+            $this->appendOne();
+            $this->connection->rollBack();
+
+            return $kept;
+        });
+
+        self::assertSame([$kept], array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), $this->announced));
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+    }
+
+    public function testAnEventAppendedAfterASavepointWasRolledBackToIsAnnouncedWithTheCommit(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT before_work');
+            $this->appendOne();
+            $this->connection->executeStatement('rollback transaction to before_work');
+            $this->manager->clear();
+            $this->appendOne();
+        });
+
+        self::assertCount(1, $this->announced);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+    }
+
+    public function testAnEventOfAReleasedSavepointIsAnnouncedWithTheOuterCommit(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT work');
+            $this->appendOne();
+            $this->connection->executeStatement('RELEASE work');
+            self::assertSame([], $this->announced);
+        });
+
+        self::assertCount(1, $this->announced);
+    }
+
     public function testACommitTheDatabaseRefusesAnnouncesNothingItHeldAndLeavesTheTransactionClosed(): void
     {
         $driverConnection = self::createStub(DriverConnection::class);

@@ -13,6 +13,11 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {
+    // The forms SQLite and PostgreSQL accept, which include the statements DBAL sends for a nested transaction.
+    private const string CREATED = '/^\s*SAVEPOINT\s+("?)(\w+)\1\s*;?\s*$/i';
+    private const string RELEASED = '/^\s*RELEASE\s+(?:SAVEPOINT\s+)?("?)(\w+)\1\s*;?\s*$/i';
+    private const string ROLLED_BACK_TO = '/^\s*ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO\s+(?:SAVEPOINT\s+)?("?)(\w+)\1\s*;?\s*$/i';
+
     public function __construct(Connection $connection, private readonly LedgerAnnouncements $announcements)
     {
         parent::__construct($connection);
@@ -25,6 +30,24 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
         $this->announcements->transactionBegan();
     }
 
+    // DBAL sends a nested transaction's savepoints as plain statements, so they are told apart here, after the database accepted them.
+    #[Override]
+    public function exec(string $sql): int|string
+    {
+        $affected = parent::exec($sql);
+
+        if (1 === preg_match(self::CREATED, $sql, $name)) {
+            $this->announcements->savepointCreated($name[2]);
+        } elseif (1 === preg_match(self::RELEASED, $sql, $name)) {
+            $this->announcements->savepointReleased($name[2]);
+        } elseif (1 === preg_match(self::ROLLED_BACK_TO, $sql, $name)) {
+            $this->announcements->rolledBackTo($name[2]);
+        }
+
+        return $affected;
+    }
+
+    // The listeners run here, inside the driver's commit while DBAL still counts the transaction as open: one that opened a transaction would get a savepoint, and one that threw would report a stored commit as failed. The History push catches its own failures and opens none.
     #[Override]
     public function commit(): void
     {
