@@ -134,7 +134,8 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     public function testAControllerGivenAsANumericServiceIdIsRejectedWithTheNameOfItsServiceClass(): void
     {
         $routes = $this->routes(['dashboard_show_demo' => '123']);
-        $rule = new RouteNamesFollowUseCases([123 => PlayDemoController::class], []);
+        $listing = json_decode('{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}', true, 512, JSON_THROW_ON_ERROR);
+        $rule = new RouteNamesFollowUseCases(RouteNamesFollowUseCases::classOfServiceFrom($listing) ?? [], []);
 
         self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", $rule->findingsIn($routes)));
     }
