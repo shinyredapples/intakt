@@ -62,7 +62,7 @@ A build finished, and you want to know how many tokens it used. A Claude subscri
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). The call moves on at once to the next ranked account of the same provider, if you have one, without waiting for the first account's reset, and the ledger records the move as an `account_handed_off` line naming both accounts. It never moves to another company's account that way. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). The call moves on at once to the next ranked account of the same provider, if you have one, without waiting for the first account's reset, whether the provider refused the call as it was sent or reported the limit when its answer was read, as long as no answer had started. Once the next account has answered, the ledger records the move as an `account_handed_off` line naming both accounts. It never moves to another company's account that way. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
 
 ## Reading the cost
 
