@@ -20,13 +20,20 @@ final readonly class RouteNamesFollowUseCases
     private array $declaredClasses;
 
     /**
-     * @param array<string, string> $classOfService
-     * @param list<string>          $reflectedClasses
+     * @var array<string, string>
      */
-    public function __construct(private array $classOfService, array $reflectedClasses)
+    private array $declaredFunctions;
+
+    /**
+     * @param array<int|string, string> $classOfService
+     * @param list<string>              $reflectedClasses
+     * @param list<string>              $reflectedFunctions
+     */
+    public function __construct(private array $classOfService, array $reflectedClasses, array $reflectedFunctions)
     {
         // Because a service definition or a route may spell its class in another case than the class declares, only the reflected spelling counts.
         $this->declaredClasses = array_combine(array_map(strtolower(...), $reflectedClasses), $reflectedClasses);
+        $this->declaredFunctions = array_combine(array_map(strtolower(...), $reflectedFunctions), $reflectedFunctions);
     }
 
     /**
@@ -50,19 +57,25 @@ final readonly class RouteNamesFollowUseCases
     /**
      * @return list<string>
      */
-    public function controllerClassesIn(RouteCollection $routes): array
+    public function controllerNamesIn(RouteCollection $routes): array
     {
-        $classes = [];
+        $names = [];
 
         foreach ($routes as $route) {
             $controller = $this->controllerOf($route);
 
             if (null !== $controller) {
-                $classes[] = $this->classOf($controller);
+                $names[] = $this->classOf($controller);
+            }
+
+            $function = $this->functionOf($route);
+
+            if (null !== $function) {
+                $names[] = $function;
             }
         }
 
-        return array_values(array_unique($classes));
+        return array_values(array_unique($names));
     }
 
     private function findingFor(string $name, Route $route): ?string
@@ -73,7 +86,10 @@ final readonly class RouteNamesFollowUseCases
             return null;
         }
 
-        $class = $this->declaredClasses[strtolower($this->classOf($controller))] ?? null;
+        // Because Symfony serves a controller string that names a declared function from that function, before it looks for a service or class of that name.
+        $class = $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')]
+            ?? $this->declaredClasses[strtolower($this->classOf($controller))]
+            ?? null;
 
         // Because a route served by nothing the gate can load could hide an Intakt controller behind any name, it fails closed.
         if (null === $class) {
@@ -99,6 +115,13 @@ final readonly class RouteNamesFollowUseCases
 
         // Because a route file may write the class with a leading backslash, which names the same class.
         return is_string($controller) ? ltrim(explode('::', $controller)[0], '\\') : null;
+    }
+
+    private function functionOf(Route $route): ?string
+    {
+        $controller = $route->getDefault('_controller');
+
+        return is_string($controller) && !str_contains($controller, '::') ? ltrim($controller, '\\') : null;
     }
 
     // Because Symfony serves a controller named by its service ID from that service's class.

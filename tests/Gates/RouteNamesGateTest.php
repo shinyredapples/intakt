@@ -192,6 +192,16 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfunction route_review_controller() {}\necho in_array('debug:router', \$argv, true) ? '{\"health\":{\"path\":\"/health\",\"defaults\":{\"_controller\":\"route_review_controller\"}}}' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->passed('routes'), $run->output());
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

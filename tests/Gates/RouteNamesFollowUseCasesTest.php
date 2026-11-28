@@ -24,14 +24,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     {
         $routes = $this->routes(['dashboard_show_review_record' => ShowReviewRecordController::class]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [ShowReviewRecordController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [ShowReviewRecordController::class], [])->findingsIn($routes));
     }
 
     public function testAControllerGivenWithItsMethodIsCheckedLikeAnInvokableOne(): void
     {
         $routes = $this->routes(['dashboard_show_review' => ShowReviewController::class.'::show']);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [ShowReviewController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [ShowReviewController::class], [])->findingsIn($routes));
     }
 
     public function testARouteNamedAfterAnotherUseCaseIsRejectedWithTheExpectedName(): void
@@ -40,7 +40,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
 
         self::assertSame(
             ['Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\ShowDemoController, so it must be named "dashboard_play_demo" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.'],
-            new RouteNamesFollowUseCases([], [self::SHOW_DEMO])->findingsIn($routes),
+            new RouteNamesFollowUseCases([], [self::SHOW_DEMO], [])->findingsIn($routes),
         );
     }
 
@@ -51,7 +51,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
             'dashboard_show_review_record' => ShowReviewController::class.'::record',
         ]);
 
-        self::assertCount(1, new RouteNamesFollowUseCases([], [ShowReviewController::class])->findingsIn($routes));
+        self::assertCount(1, new RouteNamesFollowUseCases([], [ShowReviewController::class], [])->findingsIn($routes));
     }
 
     public function testAPluginControllerIsNamedAfterItsPluginModule(): void
@@ -59,7 +59,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $controller = 'Intakt\Plugin\GitHubWorkSource\UseCase\ReceiveHook\ReceiveHookController';
         $routes = $this->routes(['git_hub_work_source_receive_hook' => $controller]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [$controller])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [$controller], [])->findingsIn($routes));
     }
 
     public function testAControllerOutsideAUseCaseFolderIsRejected(): void
@@ -67,7 +67,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $controller = 'Intakt\Core\Dashboard\Infrastructure\HealthController';
         $routes = $this->routes(['dashboard_health' => $controller]);
 
-        $findings = new RouteNamesFollowUseCases([], [$controller])->findingsIn($routes);
+        $findings = new RouteNamesFollowUseCases([], [$controller], [])->findingsIn($routes);
 
         self::assertCount(1, $findings);
         self::assertStringContainsString('not in a UseCase/<Name>/ folder', $findings[0]);
@@ -78,7 +78,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $controller = 'Intakt\Core\Dashboard\Pages\UseCase\ShowDemo\ShowDemoController';
         $routes = $this->routes(['pages_show_demo' => $controller]);
 
-        $findings = new RouteNamesFollowUseCases([], [$controller])->findingsIn($routes);
+        $findings = new RouteNamesFollowUseCases([], [$controller], [])->findingsIn($routes);
 
         self::assertCount(1, $findings);
         self::assertStringContainsString('not in a UseCase/<Name>/ folder directly inside its module', $findings[0]);
@@ -88,14 +88,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     {
         $routes = $this->routes(['dashboard_show_demo' => '\\'.self::SHOW_DEMO]);
 
-        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", new RouteNamesFollowUseCases([], [self::SHOW_DEMO])->findingsIn($routes)));
+        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", new RouteNamesFollowUseCases([], [self::SHOW_DEMO], [])->findingsIn($routes)));
     }
 
     public function testAControllerWrittenWithALeadingBackslashIsAcceptedUnderItsUseCaseName(): void
     {
         $routes = $this->routes(['dashboard_play_demo' => '\\'.PlayDemoController::class]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes));
     }
 
     public function testAControllerGivenAsClassAndMethodListIsRejectedWithTheExpectedName(): void
@@ -104,7 +104,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
 
         self::assertSame(
             ['Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.'],
-            new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes),
+            new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes),
         );
     }
 
@@ -112,21 +112,21 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     {
         $routes = $this->routes(['dashboard_play_demo' => ['\\'.PlayDemoController::class, '__invoke']]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes));
     }
 
     public function testAControllerListWhoseFirstElementIsNoClassNameIsIgnored(): void
     {
         $routes = $this->routes(['dashboard_show_demo' => [new stdClass(), '__invoke']]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [], [])->findingsIn($routes));
     }
 
     public function testAControllerGivenAsAServiceIdIsRejectedWithTheNameOfItsServiceClass(): void
     {
         $controller = 'Intakt\Core\Dashboard\UseCase\RouteServiceProbe\RouteServiceProbeController';
         $routes = $this->routes(['dashboard_wrong' => 'dashboard.route_service_probe::__invoke']);
-        $rule = new RouteNamesFollowUseCases(['dashboard.route_service_probe' => $controller], [$controller]);
+        $rule = new RouteNamesFollowUseCases(['dashboard.route_service_probe' => $controller], [$controller], []);
 
         self::assertStringContainsString('must be named "dashboard_route_service_probe"', implode("\n", $rule->findingsIn($routes)));
     }
@@ -135,21 +135,21 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     {
         $routes = $this->routes(['dashboard_play_demo' => ['dashboard.play_demo', '__invoke']]);
 
-        self::assertSame([], new RouteNamesFollowUseCases(['dashboard.play_demo' => PlayDemoController::class], [PlayDemoController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases(['dashboard.play_demo' => PlayDemoController::class], [PlayDemoController::class], [])->findingsIn($routes));
     }
 
     public function testAControllerWrittenInLowerCaseIsRejectedWithTheNameOfItsDeclaredClass(): void
     {
         $routes = $this->routes(['dashboard_wrong' => strtolower(PlayDemoController::class).'::__invoke']);
 
-        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes)));
+        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes)));
     }
 
     public function testAControllerWrittenInLowerCaseIsAcceptedUnderTheUseCaseNameOfItsDeclaredClass(): void
     {
         $routes = $this->routes(['dashboard_play_demo' => strtolower(PlayDemoController::class)]);
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes));
     }
 
     public function testAServiceClassSpelledInAnotherCaseIsRejectedWithTheNameOfItsDeclaredClass(): void
@@ -158,6 +158,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases(
             ['demo.casing' => 'Intakt\Core\Dashboard\UseCase\Routecasing\FixtureController'],
             ['Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController'],
+            [],
         );
 
         self::assertStringContainsString('must be named "dashboard_route_casing"', implode("\n", $rule->findingsIn($routes)));
@@ -169,9 +170,50 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases(
             ['demo.casing' => 'Intakt\Core\Dashboard\UseCase\Routecasing\FixtureController'],
             ['Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController'],
+            [],
         );
 
         self::assertSame([], $rule->findingsIn($routes));
+    }
+
+    public function testTheControllerNamesToReflectIncludeAFunctionNamedByAServiceIdToo(): void
+    {
+        $routes = $this->routes(['health' => '\route_health', 'dashboard_play_demo' => 'demo.play::__invoke']);
+
+        $names = new RouteNamesFollowUseCases(['route_health' => PlayDemoController::class, 'demo.play' => PlayDemoController::class], [], [])->controllerNamesIn($routes);
+
+        self::assertSame([PlayDemoController::class, 'route_health'], $names);
+    }
+
+    public function testAControllerNamingADeclaredFunctionOutsideTheIntaktNamespaceIsIgnored(): void
+    {
+        $routes = $this->routes(['health' => '\route_health']);
+
+        self::assertSame([], new RouteNamesFollowUseCases([], [], ['route_health'])->findingsIn($routes));
+    }
+
+    public function testAControllerNamingADeclaredFunctionIsServedByItBeforeAServiceOfThatName(): void
+    {
+        $routes = $this->routes(['health' => 'route_health']);
+
+        self::assertSame([], new RouteNamesFollowUseCases(['route_health' => PlayDemoController::class], [PlayDemoController::class], ['route_health'])->findingsIn($routes));
+    }
+
+    public function testAControllerNamingADeclaredFunctionInsideAUseCaseFolderIsRejectedWithTheExpectedName(): void
+    {
+        $routes = $this->routes(['dashboard_show_demo' => 'intakt\Core\Dashboard\UseCase\PlayDemo\play_demo']);
+
+        self::assertSame(
+            ['Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\play_demo, so it must be named "dashboard_play_demo" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.'],
+            new RouteNamesFollowUseCases([], [], ['Intakt\Core\Dashboard\UseCase\PlayDemo\play_demo'])->findingsIn($routes),
+        );
+    }
+
+    public function testAClassAndMethodNamingADeclaredFunctionIsRejectedAsUnresolved(): void
+    {
+        $routes = $this->routes(['health' => 'route_health::__invoke']);
+
+        self::assertSame(['Route "health" is served by route_health, '.self::UNRESOLVED], new RouteNamesFollowUseCases([], [], ['route_health'])->findingsIn($routes));
     }
 
     public function testTheControllerClassesToReflectAreEveryClassTheRoutesResolveTo(): void
@@ -185,7 +227,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
             'mcp_endpoint' => 'Mcp\Server\Controller',
         ]);
 
-        $classes = new RouteNamesFollowUseCases(['demo.play' => PlayDemoController::class], [])->controllerClassesIn($routes);
+        $classes = new RouteNamesFollowUseCases(['demo.play' => PlayDemoController::class], [], [])->controllerNamesIn($routes);
 
         self::assertSame(
             ['Intakt\Core\Dashboard\UseCase\Routecasing\FixtureController', PlayDemoController::class, strtolower(PlayDemoController::class), 'web_profiler.controller.profiler', 'Mcp\Server\Controller'],
@@ -199,7 +241,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
 
         self::assertSame(
             ['Route "dashboard_wrong" is served by intakt\Core\Dashboard\UseCase\RouteCaseProbe\RouteCaseProbeController, '.self::UNRESOLVED],
-            new RouteNamesFollowUseCases([], [PlayDemoController::class])->findingsIn($routes),
+            new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes),
         );
     }
 
@@ -209,14 +251,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
 
         self::assertSame(
             ['Route "dashboard_show_demo" is served by dashboard.no_such_service, '.self::UNRESOLVED],
-            new RouteNamesFollowUseCases(['dashboard.play_demo' => PlayDemoController::class], [PlayDemoController::class])->findingsIn($routes),
+            new RouteNamesFollowUseCases(['dashboard.play_demo' => PlayDemoController::class], [PlayDemoController::class], [])->findingsIn($routes),
         );
     }
 
     public function testAServiceWhoseConfiguredClassCannotBeLoadedIsRejectedAsUnresolved(): void
     {
         $routes = $this->routes(['dashboard_gone' => 'dashboard.gone::__invoke']);
-        $rule = new RouteNamesFollowUseCases(['dashboard.gone' => 'Intakt\Core\Dashboard\UseCase\Gone\GoneController'], []);
+        $rule = new RouteNamesFollowUseCases(['dashboard.gone' => 'Intakt\Core\Dashboard\UseCase\Gone\GoneController'], [], []);
 
         self::assertSame(['Route "dashboard_gone" is served by dashboard.gone, '.self::UNRESOLVED], $rule->findingsIn($routes));
     }
@@ -225,7 +267,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     {
         $profiler = 'Symfony\Bundle\WebProfilerBundle\Controller\ProfilerController';
         $routes = $this->routes(['_wdt' => 'web_profiler.controller.profiler::toolbarAction', 'mcp_endpoint' => 'Mcp\Server\Controller']);
-        $rule = new RouteNamesFollowUseCases(['web_profiler.controller.profiler' => $profiler], [$profiler, 'Mcp\Server\Controller']);
+        $rule = new RouteNamesFollowUseCases(['web_profiler.controller.profiler' => $profiler], [$profiler, 'Mcp\Server\Controller'], []);
 
         self::assertSame([], $rule->findingsIn($routes));
     }
@@ -235,7 +277,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $routes = new RouteCollection();
         $routes->add('redirect', new Route('/'));
 
-        self::assertSame([], new RouteNamesFollowUseCases([], [])->findingsIn($routes));
+        self::assertSame([], new RouteNamesFollowUseCases([], [], [])->findingsIn($routes));
     }
 
     /**

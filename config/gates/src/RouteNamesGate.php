@@ -19,10 +19,13 @@ final class RouteNamesGate implements RunsTheChangesCode
         <?php
 
         register_shutdown_function(static function (): void {
-            $declared = [];
-            foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $class) {
-                if (class_exists($class)) {
-                    $declared[] = new ReflectionClass($class)->getName();
+            $declared = ['classes' => [], 'functions' => []];
+            foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $name) {
+                if (class_exists($name)) {
+                    $declared['classes'][] = new ReflectionClass($name)->getName();
+                }
+                if (function_exists($name)) {
+                    $declared['functions'][] = new ReflectionFunction($name)->getName();
                 }
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
@@ -85,14 +88,14 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService, [])->controllerClassesIn($routes);
-        $reflectedClasses = $this->reflectedClassesOf($workspace, $controllers, $environment);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [], [])->controllerNamesIn($routes);
+        $reflected = $this->reflectedNamesOf($workspace, $controllers, $environment);
 
-        if (null === $reflectedClasses) {
+        if (null === $reflected) {
             return 'the controllers\' classes could not be reflected in the booted console, so their declared spelling cannot be read';
         }
 
-        return new RouteNamesFollowUseCases($classOfService, $reflectedClasses)->findingsIn($routes);
+        return new RouteNamesFollowUseCases($classOfService, $reflected['classes'], $reflected['functions'])->findingsIn($routes);
     }
 
     private function routesFrom(string $json): ?RouteCollection
@@ -128,7 +131,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @param array<string, string|false> $environment
      *
-     * @return array<string, string>|string
+     * @return array<int|string, string>|string
      */
     private function classOfServiceIn(Workspace $workspace, string $console, array $environment): array|string
     {
@@ -150,7 +153,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     }
 
     /**
-     * @return array<string, string>|null
+     * @return array<int|string, string>|null
      */
     private function classOfServiceFrom(string ...$listings): ?array
     {
@@ -177,16 +180,16 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @param array<mixed> $definitions
      *
-     * @return array<string, string>
+     * @return array<int|string, string>
      */
     private function definedClasses(array $definitions): array
     {
         $classes = [];
 
-        // Because JSON decoding turns a numeric service ID such as "123" into an integer key, which still names a service Symfony serves a route from.
+        // Because PHP keeps a numeric service ID such as "123" as an integer key, which a lookup by the string "123" still finds, every key is kept whatever its type.
         foreach ($definitions as $id => $definition) {
             if (is_array($definition) && is_string($definition['class'] ?? null)) {
-                $classes[(string) $id] = $definition['class'];
+                $classes[$id] = $definition['class'];
             }
         }
 
@@ -194,10 +197,10 @@ final class RouteNamesGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array<mixed>          $aliases
-     * @param array<string, string> $classes
+     * @param array<mixed>              $aliases
+     * @param array<int|string, string> $classes
      *
-     * @return array<string, string>
+     * @return array<int|string, string>
      */
     private function aliasedClasses(array $aliases, array $classes): array
     {
@@ -208,7 +211,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             $target = is_array($alias) ? ($alias['service'] ?? null) : null;
 
             if (is_string($target) && isset($classes[$target])) {
-                $aliased[(string) $id] = $classes[$target];
+                $aliased[$id] = $classes[$target];
             }
         }
 
@@ -219,12 +222,12 @@ final class RouteNamesGate implements RunsTheChangesCode
      * @param list<string>                $controllers
      * @param array<string, string|false> $environment
      *
-     * @return list<string>|null
+     * @return array{classes: list<string>, functions: list<string>}|null
      */
-    private function reflectedClassesOf(Workspace $workspace, array $controllers, array $environment): ?array
+    private function reflectedNamesOf(Workspace $workspace, array $controllers, array $environment): ?array
     {
         if ([] === $controllers) {
-            return [];
+            return ['classes' => [], 'functions' => []];
         }
 
         $scratch = ScratchDirectory::create('intakt-route-classes');
@@ -246,10 +249,23 @@ final class RouteNamesGate implements RunsTheChangesCode
             $scratch->discard();
         }
 
-        if (!is_array($declared) || !array_is_list($declared)) {
+        $classes = $this->namesIn($declared, 'classes');
+        $functions = $this->namesIn($declared, 'functions');
+
+        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function namesIn(mixed $declared, string $kind): ?array
+    {
+        $names = is_array($declared) ? ($declared[$kind] ?? null) : null;
+
+        if (!is_array($names) || !array_is_list($names)) {
             return null;
         }
 
-        return array_values(array_filter($declared, is_string(...)));
+        return array_values(array_filter($names, is_string(...)));
     }
 }
