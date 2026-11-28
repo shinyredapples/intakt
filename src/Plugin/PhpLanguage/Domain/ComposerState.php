@@ -21,11 +21,9 @@ final readonly class ComposerState
 
     private const string STABILITY_FLAGS = 'stability-flags';
 
-    // True for a list and false for a map of names, because a section of another JSON type would read as empty or as the wrong shape.
-    private const array SECTIONS = [
-        self::MANIFEST => [self::REQUIRE => false, self::REQUIRE_DEV => false],
-        self::LOCK => [PackageGroup::Main->value => true, PackageGroup::Development->value => true, self::STABILITY_FLAGS => false],
-    ];
+    private const array LISTS = [self::LOCK => [PackageGroup::Main->value, PackageGroup::Development->value]];
+
+    private const array MAPS = [self::MANIFEST => [self::REQUIRE, self::REQUIRE_DEV], self::LOCK => [self::STABILITY_FLAGS]];
 
     // No settings, because Composer rewrites these on every update or derives them from the requirements and packages, which the package rules judge.
     private const array LOCK_RECORDS = ['_readme', 'content-hash', 'packages', 'packages-dev', 'stability-flags', 'platform', 'platform-dev', 'plugin-api-version'];
@@ -105,17 +103,18 @@ final readonly class ComposerState
     private static function checkSections(string $path, stdClass $file): void
     {
         // Judged on the object decoding, because decoded into arrays a null reads as a missing section and an object keyed "0" as a list.
-        foreach (self::SECTIONS[$path] as $key => $isList) {
-            if (property_exists($file, $key) && !self::hasShape($file->{$key}, $isList)) {
-                throw ComposerFileUnreadable::because($path, sprintf($isList ? '%s is no list' : '%s is no map of package names', $key));
+        foreach (self::LISTS[$path] ?? [] as $key) {
+            if (property_exists($file, $key) && !is_array($file->{$key})) {
+                throw ComposerFileUnreadable::because($path, sprintf('%s is no list', $key));
             }
         }
-    }
 
-    private static function hasShape(mixed $section, bool $isList): bool
-    {
-        // [] passes as a map, because Composer writes an empty map so.
-        return $isList ? is_array($section) : $section instanceof stdClass || [] === $section;
+        foreach (self::MAPS[$path] as $key) {
+            // [] passes, because Composer writes an empty map so.
+            if (property_exists($file, $key) && !$file->{$key} instanceof stdClass && [] !== $file->{$key}) {
+                throw ComposerFileUnreadable::because($path, sprintf('%s is no map of package names', $key));
+            }
+        }
     }
 
     /**
