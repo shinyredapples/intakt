@@ -779,6 +779,71 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
     }
 
+    public function testWritingTheExpandedIdentRuleOverAGitignoreWhoseIdentAttributeIsTheStringSetFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore ident=set\n");
+        $sandbox->write('.gitignore', "\$Id\$\n");
+        $sandbox->write('$Id$', "tracked\n");
+        $sandbox->git('add', '--force', '--', '.gitattributes', '.gitignore', '$Id$');
+        $sandbox->git('commit', '--quiet', '--message', 'chore: track the path the unexpanded rule excludes');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+        $blob = trim($sandbox->git('rev-parse', ':.gitignore')->output);
+        $sandbox->write('.gitignore', '$Id: '.$blob." \$\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame(1, $sandbox->git('check-ignore', '--no-index', '--', '$Id$')->exitCode, 'git no longer excludes the tracked path');
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAGitignoreWithoutAnIdKeywordUnderAnIdentAttributeThatIsTheStringSetPasses(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore ident=set\n");
+        $sandbox->write('.gitignore', "*.log\n");
+        $sandbox->commitAll('chore: commit rules under a string ident value');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([], $result->findings);
+    }
+
+    public function testRemovingTheCarriageReturnThatEolCrlfWritesUnderATextAttributeThatIsTheStringUnsetFailsTheGate(): void
+    {
+        $sandbox = $this->repositoryCheckingOutIbm037RulesThatExcludeATrackedPathUnder('text=unset eol=crlf', "\x81\x0D\x25");
+        $sandbox->write('.gitignore', "\x81\x25");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame(1, $sandbox->git('check-ignore', '--no-index', '--', "\x81\x0D\x25")->exitCode, 'git no longer excludes the tracked path');
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testACleanIbm037CheckoutUnderTheLegacyUnsetCrlfAttributeWithEolCrlfReportsOnlyTheTrackedPathItsRuleExcludes(): void
+    {
+        $sandbox = $this->repositoryCheckingOutIbm037RulesThatExcludeATrackedPathUnder('-crlf eol=crlf', "\x81\x25");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("\x81\x25", file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame(['"\\201%": tracked, but .gitignore excludes it'], $this->fullFindingsOf($result));
+    }
+
+    public function testACarriageReturnInsertedUnderTheLegacyUnsetCrlfAttributeWithEolCrlfFailsTheGate(): void
+    {
+        $sandbox = $this->repositoryCheckingOutIbm037RulesThatExcludeATrackedPathUnder('-crlf eol=crlf', "\x81\x25");
+        $sandbox->write('.gitignore', "\x81\x0D\x25");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame(1, $sandbox->git('check-ignore', '--no-index', '--', "\x81\x25")->exitCode, 'git no longer excludes the tracked path');
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
     public function testAnEmptyGitignoreCheckedOutUnderUtf16LittleEndianWithByteOrderMarkPasses(): void
     {
         $sandbox = $this->repositoryCheckingOutRulesIn('UTF-16LE-BOM', '');
@@ -975,6 +1040,21 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->commitAll('chore: check out the rules in ibm037 with crlf');
         $sandbox->write("\x81\x0D\x25", "tracked\n");
         $sandbox->git('add', '--force', '--', "\x81\x0D\x25");
+        $sandbox->git('commit', '--quiet', '--message', 'chore: track a path the ibm037 rules exclude');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        return $sandbox;
+    }
+
+    private function repositoryCheckingOutIbm037RulesThatExcludeATrackedPathUnder(string $attributes, string $checkedOut): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore {$attributes} working-tree-encoding=IBM037\n");
+        $sandbox->write('.gitignore', "\x81\x25");
+        $sandbox->write($checkedOut, "tracked\n");
+        $sandbox->git('add', '--force', '--', '.gitattributes', '.gitignore', $checkedOut);
         $sandbox->git('commit', '--quiet', '--message', 'chore: track a path the ibm037 rules exclude');
         unlink($sandbox->root.'/.gitignore');
         $sandbox->git('checkout', '--', '.gitignore');

@@ -9,6 +9,12 @@ final readonly class IgnoredFilesGate implements Gate
 {
     private const string DIFFERING_RULES = 'working-tree .gitignore differs from the index; stage or revert it so the gate judges the rules that will be committed';
 
+    // Holds a space, so no attribute value check-attr prints can equal it.
+    private const string AMBIGUOUS = 'switch or string';
+
+    // The printed values a string assignment shares with a switch whose checkout differs: a string `ident=set` expands nothing, a string `text` or `crlf` of "set" or "unset" decides no line ends.
+    private const array STRING_LOOKALIKES = ['ident' => ['set'], 'text' => ['set', 'unset'], 'crlf' => ['set', 'unset']];
+
     public function name(): string
     {
         return 'ignored';
@@ -64,9 +70,10 @@ final readonly class IgnoredFilesGate implements Gate
     private function ruleFilesDifferingFromTheIndex(Workspace $workspace): array
     {
         // Because ls-files reads the working-tree rules, an unstaged edit could hide a tracked file that CI, judging the committed rules, rejects; blob ids, not stat data, so an edit that keeps size and mtime still counts.
-        $staged = $this->stagedRuleFiles($workspace);
+        $entries = $this->stagedEntries($workspace);
+        $staged = $this->stagedRuleFiles($entries);
         $present = array_filter(array_keys($staged), static fn (string $path): bool => is_file($workspace->root.'/'.$path) && !is_link($workspace->root.'/'.$path));
-        $matching = $this->filesMatchingTheirBlobs($workspace, array_filter(array_intersect_key($staged, array_flip($present)), static fn (?string $blob): bool => null !== $blob));
+        $matching = $this->filesMatchingTheirBlobs($workspace, array_filter(array_intersect_key($staged, array_flip($present)), static fn (?string $blob): bool => null !== $blob), $entries);
 
         return array_values(array_filter(
             array_keys($staged),
@@ -75,21 +82,38 @@ final readonly class IgnoredFilesGate implements Gate
     }
 
     /**
-     * @return array<string, ?string>
+     * @return list<array{mode: string, blob: string, stage: string, path: string}>
      */
-    private function stagedRuleFiles(Workspace $workspace): array
+    private function stagedEntries(Workspace $workspace): array
     {
-        // Because git reads no .gitignore that is a symbolic link or a submodule (gitlink) in CI, such an entry stages no rules (null), yet a regular file put in its place locally is read as rules; only stage 0, so a conflicted file is not compared three times.
         $result = $workspace->git(['ls-files', '-s', '-z']);
 
         if (!$result->succeeded()) {
             throw new ScopeFailure('git ls-files failed: '.$result->firstErrorLine());
         }
 
-        $staged = [];
+        $entries = [];
         foreach (explode("\0", $result->output) as $entry) {
-            if (1 === preg_match('/\A(?<mode>\d+) (?<blob>[0-9a-f]+) 0\t(?<path>(?:.*\/)?\.gitignore)\z/s', $entry, $match)) {
-                $staged[$match['path']] = in_array($match['mode'], ['120000', '160000'], true) ? null : $match['blob'];
+            if (1 === preg_match('/\A(?<mode>\d+) (?<blob>[0-9a-f]+) (?<stage>\d)\t(?<path>.+)\z/s', $entry, $match)) {
+                $entries[] = ['mode' => $match['mode'], 'blob' => $match['blob'], 'stage' => $match['stage'], 'path' => $match['path']];
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @param list<array{mode: string, blob: string, stage: string, path: string}> $entries
+     *
+     * @return array<string, ?string>
+     */
+    private function stagedRuleFiles(array $entries): array
+    {
+        // Because git reads no .gitignore that is a symbolic link or a submodule (gitlink) in CI, such an entry stages no rules (null), yet a regular file put in its place locally is read as rules; only stage 0, so a conflicted file is not compared three times.
+        $staged = [];
+        foreach ($entries as $entry) {
+            if ('0' === $entry['stage'] && 1 === preg_match('/(?:\A|\/)\.gitignore\z/', $entry['path'])) {
+                $staged[$entry['path']] = in_array($entry['mode'], ['120000', '160000'], true) ? null : $entry['blob'];
             }
         }
 
@@ -97,11 +121,12 @@ final readonly class IgnoredFilesGate implements Gate
     }
 
     /**
-     * @param array<string, string> $blobs
+     * @param array<string, string>                                                $blobs
+     * @param list<array{mode: string, blob: string, stage: string, path: string}> $entries
      *
      * @return list<string>
      */
-    private function filesMatchingTheirBlobs(Workspace $workspace, array $blobs): array
+    private function filesMatchingTheirBlobs(Workspace $workspace, array $blobs, array $entries): array
     {
         // Because a file with a working-tree-encoding is checked out in that charset, its bytes matching the UTF-8 blob are not the rules CI reads.
         $paths = array_keys($blobs);
@@ -111,12 +136,12 @@ final readonly class IgnoredFilesGate implements Gate
         }
 
         $hashes = $this->workingTreeBlobs($workspace, $paths);
-        $attributes = $this->stagedAttributes($workspace, $paths);
+        $attributes = $this->withAmbiguousSwitches($workspace, $this->stagedAttributes($workspace, $paths), $entries);
 
         // Because the raw hash says only that the working tree holds the clean blob, which is what CI reads only when checkout converts nothing that changes the rules: no charset and no ident expansion.
         return array_values(array_filter(
             $paths,
-            fn (string $path): bool => (null === $this->convertingEncoding($attributes[$path]) && 'set' !== $attributes[$path]['ident'] && $hashes[$path] === $blobs[$path])
+            fn (string $path): bool => (null === $this->convertingEncoding($attributes[$path]) && !in_array($attributes[$path]['ident'], ['set', self::AMBIGUOUS], true) && $hashes[$path] === $blobs[$path])
                 || $this->sameRulesAfterCheckoutConversion(
                     $this->stagedCheckout($this->stagedText($workspace, $blobs[$path]), $blobs[$path], $attributes[$path]),
                     $this->workingTreeBytes($workspace, $path),
@@ -143,27 +168,58 @@ final readonly class IgnoredFilesGate implements Gate
     /**
      * @param list<string> $paths
      *
-     * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string}>
+     * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
      */
     private function stagedAttributes(Workspace $workspace, array $paths): array
     {
-        // Because check-attr only reports and runs no filter, and --cached reads the staged attributes (those CI checks out with) past the hardened empty attribute source; \G, so each record starts where the last ended, since a path holds no NUL, and git reports the four attributes of a path in the order asked.
-        $result = $workspace->git(['check-attr', '--cached', '-z', 'working-tree-encoding', 'ident', 'text', 'eol', '--', ...$paths]);
+        // Because check-attr only reports and runs no filter, and --cached reads the staged attributes (those CI checks out with) past the hardened empty attribute source; \G, so each record starts where the last ended, since a path holds no NUL, and git reports the five attributes of a path in the order asked.
+        $result = $workspace->git(['check-attr', '--cached', '-z', 'working-tree-encoding', 'ident', 'text', 'eol', 'crlf', '--', ...$paths]);
 
         if (!$result->succeeded()) {
             throw new ScopeFailure('git check-attr failed: '.$result->firstErrorLine());
         }
 
-        preg_match_all('/\G([^\0]*)\0working-tree-encoding\0([^\0]*)\0\1\0ident\0([^\0]*)\0\1\0text\0([^\0]*)\0\1\0eol\0([^\0]*)\0/', $result->output, $records, PREG_SET_ORDER);
+        preg_match_all('/\G([^\0]*)\0working-tree-encoding\0([^\0]*)\0\1\0ident\0([^\0]*)\0\1\0text\0([^\0]*)\0\1\0eol\0([^\0]*)\0\1\0crlf\0([^\0]*)\0/', $result->output, $records, PREG_SET_ORDER);
 
         return array_combine(
             array_column($records, 1),
-            array_map(static fn (array $record): array => ['working-tree-encoding' => $record[2], 'ident' => $record[3], 'text' => $record[4], 'eol' => $record[5]], $records),
+            array_map(static fn (array $record): array => ['working-tree-encoding' => $record[2], 'ident' => $record[3], 'text' => $record[4], 'eol' => $record[5], 'crlf' => $record[6]], $records),
         );
     }
 
     /**
-     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
+     * @param list<array{mode: string, blob: string, stage: string, path: string}>                                       $entries
+     *
+     * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
+     */
+    private function withAmbiguousSwitches(Workspace $workspace, array $attributes, array $entries): array
+    {
+        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous; a substring match, so a false hit only fails closed.
+        $printed = array_filter(self::STRING_LOOKALIKES, static fn (array $values, string $name): bool => array_any($attributes, static fn (array $path): bool => in_array($path[$name], $values, true)), ARRAY_FILTER_USE_BOTH);
+
+        if ([] === $printed) {
+            return $attributes;
+        }
+
+        $sources = implode("\n", array_map(
+            fn (array $entry): string => $this->stagedText($workspace, $entry['blob']),
+            array_filter($entries, static fn (array $entry): bool => '160000' !== $entry['mode'] && 1 === preg_match('/(?:\A|\/)\.gitattributes\z/', $entry['path'])),
+        ));
+
+        foreach ($attributes as $path => $values) {
+            foreach ($printed as $name => $lookalikes) {
+                if (in_array($values[$name], $lookalikes, true) && str_contains($sources, $name.'='.$values[$name])) {
+                    $attributes[$path][$name] = self::AMBIGUOUS;
+                }
+            }
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
     private function convertingEncoding(array $attributes): ?string
     {
@@ -184,13 +240,17 @@ final readonly class IgnoredFilesGate implements Gate
         return $result->output;
     }
 
-    // Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced.
+    // Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced, or when an ambiguous ident value would change the text.
     /**
-     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
     private function stagedCheckout(string $text, string $blob, array $attributes): ?string
     {
-        $expanded = 'set' === $attributes['ident'] ? $this->identExpanded($text, $blob) : $text;
+        $expanded = match ($attributes['ident']) {
+            'set' => $this->identExpanded($text, $blob),
+            self::AMBIGUOUS => $this->identExpanded($text, $blob) === $text ? $text : null,
+            default => $text,
+        };
 
         return null === $expanded ? null : $this->checkedOut($expanded, $attributes);
     }
@@ -209,7 +269,7 @@ final readonly class IgnoredFilesGate implements Gate
 
     // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
     /**
-     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
     private function checkedOut(string $blob, array $attributes): ?string
     {
@@ -239,17 +299,34 @@ final readonly class IgnoredFilesGate implements Gate
         return false === $encoded ? null : $mark.$encoded;
     }
 
-    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `-text`; `text=auto` with `eol=crlf` decides by content, which this gate does not reproduce (null); otherwise the defaults leave LF as it is.
+    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `text`, or the legacy `crlf` that git asks when `text` decides nothing, marks the file binary; `auto` decides by content and an ambiguous value by an attribute line, which this gate does not reproduce (null); without `eol=crlf` the defaults leave LF as it is.
     /**
-     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
     private function lineEnded(string $text, array $attributes): ?string
     {
-        if ('unset' === $attributes['text'] || 'crlf' !== $attributes['eol']) {
+        if ('crlf' !== $attributes['eol']) {
             return $text;
         }
 
-        return 'auto' === $attributes['text'] ? null : preg_replace('/(?<!\r)\n/', "\r\n", $text);
+        $action = $this->lineEndAction($attributes['text']);
+
+        return match ('undefined' === $action ? $this->lineEndAction($attributes['crlf']) : $action) {
+            'binary' => $text,
+            'text', 'undefined' => preg_replace('/(?<!\r)\n/', "\r\n", $text),
+            default => null,
+        };
+    }
+
+    // Because git maps the switch and the string `input` to text, the unset switch to binary and any other string but `auto` to undefined; `auto` and an ambiguous value are unknown here.
+    private function lineEndAction(string $value): string
+    {
+        return match ($value) {
+            'set', 'input' => 'text',
+            'unset' => 'binary',
+            'auto', self::AMBIGUOUS => 'unknown',
+            default => 'undefined',
+        };
     }
 
     // Because a file git could not read holds no rules CI would read.
