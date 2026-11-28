@@ -10,7 +10,7 @@ final readonly class GitignoreCheckout
     // Because check-attr prints no value holding a space, this marker never equals a real value.
     private const string AMBIGUOUS = 'switch or string';
 
-    // The printed values a string assignment shares with a switch whose checkout differs: a string `ident=set` expands nothing, a string `text` or `crlf` of "set" or "unset" decides no line ends.
+    // Because a string `ident=set` expands nothing and a string `text` or `crlf` of "set" or "unset" decides no line ends, yet check-attr prints each like the switch whose checkout differs.
     private const array STRING_LOOKALIKES = ['ident' => ['set'], 'text' => ['set', 'unset'], 'crlf' => ['set', 'unset']];
 
     /**
