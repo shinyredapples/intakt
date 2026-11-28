@@ -179,6 +179,8 @@ final readonly class CheckCommand
             new RatchetListsGate(),
             new WorkflowsGate(),
             new LeftUndoneGate(),
+            new IgnoredFilesGate(),
+            new RouteNamesGate(),
         ];
     }
 
