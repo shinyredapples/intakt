@@ -100,6 +100,14 @@ final class DocsGateTest extends SandboxTestCase
         self::assertStringStartsWith('README.md:1: paragraph of 81 words', $sandbox->gateResult($this->gate())->findings[0] ?? '');
     }
 
+    public function testAnOversizedParagraphInAPageWhoseNameHoldsANewlineFails(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write("docs/long\nname.md", $this->words(81, 'fresh')."\n");
+
+        self::assertStringStartsWith("docs/long\nname.md:1: paragraph of 81 words", $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
     public function testMarkdownOutsideDocsAndTheReadmeIsNotMeasured(): void
     {
         $sandbox = $this->listedTree();
@@ -448,6 +456,15 @@ final class DocsGateTest extends SandboxTestCase
         $sandbox->commitAll('docs: shorten the page');
 
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testAnotherCleanupIssueAgainstTheTargetBranchFails(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write('ratchet/docs.json', str_replace('"#1"', '"#2"', $this->listJson($this->listedParagraph())));
+        $sandbox->commitAll('chore: swap the cleanup issue');
+
+        self::assertSame(['ratchet/docs.json: the cleanup issue changed from #1 to #2; the list may only shrink, so keep #1'], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testAMalformedListOnTheTargetBranchFails(): void

@@ -11,7 +11,20 @@ final readonly class DocsListGrowth
      */
     public function between(DocsRatchetList $base, DocsRatchetList $head): array
     {
-        return [...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
+        return [...$this->cleanupChange($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
+    }
+
+    // Because only deleting entries and lowering counts is a shrink (docs/design/04-constraints.md), another cleanup issue is a change the list may not make.
+    /**
+     * @return list<string>
+     */
+    private function cleanupChange(DocsRatchetList $base, DocsRatchetList $head): array
+    {
+        if ($head->cleanup === $base->cleanup) {
+            return [];
+        }
+
+        return [DocsRatchetList::PATH.': the cleanup issue changed from '.$base->cleanup.' to '.$head->cleanup.'; the list may only shrink, so keep '.$base->cleanup];
     }
 
     /**
