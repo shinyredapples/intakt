@@ -13,7 +13,7 @@ use Intakt\Core\Review\Infrastructure\AnswerForm;
 use Intakt\Core\Review\Infrastructure\FenceLine;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -37,7 +37,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 #[CoversClass(FenceLine::class)]
 #[CoversClass(StrictVerdictConverter::class)]
 #[CoversClass(VerdictInText::class)]
-#[CoversClass(StrictVerdictSubscriber::class)]
+#[CoversClass(StrictVerdictListener::class)]
 #[UsesClass(AnswerForm::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(ReviewerAnswer::class)]
@@ -305,7 +305,7 @@ final class FencedVerdictTest extends TestCase
         $deferred = new DeferredResult($converter, new InMemoryRawResult(), $options);
         $event = new ResultEvent($model, $deferred, $options);
 
-        new StrictVerdictSubscriber($formats, StoredSerializerFactory::create(), self::createStub(ValidatorInterface::class))->processResult($event);
+        new StrictVerdictListener($formats, StoredSerializerFactory::create(), self::createStub(ValidatorInterface::class))->processResult($event);
 
         $result = $event->getDeferredResult()->getResult();
         self::assertInstanceOf(ObjectResult::class, $result);
