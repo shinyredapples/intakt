@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\HandBack\Contract\HandBackRefusal;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -19,6 +23,7 @@ use Symfony\Component\Process\Process;
 final class BuildScriptTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
+    private const string PRECHECK = __DIR__.'/../../../docker/job/precheck.sh';
     // Seconds a killed watchdog's sleep may take to end, because the kill is delivered asynchronously and a loaded runner may finish its exit only after the script returned.
     private const int WATCHDOG_DEADLINE = 5;
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
@@ -64,6 +69,43 @@ final class BuildScriptTest extends TestCase
         self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
     }
 
+    public function testTheSessionSeesTheTasksBranchAndItsStartingCommitForTheBuildersOwnCheck(): void
+    {
+        $base = $this->history->commit('feat: the pushed head');
+        $this->givenTheCli('printf "%s %s\n" "$INTAKT_BUILD_BRANCH" "$INTAKT_BUILD_BASE" > "$RECORD/start"');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame("task {$base}\n", (string) file_get_contents($this->history->folder.'/start'));
+    }
+
+    public function testARefusalTheBuildersOwnCheckRaisesInTheSessionIsFixedThereAndTheBundleHoldsTheFix(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            git checkout --quiet -b side
+            git commit --quiet --allow-empty -m 'feat: work on the side'
+            git checkout --quiet task
+            git commit --quiet --allow-empty -m 'feat: build the task'
+            git merge --quiet --no-ff --no-edit side
+            printf 'feat: build the task\n' > PR.md
+            sh "$PRECHECK" > "$RECORD/first"
+            echo "exit $?" >> "$RECORD/first"
+            git reset --quiet --hard HEAD^1
+            git cherry-pick --quiet --allow-empty side
+            sh "$PRECHECK" > "$RECORD/second"
+            echo "exit $?" >> "$RECORD/second"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(HandBackRefusal::HoldsMerge->reason()."\nexit 1\n", (string) file_get_contents($this->history->folder.'/first'));
+        self::assertSame("precheck clean\nexit 0\n", (string) file_get_contents($this->history->folder.'/second'));
+        $this->history->inMirror('fetch', '--quiet', $this->output.'/handback.bundle', 'refs/heads/task:refs/heads/fetched');
+        self::assertSame('', $this->history->inMirror('rev-list', '--merges', 'fetched', '--not', 'main'));
+        self::assertSame('2', $this->history->inMirror('rev-list', '--count', 'fetched', '--not', 'main'));
+    }
+
     public function testTheCliGetsThePromptOnItsInputAndTheModelToRun(): void
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"; cat > "$RECORD/input"');
@@ -72,9 +114,264 @@ final class BuildScriptTest extends TestCase
 
         self::assertSame("Build the task.\n", (string) file_get_contents($this->history->folder.'/input'));
         self::assertSame(
-            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'json', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
+            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
             explode("\n", trim((string) file_get_contents($this->history->folder.'/arguments'))),
         );
+    }
+
+    public function testTheSessionsToolResultsStayOutOfTheBuildLogAndOnlyTheIdAndUsageOfEachMessageAreHandedBack(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"system","subtype":"init","model":"claude-opus-5-5"}'
+            echo '{"type":"assistant","message":{"id":"msg_01","model":"claude-opus-5-5","content":[{"type":"text","text":"Reading."}],"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"SYNTHETIC_PRIVATE_TOOL_RESULT"}]}}'
+            echo '{"type":"result","subtype":"success","result":"SYNTHETIC_PRIVATE_RESULT","usage":{"input_tokens":1}}'
+            echo 'the CLI reports an error' >&2
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
+        self::assertStringContainsString("the CLI reports an error\n", $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testAToolResultLargerThanTheReadersLineLimitStillLeavesTheUsageOfEveryMessage(): void
+    {
+        $this->givenTheCli(sprintf(<<<'SH'
+            cat '%s'
+            printf '{"type":"user","message":{"content":[{"type":"tool_result","content":"'
+            head -c %d /dev/zero | tr '\0' x
+            printf '"}]}}\n'
+            SH, (string) realpath(__DIR__.'/Fixtures/build-logs/cut.log'), SessionLog::MAX_LINE_BYTES));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertLessThan(1024, strlen($this->outputFile('usage.log')));
+        self::assertSame(460500, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testAJobKilledDuringTheSessionHasAlreadyHandedBackTheUsageOfTheMessagesLoggedBeforeIt(): void
+    {
+        // The kill follows the record only once the output holds it, or after 5 seconds, so the order is forced: a script that writes the usage after the session is killed without one.
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            echo '{"type":"user","message":{"content":"SYNTHETIC_PRIVATE_TOOL_RESULT"}}'
+            tries=0
+            until grep -q msg_01 "$INTAKT_JOB_OUTPUT/usage.log" 2>/dev/null || [ "$tries" -ge 50 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            kill -s KILL "$PPID"
+            SH);
+
+        try {
+            // An allowance just past the wait, so the watchdog the killed script leaves ends soon after the test.
+            $this->whenTheBuildRuns('task', 'claude-opus-5-5', allowance: 6);
+            self::fail('The script was not killed.');
+        } catch (ProcessSignaledException $killed) {
+            self::assertSame(9, $killed->getSignal());
+        }
+
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
+        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
+    }
+
+    public function testARecordTheSessionsCutEndedBeforeItsEndIsNotCountedAndTheMessagesBeforeItAre(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '%s' '{"type":"assistant","message":{"id":"msg_02","content":[{"type":"text","text":"cut \"he'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testARecordThatEndsEarlyWithALineAfterItIsNoCutSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":['
+            echo '{"type":"assistant","message":{"id":"msg_02","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringStartsWith('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testAToolResultOverTheFiltersLineLimitIsSkippedAndTheUsageOfEveryMessageIsKept(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '{"type":"user","message":{"content":"'
+            head -c 67108865 /dev/zero | tr '\0' x
+            printf '"}}\n'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testAMessageOverTheFiltersLineLimitLeavesARecordWithoutAnIdSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '{"type":"assistant","message":{"id":"msg_02","content":"'
+            head -c 67108865 /dev/zero | tr '\0' x
+            printf '"}}\n'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringEndsWith('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    #[TestWith(['ln -s "$RECORD/usage" "$TMPDIR/session.jsonl"'])]
+    #[TestWith(['mkfifo "$TMPDIR/session.jsonl"'])]
+    public function testAStreamTheSessionReplacedByALinkOrANamedPipeIsNotFilteredAndNoUsageIsHandedBack(string $replace): void
+    {
+        $this->givenTheCli(<<<SH
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}' > "\$RECORD/usage"
+            rm -f "\$TMPDIR/session.jsonl"
+            {$replace}
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
+    public function testAUsageLogTheSessionPlantedIsReplacedByTheFilteredStream(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"planted","usage":{"input_tokens":9,"output_tokens":9,"cache_read_input_tokens":9,"cache_creation_input_tokens":9}}}' > "$INTAKT_JOB_OUTPUT/usage.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('', $this->outputFile('usage.log'));
+    }
+
+    public function testAnAwkTheBuilderCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
+    {
+        $awk = (string) new ExecutableFinder()->find('awk');
+        file_put_contents($this->work.'/awk', "#!/bin/sh\ntouch \"\$RECORD/planted-awk\"\nexec '{$awk}' \"\$@\"\n");
+        chmod($this->work.'/awk', 0o755);
+        symlink($this->work.'/awk', $this->bin.'/awk');
+        $this->givenTheCli("echo '{\"type\":\"assistant\"}'");
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->history->folder.'/planted-awk');
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: the image's awk is not in its system folders\n", $this->outputFile('build.log'));
+    }
+
+    public function testACountThatIsNotAPlainWholeNumberIsLeftOutSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1.5,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testTheCountsAreTakenFromTheMessagesUsageAndNotFromAToolInputBeforeIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":900}}}],"usage":{"input_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":7},"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}},"session_id":"s"}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testTheCountsAreTakenFromTheMessagesUsageAndNotFromAToolInputAfterIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"usage":{"input_tokens":9,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4},"id":"msg_01","content":[{"type":"text","text":"\"usage\":{\"input_tokens\":70} ]}"},{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1,"cache_creation_input_tokens":1}}}]},"usage":{"input_tokens":800}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":9,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testAMessageWhoseUsageIsNullGetsNoCountsFromAToolInputSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}],"usage":null}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('{"type":"assistant","message":{"id":"msg_01"}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":[],"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{ "id":"msg_01",	"usage":{ "input_tokens":1, "output_tokens":2, "cache_read_input_tokens":3, "cache_creation_input_tokens":4}}}'])]
+    public function testUsageKeysThatFollowAnOpeningBraceOrACommaAreReadAsTheMessagesUsage(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":"x" "usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"model":"m" "id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"x":"y" "output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    public function testAUsageKeyAfterAMissingCommaIsNoKeyOfTheMessageSoTheUsageIsMalformed(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
     }
 
     public function testTheSessionIsStartedWithASettingsArgumentWhoseEnvGivesBothBashTimeoutsTheToolTimeLimitInMilliseconds(): void
@@ -662,8 +959,9 @@ final class BuildScriptTest extends TestCase
 
     public function testCloneSettingsThatCannotBeReplacedHandNoBundleBack(): void
     {
-        // A failing remove, because a test cannot make settings the job's own user cannot remove.
-        file_put_contents($this->bin.'/rm', "#!/bin/sh\nexit 1\n");
+        // A remove that fails on the clone's settings, because a test cannot make settings the job's own user cannot remove; every other removal works, because the output is cleared with it too.
+        $remove = (string) new ExecutableFinder()->find('rm');
+        file_put_contents($this->bin.'/rm', "#!/bin/sh\ncase \"\$*\" in *.git/config*) exit 1 ;; esac\nexec '{$remove}' \"\$@\"\n");
         chmod($this->bin.'/rm', 0o755);
         $this->givenTheCli('echo built > built.txt && git add built.txt && git commit --quiet -m "feat: build"');
 
@@ -1586,13 +1884,14 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/question.json');
     }
 
-    public function testTheClisOutputGoesToTheLog(): void
+    public function testTheClisErrorOutputGoesToTheLogAndItsStreamDoesNot(): void
     {
         $this->givenTheCli('echo "{\"type\":\"result\"}"; echo "warning" >&2');
 
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
-        self::assertStringContainsString("{\"type\":\"result\"}\nwarning\n", $this->outputFile('build.log'));
+        self::assertStringContainsString("warning\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('{"type":"result"}', $this->outputFile('build.log'));
     }
 
     public function testABranchTheBuildCloneDoesNotHoldRunsNoCli(): void
@@ -1839,6 +2138,8 @@ final class BuildScriptTest extends TestCase
             'INTAKT_JOB_OUTPUT' => $this->output,
             'PATH' => ($this->pathHead ?? $this->bin).':'.getenv('PATH'),
             'RECORD' => $this->history->folder,
+            // Where the job mounts it at BuilderPrompt::PRECHECK, which the test cannot write.
+            'PRECHECK' => (string) realpath(self::PRECHECK),
             'INTAKT_GATE_SLOTS' => $this->inherited,
             'BASH_DEFAULT_TIMEOUT_MS' => $this->inheritedTimeout,
             'BASH_MAX_TIMEOUT_MS' => $this->inheritedTimeout,

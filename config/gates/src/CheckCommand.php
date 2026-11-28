@@ -180,6 +180,9 @@ final readonly class CheckCommand
             new DocsGate(new MarkdownReader(new MarkdownCodeBlocks(new FencedCodeBlocks(), new MarkdownListIndents()))),
             new WorkflowsGate(),
             new LeftUndoneGate(),
+            new IgnoredFilesGate(),
+            new RouteNamesGate(),
+            new SymfonyAiPinsGate(),
         ];
     }
 
