@@ -340,7 +340,7 @@ The file lies in the checked folder (`--root`, else the repository), under `var/
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes"]}
+{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins","registration"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins","registration"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -429,6 +429,23 @@ A route's name says where its controller lives, so the `routes` gate of `bin/che
 - `Route "<name>" is served by <controller>, which is no class the container knows in that spelling`: the controller is written in another letter case than its class (for example `intakt\core\...`); write the class as it is declared.
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
+
+## When `bin/check` reports a route or command registered in config
+
+Routes, commands, listeners and MCP tools are declared with Symfony's attributes on their class, so the `registration` gate of `bin/check` reads the YAML and PHP files under `config/` (not `config/gates/`) and `src/Kernel.php`, also with `--fast`, and reports:
+
+- `<file>: route "<name>" registers <class> in config; declare the route with #[Route] on the controller instead ...` (in PHP, `<file>:<line>: route registers <class> in config; ...`): remove the route from the file and put `#[Route]` on the `Intakt\` controller; the `routing.controllers` and `type: mcp` loaders already import it;
+- `<file>: service "<id>" registers <class> as a console command in config; declare the command with #[AsCommand] on its class instead ...` (also for `_defaults`, `_instanceof` or a prototype that tags `console.command`): drop the `console.command` tag and put `#[AsCommand]` on the class. A service you still define in config (for an argument the attribute cannot set) keeps `autoconfigure`, which registers the command from its attribute.
+
+A file that is not valid YAML or PHP, or cannot be read, is a finding too. Vendor controllers and vendor commands are not judged.
+
+## When `bin/check` reports an event subscriber
+
+The `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes ...`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards.
+
+## When `bin/check` reports a Symfony AI version that is not pinned
+
+The `ai-pins` gate of `bin/check` (also with `--fast`) wants every `symfony/ai-*` package in `require` and `require-dev` of `composer.json` at one exact version, such as `1.2.3` or `1.0.0-BETA1`. A finding reads `composer.json: require "symfony/ai-agent" is "^1.0", not an exact version; require one release, ...`: replace the constraint with the release `composer.lock` holds (`composer show symfony/ai-agent`). `^`, `~`, `*`, `1.0`, ranges, `dev-` branches and `@beta` flags are refused; other packages are not judged.
 
 ## When `bin/check` reports a magic method
 
