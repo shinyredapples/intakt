@@ -109,14 +109,13 @@ final readonly class RouteNamesFollowUseCases
             return null;
         }
 
-        $function = $this->functionOf($route);
-        $declaredFunction = $this->declaredFunctions[strtolower($function ?? '')] ?? null;
+        $declaredFunction = $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')] ?? null;
         $declaredClass = $this->declaredClasses[strtolower($this->classOf($controller))] ?? null;
-        // Because a function the console declares may be missing from the HTTP front controller, which then serves the service or class of that name, a function never excuses a service or class the gate cannot load.
-        $namesServiceOrClass = null === $function || $this->isServiceId($controller);
+        // Because a function the console declares may be missing from the HTTP front controller, which then serves the service or class of that name, a function never excuses a service ID; a Class::method or [class, method] controller names no function at all.
+        $excusingFunction = $this->isServiceId($controller) ? null : $declaredFunction;
 
         // Because a route served by nothing the gate can load could hide an Intakt controller behind any name, it fails closed.
-        if (null === $declaredClass && ($namesServiceOrClass || null === $declaredFunction)) {
+        if (null === ($declaredClass ?? $excusingFunction)) {
             return sprintf('Route "%s" is served by %s, which names no service or class the booted console can load: name an existing service ID or controller class, so the route name can be <module>_<use_case>.', $name, $controller);
         }
 
@@ -130,16 +129,6 @@ final readonly class RouteNamesFollowUseCases
         }
 
         return null;
-    }
-
-    private function ownFindingFor(string $name, string $candidate): ?string
-    {
-        // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        if (0 !== strncasecmp($candidate, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
-            return null;
-        }
-
-        return $this->useCaseFindingFor($name, $candidate);
     }
 
     /**
@@ -217,6 +206,16 @@ final readonly class RouteNamesFollowUseCases
     private function withoutLeadingBackslash(string $name): string
     {
         return str_starts_with($name, '\\') ? substr($name, 1) : $name;
+    }
+
+    private function ownFindingFor(string $name, string $candidate): ?string
+    {
+        // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
+        if (0 !== strncasecmp($candidate, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
+            return null;
+        }
+
+        return $this->useCaseFindingFor($name, $candidate);
     }
 
     private function useCaseFindingFor(string $name, string $class): ?string
