@@ -25,45 +25,95 @@ usage="$output/usage.log"
 # The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
-# The CLI writes each record as one line of compact JSON with its type first, the message's id before its content and its usage after it,
-# so the id is the record's first one and the counts are those after its last usage key; a count that is not a plain whole number is left out, so the reader reports the usage as malformed.
-# A line past 64 MiB is not looked into but written as a record without an id, so the reader reports the usage as malformed instead of counting that message as nothing.
+# It runs twice: on the CLI's output while the session runs, each record written out whole and flushed at once, so a job killed during the session has already handed back what it spent,
+# and on the stream's file after the session, which replaces whatever the output holds by then.
+# The CLI writes each record as one line of compact JSON with its type first. The line is walked by its strings and brackets, so only the id and usage keys of the message itself are read,
+# never a key of the same name in a tool input, wherever it stands; a count that is not a plain whole number is left out, so the reader reports the usage as malformed.
+# A line that ends before its record does is the session's cut and is not counted when it is the stream's last; with a line after it, it is written as a record without an id, and so is an assistant line past 64 MiB, so the reader reports malformed instead of counting that message as nothing.
 usage_filter='
-function count(usage, name,    at, rest) {
-    at = index(usage, "\"" name "\":")
-    if (at == 0) {
-        return ""
+function record(s,    depth, c, key, outer, inner, id, has, n, out, at) {
+    depth = 0
+    has = 0
+    split("", n)
+    while (match(s, /[]["{}]/)) {
+        c = substr(s, RSTART, 1)
+        if (c != "\"") {
+            s = substr(s, RSTART + 1)
+            depth += (c == "{" || c == "[") ? 1 : -1
+            if (depth > 0) {
+                continue
+            }
+            if (s != "") {
+                return marker
+            }
+            out = id
+            if (has) {
+                out = out (out == "" ? "" : ",") "\"usage\":{"
+                for (at = 1; at <= 4; at++) {
+                    if (names[at] in n) {
+                        out = out "\"" names[at] "\":" n[names[at]] ","
+                    }
+                }
+                sub(/,$/, "", out)
+                out = out "}"
+            }
+            return "{\"type\":\"assistant\",\"message\":{" out "}}"
+        }
+        s = substr(s, RSTART)
+        if (!match(s, /^"([^"\\]|\\.)*"/)) {
+            return ""
+        }
+        key = substr(s, 2, RLENGTH - 2)
+        s = substr(s, RLENGTH + 1)
+        if (substr(s, 1, 1) != ":") {
+            continue
+        }
+        if (depth == 1) {
+            outer = key
+            inner = ""
+        } else if (depth == 2 && outer == "message") {
+            inner = key
+            if (key == "id") {
+                id = match(s, /^:"[A-Za-z0-9_-]+"[,}]/) ? "\"id\":" substr(s, 2, RLENGTH - 2) : ""
+            } else if (key == "usage") {
+                has = substr(s, 2, 1) == "{"
+                split("", n)
+            }
+        } else if (depth == 3 && outer == "message" && inner == "usage" && key ~ /^(input_tokens|output_tokens|cache_read_input_tokens|cache_creation_input_tokens)$/) {
+            if (match(s, /^:(0|[1-9][0-9]*)[,}]/)) {
+                n[key] = substr(s, 2, RLENGTH - 2)
+            } else {
+                delete n[key]
+            }
+        }
     }
-    rest = substr(usage, at + length(name) + 3)
-    if (!match(rest, /^(0|[1-9][0-9]*)[,}]/)) {
-        return ""
-    }
-    return ",\"" name "\":" substr(rest, 1, RLENGTH - 1)
+    return ""
 }
-length($0) > 67108864 {
-    print "{\"type\":\"assistant\",\"message\":{}}"
+BEGIN {
+    marker = "{\"type\":\"assistant\",\"message\":{}}"
+    split("input_tokens output_tokens cache_read_input_tokens cache_creation_input_tokens", names, " ")
+}
+live && NR == 1 && $0 == "" {
+    print "" > "/dev/stderr"
+    fflush("/dev/stderr")
     next
+}
+cut {
+    cut = 0
+    print marker
+    fflush()
 }
 index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     next
 }
 {
-    message = ""
-    at = index($0, "\"id\":\"")
-    if (at > 0 && match(substr($0, at + 6), /^[A-Za-z0-9_-]+"/)) {
-        message = "\"id\":" substr($0, at + 5, RLENGTH + 1)
+    line = length($0) > 67108864 ? marker : record($0)
+    if (line == "") {
+        cut = 1
+        next
     }
-    rest = $0
-    found = 0
-    while ((at = index(rest, "\"usage\":{")) > 0) {
-        rest = substr(rest, at + 9)
-        found = 1
-    }
-    if (found) {
-        counts = count(rest, "input_tokens") count(rest, "output_tokens") count(rest, "cache_read_input_tokens") count(rest, "cache_creation_input_tokens")
-        message = message (message == "" ? "" : ",") "\"usage\":{" substr(counts, 2) "}"
-    }
-    print "{\"type\":\"assistant\",\"message\":{" message "}}"
+    print line
+    fflush()
 }'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
 system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -162,6 +212,11 @@ if ! bundle_git="$(system_command git)"; then
 fi
 # The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
 usage_awk="$(system_command awk)" || usage_awk=''
+# Some awks (mawk) read a pipe in blocks unless told otherwise, which would hold a record back until the next ones fill the block; an awk that knows no such option is run without it.
+usage_awk_live=''
+if [ -n "$usage_awk" ] && "$usage_awk" -W interactive 'BEGIN { exit }' < /dev/null > /dev/null 2>&1; then
+    usage_awk_live='-W interactive'
+fi
 
 base="$(git rev-parse HEAD)"
 # For the builder's own check (precheck.sh), which compares the branch with where the session started; the bundle step below reads the shell variable, never these.
@@ -195,9 +250,38 @@ BASH_DEFAULT_TIMEOUT_MS="$((tool_time_limit * 1000))"
 BASH_MAX_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS"
 export BASH_DEFAULT_TIMEOUT_MS BASH_MAX_TIMEOUT_MS
 time_limit_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS")"
+# The CLI's output goes through a filter that copies it to the stream's file and writes each message's usage to the output as the session runs,
+# because the runner kills a job at its deadline and still reads its output, and a session that long is the one whose usage must count.
+# The filter is in a session of its own and not this script's child, so neither the watchdog's kill of the CLI's session nor a kill of this script ends it before it has written what the CLI logged; it ends when the CLI's output closes.
+# The stream's file, the usage file and both pipes are opened here, and the pipes' names removed, before the builder exists, so the filter writes the files this script made whatever the builder puts at their paths,
+# and the CLI is still this script's own child, with a status and a process group of its own.
+# The first pipe carries the CLI's output; the second only closes when the filter and its commands have ended, which is how the script waits for them after the session.
+# Should awk end early, a second one reads on to the end, so the CLI never writes into a pipe nobody reads. Without awk, tee, /dev/fd or a pipe the output goes to the file alone and only the filter after the session runs.
+pipe="${TMPDIR:-/work}/session.pipe"
+live=0
+exec 8> "$stream"
+if [ -n "$usage_awk" ] && command -v tee > /dev/null 2>&1 && [ -e /dev/fd/8 ] && mkfifo -- "$pipe" "$pipe.ended" 2>> "$log"; then
+    live=1
+    # Opened for reading and writing first, because that open does not wait for the other end.
+    exec 3<> "$pipe" 4< "$pipe" 5> "$pipe" 3>&-
+    exec 3<> "$pipe.ended" 6> "$pipe.ended" 7< "$pipe.ended" 3>&-
+    exec 9> "$usage"
+    rm -f -- "$pipe" "$pipe.ended"
+    (setsid sh -c 'tee /dev/fd/8 9>&- | { LC_ALL=C "$1" $2 -v live=1 "$3" 2>&1 >&9 8>&-; "$1" 0 8>&- 9>&-; }' filter "$usage_awk" "$usage_awk_live" "$usage_filter" <&4 >&6 2> /dev/null 4<&- 5>&- 6>&- 7<&- &)
+    exec 4<&- 6>&- 9>&-
+    # The CLI starts only once the filter has read an empty first line and answered on the second pipe (the live filter's standard error), or after 5 seconds,
+    # so a record the CLI writes at once is not held up by a filter that is still starting.
+    echo >&5
+    "$bundle_timeout" -k 1 5 "$usage_awk" $usage_awk_live '{ exit }' <&7 > /dev/null 2>&1
+else
+    rm -f -- "$pipe" "$pipe.ended"
+    exec 5>&8
+fi
+exec 8>&-
 # In a session of its own, so the processes it leaves running can be ended with it.
-setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" > "$stream" 2>> "$log" &
+setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
 session=$!
+exec 5>&-
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
 # It reports the cut by its exit status, not by a file, because the builder can write anywhere a file could be and so stop the kill or fake a cut.
 # A TERM ends it without a cut only before it sends the kill: it then ends its own group, its sleep and itself, with a status that is no cut;
@@ -208,7 +292,7 @@ session=$!
 # The state is read from the State line of /proc status and not from /proc stat, because the builder can give the leader a name with a line break and a state of its own after it,
 # which status writes escaped on its Name line and stat writes as it is, ahead of the real state.
 # A leader thread that ended while another thread of its process still runs shows state Z too, so the leader counts as a zombie only when its Threads line, which follows State, also says 1.
-setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 &
+setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 7<&- &
 watchdog=$!
 wait "$session"
 status=$?
@@ -231,10 +315,14 @@ cut=$?
 # A process the builder leaves running could write into the output after the cleanup below, so none is left.
 # In the container this script is the first process of the job's own process namespace, so every other process there is the builder's,
 # also one that left the session; elsewhere, as in the tests, only the session can be told apart from the user's other processes.
+# The session first, so the CLI's output closes and the filter ends by itself, having copied all of it; the wait is bounded, because a process that left the session can hold that output open, and in the container the kill below then ends the filter with it.
+kill -s KILL -- "-$session" 2>/dev/null
+if [ "$live" -eq 1 ]; then
+    "$bundle_timeout" -k 1 5 "$usage_awk" 0 <&7 > /dev/null 2>&1
+    exec 7<&-
+fi
 if [ "$$" -eq 1 ]; then
     kill -s KILL -1 2>/dev/null
-else
-    kill -s KILL -- "-$session" 2>/dev/null
 fi
 
 # A folder the builder left may hold folders it took the permissions away from, which a recursive removal cannot empty, so each folder in it gets them back first.
@@ -328,7 +416,7 @@ if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     exit 3
 fi
 
-# Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens.
+# Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens; filtered again from the file, so what the builder wrote into the output during the session is not what is handed back.
 # Bounded like the bundle, because the builder wrote the stream; a filter that failed or was cut may have written only part of the usage, which would count less than the session spent, so none is handed back then.
 # Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place; none of its processes is left to swap it now.
 if [ -z "$usage_awk" ]; then

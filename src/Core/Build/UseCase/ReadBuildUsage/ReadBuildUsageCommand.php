@@ -78,6 +78,7 @@ final readonly class ReadBuildUsageCommand
     }
 
     // Opened without waiting ('n') and read only when the opened file is the one checked, at most one byte past the limit, so a pipe, a link or a growing file put in the path's place after the check never holds the command, is never followed and never reaches memory whole.
+    // The path is checked again after the open, because a link to the checked file itself, put in its place, opens the same device and inode.
     /**
      * @param array<int|string, int> $checked
      */
@@ -91,8 +92,9 @@ final readonly class ReadBuildUsageCommand
 
         try {
             $opened = fstat($handle);
+            $still = $this->plainFileStatOf($path);
 
-            if (false === $opened || $opened['dev'] !== $checked['dev'] || $opened['ino'] !== $checked['ino'] || self::REGULAR_FILE !== ($opened['mode'] & self::FILE_TYPE)) {
+            if (false === $opened || null === $still || !$this->isTheFile($checked, $opened) || !$this->isTheFile($checked, $still) || self::REGULAR_FILE !== ($opened['mode'] & self::FILE_TYPE)) {
                 return null;
             }
 
@@ -102,6 +104,15 @@ final readonly class ReadBuildUsageCommand
         } finally {
             fclose($handle);
         }
+    }
+
+    /**
+     * @param array<int|string, int> $checked
+     * @param array<int|string, int> $other
+     */
+    private function isTheFile(array $checked, array $other): bool
+    {
+        return $other['dev'] === $checked['dev'] && $other['ino'] === $checked['ino'];
     }
 
     private function printed(SymfonyStyle $io, BuildUsage $usage): int

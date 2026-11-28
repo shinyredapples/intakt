@@ -158,6 +158,16 @@ final class RunBuildJobTest extends TestCase
         self::assertSame(UsageReading::NotReported, $outcome->usage?->reading);
     }
 
+    public function testAJobKilledAtItsDeadlineStillCarriesTheUsageItsUsageLogHolds(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['build.log' => '', 'usage.log' => $usage]), end: new JobEnd(JobCause::TimedOut, 137))->run($this->job());
+
+        self::assertSame(BuildVerdict::TimedOut, $outcome->verdict);
+        self::assertEquals(SessionUsage::read(new BuildUsage(5, 6, 7, 8)), $outcome->usage);
+    }
+
     public function testAnOutputTheRunnerRefusedCarriesNoUsage(): void
     {
         $runner = self::createStub(JobRunner::class);

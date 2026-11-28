@@ -108,6 +108,17 @@ final class ReadBuildUsageCommandTest extends TestCase
         self::assertTrue(is_link($this->folder.'/build.log'));
     }
 
+    public function testALogRenamedAfterTheCheckWithALinkToItAtItsPathIsNotReadThroughTheLink(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/build.log', (string) file_get_contents(self::LOGS.'/sample.log'));
+
+        $tester = $this->swappedInto(SwappedLog::LINK_TO_ITSELF, new ReadBytes());
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('was replaced after it was checked', $this->unwrapped($tester));
+        self::assertSame(fileinode($this->folder.'/build.log.checked'), fileinode($this->folder.'/build.log'));
+    }
+
     public function testALogReplacedByANamedPipeAfterTheCheckIsOpenedWithoutWaitingAndNotRead(): void
     {
         new Filesystem()->dumpFile($this->folder.'/build.log', 'x');

@@ -229,7 +229,7 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoResult, log: self::REFUSED_OUTPUT);
         }
 
-        // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens.
+        // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
         return $this->outcomeOf($result)->withUsage($this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? ''));
     }
 

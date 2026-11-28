@@ -13,6 +13,8 @@ final class SwappedLog
 
     public const string LINK = 'link';
 
+    public const string LINK_TO_ITSELF = 'link-to-itself';
+
     public const string PIPE = 'pipe';
 
     /** @var resource|null */
@@ -24,10 +26,18 @@ final class SwappedLog
     public function stream_open(string $path, string $mode): bool
     {
         $file = $this->fileOf($path);
-        unlink($file);
+        $into = $this->option('into');
 
-        if (self::PIPE === $this->option('into') ? !$this->pipeOpensWithoutWaiting($file, $mode) : !$this->linked($file)) {
-            return false;
+        if (self::LINK_TO_ITSELF === $into) {
+            // The checked file under another name and a link to it at its path, so the open reaches the same device and inode through the link.
+            rename($file, $file.'.checked');
+            symlink($file.'.checked', $file);
+        } else {
+            unlink($file);
+
+            if (self::PIPE === $into ? !$this->pipeOpensWithoutWaiting($file, $mode) : !$this->linked($file)) {
+                return false;
+            }
         }
 
         $opened = fopen($file, $mode);
