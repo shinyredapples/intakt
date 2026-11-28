@@ -287,16 +287,16 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
         try {
             $this->connection->commit();
-        } catch (FailedCommitCheckMustBeUndone $failure) {
+        } catch (RuntimeException $failure) {
             $thrown = $failure;
         }
 
-        self::assertNotNull($thrown, 'the commit reported success although the database rolled the transaction back');
+        self::assertInstanceOf(FailedCommitCheckMustBeUndone::class, $thrown, 'the commit reported success although the database rolled the transaction back');
         self::assertStringContainsString('intakt_ledger_commit_check', $thrown->getMessage());
         self::assertFalse($this->connection->isTransactionActive());
         self::assertSame([], $this->announced);
         self::assertSame([], $this->storedIds());
-        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM other_work'));
+        self::assertSame([], $this->connection->fetchFirstColumn('SELECT id FROM other_work'));
     }
 
     public function testACommitWhoseCheckCannotBeUndoneLeavesNoEventBehindForTheNextCommit(): void
@@ -307,12 +307,16 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->appendOne();
         $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
 
+        $thrown = null;
+
         try {
             $this->connection->commit();
-            self::fail('The commit was not reported as failed.');
-        } catch (FailedCommitCheckMustBeUndone) {
+        } catch (RuntimeException $failure) {
+            $thrown = $failure;
             $this->manager->clear();
         }
+
+        self::assertInstanceOf(FailedCommitCheckMustBeUndone::class, $thrown);
 
         $this->connection->transactional(function (): void {
             $this->appendOne();
@@ -331,11 +335,13 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock()), $announcements, $registry, new MockClock());
         $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
 
-        $result = $ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'));
+        $errorLog = $this->phpErrorLogDuring(static function () use ($ledger): void {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+        });
 
-        self::assertTrue($result->succeeded());
         self::assertSame($this->storedIds(), $this->announcedIds());
         self::assertCount(1, $this->storedIds());
+        self::assertStringContainsString("The ledger's logger failed (logger failed) while reporting: A listener failed on the stored ledger event", $errorLog);
     }
 
     public function testALoggerThatFailsOnAFailedCheckLeavesTheCommitSucceeded(): void
@@ -345,11 +351,12 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->connectWith(new AnnounceAfterCommit($announcements = new LedgerAnnouncements($this->registry(), new EventDispatcher(), $logger)));
         $ledger = new AnnouncedLedger(new DoctrineLedger($this->registry(), new MockClock()), $announcements, $this->registry(), new MockClock());
 
-        $this->connection->transactional(function () use ($ledger): void {
+        $errorLog = $this->phpErrorLogDuring(fn () => $this->connection->transactional(function () use ($ledger): void {
             self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
             $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
-        });
+        }));
 
+        self::assertStringContainsString("The ledger's logger failed (logger failed) while reporting: The ledger could not read which held events are stored", $errorLog);
         self::assertSame([], $this->announced);
         self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
     }
@@ -498,5 +505,24 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
 
         return $registry;
+    }
+
+    /**
+     * @param callable(): mixed $work
+     */
+    private function phpErrorLogDuring(callable $work): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'ledger-error-log');
+        self::assertIsString($file);
+        $before = ini_set('error_log', $file);
+
+        try {
+            $work();
+
+            return (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($file);
+        }
     }
 }

@@ -160,7 +160,7 @@ final class LedgerAnnouncements implements ResetInterface
         }
     }
 
-    // A logger that fails must not turn a stored row into a failed append or commit either, and there is nowhere left to report it.
+    // A logger that fails must not turn a stored row into a failed append or commit either, so its failure goes to PHP's own error log, the one place left.
     /**
      * @param array<string, mixed> $context
      */
@@ -169,7 +169,8 @@ final class LedgerAnnouncements implements ResetInterface
         try {
             $this->logger->error($message, $context);
             // Boundary: the report of a failure that is already handled, which a failing logger must not undo.
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
+            error_log("The ledger's logger failed ({$failure->getMessage()}) while reporting: {$message}");
         }
     }
 
