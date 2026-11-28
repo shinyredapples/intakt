@@ -29,6 +29,8 @@ final class GitUpstreamTagsTest extends TestCase
 {
     private TemporaryRepository $upstream;
 
+    private string $path = '';
+
     public function testTheLookupRunsInAnEmptyFolderOfItsOwnThatItCreates(): void
     {
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
@@ -48,6 +50,46 @@ final class GitUpstreamTagsTest extends TestCase
         $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->upstream->path.'/var/upstream-tags');
 
         self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0'));
+    }
+
+    public function testTheLookupRunsGitInsideItsFolder(): void
+    {
+        $this->upstream->commitFile('src/Uid.php', 'one');
+        $this->upstream->tag('v8.0.0');
+        $wrapper = $this->wrapGit('echo "$PWD" >> "$0.log"; exec '.escapeshellarg($this->realGit()).' "$@"');
+
+        try {
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0');
+        } finally {
+            putenv('PATH='.$this->path);
+        }
+
+        $directories = array_unique(array_filter(explode("\n", (string) file_get_contents($wrapper.'.log'))));
+        self::assertSame([(string) realpath($this->lookupFolder())], array_values($directories));
+    }
+
+    public function testTheLookupFindsNoRepositoryAboveAParentPathWithAColon(): void
+    {
+        $commit = $this->upstream->commitFile('src/Uid.php', 'one');
+        $this->upstream->tag('v8.0.0');
+        file_put_contents($this->upstream->path.'/.git/info/attributes', "*.php -diff\n");
+        $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->upstream->path.'/tag:lookup/upstream-tags');
+
+        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0'));
+    }
+
+    public function testAnInterruptedLookupIsATagNotRead(): void
+    {
+        $this->wrapGit('kill -TERM $$');
+
+        try {
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0');
+            self::fail('An interrupted lookup must not name a commit.');
+        } catch (UpstreamTagNotRead $unread) {
+            self::assertStringStartsWith('the upstream tag could not be read: ', $unread->getMessage());
+        } finally {
+            putenv('PATH='.$this->path);
+        }
     }
 
     public function testALookupFolderThatCannotBeCreatedIsATagNotRead(): void
@@ -110,13 +152,37 @@ final class GitUpstreamTagsTest extends TestCase
 
     protected function setUp(): void
     {
+        $this->path = (string) getenv('PATH');
         $this->upstream = new TemporaryRepository();
     }
 
     protected function tearDown(): void
     {
         $this->upstream->remove();
-        new Filesystem()->remove($this->lookupFolder());
+        putenv('PATH='.$this->path);
+        new Filesystem()->remove([$this->lookupFolder(), $this->upstream->path.'-bin']);
+    }
+
+    private function wrapGit(string $body): string
+    {
+        $folder = $this->upstream->path.'-bin';
+        mkdir($folder);
+        file_put_contents($folder.'/git', "#!/bin/sh\n".$body."\n");
+        chmod($folder.'/git', 0o700);
+        putenv('PATH='.$folder.':'.$this->path);
+
+        return $folder.'/git';
+    }
+
+    private function realGit(): string
+    {
+        foreach (explode(':', $this->path) as $folder) {
+            if (is_executable($folder.'/git')) {
+                return $folder.'/git';
+            }
+        }
+
+        self::fail('git is not on the PATH.');
     }
 
     private function tags(): GitUpstreamTags

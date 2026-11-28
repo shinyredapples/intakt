@@ -79,7 +79,8 @@ final readonly class HardenedGit
         $directory = $this->absolute($directory);
         // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder, the query for its empty tree included.
         $ceiling = ['GIT_CEILING_DIRECTORIES' => dirname($directory)];
-        $emptyTree = $this->emptyTree($directory, $ceiling);
+        // GIT_DIR names no repository for the query, because git splits the ceiling list at a colon, so a parent path with one would still let the query find the repository above.
+        $emptyTree = $this->emptyTree($directory, [...$ceiling, 'GIT_DIR' => '/nonexistent']);
 
         return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
     }
