@@ -209,6 +209,24 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('so it must be named "dashboard_route_casing"', $run->findingsOf('routes'));
     }
 
+    public function testAControllerSpelledInAnotherCaseBeforeItsDeclaredSpellingIsLoadedStillResolves(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/CasedController.php', self::CASING_CONTROLLER);
+        $declared = 'Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController';
+        $routes = [
+            'lowercase_first' => ['path' => '/lower', 'defaults' => ['_controller' => strtolower($declared).'::__invoke']],
+            'declared_second' => ['path' => '/declared', 'defaults' => ['_controller' => $declared.'::__invoke']],
+        ];
+        $sandbox->write('bin/console', "<?php\nspl_autoload_register(static function (string \$class): void {\n    if (".var_export($declared, true)." === \$class) {\n        require __DIR__.'/CasedController.php';\n    }\n});\necho in_array('debug:router', \$argv, true) ? ".var_export(json_encode($routes, JSON_THROW_ON_ERROR), true)." : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringNotContainsString('which is no declared class', $run->findingsOf('routes'));
+        self::assertStringContainsString('Route "lowercase_first" is served by '.$declared.', so it must be named "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

@@ -20,8 +20,13 @@ final class RouteNamesGate implements RunsTheChangesCode
 
         register_shutdown_function(static function (): void {
             $declared = [];
-            foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $class) {
-                if (class_exists($class)) {
+            $classes = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
+            // Because an autoloader may load a class only under its declared spelling, every name is loaded before any is judged, so the order of the routes cannot decide which spellings resolve.
+            foreach ($classes as $class) {
+                class_exists($class);
+            }
+            foreach ($classes as $class) {
+                if (class_exists($class, false)) {
                     $declared[$class] = new ReflectionClass($class)->getName();
                 }
             }
