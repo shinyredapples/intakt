@@ -14,16 +14,18 @@ final class RouteNamesGate implements RunsTheChangesCode
     // Because the shipped routes are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
 
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one.
+    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
         register_shutdown_function(static function (): void {
-            $declared = [];
-            foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $class) {
-                if (class_exists($class)) {
-                    $declared[] = new ReflectionClass($class)->getName();
-                }
+            $declared = ['classes' => [], 'functions' => []];
+            $names = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
+            foreach (array_filter($names, function_exists(...)) as $name) {
+                $declared['functions'][] = new ReflectionFunction($name)->getName();
+            }
+            foreach (array_filter($names, class_exists(...)) as $name) {
+                $declared['classes'][] = new ReflectionClass($name)->getName();
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
         });
@@ -85,14 +87,14 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService, [])->ownControllerClassesIn($routes);
-        $reflectedClasses = $this->reflectedClassesOf($workspace, $controllers, $environment);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [], [])->controllerNamesIn($routes);
+        $reflected = $this->reflectedNamesOf($workspace, $controllers, $environment);
 
-        if (null === $reflectedClasses) {
+        if (null === $reflected) {
             return 'the controllers\' classes could not be reflected in the booted console, so their declared spelling cannot be read';
         }
 
-        return new RouteNamesFollowUseCases($classOfService, $reflectedClasses)->findingsIn($routes);
+        return new RouteNamesFollowUseCases($classOfService, $reflected['classes'], $reflected['functions'])->findingsIn($routes);
     }
 
     private function routesFrom(string $json): ?RouteCollection
@@ -153,12 +155,12 @@ final class RouteNamesGate implements RunsTheChangesCode
      * @param list<string>                $controllers
      * @param array<string, string|false> $environment
      *
-     * @return list<string>|null
+     * @return array{classes: list<string>, functions: list<string>}|null
      */
-    private function reflectedClassesOf(Workspace $workspace, array $controllers, array $environment): ?array
+    private function reflectedNamesOf(Workspace $workspace, array $controllers, array $environment): ?array
     {
         if ([] === $controllers) {
-            return [];
+            return ['classes' => [], 'functions' => []];
         }
 
         $scratch = ScratchDirectory::create('intakt-route-classes');
@@ -180,10 +182,23 @@ final class RouteNamesGate implements RunsTheChangesCode
             $scratch->discard();
         }
 
-        if (!is_array($declared) || !array_is_list($declared)) {
+        $classes = $this->namesIn($declared, 'classes');
+        $functions = $this->namesIn($declared, 'functions');
+
+        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function namesIn(mixed $declared, string $kind): ?array
+    {
+        $names = is_array($declared) ? ($declared[$kind] ?? null) : null;
+
+        if (!is_array($names) || !array_is_list($names)) {
             return null;
         }
 
-        return array_values(array_filter($declared, is_string(...)));
+        return array_values(array_filter($names, is_string(...)));
     }
 }
