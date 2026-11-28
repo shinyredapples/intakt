@@ -74,6 +74,20 @@ final readonly class HardenedGit
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      */
+    public function callOutsideRepositories(string $directory, string ...$arguments): GitCall
+    {
+        $directory = $this->absolute($directory);
+        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder, the query for its empty tree included.
+        $ceiling = ['GIT_CEILING_DIRECTORIES' => dirname($directory)];
+        $emptyTree = $this->emptyTree($directory, $ceiling);
+
+        return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
+    }
+
+    /**
+     * @throws RepositoryAttributesRefused
+     * @throws RuntimeException
+     */
     public function environment(string $directory): GitEnvironment
     {
         $directory = $this->absolute($directory);
@@ -105,10 +119,12 @@ final readonly class HardenedGit
     }
 
     /**
+     * @param array<string, string> $ceiling
+     *
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      */
-    private function emptyTree(string $directory): string
+    private function emptyTree(string $directory, array $ceiling = []): string
     {
         // Because a missing directory holds no repository, and the git call itself fails there.
         if (!is_dir($directory)) {
@@ -116,7 +132,7 @@ final readonly class HardenedGit
         }
 
         // Git names the object format and the attributes file, because in a worktree or a submodule the file is not under <directory>/.git; where git cannot, the call itself fails the same way. rev-parse reads no attributes, so SHA-1's empty tree serves before the format is known.
-        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, $directory);
+        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, [...$this->variables($directory, self::EMPTY_TREES['sha1']), ...$ceiling]);
         $answer = explode("\n", trim($query->getOutput()), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {
@@ -142,7 +158,7 @@ final readonly class HardenedGit
         }
 
         // --show-cdup prints a line only where git found a work tree, which under --bare only a core.worktree beside a "core.bare = false" of the repository's own config brings back, since that beats --bare.
-        $query = $this->query($this->question($options, ['--show-cdup']), $repository, null);
+        $query = $this->query($this->question($options, ['--show-cdup']), $repository, $this->variables(null, self::EMPTY_TREES['sha1']));
         $answer = explode("\n", rtrim($query->getOutput(), "\n"), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {
@@ -199,13 +215,14 @@ final readonly class HardenedGit
     }
 
     /**
-     * @param list<string> $command
+     * @param list<string>                $command
+     * @param array<string, string|false> $variables
      *
      * @throws RuntimeException
      */
-    private function query(array $command, string $directory, ?string $workTree): Process
+    private function query(array $command, string $directory, array $variables): Process
     {
-        $query = new Process($command, $directory, $this->variables($workTree, self::EMPTY_TREES['sha1']));
+        $query = new Process($command, $directory, $variables);
         $query->run();
 
         return $query;
