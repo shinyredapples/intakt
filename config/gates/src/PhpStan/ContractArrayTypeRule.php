@@ -24,6 +24,8 @@ use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\ConditionalType;
 use PHPStan\Type\ConditionalTypeForParameter;
 use PHPStan\Type\FileTypeMapper;
+use PHPStan\Type\Generic\TemplateTypeHelper;
+use PHPStan\Type\Generic\TemplateTypeVariance;
 use PHPStan\Type\Type;
 use PHPStan\Type\UnionType;
 use PHPStan\Type\VerbosityLevel;
@@ -66,6 +68,10 @@ final readonly class ContractArrayTypeRule implements Rule
         foreach ($this->exposedMethodsOf($class) as $method) {
             $skipped = $this->isConstructor($method) ? $promotedHere : [];
             $findings = [...$findings, ...$this->findingsOf($this->signatureTypes($method, $class, $skipped), $this->lineOf($method, $declaration))];
+        }
+
+        foreach ($this->specializedContractMethodsOf($class) as $method) {
+            $findings = [...$findings, ...$this->findingsOf($this->signatureTypes($method, $class, []), $this->lineOf($method, $declaration))];
         }
 
         return [...$findings, ...$this->promotedInputFindings($class, $declaration, $promoted), ...$this->propertyFindings($promoted, $class, $declaration)];
@@ -115,6 +121,29 @@ final readonly class ContractArrayTypeRule implements Rule
         $exposed = array_filter($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC), fn (ReflectionMethod $method): bool => $this->isJudgedHere($method->getDeclaringClass(), $class));
 
         return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
+    }
+
+    // a method a parent under Contract/ declares is judged in the parent's own file, but a child that fills a generic parent's templates through @extends or @implements gives it a signature of its own, which PHPStan reads with those arguments in place
+    /**
+     * @return list<string>
+     */
+    private function specializedContractMethodsOf(ClassReflection $class): array
+    {
+        $inherited = array_filter($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC), fn (ReflectionMethod $method): bool => !$this->isJudgedHere($method->getDeclaringClass(), $class) && $this->isContract((string) $method->getDeclaringClass()->getFileName()) && true === $class->getAncestorWithClassName($method->getDeclaringClass()->getName())?->isGeneric());
+
+        return array_values(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $inherited));
+    }
+
+    // replaces the templates of the class that declares a member with the arguments this class passes them through @extends, @implements or @use
+    private function specialized(Type $type, ClassReflection $class, string $declaring): Type
+    {
+        $ancestor = $declaring === $class->getName() ? null : $class->getAncestorWithClassName($declaring);
+
+        if (!$ancestor instanceof ClassReflection) {
+            return $type;
+        }
+
+        return TemplateTypeHelper::resolveTemplateTypes($type, $ancestor->getActiveTemplateTypeMap(), $ancestor->getCallSiteVarianceMap(), TemplateTypeVariance::createInvariant());
     }
 
     // PHP itself declares such a method's signature (JsonSerializable::jsonSerialize() returns mixed), so a contract cannot narrow it to a typed object
@@ -234,7 +263,7 @@ final readonly class ContractArrayTypeRule implements Rule
         $findings = [];
 
         foreach ($this->promotedParametersOf($constructor) as $name) {
-            $input = $tags[$name] ?? $typed[$name];
+            $input = $this->specialized($tags[$name] ?? $typed[$name], $class, $constructor->getDeclaringClass()->getName());
             $reportedAsProperty = in_array($name, $promoted, true) && $input->equals($class->getNativeProperty($name)->getReadableType());
 
             if (!$reportedAsProperty && $this->isRefused($input)) {

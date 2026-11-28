@@ -223,6 +223,45 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertStringContainsString('Method Intakt\Core\Sample\Contract\Selection::select() returns', $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAContractSpecializingAnInheritedContractSignatureToAListOfIntsFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ninterface Reader {\n    /** @return T */\n    public function read(): mixed;\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/ScalarReader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @extends Reader<list<int>> */\ninterface ScalarReader extends Reader {\n}\n");
+
+        $findings = $this->ruleFindingsIn($sandbox);
+
+        self::assertStringContainsString('src/Core/Sample/Contract/ScalarReader.php:4 intakt.contractArrayType Method Intakt\Core\Sample\Contract\ScalarReader::read() returns list<int>', $findings);
+        self::assertStringNotContainsString('Reader.php:', str_replace('ScalarReader.php:', '', $findings));
+    }
+
+    public function testAContractSpecializingAnInheritedContractSignatureToAListOfObjectsPassesStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ninterface Reader {\n    /** @return T */\n    public function read(): mixed;\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/ObjectReader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @extends Reader<list<\\stdClass>> */\ninterface ObjectReader extends Reader {\n}\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAnInheritedPromotedInputSpecializedToAListOfObjectsPassesStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Storage.php', "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\n/** @template T of array */\nabstract class Storage {\n    /** @param T \$items */\n    public function __construct(private array \$items) {\n    }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Batch.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Storage;\nuse stdClass;\n/** @extends Storage<list<stdClass>> */\nfinal class Batch extends Storage {\n}\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAnInheritedPromotedInputSpecializedToAListOfIntsFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Storage.php', "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\n/** @template T of array */\nabstract class Storage {\n    /** @param T \$items */\n    public function __construct(private array \$items) {\n    }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Batch.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Storage;\n/** @extends Storage<list<int>> */\nfinal class Batch extends Storage {\n}\n");
+
+        self::assertStringContainsString('Method Intakt\Core\Sample\Contract\Batch::__construct() parameter $items is typed list<int>', $this->ruleFindingsIn($sandbox));
+    }
+
     protected function ruleFor(string $root): ContractArrayTypeRule
     {
         return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class));
