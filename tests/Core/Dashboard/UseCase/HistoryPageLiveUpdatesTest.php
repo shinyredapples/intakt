@@ -80,7 +80,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertCount(1, $source);
         parse_str((string) parse_url((string) $source->attr('src'), PHP_URL_QUERY), $query);
-        self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $query['lastEventID'] ?? null);
+        self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $query['last_event_id'] ?? null, (string) $source->attr('src'));
         self::assertNotNull($source->attr('private'));
     }
 
@@ -96,7 +96,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertInstanceOf(RecordedEvent::class, $newest);
         $read = iterator_to_array($this->ledger->readInOrder())[0];
         parse_str((string) parse_url((string) $source->attr('src'), PHP_URL_QUERY), $query);
-        self::assertSame('urn:uuid:'.$read->id->toRfc4122(), $query['lastEventID'] ?? null);
+        self::assertSame('urn:uuid:'.$read->id->toRfc4122(), $query['last_event_id'] ?? null);
         self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $this->published[0]->getId());
     }
 
@@ -104,7 +104,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $source = $this->browser->request('GET', '/history')->filter('turbo-mercure-stream-source');
 
-        self::assertStringNotContainsString('lastEventID', (string) $source->attr('src'));
+        self::assertStringNotContainsString('last_event_id', (string) $source->attr('src'));
     }
 
     public function testAnAppendedEventPutsItsRowOnTopOfAnOpenHistoryPageExactlyAsAReloadShowsIt(): void
