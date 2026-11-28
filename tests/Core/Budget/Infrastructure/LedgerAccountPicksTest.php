@@ -55,9 +55,9 @@ final class LedgerAccountPicksTest extends TestCase
     {
         $picks = $this->picks(new InMemoryLedger());
         $pick = new AccountPick(Provider::ClaudeCode, $this->account('team'), [
-            new LeftOutAccount($this->account('main'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable(self::RESET)),
+            new LeftOutAccount($this->account('main'), LeftOutCause::AtWeeklyCeiling, $this->reset()),
             new LeftOutAccount($this->account('spare'), LeftOutCause::CoolingDown, null),
-        ], new DateTimeImmutable(self::AT));
+        ], $this->at());
 
         $picks->record($pick);
 
@@ -67,9 +67,9 @@ final class LedgerAccountPicksTest extends TestCase
     public function testAPickWithNoAccountPickedReadsBackAsNonePicked(): void
     {
         $picks = $this->picks(new InMemoryLedger());
-        $leftOut = [new LeftOutAccount($this->account('main'), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable(self::RESET))];
+        $leftOut = [new LeftOutAccount($this->account('main'), LeftOutCause::AtShortWindowCeiling, $this->reset())];
 
-        $picks->record(new AccountPick(Provider::ClaudeCode, null, $leftOut, new DateTimeImmutable(self::AT)));
+        $picks->record(new AccountPick(Provider::ClaudeCode, null, $leftOut, $this->at()));
 
         $read = $picks->latestOf(Provider::ClaudeCode);
         self::assertInstanceOf(AccountPick::class, $read);
@@ -90,8 +90,8 @@ final class LedgerAccountPicksTest extends TestCase
     public function testTheLatestPickOfAProviderIsItsNewestOne(): void
     {
         $picks = $this->picks(new InMemoryLedger());
-        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('main'), [], new DateTimeImmutable(self::AT)));
-        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('team'), [], new DateTimeImmutable(self::AT)));
+        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('main'), [], $this->at()));
+        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('team'), [], $this->at()));
 
         self::assertSame('team', $picks->latestOf(Provider::ClaudeCode)?->picked?->name);
     }
@@ -99,7 +99,7 @@ final class LedgerAccountPicksTest extends TestCase
     public function testAPickOfAnotherProviderIsNotRead(): void
     {
         $picks = $this->picks(new InMemoryLedger());
-        $picks->record(new AccountPick(Provider::Codex, new Account(Provider::Codex, 'main'), [], new DateTimeImmutable(self::AT)));
+        $picks->record(new AccountPick(Provider::Codex, new Account(Provider::Codex, 'main'), [], $this->at()));
 
         self::assertNull($picks->latestOf(Provider::ClaudeCode));
     }
@@ -117,7 +117,7 @@ final class LedgerAccountPicksTest extends TestCase
     {
         $picks = $this->picks(new InMemoryLedger(0));
 
-        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('team'), [], new DateTimeImmutable(self::AT)));
+        $picks->record(new AccountPick(Provider::ClaudeCode, $this->account('team'), [], $this->at()));
 
         self::assertLoggedError('error', 'An account pick of provider claude_code was not recorded.');
     }
@@ -132,10 +132,10 @@ final class LedgerAccountPicksTest extends TestCase
         yield 'a reset that ends in a NUL byte' => [self::row(['resets_at' => self::RESET."\0"])];
         yield 'an unknown cause' => [self::row(['cause' => 'tired'])];
         yield 'a left-out account name the configuration refuses' => [self::row(['account' => 'Main'])];
-        yield 'a picked account name the configuration refuses' => [self::row(picked: 'Team')];
-        yield 'a time that is no ATOM moment' => [self::row(at: '2026-11-28 12:00')];
-        yield 'a time that ends in a NUL byte' => [self::row(at: self::AT."\0")];
-        yield 'another provider in the payload' => [self::row(provider: 'codex')];
+        yield 'a picked account name the configuration refuses' => [self::row(pick: ['picked' => 'Team'])];
+        yield 'a time that is no ATOM moment' => [self::row(pick: ['at' => '2026-11-28 12:00'])];
+        yield 'a time that ends in a NUL byte' => [self::row(pick: ['at' => self::AT."\0"])];
+        yield 'another provider in the payload' => [self::row(pick: ['provider' => 'codex'])];
         yield 'no JSON' => ['{"provider":'];
     }
 
@@ -155,19 +155,21 @@ final class LedgerAccountPicksTest extends TestCase
 
         $read = $this->picks($ledger)->latestOf(Provider::ClaudeCode);
 
-        self::assertEquals(new AccountPick(Provider::ClaudeCode, $this->account('team'), [new LeftOutAccount($this->account('main'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable(self::RESET))], new DateTimeImmutable(self::AT)), $read);
+        self::assertEquals(new AccountPick(Provider::ClaudeCode, $this->account('team'), [new LeftOutAccount($this->account('main'), LeftOutCause::AtWeeklyCeiling, $this->reset())], $this->at()), $read);
     }
 
     /**
      * @param array<string, string> $leftOut
+     * @param array<string, string> $pick
      */
-    private static function row(array $leftOut = [], string $picked = 'team', string $at = self::AT, string $provider = 'claude_code'): string
+    private static function row(array $leftOut = [], array $pick = []): string
     {
         return json_encode([
-            'provider' => $provider,
-            'picked' => $picked,
+            'provider' => 'claude_code',
+            'picked' => 'team',
             'left_out' => [[...['account' => 'main', 'cause' => 'weekly-ceiling', 'resets_at' => self::RESET], ...$leftOut]],
-            'at' => $at,
+            'at' => self::AT,
+            ...$pick,
         ], JSON_THROW_ON_ERROR);
     }
 
@@ -181,8 +183,18 @@ final class LedgerAccountPicksTest extends TestCase
         return new Account(Provider::ClaudeCode, $name);
     }
 
+    private function reset(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-01T10:00:00+00:00');
+    }
+
+    private function at(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-28T12:00:00+00:00');
+    }
+
     private function stored(string $payload): RecordedEvent
     {
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::AccountPicked, $payload, 'claude_code'), new DateTimeImmutable(self::AT));
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::AccountPicked, $payload, 'claude_code'), $this->at());
     }
 }

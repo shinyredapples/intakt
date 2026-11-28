@@ -75,13 +75,14 @@ final readonly class LedgerAccountPicks implements AccountPicks
     {
         $at = self::momentOf($payload->at);
         $picked = self::accountOf($provider, $payload->picked);
-        $leftOut = array_map(static fn (PickedLeftOut $left): ?LeftOutAccount => self::leftOutOf($left, $provider), $payload->leftOut);
+        $read = array_map(static fn (PickedLeftOut $left): ?LeftOutAccount => self::leftOutOf($left, $provider), $payload->leftOut);
+        $leftOut = array_values(array_filter($read, static fn (?LeftOutAccount $left): bool => $left instanceof LeftOutAccount));
 
-        if (!$at instanceof DateTimeImmutable || (null !== $payload->picked && !$picked instanceof Account) || in_array(null, $leftOut, true)) {
+        if (!$at instanceof DateTimeImmutable || (null !== $payload->picked && !$picked instanceof Account) || count($leftOut) !== count($read)) {
             return null;
         }
 
-        return new AccountPick($provider, $picked, array_values(array_filter($leftOut)), $at);
+        return new AccountPick($provider, $picked, $leftOut, $at);
     }
 
     // Formatted again and compared, so an overflowing date (February 30) or another offset form (+0000) is refused instead of read as a moment the row never named; a NUL byte is refused first, because createFromFormat() throws a ValueError on one.
@@ -91,7 +92,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
             return null;
         }
 
-        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $text);
+        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $text, new DateTimeZone('UTC'));
 
         return false !== $moment && $moment->format(DateTimeInterface::ATOM) === $text ? $moment->setTimezone(new DateTimeZone('UTC')) : null;
     }
