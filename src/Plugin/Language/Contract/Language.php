@@ -8,8 +8,6 @@ use NoDiscard;
 
 interface Language
 {
-    public function dependencyFiles(): DependencyFilePaths;
-
     #[NoDiscard]
     public function decideDependencies(DependencyFiles $old, DependencyFiles $new): DependencyDecision;
 }
