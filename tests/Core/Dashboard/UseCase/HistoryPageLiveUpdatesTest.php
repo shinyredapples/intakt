@@ -107,7 +107,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         $publisher(new LedgerEventAppended($this->record(['actor' => 'maintainer'])));
         $page = $this->openHistoryPage();
 
-        self::assertSame(['A live dashboard update was not published.', 'A live dashboard update was not published.'], array_map(static fn (array $record): mixed => $record[1] ?? null, $log->cleanLogs()));
+        self::assertSame(['A live dashboard update was not published.', 'A live dashboard update was not published.'], array_map(static fn (mixed $record): mixed => is_array($record) ? $record[1] ?? null : null, $log->cleanLogs()));
         self::assertSame(['maintainer', 'owner'], array_map(static fn (Element $who): string => (string) $who->textContent, iterator_to_array($page->querySelectorAll('.ledger tbody .who'))));
         self::assertCount(1, $page->querySelectorAll('turbo-mercure-stream-source'));
     }

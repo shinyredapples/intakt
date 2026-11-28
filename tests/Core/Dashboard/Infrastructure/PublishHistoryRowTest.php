@@ -152,7 +152,7 @@ final class PublishHistoryRowTest extends KernelTestCase
         $this->publisher($this->twig())(new LedgerEventAppended($reviewer));
 
         self::assertSame([], $this->published);
-        self::assertSame(['A history row was not published.'], array_map(static fn (array $record): mixed => $record[1] ?? null, $this->log->cleanLogs()));
+        self::assertSame(['A history row was not published.'], array_map(static fn (mixed $record): mixed => is_array($record) ? $record[1] ?? null : null, $this->log->cleanLogs()));
     }
 
     protected function setUp(): void
