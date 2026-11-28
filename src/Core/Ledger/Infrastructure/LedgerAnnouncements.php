@@ -44,6 +44,8 @@ final class LedgerAnnouncements implements ResetInterface
     // Called inside the transaction right before the driver commit, because the rows then reflect every savepoint rollback however it was written.
     /**
      * @return list<LedgerEventAppended>
+     *
+     * @throws FailedCommitCheckMustBeUndone
      */
     public function storedOfHeld(): array
     {
@@ -92,7 +94,7 @@ final class LedgerAnnouncements implements ResetInterface
             $this->events->dispatch($appended);
             // Boundary: a stored event, which a failing listener must not report as unstored.
         } catch (Throwable $failure) {
-            $this->logger->error('A listener failed on the stored ledger event {id}; the event stays stored.', ['id' => $appended->recorded->id->toRfc4122(), 'exception' => $failure]);
+            $this->report('A listener failed on the stored ledger event {id}; the event stays stored.', ['id' => $appended->recorded->id->toRfc4122(), 'exception' => $failure]);
         }
     }
 
@@ -100,6 +102,8 @@ final class LedgerAnnouncements implements ResetInterface
      * @param array<string, LedgerEventAppended> $held
      *
      * @return list<LedgerEventAppended>
+     *
+     * @throws FailedCommitCheckMustBeUndone
      */
     private function stillStored(array $held): array
     {
@@ -107,7 +111,7 @@ final class LedgerAnnouncements implements ResetInterface
             $ids = $this->storedIdsInLedgerOrder($held);
         } catch (Exception $failure) {
             // A live row a failed read leaves out is shown on reload, but a row the database discarded must never be pushed.
-            $this->logger->error('The ledger could not read which held events are stored, so none of the {count} is announced.', ['count' => count($held), 'exception' => $failure]);
+            $this->report('The ledger could not read which held events are stored, so none of the {count} is announced.', ['count' => count($held), 'exception' => $failure]);
 
             return [];
         }
@@ -121,6 +125,7 @@ final class LedgerAnnouncements implements ResetInterface
      * @return list<string>
      *
      * @throws Exception
+     * @throws FailedCommitCheckMustBeUndone
      */
     private function storedIdsInLedgerOrder(array $held): array
     {
@@ -142,13 +147,29 @@ final class LedgerAnnouncements implements ResetInterface
         return array_map(static fn (mixed $id): string => self::rfc4122Of($connection->convertToPHPValue($id, UuidType::NAME)), $stored);
     }
 
-    // PostgreSQL aborts the whole transaction on a failed statement and then turns the commit into a rollback, so only rolling back to the savepoint lets the transaction's own writes commit.
+    // PostgreSQL aborts the whole transaction on a failed statement and then turns the commit into a rollback, so only rolling back to the savepoint lets the transaction's own writes commit; when that fails too, the commit must fail instead of reporting success for writes that are gone.
+    /**
+     * @throws FailedCommitCheckMustBeUndone
+     */
     private function undoTheCheck(Connection $connection): void
     {
         try {
             $connection->rollbackSavepoint(self::CHECK_SAVEPOINT);
         } catch (Exception $failure) {
-            $this->logger->error('The ledger could not undo its failed commit check.', ['exception' => $failure]);
+            throw FailedCommitCheckMustBeUndone::butTheRollbackToItsSavepointFailed(self::CHECK_SAVEPOINT, $failure);
+        }
+    }
+
+    // A logger that fails must not turn a stored row into a failed append or commit either, and there is nowhere left to report it.
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function report(string $message, array $context): void
+    {
+        try {
+            $this->logger->error($message, $context);
+            // Boundary: the report of a failure that is already handled, which a failing logger must not undo.
+        } catch (Throwable) {
         }
     }
 

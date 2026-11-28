@@ -27,6 +27,7 @@ use Intakt\Core\Ledger\Infrastructure\AnnounceAfterCommit;
 use Intakt\Core\Ledger\Infrastructure\AnnouncedLedger;
 use Intakt\Core\Ledger\Infrastructure\AnnouncingConnection;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
+use Intakt\Core\Ledger\Infrastructure\FailedCommitCheckMustBeUndone;
 use Intakt\Core\Ledger\Infrastructure\LedgerAnnouncements;
 use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
@@ -49,6 +50,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(AnnounceAfterCommit::class)]
 #[CoversClass(AnnouncingConnection::class)]
 #[CoversClass(LedgerEventAppended::class)]
+#[CoversClass(FailedCommitCheckMustBeUndone::class)]
 #[UsesClass(DoctrineLedger::class)]
 #[UsesClass(AppendResult::class)]
 #[UsesClass(EventRecord::class)]
@@ -269,6 +271,85 @@ final class AnnouncedLedgerTest extends KernelTestCase
         });
 
         self::assertLoggedError('error', 'The ledger could not read which held events are stored, so none of the 1 is announced.');
+        self::assertSame([], $this->announced);
+        self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
+    }
+
+    public function testACheckThatFailsAndCannotBeUndoneFailsTheCommitAndStoresAndAnnouncesNothing(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseRollbackToSavepoint());
+        $this->connection->executeStatement('CREATE TABLE other_work (id INTEGER)');
+        $this->connection->beginTransaction();
+        $this->connection->executeStatement('INSERT INTO other_work VALUES (1)');
+        $this->appendOne();
+        $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+        $thrown = null;
+
+        try {
+            $this->connection->commit();
+        } catch (FailedCommitCheckMustBeUndone $failure) {
+            $thrown = $failure;
+        }
+
+        self::assertNotNull($thrown, 'the commit reported success although the database rolled the transaction back');
+        self::assertStringContainsString('intakt_ledger_commit_check', $thrown->getMessage());
+        self::assertFalse($this->connection->isTransactionActive());
+        self::assertSame([], $this->announced);
+        self::assertSame([], $this->storedIds());
+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM other_work'));
+    }
+
+    public function testACommitWhoseCheckCannotBeUndoneLeavesNoEventBehindForTheNextCommit(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseRollbackToSavepoint());
+
+        $this->connection->beginTransaction();
+        $this->appendOne();
+        $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+
+        try {
+            $this->connection->commit();
+            self::fail('The commit was not reported as failed.');
+        } catch (FailedCommitCheckMustBeUndone) {
+            $this->manager->clear();
+        }
+
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+        });
+
+        self::assertCount(1, $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testALoggerThatFailsOnAListenerFailureLeavesTheAppendSucceeded(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('logger failed'));
+        $registry = $this->registry();
+        $announcements = new LedgerAnnouncements($registry, $this->dispatcher, $logger);
+        $ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock()), $announcements, $registry, new MockClock());
+        $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
+
+        $result = $ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'));
+
+        self::assertTrue($result->succeeded());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+        self::assertCount(1, $this->storedIds());
+    }
+
+    public function testALoggerThatFailsOnAFailedCheckLeavesTheCommitSucceeded(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('logger failed'));
+        $this->connectWith(new AnnounceAfterCommit($announcements = new LedgerAnnouncements($this->registry(), new EventDispatcher(), $logger)));
+        $ledger = new AnnouncedLedger(new DoctrineLedger($this->registry(), new MockClock()), $announcements, $this->registry(), new MockClock());
+
+        $this->connection->transactional(function () use ($ledger): void {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+            $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+        });
+
         self::assertSame([], $this->announced);
         self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
     }

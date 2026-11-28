@@ -22,7 +22,15 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
     #[Override]
     public function commit(): void
     {
-        $stored = $this->announcements->storedOfHeld();
+        try {
+            $stored = $this->announcements->storedOfHeld();
+        } catch (FailedCommitCheckMustBeUndone $failure) {
+            // The database would turn this commit into a silent rollback, so the rollback is made here and the caller is told.
+            parent::rollBack();
+
+            throw $failure;
+        }
+
         parent::commit();
         $this->announcements->announceCommitted($stored);
     }
