@@ -64,6 +64,12 @@ final class FiledParts implements TaskParts
         return array_any([...$this->ledger->readOfKindsMentioning(new Mentions(json_encode($project, JSON_THROW_ON_ERROR)), LedgerEventKind::PartIssueCreated)], static fn (RecordedEvent $kept): bool => self::lineOf($project, $issue) === $kept->event->payload);
     }
 
+    #[Override]
+    public function isFiledPartOf(string $project, int $issue, string $splitKey): bool
+    {
+        return $this->isFiledPart($project, $issue) && array_any($this->filed, static fn (array $filed): bool => $filed['number'] === $issue && str_contains($filed['marker'], ' '.$splitKey.' '));
+    }
+
     /**
      * @return list<string>
      */
