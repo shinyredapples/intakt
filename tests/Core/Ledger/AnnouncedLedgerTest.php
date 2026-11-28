@@ -9,7 +9,7 @@ use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -250,7 +250,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
         try {
             $this->connection->commit();
             self::fail('The refused commit was not reported.');
-        } catch (DbalException) {
+        } catch (Exception) {
             // SQLite keeps the transaction open after refusing its commit.
             $native = $this->connection->getNativeConnection();
             self::assertInstanceOf(PDO::class, $native);
@@ -271,7 +271,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
         try {
             $this->connection->commit();
-        } catch (DbalException) {
+        } catch (Exception) {
             $native = $this->connection->getNativeConnection();
             self::assertInstanceOf(PDO::class, $native);
             $native->rollBack();
@@ -299,7 +299,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
         });
 
         self::assertSame([], $this->announced);
-        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM work'));
+        self::assertSame(1, $connection->fetchOne('SELECT COUNT(*) FROM work'));
         rewind($log);
         self::assertStringContainsString('[warning] The stored ledger events could not be read before the commit, so none of them was announced.', (string) stream_get_contents($log));
     }
@@ -376,7 +376,12 @@ final class AnnouncedLedgerTest extends KernelTestCase
         return new LedgerAnnouncements($dispatcher, $logger);
     }
 
-    // Every case ends here: the page may only ever show what the ledger stores, in the ledger's order.
+    private function appendOne(): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+    }
+
+    // Compared by id and order, because an open page may only ever show what the ledger stores, in the ledger's order.
     private function assertAnnouncedIsStored(): void
     {
         $this->manager->clear();
@@ -385,10 +390,5 @@ final class AnnouncedLedgerTest extends KernelTestCase
             array_map(static fn (RecordedEvent $stored): string => $stored->id->toRfc4122(), iterator_to_array($this->ledger->readInOrder(), false)),
             array_map(static fn (RecordedEvent $announced): string => $announced->id->toRfc4122(), $this->announced),
         );
-    }
-
-    private function appendOne(): void
-    {
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
     }
 }

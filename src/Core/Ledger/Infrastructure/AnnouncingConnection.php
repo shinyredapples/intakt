@@ -8,16 +8,17 @@ use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Override;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Uid\Uuid;
 
-// Sees only the outermost transaction: DBAL sends a nested one as savepoint statements, whose effect on the held events is read back from the ledger at commit instead of from their text.
+// The held events are checked against the ledger at commit, because DBAL sends a nested transaction as savepoint statements, which this connection does not read: the database's own result is the only one that holds for every way such a statement can be written, prepared or run.
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {
-    // Below every supported engine's limit of bound values per statement.
+    // Read in parts, because each engine limits the values bound to one statement.
     private const int IDS_PER_READ = 500;
 
     public function __construct(
@@ -65,29 +66,43 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
      *
      * @return list<string>
      */
-    // Through the mapping's own type, so an id is compared in the form the ledger stored it (binary on SQLite, native on PostgreSQL).
     private function storedInLedgerOrder(array $ids): array
     {
-        $type = new UuidType();
         $platform = $this->driver->getDatabasePlatform($this);
         $stored = [];
 
         foreach (array_chunk($ids, self::IDS_PER_READ) as $chunk) {
-            $statement = $this->prepare('SELECT id, position FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($chunk), '?')).')');
-            foreach ($chunk as $at => $id) {
-                $statement->bindValue($at + 1, $type->convertToDatabaseValue($id, $platform), $type->getBindingType());
-            }
-
-            foreach ($statement->execute()->fetchAllAssociative() as $row) {
-                $id = $type->convertToPHPValue($row['id'], $platform);
-                if ($id instanceof Uuid) {
-                    $stored[(int) $row['position']] = $id->toRfc4122();
-                }
-            }
+            $stored += $this->storedOf($chunk, $platform);
         }
 
         ksort($stored);
 
         return array_values($stored);
+    }
+
+    /**
+     * @param list<Uuid> $ids
+     *
+     * @return array<int, string>
+     */
+    // Through the mapping's own type, so an id is compared in the form the ledger stored it (binary on SQLite, native on PostgreSQL); keyed by position, because that is the ledger's order.
+    private function storedOf(array $ids, AbstractPlatform $platform): array
+    {
+        $type = new UuidType();
+        $statement = $this->prepare('SELECT id, position FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($ids), '?')).')');
+        foreach ($ids as $at => $id) {
+            $statement->bindValue($at + 1, $type->convertToDatabaseValue($id, $platform), $type->getBindingType());
+        }
+
+        $stored = [];
+        foreach ($statement->execute()->fetchAllAssociative() as $row) {
+            $id = $type->convertToPHPValue($row['id'], $platform);
+            $position = $row['position'];
+            if ($id instanceof Uuid && is_numeric($position)) {
+                $stored[(int) $position] = $id->toRfc4122();
+            }
+        }
+
+        return $stored;
     }
 }

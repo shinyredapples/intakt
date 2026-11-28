@@ -45,9 +45,9 @@ final class LedgerAnnouncements implements ResetInterface
     }
 
     /**
-     * @param Closure(list<Uuid>): list<string> $storedInLedgerOrder the RFC 4122 ids of the given events that the ledger stores, in ledger order
+     * @param Closure(list<Uuid>): list<string> $storedInLedgerOrder
      */
-    // Run inside the transaction, right before the driver commit, so the read sees every savepoint rollback. A failed read keeps none: a row missing from an open page comes back with a reload, while one announced but discarded would stay there.
+    // Run inside the transaction, right before the driver commit, so the read (RFC 4122 ids, in ledger order) sees every savepoint rollback. A failed read keeps none: a row missing from an open page comes back with a reload, while one announced but discarded would stay there.
     public function keepOnlyStored(Closure $storedInLedgerOrder): void
     {
         if ([] === $this->held) {
