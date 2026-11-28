@@ -77,9 +77,10 @@ final readonly class HardenedGit
     public function callOutsideRepositories(string $directory, string ...$arguments): GitCall
     {
         $directory = $this->absolute($directory);
-        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder, the query for its empty tree included.
+        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder.
         $ceiling = ['GIT_CEILING_DIRECTORIES' => dirname($directory)];
-        $emptyTree = $this->emptyTree($directory, $ceiling);
+        // No query for the object format, because git splits a ceiling at colons so a parent holding one would not stop it, and the call reads no attributes of a repository it does not use.
+        $emptyTree = self::EMPTY_TREES['sha1'];
 
         return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
     }
@@ -119,12 +120,10 @@ final readonly class HardenedGit
     }
 
     /**
-     * @param array<string, string> $ceiling
-     *
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      */
-    private function emptyTree(string $directory, array $ceiling = []): string
+    private function emptyTree(string $directory): string
     {
         // Because a missing directory holds no repository, and the git call itself fails there.
         if (!is_dir($directory)) {
@@ -132,7 +131,7 @@ final readonly class HardenedGit
         }
 
         // Git names the object format and the attributes file, because in a worktree or a submodule the file is not under <directory>/.git; where git cannot, the call itself fails the same way. rev-parse reads no attributes, so SHA-1's empty tree serves before the format is known.
-        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, [...$this->variables($directory, self::EMPTY_TREES['sha1']), ...$ceiling]);
+        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, $this->variables($directory, self::EMPTY_TREES['sha1']));
         $answer = explode("\n", trim($query->getOutput()), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {

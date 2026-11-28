@@ -63,6 +63,38 @@ final class GitUpstreamTagsTest extends TestCase
         }
     }
 
+    public function testTheLookupFindsNoRepositoryAboveAFolderWhoseParentHoldsAColon(): void
+    {
+        $commit = $this->upstream->commitFile('src/Uid.php', 'one');
+        $this->upstream->tag('v8.0.0');
+        $parent = $this->upstream->path.'/app:cache';
+        mkdir($parent);
+        file_put_contents($this->upstream->path.'/.git/info/attributes', "*.php -diff\n");
+        $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $parent.'/lookup');
+
+        self::assertSame($commit, $tags->commitOf($this->url(), 'v8.0.0'));
+    }
+
+    public function testAGitProcessThatIsKilledIsATagNotRead(): void
+    {
+        $bin = $this->lookupFolder().'-bin';
+        mkdir($bin);
+        file_put_contents($bin.'/git', "#!/bin/sh\nkill -TERM \$\$\n");
+        chmod($bin.'/git', 0755);
+        $path = getenv('PATH');
+        putenv('PATH='.$bin.':'.$path);
+
+        try {
+            $_ = $this->tags()->commitOf($this->url(), 'v8.0.0');
+            self::fail('A killed git must not name a commit.');
+        } catch (UpstreamTagNotRead $unread) {
+            self::assertStringStartsWith('the upstream tag could not be read: ', $unread->getMessage());
+        } finally {
+            putenv('PATH='.$path);
+            new Filesystem()->remove($bin);
+        }
+    }
+
     public function testALightweightTagNamesItsCommit(): void
     {
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
