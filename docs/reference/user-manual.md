@@ -334,13 +334,13 @@ The file lies in the checked folder (`--root`, else the repository), under `var/
 
 `bin/check --static-gates`, with no other argument, runs no gate. It prints one JSON line with two lists and exits with 0:
 
-- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container` and `routes`);
+- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container`, `routes` and `registration`);
 - `order`: every gate of a run without `--journeys`, in gate order (the order of the gate list in `bin/check`).
 
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins","registration"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -429,6 +429,16 @@ A route's name says where its controller lives, so the `routes` gate of `bin/che
 - `Route "<name>" is served by <controller>, which is no class the container knows in that spelling`: the controller is written in another letter case than its class (for example `intakt\core\...`); write the class as it is declared.
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
+
+## When `bin/check` reports a route or command registered in config
+
+Routes and commands of Intakt's own classes are declared with Symfony's attributes, never in YAML or PHP config, so the `registration` gate of `bin/check` (also with `--fast`) boots the tree's console in the `prod` environment and reads what Symfony really registered: the routes (`php bin/console debug:router --format=json --env=prod`) and the `console.command` services (`php bin/console debug:container --tag=console.command --format=json --env=prod`). Only classes in the `Intakt\` namespace (in any letter case) are judged; vendor routes and commands are never findings. There are three findings:
+
+- `Route "<name>" (<path>) of <controller> is registered in config: ...`: no `#[Route]` attribute of that controller (on the class or a method, with a class-level prefix counted as Symfony counts it) declares this name and path. Put `#[Route('<path>', name: '<name>')]` on the controller and remove the route from the route config;
+- `Command "<name>" of service "<id>" (<class>) is registered in config: its class carries no #[AsCommand] ...`: put `#[AsCommand(name: '<name>')]` on the class and remove the `console.command` tag from the service config;
+- `Command "<name>" of service "<id>" (<class>) is registered in config: its #[AsCommand] declares only ...`: a tag names a command the attribute does not; add it to the attribute's `name` or `aliases` and remove the tag.
+
+Like the `routes` gate, it builds the kernel in a new temporary cache folder on each run. A tree without `bin/console`, a console that cannot list its routes or services (the finding names the exit code and the first error line), or a console whose classes cannot be read fails the gate.
 
 ## When `bin/check` reports an event subscriber
 
