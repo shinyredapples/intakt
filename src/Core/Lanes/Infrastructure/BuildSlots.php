@@ -27,7 +27,7 @@ final readonly class BuildSlots
         }
 
         try {
-            $this->connection->insert('build_slot', ['number' => $number], ['number' => Types::INTEGER]);
+            $this->connection->insert('build_slot', ['number' => $number], ['number' => Types::SMALLINT]);
         } catch (UniqueConstraintViolationException) {
             return;
         }
@@ -44,7 +44,7 @@ final readonly class BuildSlots
         $changed = $this->connection->executeStatement(
             'UPDATE build_slot SET task = ?, project = ?, branch = ? WHERE number = ? AND task IS NULL',
             [$task, $branch->project, $branch->name, $number],
-            [UuidType::NAME, Types::STRING, Types::STRING, Types::INTEGER],
+            [UuidType::NAME, Types::STRING, Types::STRING, Types::SMALLINT],
         );
 
         return 1 === $changed;
