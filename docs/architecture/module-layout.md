@@ -4,7 +4,7 @@
 src/
   Kernel.php
   Core/<Module>/        core areas (review, ledger, ...), added by the tasks that need them
-  Plugin/<Kind>/        plugin kinds: Forge, Vendor, Notifier, WorkSource, Gate
+  Plugin/<Kind>/        plugin kinds: Forge, Vendor, Notifier, WorkSource, Gate, Language
     Contract/           the module's only public surface
     Domain/             entities and value objects
     UseCase/<Name>/     one use case and its doors (command, controller, handler, MCP tool)
