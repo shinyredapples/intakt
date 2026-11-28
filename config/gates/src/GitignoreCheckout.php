@@ -117,32 +117,14 @@ final readonly class GitignoreCheckout
 
         [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
         $text = $this->lineEnded($blob, $attributes, $charset);
-        $encoded = null === $text ? null : $this->converted($text, $charset);
 
-        return null === $encoded || null === $text || !$this->isStateless($text, $charset) ? null : $mark.$encoded;
-    }
-
-    private function converted(string $text, string $charset): ?string
-    {
-        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
-        set_error_handler(static fn (): bool => true);
-
-        try {
-            $encoded = iconv('UTF-8', $charset, $text);
-        } finally {
-            restore_error_handler();
+        if (null === $text) {
+            return null;
         }
 
-        return false === $encoded ? null : $encoded;
-    }
+        $encoded = $this->converted($text, $charset);
 
-    // Because PHP's iconv ends a stateful charset's text with the shift back to the initial state (ISO-2022-JP's ESC ( B after a kana), which git's checkout does not write, a text holding a character whose doubled encoding is not its encoding twice cannot be reproduced; a stateless charset writes every character the same way wherever it stands.
-    private function isStateless(string $text, string $charset): bool
-    {
-        return array_all(
-            array_unique(preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []),
-            fn (string $character): bool => $this->converted($character.$character, $charset) === $this->converted($character, $charset).$this->converted($character, $charset),
-        );
+        return null === $encoded || !$this->isStateless($text, $charset) ? null : $mark.$encoded;
     }
 
     // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `text`, or the legacy `crlf` that git asks when `text` decides nothing, marks the file binary; `auto` decides by content and an ambiguous value by an attribute line, which this gate does not reproduce (null); without `eol=crlf` the defaults leave LF as it is. A charset that writes CR LF as the bytes 0D 0A needs no decision, because the comparison folds that pair on both sides, so a CR inserted or not compares the same.
@@ -173,5 +155,30 @@ final readonly class GitignoreCheckout
             'auto', self::AMBIGUOUS => 'unknown',
             default => 'undefined',
         };
+    }
+
+    private function converted(string $text, string $charset): ?string
+    {
+        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $encoded = iconv('UTF-8', $charset, $text);
+        } finally {
+            restore_error_handler();
+        }
+
+        return false === $encoded ? null : $encoded;
+    }
+
+    // Because PHP's iconv ends a stateful charset's text with the shift back to the initial state (ISO-2022-JP's ESC ( B after a kana), which git's checkout does not write, a text holding a character whose doubled encoding is not its encoding twice cannot be reproduced; a stateless charset writes every character the same way wherever it stands.
+    private function isStateless(string $text, string $charset): bool
+    {
+        preg_match_all('/./su', $text, $characters);
+
+        return array_all(
+            array_unique($characters[0]),
+            fn (string $character): bool => $this->converted($character.$character, $charset) === $this->converted($character, $charset).$this->converted($character, $charset),
+        );
     }
 }
