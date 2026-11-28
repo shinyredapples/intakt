@@ -286,7 +286,16 @@ final class LedgerRounds
     // A marked id keeps its row without its text, because the judge's call is recorded even where the finding's text is not (rounds judged before it was, or an unreadable entry).
     private function judgedFindings(JudgeDone $judge, array $findings): array
     {
-        $recorded = array_map(static fn (JudgeDoneFinding $finding): RoundFinding => new RoundFinding($finding->id, $finding->severity->value, $finding->text, [...$finding->merged], $finding->file, $finding->line), $findings);
+        $recorded = array_map(static fn (JudgeDoneFinding $finding): RoundFinding => new RoundFinding(
+            $finding->id,
+            $finding->severity->value,
+            $finding->text,
+            [...$finding->merged],
+            $finding->file,
+            $finding->line,
+            title: $finding->title,
+            kind: $finding->kind,
+        ), $findings);
 
         return array_map(static fn (RoundFinding $finding): RoundFinding => match (true) {
             $judge->act->contains($finding->id) => $finding->calledBy(JudgeCall::Act),
@@ -423,7 +432,8 @@ final class LedgerRounds
         $severities = $this->severitiesByReviewer[$round->round] ?? [];
         $rated = array_filter($severities, static fn (?array $rated): bool => null !== $rated);
 
-        return count($rated) === count($reported) ? $round->withFindingsByReviewer($reported)->withSeveritiesByReviewer($rated) : $round->withFindingsByReviewer($reported);
+        // A reviewer's row written before severities were recorded leaves out only that reviewer's severities, so the finding page still shows what the others gave.
+        return [] === $rated && [] !== $reported ? $round->withFindingsByReviewer($reported) : $round->withFindingsByReviewer($reported)->withSeveritiesByReviewer($rated);
     }
 
     private function endedOrRunning(ReviewedRound $round): ReviewedRound
