@@ -220,9 +220,10 @@ final readonly class CheckCommand
         }
 
         $root = $options->root ?? $this->home;
-        $passed = PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
+        // Because a selection of no gates runs nothing that needs Git, it takes no fingerprint and records no pass.
+        $passed = [] === $selected ? null : PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
         // Because a tree whose every input is unchanged since it passed would pass again, a caller who asks for it is spared the second run.
-        $reused = $options->reuse && $passed->hasPassed();
+        $reused = $options->reuse && $passed instanceof PassedTree && $passed->hasPassed();
         // Because a new advisory can hit an unchanged lock file, the audit never stands on an earlier pass.
         $toRun = $reused ? array_values(array_filter($selected, static fn (Gate $gate): bool => $gate instanceof ComposerAuditGate)) : $selected;
 
@@ -239,14 +240,14 @@ final readonly class CheckCommand
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
         // Because without the scratch folder no gate could keep its whole result, a report then would hold only the lines, so none is written.
-        return $this->runGates($reports, $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null, $reused ? null : $passed);
+        return $this->runGates($reports, $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null, $reused ? null : $passed, $reused);
     }
 
     // Because a run that reused a pass ran only some gates, it records nothing ($passed null) and names the record it stood on.
     /**
      * @param list<GateReport> $reports
      */
-    private function runGates(array $reports, ?FullReport $fullReport, ?PassedTree $passed): int
+    private function runGates(array $reports, ?FullReport $fullReport, ?PassedTree $passed, bool $reused): int
     {
         $failed = $this->reportOn($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
@@ -258,7 +259,7 @@ final readonly class CheckCommand
         }
 
         $summary = null === $file ? $summary : [...$summary, 'report' => $file];
-        $this->print($passed instanceof PassedTree ? $summary : [...$summary, 'reused' => PassedTree::RECORD]);
+        $this->print($reused ? [...$summary, 'reused' => PassedTree::RECORD] : $summary);
 
         return [] === $failed ? 0 : 1;
     }

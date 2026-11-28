@@ -845,6 +845,19 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertFalse(PassedTree::before($this->fingerprint($root, $home), $clock)->hasPassed());
     }
 
+    public function testALookupThatCrossesMidnightUtcBetweenItsStartAndItsAnswerReusesNothing(): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $clock = new MockClock('tomorrow 01:00', 'UTC');
+        self::assertTrue(PassedTree::before($this->fingerprint($root, $home), $clock)->recordPass());
+
+        $clock->modify('23:59:58');
+        $lookup = PassedTree::before($this->fingerprint($root, $home), $clock);
+        $clock->modify('+5 seconds');
+
+        self::assertFalse($lookup->hasPassed());
+    }
+
     public function testARecordOfAnotherFingerprintIsNotReused(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Symfony\Component\Process\Exception\ExceptionInterface as ProcessFailure;
 use UnexpectedValueException;
 
 final readonly class TreeFingerprint
@@ -53,6 +54,7 @@ final readonly class TreeFingerprint
         // With the realpath cache too: a link along a route that another process retargeted since the last fingerprint would otherwise still resolve to its old target.
         clearstatcache(true);
 
+        // Because a Git call that times out or cannot start leaves an input unread, it gives no fingerprint and the selected gates still run.
         try {
             return $this->joined([
                 ...$this->commits(),
@@ -61,7 +63,7 @@ final readonly class TreeFingerprint
                 ...$this->homeInputs($settledBefore),
                 ...$this->optionsAndRuntime(),
             ]);
-        } catch (RepositoryAttributesRefused|UnexpectedValueException) {
+        } catch (RepositoryAttributesRefused|UnexpectedValueException|ProcessFailure) {
             return null;
         }
     }

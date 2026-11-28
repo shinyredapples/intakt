@@ -67,6 +67,18 @@ final class OutputInPartsTest extends TestCase
         iterator_to_array($this->php('sleep(60);', 1)->read());
     }
 
+    public function testACommandThatClosesItsOutputAndKeepsRunningIsStoppedAtTheDeadline(): void
+    {
+        $started = hrtime(true);
+
+        try {
+            iterator_to_array($this->php('echo "a"; fclose(STDOUT); sleep(20);', 1)->read());
+            self::fail('A command still running at its deadline was not refused.');
+        } catch (UnexpectedValueException) {
+            self::assertLessThan(5, (hrtime(true) - $started) / 1e9);
+        }
+    }
+
     private function php(string $code, int $seconds = 60): OutputInParts
     {
         return new OutputInParts([PHP_BINARY, '-r', $code], __DIR__, [], $seconds);
