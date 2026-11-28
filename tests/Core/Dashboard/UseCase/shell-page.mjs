@@ -75,6 +75,12 @@ class FakeSelect extends FakeElement {
         return this.options.filter((option) => option.value === this.value);
     }
 
+    // As in a browser, adding an option before another (or last for none) leaves the choice alone.
+    add(option, before) {
+        const at = this.options.indexOf(before);
+        this.options.splice(at < 0 ? this.options.length : at, 0, option);
+    }
+
     // As in a browser, replacing the options leaves the first one chosen.
     replaceChildren(...options) {
         this.options = options;
@@ -208,6 +214,9 @@ export class Browser {
             URL,
             Event,
             TextEncoder,
+            Option: function Option(textContent, value) {
+                return { textContent, value, defaultSelected: false, dataset: {} };
+            },
         };
         const window = {
             page,
@@ -237,7 +246,8 @@ export class Browser {
         const body = new FakeElement(page);
         // The server marks the project of the address selected when the install lists it; a test may name the marked options itself.
         const projectFilter = new FakeSelect(page, this.projects, this.linked ?? [new URL(this.address).searchParams.get('project')], this.pageProjects);
-        const rows = this.rows.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+        // Each row's order as the server renders it, newest first, so the rows are sorted by it as History is.
+        const rows = this.rows.map((project, index) => Object.assign(new FakeElement(page), { dataset: { project, order: String(this.rows.length - index).padStart(2, '0') }, hidden: false }));
         // The layout renders the More item and its sheet only for a page that has pages under More.
         const more = this.more ? new FakeElement(page) : null;
         const sheet = this.more ? Object.assign(new FakeElement(page), { hidden: true }) : null;
@@ -247,8 +257,21 @@ export class Browser {
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
-        const historyRows = Object.assign(new FakeElement(page), { id: 'history-rows' });
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#history-rows': historyRows };
+        // History's table body holds the rows, in their shown order, and moves one as a browser does.
+        const historyRows = Object.assign(new FakeElement(page), {
+            id: 'history-rows',
+            children: rows,
+            insertBefore: (row, next) => {
+                rows.splice(rows.indexOf(row), 1);
+                const at = rows.indexOf(next);
+                rows.splice(at < 0 ? rows.length : at, 0, row);
+            },
+        });
+        Object.defineProperty(historyRows, 'firstElementChild', { get: () => rows[0] ?? null });
+        // History's toolbar picker offers the page's projects as the shared filter does, without the page marks.
+        const historyPicker = new URL(this.address).pathname === '/history' ? Object.assign(new FakeSelect(page, this.projects, []), { id: 'history-project' }) : null;
+        projectFilter.id = 'projfilter';
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#history-rows': historyRows, '#history-project': historyPicker };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -369,8 +392,10 @@ export class Browser {
                 (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
                 event.detail.render(stream);
             },
-            // What Turbo does with History's prepend stream: put the server's row, shown, on top of the rows.
-            pushHistoryRow: (project) => {
+            historyOrder: () => rows.map((row) => row.dataset.order),
+            historyPicker,
+            // What Turbo does with History's prepend stream: put the server's row, shown, on top of the rows; its order is the newest unless a test names one.
+            pushHistoryRow: (project, order = '99') => {
                 const stream = new FakeElement(page);
                 stream.setAttribute('action', 'prepend');
                 stream.setAttribute('target', 'history-rows');
@@ -378,7 +403,7 @@ export class Browser {
                     target: stream,
                     detail: {
                         render: () => {
-                            rows.unshift(Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+                            rows.unshift(Object.assign(new FakeElement(page), { dataset: { project, order }, hidden: false }));
                             show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
                         },
                     },

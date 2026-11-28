@@ -203,6 +203,22 @@
         // assets/column-more.js counts a crowded column's page limit over the cards left shown, so it hears of each run.
         document.dispatchEvent(new Event('intakt:project-shown'));
     };
+    // A pushed History row may name a project neither project list offers yet; a reload lists it in both, the shared one marking it as the page's own so a pushed shared list keeps it, so both get it here in name order and the reader can choose it without a reload.
+    const offerProject = (project) => {
+        if (project === undefined || project === '') {
+            return;
+        }
+        [document.querySelector('#projfilter'), document.getElementById('history-project')].forEach((list) => {
+            if (!list || [...list.options].some((option) => option.value === project)) {
+                return;
+            }
+            const offered = new Option(project, project);
+            if (list.id === 'projfilter') {
+                offered.dataset.pageOption = '';
+            }
+            list.add(offered, [...list.options].slice(1).find((option) => nameOrder(option.value, project) > 0) ?? null);
+        });
+    };
     const showMore = (open) => {
         moreSheet.hidden = !open;
         more.setAttribute('aria-expanded', String(open));
@@ -263,6 +279,13 @@
                 // A pushed History row comes shown, so the project choice is put on it; the run tells assets/history-filter.js, which applies the chip and the text.
                 event.detail.render = (stream) => {
                     render(stream);
+                    const pushed = replaced.firstElementChild;
+                    if (pushed) {
+                        // Two workers may publish in another order than they stored, so the prepended row moves down to the place its order gives it, the order the page is sorted by.
+                        const next = [...replaced.children].find((row) => row !== pushed && row.dataset.order < pushed.dataset.order);
+                        replaced.insertBefore(pushed, next ?? null);
+                        offerProject(pushed.dataset.project);
+                    }
                     showProject();
                 };
                 return;

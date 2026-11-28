@@ -16,14 +16,14 @@ final readonly class History
     {
     }
 
-    // The ledger reads oldest first and appends in order, so reversing keeps events of one second in their append order, newest last appended first.
+    // By each row's order rather than the append order, which a page cannot know for a pushed row: two workers may publish in another order than they stored.
     public static function of(RecordedEvents $events): self
     {
         $rows = self::rowsOf($events);
         $projectOfRound = self::projectOfRound($rows);
 
-        $rows = array_map(static fn (HistoryRow $row): HistoryRow => $row->inProjectOf($projectOfRound), array_reverse($rows));
-        usort($rows, static fn (HistoryRow $a, HistoryRow $b): int => $b->at <=> $a->at);
+        $rows = array_map(static fn (HistoryRow $row): HistoryRow => $row->inProjectOf($projectOfRound), $rows);
+        usort($rows, static fn (HistoryRow $a, HistoryRow $b): int => strcmp($b->order(), $a->order()));
 
         return new self($rows);
     }

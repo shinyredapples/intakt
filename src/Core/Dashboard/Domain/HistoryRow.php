@@ -71,6 +71,12 @@ final readonly class HistoryRow
         return clone ($this, ['project' => $projectOfRound[$this->round]]);
     }
 
+    // Compared as text, newest greatest: the stored second first, as the ledger keeps no finer time, then the time-ordered id. The page sorts by it and a pushed row is placed by it, so two pushes that arrive out of order still show as a reload does.
+    public function order(): string
+    {
+        return $this->at->format('YmdHis').'-'.$this->id;
+    }
+
     // The arrow is for a literal change, so it needs two values that differ.
     public function showsChange(): bool
     {

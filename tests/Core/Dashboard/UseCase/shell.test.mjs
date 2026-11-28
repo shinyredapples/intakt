@@ -732,6 +732,51 @@ test('a pushed history row tells the history filter to run again', () => {
     assert.deepEqual(seen, [['beta', 'beta', 'alpha', 'beta']]);
 });
 
+test('a history row whose publish a newer one overtook lands below the newer row, where a reload shows it', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.pushHistoryRow('alpha', '05');
+
+    page.pushHistoryRow('beta', '04');
+
+    assert.deepEqual(page.historyOrder(), ['05', '04', '03', '02', '01']);
+});
+
+test('a history row older than every shown row goes last', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+
+    page.pushHistoryRow('beta', '00');
+
+    assert.deepEqual(page.historyOrder(), ['03', '02', '01', '00']);
+});
+
+test('a pushed history row of a new project is offered in both project lists in name order', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'gamma'] }).open();
+
+    page.pushHistoryRow('beta');
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'alpha', 'beta', 'gamma']);
+    assert.deepEqual(page.historyPicker.options.map((option) => option.value), ['', 'alpha', 'beta', 'gamma']);
+    assert.equal('pageOption' in page.projectFilter.options[2].dataset, true);
+});
+
+test('a pushed history row of a listed project adds no second option', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+
+    page.pushHistoryRow('beta');
+
+    assert.deepEqual(page.historyPicker.options.map((option) => option.value), ['', 'alpha', 'beta']);
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'alpha', 'beta']);
+});
+
+test('the project of a pushed history row can be chosen at once and narrows the rows', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha'], rows: ['alpha'] }).open();
+    page.pushHistoryRow('beta');
+
+    page.chooseProject('beta');
+
+    assert.deepEqual(page.shownRows(), ['beta']);
+});
+
 test('a pushed Working now leaves focus alone when it was outside the section', () => {
     const page = new Browser('light').open();
     page.railToggle.focus();
