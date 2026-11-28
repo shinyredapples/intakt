@@ -560,7 +560,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
      */
     private function chainHolds(?Throwable $thrown, string $class): bool
     {
-        for ($link = $thrown; null !== $link; $link = $link->getPrevious()) {
+        for ($link = $thrown; $link instanceof Throwable; $link = $link->getPrevious()) {
             if ($link instanceof $class) {
                 return true;
             }
