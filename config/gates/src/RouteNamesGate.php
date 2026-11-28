@@ -85,7 +85,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService)->ownControllerClassesIn($routes);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [])->ownControllerClassesIn($routes);
         $reflectedClasses = $this->reflectedClassesOf($workspace, $controllers, $environment);
 
         if (null === $reflectedClasses) {
@@ -128,7 +128,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @param array<string, string|false> $environment
      *
-     * @return array<string, string>|string
+     * @return array<int|string, string>|string
      */
     private function classOfServiceIn(Workspace $workspace, string $console, array $environment): array|string
     {
@@ -150,7 +150,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     }
 
     /**
-     * @return array<string, string>|null
+     * @return array<int|string, string>|null
      */
     private function classOfServiceFrom(string ...$listings): ?array
     {
@@ -177,14 +177,15 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @param array<mixed> $definitions
      *
-     * @return array<string, string>
+     * @return array<int|string, string>
      */
     private function definedClasses(array $definitions): array
     {
         $classes = [];
 
+        // Because JSON decoding turns a numeric service ID such as "123" into an integer key, which still names a service.
         foreach ($definitions as $id => $definition) {
-            if (is_string($id) && is_array($definition) && is_string($definition['class'] ?? null)) {
+            if (is_array($definition) && is_string($definition['class'] ?? null)) {
                 $classes[$id] = $definition['class'];
             }
         }
@@ -193,10 +194,10 @@ final class RouteNamesGate implements RunsTheChangesCode
     }
 
     /**
-     * @param array<mixed>          $aliases
-     * @param array<string, string> $classes
+     * @param array<mixed>              $aliases
+     * @param array<int|string, string> $classes
      *
-     * @return array<string, string>
+     * @return array<int|string, string>
      */
     private function aliasedClasses(array $aliases, array $classes): array
     {
@@ -206,7 +207,7 @@ final class RouteNamesGate implements RunsTheChangesCode
         foreach ($aliases as $id => $alias) {
             $target = is_array($alias) ? ($alias['service'] ?? null) : null;
 
-            if (is_string($id) && is_string($target) && isset($classes[$target])) {
+            if (is_string($target) && isset($classes[$target])) {
                 $aliased[$id] = $classes[$target];
             }
         }

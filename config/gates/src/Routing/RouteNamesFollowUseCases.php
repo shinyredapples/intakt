@@ -20,10 +20,10 @@ final readonly class RouteNamesFollowUseCases
     private array $declaredClasses;
 
     /**
-     * @param array<string, string> $classOfService
-     * @param list<string>          $reflectedClasses
+     * @param array<int|string, string> $classOfService
+     * @param list<string>              $reflectedClasses
      */
-    public function __construct(private array $classOfService, array $reflectedClasses = [])
+    public function __construct(private array $classOfService, array $reflectedClasses)
     {
         $declaredClasses = [];
 
