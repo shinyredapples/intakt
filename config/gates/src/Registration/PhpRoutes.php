@@ -94,7 +94,7 @@ final readonly class PhpRoutes
     // Because Routes::config() returns the array it is given.
     private function unwrapped(?Expr $returned): ?Expr
     {
-        if (!($returned instanceof StaticCall || $returned instanceof FuncCall) || $returned->isFirstClassCallable()) {
+        if (!$returned instanceof StaticCall && !$returned instanceof FuncCall || $returned->isFirstClassCallable()) {
             return $returned;
         }
 

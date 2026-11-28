@@ -96,7 +96,7 @@ final readonly class CallableCalls
     private function isUsedUncalled(array $statements, string $variable, array $called): bool
     {
         $uses = count(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof Variable && $variable === $node->name));
-        $assignments = count(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof Assign &&$node->var instanceof Variable && $variable === $node->var->name));
+        $assignments = count(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof Assign && $node->var instanceof Variable && $variable === $node->var->name));
         $calls = count(array_filter($called, static fn (string $name): bool => $variable === $name));
 
         return $uses > $assignments + $calls;
