@@ -51,6 +51,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Review rounds](review-rounds.md): how a round runs its reviewers in parallel and survives a restarted worker.
 - [Review verdicts](review-verdicts.md): what a reviewer returns and how its answer is read.
 - [Quorum policies](quorum-policies.md): how the votes decide the outcome.
+- [Technical writer lane](technical-writer.md): when the Technical writer joins a review, what it reads and how its vote counts.
 - [Finding ledger](finding-ledger.md): how a finding keeps its id across the rounds of one change.
 - [Review job](review-job.md): how one reviewer's CLI runs in a job container.
 - [Reviewer agent](reviewer-agent.md): the reviewer that runs through Symfony AI.
@@ -93,6 +94,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Build task](build-task.md): `intakt:build:task`, every step from the task to the pushed branch.
 - [Task sizing](task-sizing.md): `intakt:build:size`, the readiness check and size estimate of one new task, and the split of an oversize task into its parts, once.
 - [Build job](build-job.md): the builder's CLI in a job container and what it returns.
+- [Build usage](build-usage.md): the tokens a build spent, read from the `usage.log` it hands back in a separate process under limits and recorded in its ledger row.
 - [Builder prompt](builder-prompt.md): what a builder is told, with every untrusted input fenced.
 - [Hand-back checks](hand-back.md): the checks on what a build returns before anything is pushed.
 - [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, and the pull request text rule (Evidence references, body cap).
