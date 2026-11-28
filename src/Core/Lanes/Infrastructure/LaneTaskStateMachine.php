@@ -34,4 +34,8 @@ final class LaneTaskStateMachine
 
     #[Transition(from: LaneTaskState::Building, to: LaneTaskState::Failed)]
     public const string FAIL = LaneTaskTransition::Fail->value;
+
+    // A rework goes back to waiting, not straight to building, because it must take a free slot like any other task.
+    #[Transition(from: LaneTaskState::Pushed, to: LaneTaskState::Waiting)]
+    public const string SEND_BACK = LaneTaskTransition::SendBack->value;
 }

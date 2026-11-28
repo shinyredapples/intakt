@@ -47,6 +47,7 @@ final class LaneTask
         return $this->state->value;
     }
 
+    // Only LaneTaskMarkingStore may call this outside tests: any other caller would skip the state machine's refusals.
     public function moveTo(string $place): void
     {
         $this->state = LaneTaskState::from($place);

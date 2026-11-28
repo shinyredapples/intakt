@@ -49,6 +49,7 @@ final class LaneTaskStateMachineTest extends KernelTestCase
                 ['resume', ['parked'], ['building']],
                 ['push', ['building'], ['pushed']],
                 ['fail', ['building'], ['failed']],
+                ['send_back', ['pushed'], ['waiting']],
             ],
             $transitions,
         );
@@ -86,6 +87,7 @@ final class LaneTaskStateMachineTest extends KernelTestCase
         yield 'a parked task can resume building' => ['parked', 'resume', 'building'];
         yield 'a building task can be pushed' => ['building', 'push', 'pushed'];
         yield 'a building task can fail' => ['building', 'fail', 'failed'];
+        yield 'a pushed task sent back waits for a slot again' => ['pushed', 'send_back', 'waiting'];
     }
 
     #[DataProvider('allowedTransitions')]
@@ -104,7 +106,7 @@ final class LaneTaskStateMachineTest extends KernelTestCase
      */
     public static function refusedTransitions(): iterable
     {
-        $allowed = ['start' => 'waiting', 'park' => 'building', 'resume' => 'parked', 'push' => 'building', 'fail' => 'building'];
+        $allowed = ['start' => 'waiting', 'park' => 'building', 'resume' => 'parked', 'push' => 'building', 'fail' => 'building', 'send_back' => 'pushed'];
 
         foreach (['waiting', 'building', 'parked', 'pushed', 'failed'] as $place) {
             foreach ($allowed as $transition => $from) {
@@ -130,10 +132,20 @@ final class LaneTaskStateMachineTest extends KernelTestCase
         }
     }
 
-    public function testAPushedTaskHasNoTransitionLeft(): void
+    public function testAFailedTaskHasNoTransitionLeft(): void
     {
-        self::assertSame([], $this->laneMachine()->getEnabledTransitions($this->taskIn('pushed')));
         self::assertSame([], $this->laneMachine()->getEnabledTransitions($this->taskIn('failed')));
+    }
+
+    public function testAPushedTaskCanOnlyBeSentBack(): void
+    {
+        self::assertSame(
+            ['send_back'],
+            array_map(
+                static fn (Transition $transition): string => $transition->getName(),
+                $this->laneMachine()->getEnabledTransitions($this->taskIn('pushed')),
+            ),
+        );
     }
 
     private function taskIn(string $place): LaneTask

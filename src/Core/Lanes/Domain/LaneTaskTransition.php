@@ -12,4 +12,5 @@ enum LaneTaskTransition: string
     case Resume = 'resume';
     case Push = 'push';
     case Fail = 'fail';
+    case SendBack = 'send_back';
 }

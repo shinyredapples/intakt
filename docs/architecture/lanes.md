@@ -13,8 +13,9 @@ The `Core/Lanes` module holds the state machine of a task in the build lane (pla
 | `resume` | `parked` | `building` |
 | `push` | `building` | `pushed` |
 | `fail` | `building` | `failed` |
+| `send_back` | `pushed` | `waiting` |
 
-A new task is `waiting`. `pushed` and `failed` are end places. Any other pair is refused: `can()` answers false and `apply()` throws `NotEnabledTransitionException`, leaving the place as it was. `bin/console workflow:dump lane_task` draws the machine. Taking the next task in the T47 order, the number of slots, one task per branch, releasing a slot for a job that cannot start and resuming after a killed consumer are later parts of #1568.
+A new task is `waiting`. A pushed task that is sent back for a rework takes `send_back` and waits for a slot again, keeping its one row; `failed` is the only end place. Any other pair is refused: `can()` answers false and `apply()` throws `NotEnabledTransitionException`, leaving the place as it was. `bin/console workflow:dump lane_task` draws the machine. Taking the next task in the T47 order, the number of slots, one task per branch, releasing a slot for a job that cannot start and resuming after a killed consumer are later parts of #1568.
 
 **Which heads count.** `Contract\HeadWait` is the closed set of phases a pushed head waits in:
 

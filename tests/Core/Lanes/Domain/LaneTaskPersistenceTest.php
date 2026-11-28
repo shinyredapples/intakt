@@ -43,6 +43,22 @@ final class LaneTaskPersistenceTest extends KernelTestCase
         self::assertSame('pushed', $this->reloaded($id)->place());
     }
 
+    // The row is unique per project and issue, so a rework must move the stored row back instead of adding one.
+    public function testAPushedTaskSentBackCanBuildAgainAfterAReload(): void
+    {
+        $id = $this->storedTaskThatIsBuilding();
+        $machine = self::getContainer()->get('state_machine.lane_task');
+        $machine->apply($this->reloaded($id), 'push');
+        $this->manager()->flush();
+
+        $task = $this->reloaded($id);
+        $machine->apply($task, 'send_back');
+        $machine->apply($task, 'start');
+        $this->manager()->flush();
+
+        self::assertSame('building', $this->reloaded($id)->place());
+    }
+
     public function testATaskIsStoredOncePerProjectAndIssue(): void
     {
         $this->storedTaskThatIsBuilding();
