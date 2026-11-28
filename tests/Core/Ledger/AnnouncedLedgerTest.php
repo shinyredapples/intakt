@@ -128,7 +128,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
             }
         });
 
-        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+        self::assertSame(0, $this->storedCount());
         self::assertSame([], $this->announced);
     }
 
@@ -144,7 +144,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
         });
 
         self::assertSame([$kept], array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), $this->announced));
-        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+        self::assertSame(1, $this->storedCount());
     }
 
     public function testAnEventAppendedAfterASavepointWasRolledBackToIsAnnouncedWithTheCommit(): void
@@ -158,7 +158,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
         });
 
         self::assertCount(1, $this->announced);
-        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ledger_event'));
+        self::assertSame(1, $this->storedCount());
     }
 
     public function testAnEventOfAReleasedSavepointIsAnnouncedWithTheOuterCommit(): void
@@ -259,6 +259,13 @@ final class AnnouncedLedgerTest extends KernelTestCase
     private function appended(): LedgerEventAppended
     {
         return new LedgerEventAppended(new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'), new DateTimeImmutable('2026-11-28 12:00:00')));
+    }
+
+    private function storedCount(): int
+    {
+        $this->manager->clear();
+
+        return count(iterator_to_array($this->ledger->readInOrder()));
     }
 
     private function appendOne(): void

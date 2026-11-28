@@ -8,8 +8,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventAppended;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
-// Holds an event appended inside a transaction until the outermost commit, because its row is not stored before then and a rollback takes it back.
-// Held per savepoint, because a rollback to a savepoint takes back only the rows written since it, and the outer transaction may still commit.
+// Holds an event appended inside a transaction until the outermost commit, per savepoint, because its row is not stored before then and a rollback to a savepoint takes back only the rows written since it.
 final class LedgerAnnouncements implements ResetInterface
 {
     /** @var list<LedgerEventAppended> */

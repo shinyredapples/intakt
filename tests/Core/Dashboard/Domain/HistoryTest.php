@@ -37,8 +37,8 @@ final class HistoryTest extends TestCase
     public function testEventsOfOneSecondAreOrderedByTheirIdsSoAPushedRowCanFindTheSamePlace(): void
     {
         $history = History::of(new RecordedEvents([
-            $this->recordedWithId('stored first', '01a22206-ca00-7002-9ba7-bee5bfe2f767', '2026-11-28T12:00:00+00:00'),
-            $this->recordedWithId('stored second', '01a22206-ca00-7002-9ba7-bee5bfd240e0', '2026-11-28T12:00:00+00:00'),
+            $this->recordedWithId('stored first', '01a22206-ca00-7002-9ba7-bee5bfe2f767', new DateTimeImmutable('2026-11-28T12:00:00+00:00')),
+            $this->recordedWithId('stored second', '01a22206-ca00-7002-9ba7-bee5bfd240e0', new DateTimeImmutable('2026-11-28T12:00:00+00:00')),
         ]));
 
         self::assertSame(['stored first', 'stored second'], array_map(static fn (HistoryRow $row): string => $row->who, $history->rows));
@@ -46,8 +46,8 @@ final class HistoryTest extends TestCase
 
     public function testARowsOrderPutsItsSecondBeforeItsIdSoTimeDecidesFirst(): void
     {
-        $older = HistoryRow::of($this->recordedWithId('older', 'ffffffff-ffff-7fff-bfff-ffffffffffff', '2026-11-28T11:59:59+00:00'));
-        $newer = HistoryRow::of($this->recordedWithId('newer', '00000000-0000-7000-8000-000000000000', '2026-11-28T13:00:00+01:00'));
+        $older = HistoryRow::of($this->recordedWithId('older', 'ffffffff-ffff-7fff-bfff-ffffffffffff', new DateTimeImmutable('2026-11-28T11:59:59+00:00')));
+        $newer = HistoryRow::of($this->recordedWithId('newer', '00000000-0000-7000-8000-000000000000', new DateTimeImmutable('2026-11-28T13:00:00+01:00')));
 
         self::assertSame('20261128120000-00000000-0000-7000-8000-000000000000', $newer->order());
         self::assertGreaterThan(0, strcmp($newer->order(), $older->order()));
@@ -125,9 +125,9 @@ final class HistoryTest extends TestCase
         return $this->event(LedgerEventKind::OwnerAsked, ['actor' => $who], $at);
     }
 
-    private function recordedWithId(string $who, string $id, string $at): RecordedEvent
+    private function recordedWithId(string $who, string $id, DateTimeImmutable $at): RecordedEvent
     {
-        return new RecordedEvent(Uuid::fromString($id), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode(['actor' => $who], JSON_THROW_ON_ERROR)), new DateTimeImmutable($at));
+        return new RecordedEvent(Uuid::fromString($id), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode(['actor' => $who], JSON_THROW_ON_ERROR)), $at);
     }
 
     /**

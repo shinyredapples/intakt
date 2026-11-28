@@ -13,7 +13,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {
-    // The forms SQLite and PostgreSQL accept, which include the statements DBAL sends for a nested transaction.
+    // Every form SQLite and PostgreSQL accept, because a caller may write its own savepoint besides the ones DBAL sends for a nested transaction.
     private const string CREATED = '/^\s*SAVEPOINT\s+("?)(\w+)\1\s*;?\s*$/i';
     private const string RELEASED = '/^\s*RELEASE\s+(?:SAVEPOINT\s+)?("?)(\w+)\1\s*;?\s*$/i';
     private const string ROLLED_BACK_TO = '/^\s*ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO\s+(?:SAVEPOINT\s+)?("?)(\w+)\1\s*;?\s*$/i';
