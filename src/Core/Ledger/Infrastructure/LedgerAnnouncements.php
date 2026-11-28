@@ -13,10 +13,13 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\Service\ResetInterface;
+use Throwable;
 
 // Holds an event appended inside a transaction until the outermost commit, because only then is it known which rows survived; the savepoints in between are left to the database to judge.
 final class LedgerAnnouncements implements ResetInterface
 {
+    private const string CHECK_SAVEPOINT = 'intakt_ledger_commit_check';
+
     /** @var array<string, LedgerEventAppended> */
     private array $held = [];
 
@@ -30,7 +33,7 @@ final class LedgerAnnouncements implements ResetInterface
     public function announce(LedgerEventAppended $appended): void
     {
         if (!$this->connection()->isTransactionActive()) {
-            $this->events->dispatch($appended);
+            $this->dispatch($appended);
 
             return;
         }
@@ -60,7 +63,7 @@ final class LedgerAnnouncements implements ResetInterface
     public function announceCommitted(array $stored): void
     {
         foreach ($stored as $appended) {
-            $this->events->dispatch($appended);
+            $this->dispatch($appended);
         }
     }
 
@@ -72,6 +75,17 @@ final class LedgerAnnouncements implements ResetInterface
     public function reset(): void
     {
         $this->dropHeld();
+    }
+
+    // The row is stored by now, so a listener's failure must not reach the caller as a failed append or commit, which a retry would turn into a second copy.
+    private function dispatch(LedgerEventAppended $appended): void
+    {
+        // Boundary: a stored event, which a failing listener must not report as unstored.
+        try {
+            $this->events->dispatch($appended);
+        } catch (Throwable $failure) {
+            $this->logger->error('A listener failed on the stored ledger event {id}; the event stays stored.', ['id' => $appended->recorded->id->toRfc4122(), 'exception' => $failure]);
+        }
     }
 
     private function connection(): Connection
@@ -113,9 +127,29 @@ final class LedgerAnnouncements implements ResetInterface
         $connection = $this->connection();
         $ids = array_map(static fn (LedgerEventAppended $appended) => $appended->recorded->id, array_values($held));
         $sql = 'SELECT id FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($ids), '?')).') ORDER BY position';
-        $stored = $connection->executeQuery($sql, $ids, array_fill(0, count($ids), UuidType::NAME))->fetchFirstColumn();
+        $connection->createSavepoint(self::CHECK_SAVEPOINT);
+
+        try {
+            $stored = $connection->executeQuery($sql, $ids, array_fill(0, count($ids), UuidType::NAME))->fetchFirstColumn();
+        } catch (Exception $failure) {
+            $this->undoTheCheck($connection);
+
+            throw $failure;
+        }
+
+        $connection->releaseSavepoint(self::CHECK_SAVEPOINT);
 
         return array_map(static fn (mixed $id): string => self::rfc4122Of($connection->convertToPHPValue($id, UuidType::NAME)), $stored);
+    }
+
+    // PostgreSQL aborts the whole transaction on a failed statement and then turns the commit into a rollback, so only rolling back to the savepoint lets the transaction's own writes commit.
+    private function undoTheCheck(Connection $connection): void
+    {
+        try {
+            $connection->rollbackSavepoint(self::CHECK_SAVEPOINT);
+        } catch (Exception $failure) {
+            $this->logger->error('The ledger could not undo its failed commit check.', ['exception' => $failure]);
+        }
     }
 
     private static function rfc4122Of(mixed $id): string

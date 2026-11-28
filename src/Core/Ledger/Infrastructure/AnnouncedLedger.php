@@ -6,6 +6,8 @@ namespace Intakt\Core\Ledger\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -25,9 +27,12 @@ use Symfony\Component\Uid\Uuid;
 #[AsDecorator(Ledger::class)]
 final readonly class AnnouncedLedger implements Ledger
 {
+    private const string RECORDED_AT_TYPE = 'utc_datetime_immutable';
+
     public function __construct(
         private Ledger $inner,
         private LedgerAnnouncements $announcements,
+        private ManagerRegistry $registry,
         private ClockInterface $clock,
     ) {
     }
@@ -88,11 +93,14 @@ final readonly class AnnouncedLedger implements Ledger
         return $this->inner->readOfKindsMentioning($texts, ...$kinds);
     }
 
-    // The stored id carries the moment the ledger stamped the row with, so the announced time is the one a read returns.
+    // The stored id carries the moment the ledger stamped the row with, and the column keeps less of it than the id, so the moment goes through the column's own type to be the one a read returns.
     private function recordedAtOf(Uuid $id): DateTimeImmutable
     {
         $at = $id instanceof TimeBasedUidInterface ? $id->getDateTime() : $this->clock->now();
+        $connection = $this->registry->getConnection();
+        assert($connection instanceof Connection);
+        $stored = $connection->convertToPHPValue($connection->convertToDatabaseValue($at, self::RECORDED_AT_TYPE), self::RECORDED_AT_TYPE);
 
-        return $at->setTimezone(new DateTimeZone('UTC'));
+        return ($stored instanceof DateTimeImmutable ? $stored : $at)->setTimezone(new DateTimeZone('UTC'));
     }
 }

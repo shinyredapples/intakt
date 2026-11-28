@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ledger;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\EntityManager;
@@ -18,6 +19,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
@@ -35,6 +37,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -50,6 +53,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(AppendResult::class)]
 #[UsesClass(EventRecord::class)]
 #[UsesClass(LedgerEvent::class)]
+#[UsesClass(Mentions::class)]
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(RefuseChangesToStoredEvents::class)]
@@ -67,13 +71,46 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
     private Ledger $ledger;
 
+    private EventDispatcher $dispatcher;
+
     public function testAnEventAppendedOutsideATransactionIsAnnouncedAtOnceWithItsStoredIdAndTime(): void
     {
         $this->appendOne();
+        $this->manager->clear();
 
         self::assertSame($this->storedIds(), $this->announcedIds());
         $stored = iterator_to_array($this->ledger->readInOrder())[0];
-        self::assertSame($stored->recordedAt->format('Y-m-d H:i:s.v'), $this->announced[0]->recordedAt->format('Y-m-d H:i:s.v'));
+        self::assertSame($stored->recordedAt->format('Y-m-d H:i:s.u e'), $this->announced[0]->recordedAt->format('Y-m-d H:i:s.u e'));
+    }
+
+    public function testAListenerThatFailsOutsideATransactionLeavesTheAppendSucceeded(): void
+    {
+        $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
+
+        $this->appendOne();
+
+        self::assertSame($this->storedIds(), $this->announcedIds());
+        $this->assertListenerFailureLoggedFor(...$this->storedIds());
+    }
+
+    public function testAListenerThatFailsAtCommitLeavesTheCommitSucceededAndTheOtherEventsAnnounced(): void
+    {
+        $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
+        $thrown = null;
+
+        try {
+            $this->connection->transactional(function (): void {
+                $this->appendOne();
+                $this->appendOne();
+            });
+        } catch (RuntimeException $failure) {
+            $thrown = $failure->getMessage();
+        }
+
+        self::assertNull($thrown, 'a listener failure surfaced as a failed commit although the rows are stored');
+        self::assertCount(2, $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+        $this->assertListenerFailureLoggedFor(...$this->storedIds());
     }
 
     public function testAnEventAppendedInsideATransactionIsAnnouncedOnlyOnceTheTransactionCommits(): void
@@ -222,11 +259,25 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
     }
 
+    public function testACheckThatFailsOnADatabaseThatAbortsTheTransactionStillLetsTheCommitStoreTheWork(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement());
+
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+        });
+
+        self::assertLoggedError('error', 'The ledger could not read which held events are stored, so none of the 1 is announced.');
+        self::assertSame([], $this->announced);
+        self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
+    }
+
     public function testAFailedAppendAnnouncesNothing(): void
     {
         $refusing = self::createStub(Ledger::class);
         $refusing->method('append')->willReturn(AppendResult::failed('disk full'));
-        $ledger = new AnnouncedLedger($refusing, $this->announcements(), new MockClock());
+        $ledger = new AnnouncedLedger($refusing, $this->announcements(), $this->registry(), new MockClock());
 
         self::assertFalse($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
 
@@ -238,7 +289,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturn(AppendResult::appended(Uuid::v4()));
 
-        $result = new AnnouncedLedger($ledger, $this->announcements(), new MockClock('2026-11-28 10:00:00', 'Europe/Berlin'))->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'));
+        $result = new AnnouncedLedger($ledger, $this->announcements(), $this->registry(), new MockClock('2026-11-28 10:00:00', 'Europe/Berlin'))->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'));
 
         self::assertTrue($result->succeeded());
         self::assertSame('2026-11-28T09:00:00+00:00', $this->announced[0]->recordedAt->format(DATE_ATOM));
@@ -254,6 +305,9 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertCount(2, $this->ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, 'r1'));
         self::assertCount(2, $this->ledger->readOfKind(LedgerEventKind::ReviewerStarted));
         self::assertCount(0, $this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted));
+        self::assertCount(1, $this->ledger->readMentioning(new Mentions('"n":2')));
+        self::assertCount(1, $this->ledger->readOfKindsMentioning(new Mentions('"n":1'), LedgerEventKind::ReviewerStarted));
+        self::assertCount(0, $this->ledger->readOfKindsMentioning(new Mentions('"n":1'), LedgerEventKind::OwnerAsked));
     }
 
     public function testTheApplicationLedgerAnnouncesThroughTheDefaultConnection(): void
@@ -268,9 +322,14 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->connectWith();
+    }
+
+    private function connectWith(Middleware ...$beneath): void
+    {
         $announcements = $this->announcements();
         $configuration = new Configuration();
-        $configuration->setMiddlewares([new AnnounceAfterCommit($announcements)]);
+        $configuration->setMiddlewares([...$beneath, new AnnounceAfterCommit($announcements)]);
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
 
         $original = self::getContainer()->get('doctrine');
@@ -282,9 +341,17 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->manager = new EntityManager($this->connection, $defaultManager->getConfiguration(), $events);
         new SchemaTool($this->manager)->createSchema($this->manager->getMetadataFactory()->getAllMetadata());
 
+        $registry = $this->registry();
+        $this->ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock('2026-11-28 12:34:56.789123')), $announcements, $registry, new MockClock());
+    }
+
+    private function registry(): ManagerRegistry
+    {
         $registry = self::createStub(ManagerRegistry::class);
-        $registry->method('getManager')->willReturn($this->manager);
-        $this->ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock('2026-11-28 12:00:00')), $announcements, new MockClock());
+        $registry->method('getManager')->willReturnCallback(fn (): EntityManager => $this->manager);
+        $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
+
+        return $registry;
     }
 
     private function appendOne(): void
@@ -333,17 +400,22 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertSame($this->storedIds(), $this->announcedIds());
     }
 
+    private function assertListenerFailureLoggedFor(string ...$ids): void
+    {
+        foreach ($ids as $id) {
+            self::assertLoggedError('error', "A listener failed on the stored ledger event {$id}; the event stays stored.");
+        }
+    }
+
     private function announcements(): LedgerAnnouncements
     {
-        $dispatcher = new EventDispatcher();
-        $dispatcher->addListener(LedgerEventAppended::class, function (LedgerEventAppended $appended): void {
+        $this->dispatcher = new EventDispatcher();
+        $this->dispatcher->addListener(LedgerEventAppended::class, function (LedgerEventAppended $appended): void {
             $this->announced[] = $appended->recorded;
         });
-        $registry = self::createStub(ManagerRegistry::class);
-        $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
         $logger = self::getContainer()->get('logger');
         self::assertInstanceOf(LoggerInterface::class, $logger);
 
-        return new LedgerAnnouncements($registry, $dispatcher, $logger);
+        return new LedgerAnnouncements($this->registry(), $this->dispatcher, $logger);
     }
 }
