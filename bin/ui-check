@@ -89,7 +89,7 @@ async function check(browser, address, job, axe) {
   try {
     await open(page, address + job.path, errors);
     await expectTheme(page, job.theme, errors);
-    if (job.search) await openSearch(page, job.search);
+    if (job.search) await openSearch(page, job.search, errors);
     await page.addScriptTag({ path: axe });
     const violations = await page.evaluate(runAxe);
     const floors = job.width === PHONE_WIDTH ? await page.evaluate(measureFloors, FLOORS) : [];
@@ -113,13 +113,32 @@ async function expectTheme(page, theme, errors) {
   if (shown !== theme) errors.push(`the page shows the ${shown} theme instead of ${theme}`);
 }
 
-// The overlay is checked with a page's name typed, so the Pages group it answers with is checked too. Each typed letter asks again and marks the results busy until the newest answer replaces them, so a row from a shorter prefix ("Tea") never passes for the answer to the whole name.
-async function openSearch(page, query) {
-  await page.keyboard.press('Control+k');
-  await page.waitForSelector('#search:not([hidden]) #search-results > *');
-  await page.keyboard.type(query);
-  await page.waitForFunction((typed) => document.querySelector('#search-q').value === typed && !document.querySelector('#search-results').hasAttribute('aria-busy'), query);
-  await page.waitForFunction((label) => [...document.querySelectorAll('#search-results [role="group"]')].some((group) => group.querySelector('.grp')?.textContent.trim() === 'Pages' && [...group.querySelectorAll('a[href]')].some((link) => new URL(link.href).pathname === '/' + label.toLowerCase())), query);
+// The overlay is checked with a page's name typed, so the Pages group it answers with is checked too. Each typed letter asks again and marks the results busy until the newest answer replaces them, so a row from a shorter prefix ("Tea") never passes for the answer to the whole name. A search that never settles or answers without the page's row is a failed run, so the other runs still finish and are reported.
+async function openSearch(page, query, errors) {
+  try {
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('#search:not([hidden]) #search-results > *');
+    await page.keyboard.type(query);
+    await page.waitForFunction(searchSettled, query);
+  } catch (error) {
+    errors.push(`the search for "${query}" did not settle: ${error.message.split('\n')[0]}`);
+
+    return;
+  }
+  if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a link to /${query.toLowerCase()} in its Pages group`);
+}
+
+// True once the field holds the whole query and the newest answer has replaced the busy results.
+function searchSettled(typed, view = globalThis) {
+  const results = view.document.querySelector('#search-results');
+
+  return view.document.querySelector('#search-q')?.value === typed && results !== null && !results.hasAttribute('aria-busy');
+}
+
+function pagesRowShown(label, view = globalThis) {
+  return [...view.document.querySelectorAll('#search-results [role="group"]')].some(
+    (group) => group.querySelector('.grp')?.textContent.trim() === 'Pages' && [...group.querySelectorAll('a[href]')].some((link) => new URL(link.href).pathname === '/' + label.toLowerCase()),
+  );
 }
 
 async function runAxe() {
@@ -210,7 +229,7 @@ function failed(runs) {
   return runs.some((run) => run.errors.length > 0 || run.floors.length > 0 || run.violations.some((violation) => FAILING_IMPACTS.includes(violation.impact)));
 }
 
-module.exports = { PAGES, jobsFor, measureFloors, report, failed };
+module.exports = { PAGES, jobsFor, measureFloors, report, failed, openSearch, searchSettled, pagesRowShown };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(
