@@ -60,7 +60,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
 
     private function payloadOf(AccountPick $pick): AccountPicked
     {
-        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->name, $left->cause->value, null === $left->resetsAt ? null : self::textOf($left->resetsAt)), $pick->leftOut);
+        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->name, $left->cause->value, $left->resetsAt instanceof DateTimeImmutable ? self::textOf($left->resetsAt) : null), $pick->leftOut);
 
         return new AccountPicked($pick->provider->value, $pick->picked?->name, $leftOut, self::textOf($pick->at));
     }
