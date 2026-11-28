@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeElement, root } from './stimulus-controller.mjs';
+import { Browser } from './shell-page.mjs';
 
 const { filterHistory } = await import(new URL('assets/history-filter.js', root));
 
@@ -64,6 +65,7 @@ globalThis.Option = class {
 
     constructor(text, value) {
         this.text = text;
+        this.textContent = text;
         this.value = value;
     }
 };
@@ -269,27 +271,27 @@ test('a chosen project the shared filter lacks is added to it once, marked as th
     assert.equal(page.shared.value, 'Gamma');
 });
 
-// On a wider screen the shell, not this module, hides the rows of the other projects when its filter changes.
-function chooseInTopBar(page, project) {
-    page.shared.value = project;
-    page.rows.forEach((row) => {
-        row.hidden = project !== '' && row.dataset.project !== undefined && row.dataset.project !== project;
-    });
-    page.listeners['intakt:project-shown']();
-}
+// On a wider screen the shell, not this module, hides the rows of the other projects, so this runs the layout's own shell script; its change handler reads the chosen option's text, so a project the top bar lacks would fail there.
+test('on a wider screen a pushed row of a new project adds it to the top bar\'s filter, and choosing it there makes the shell narrow the rows', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'beta'], rows: ['beta', 'alpha'], history: true }).open();
+    filterHistory(page.document, page.phoneWidth);
 
-test('on a wider screen a pushed row of a new project adds it to the top bar\'s filter, and choosing it there narrows the rows', () => {
-    const { page, alpha, beta, intakt } = historyOfAlphaAndBeta(false);
-    const gamma = new FakeRow('Owner asked Gamma', 'dashboard', 'projects', 'Gamma');
-    page.rows.unshift(gamma);
+    page.pushHistoryRow('gamma');
+    page.chooseProject('gamma');
 
-    page.listeners['intakt:project-shown']();
-    chooseInTopBar(page, 'Gamma');
+    assert.deepEqual(page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]), [['', false], ['alpha', false], ['beta', false], ['gamma', true]]);
+    assert.deepEqual(page.shownRows(), ['gamma']);
+    assert.equal(page.historyStatus.textContent, '');
+});
 
-    assert.deepEqual(page.shared.options.map((option) => [option.value, option.text, option.dataset]), [['', undefined, undefined], ['Alpha', undefined, undefined], ['Beta', undefined, undefined], ['Gamma', 'Gamma', { pageOption: '' }]]);
-    assert.equal(page.shared.value, 'Gamma');
-    assert.deepEqual([gamma, alpha, beta, intakt].map((row) => row.hidden), [false, true, true, false]);
-    assert.equal(page.none.textContent, '');
+test('on a wider screen choosing an earlier project after a pushed row leaves only that project\'s rows shown', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'beta'], rows: ['beta', 'alpha'], history: true }).open();
+    filterHistory(page.document, page.phoneWidth);
+
+    page.pushHistoryRow('gamma');
+    page.chooseProject('beta');
+
+    assert.deepEqual(page.shownRows(), ['beta']);
 });
 
 test('a pushed row of a project the top bar already lists adds no second option there', () => {

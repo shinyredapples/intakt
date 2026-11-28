@@ -75,6 +75,10 @@ class FakeSelect extends FakeElement {
         return this.options.filter((option) => option.value === this.value);
     }
 
+    add(option) {
+        this.options.push(option);
+    }
+
     // As in a browser, replacing the options leaves the first one chosen.
     replaceChildren(...options) {
         this.options = options;
@@ -158,8 +162,9 @@ class FakeKey {
 export class Browser {
     storage = new Map();
 
-    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [] } = {}) {
+    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [], history = false } = {}) {
         this.pageProjects = pageProjects;
+        this.history = history;
         this.systemTheme = systemTheme;
         this.more = more;
         this.phone = phone;
@@ -258,12 +263,23 @@ export class Browser {
         // The rows' empty line as the server renders them: hidden, its container holding the rows.
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
         const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
+        const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
+        if (this.history) {
+            const picker = { options: [{ value: '' }, ...this.projects.map((value) => ({ value }))], value: '', add: (option) => picker.options.push(option) };
+            shownElements['[data-history-filter]'] = new FakeElement(page, '', { select: picker, input: { value: '' } });
+            shownElements['.history-none'] = historyStatus;
+            allShown['.ledger tbody tr'] = rows;
+        }
 
         show(shownElements, allShown);
         context.location.href = this.address;
         runInNewContext(shellScript, context);
 
         return {
+            document: context.document,
+            phoneWidth,
+            historyStatus,
             theme: () => root.dataset.theme,
             rail: () => root.dataset.rail,
             flip: (toggle = 0) => themeToggles[toggle].dispatch('click'),
