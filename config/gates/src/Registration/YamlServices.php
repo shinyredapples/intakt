@@ -6,11 +6,9 @@ namespace Intakt\Gates\Registration;
 
 final readonly class YamlServices
 {
-    private const string ENVIRONMENT_PREFIX = 'when@';
-
     private const string ALIAS_PREFIX = '@';
 
-    public function __construct(private ApplicationClass $application)
+    public function __construct(private ApplicationClass $application, private YamlSections $sections)
     {
     }
 
@@ -46,29 +44,6 @@ final readonly class YamlServices
         return $classes;
     }
 
-    // Because Symfony takes an import as a resource string or as a map with a resource and a type, at the top or under when@<env>.
-    /**
-     * @param array<mixed> $configuration
-     *
-     * @return list<ConfigImport>
-     */
-    public function importsIn(array $configuration): array
-    {
-        $imports = [];
-
-        foreach ($this->sectionsOf($configuration, 'imports') as $section) {
-            foreach ($section as $import) {
-                $resource = is_array($import) ? $import['resource'] ?? null : $import;
-
-                if (is_string($resource)) {
-                    $imports[] = new ConfigImport($resource, is_array($import) ? $import['type'] ?? null : null);
-                }
-            }
-        }
-
-        return $imports;
-    }
-
     /**
      * @param array<mixed> $configuration
      *
@@ -76,26 +51,7 @@ final readonly class YamlServices
      */
     private function serviceMapsOf(array $configuration): array
     {
-        return $this->sectionsOf($configuration, 'services');
-    }
-
-    // Because a when@<env> key holds the configuration of one environment, its sections count like the others.
-    /**
-     * @param array<mixed> $configuration
-     *
-     * @return list<array<mixed>>
-     */
-    private function sectionsOf(array $configuration, string $section): array
-    {
-        $sections = is_array($configuration[$section] ?? null) ? [$configuration[$section]] : [];
-
-        foreach ($configuration as $key => $environment) {
-            if (str_starts_with((string) $key, self::ENVIRONMENT_PREFIX) && is_array($environment)) {
-                $sections = [...$sections, ...$this->sectionsOf($environment, $section)];
-            }
-        }
-
-        return $sections;
+        return $this->sections->of($configuration, 'services');
     }
 
     /**

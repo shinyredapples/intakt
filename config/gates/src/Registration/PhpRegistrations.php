@@ -95,12 +95,11 @@ final readonly class PhpRegistrations
     {
         $assignments = Assignments::in($statements);
         $calls = [...$this->callsIn($statements), ...$this->callables->callsIn($statements, $assignments)];
-        $defaults = $this->commands->defaultsIn($calls);
-        $taggedDefaults = $this->commands->taggedDefaultsIn($calls, $assignments);
+        $defaults = $this->commands->defaultsIn($calls, $assignments);
         $findings = [];
 
         foreach ($calls as $call) {
-            $finding = $this->routes->inCall($call, $services, $assignments) ?? $this->commands->inCall($call, $assignments) ?? $this->commands->inServiceOfTaggedDefaults($call, $defaults, $taggedDefaults, $assignments);
+            $finding = $this->routes->inCall($call, $services, $assignments) ?? $this->commands->inCall($call, $assignments) ?? $this->commands->inServiceOfTaggedDefaults($call, $defaults, $assignments);
             $findings = null === $finding ? $findings : [...$findings, sprintf('%s:%d: %s', $file, $call->getStartLine(), $finding)];
         }
 

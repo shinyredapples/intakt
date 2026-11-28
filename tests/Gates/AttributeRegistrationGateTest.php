@@ -9,10 +9,14 @@ use Intakt\Gates\AttributeRegistrationGate;
 use Intakt\Gates\Registration\ApplicationClass;
 use Intakt\Gates\Registration\Assignments;
 use Intakt\Gates\Registration\CallableCalls;
+use Intakt\Gates\Registration\ClosureArgument;
+use Intakt\Gates\Registration\ClosureArguments;
 use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\ConfigFiles;
 use Intakt\Gates\Registration\ConfigImport;
+use Intakt\Gates\Registration\ConfigTree;
 use Intakt\Gates\Registration\PhpCommands;
+use Intakt\Gates\Registration\PhpDefaults;
 use Intakt\Gates\Registration\PhpImports;
 use Intakt\Gates\Registration\PhpNodes;
 use Intakt\Gates\Registration\PhpRegistrations;
@@ -21,6 +25,8 @@ use Intakt\Gates\Registration\PhpServiceClasses;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 use Intakt\Gates\Registration\YamlRoutes;
+use Intakt\Gates\Registration\YamlSections;
+use Intakt\Gates\Registration\YamlServiceImports;
 use Intakt\Gates\Registration\YamlServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -43,6 +49,12 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(Assignments::class)]
 #[CoversClass(CallableCalls::class)]
 #[CoversClass(PhpImports::class)]
+#[CoversClass(PhpDefaults::class)]
+#[CoversClass(ConfigTree::class)]
+#[CoversClass(ClosureArgument::class)]
+#[CoversClass(ClosureArguments::class)]
+#[CoversClass(YamlSections::class)]
+#[CoversClass(YamlServiceImports::class)]
 final class AttributeRegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = PlayDemoController::class;

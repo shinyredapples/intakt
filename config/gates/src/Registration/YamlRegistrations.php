@@ -6,7 +6,7 @@ namespace Intakt\Gates\Registration;
 
 final readonly class YamlRegistrations
 {
-    public function __construct(private YamlRoutes $routes, private YamlServices $services)
+    public function __construct(private YamlRoutes $routes, private YamlServices $services, private YamlServiceImports $serviceImports)
     {
     }
 
@@ -37,7 +37,7 @@ final readonly class YamlRegistrations
      */
     public function serviceImportsIn(array $configuration): array
     {
-        return $this->services->importsIn($configuration);
+        return $this->serviceImports->in($configuration);
     }
 
     /**

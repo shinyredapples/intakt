@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
-use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\Variable;
@@ -45,53 +45,27 @@ final readonly class PhpCommands
         return null === $naming || self::DEFAULTS === $this->nodes->methodOf($naming) ? null : $this->findingFor($this->classNamedBy($naming, $assignments));
     }
 
-    // Because Symfony gives each service the defaults() last called before it, a defaults() call starts the defaults of the services after it; one with arguments configures a route.
+    // Only a defaults() call without arguments counts, because one with arguments configures a route, not services.
     /**
      * @param list<MethodCall|NullsafeMethodCall> $calls
-     *
-     * @return list<MethodCall|NullsafeMethodCall>
      */
-    public function defaultsIn(array $calls): array
-    {
-        $defaults = array_values(array_filter($calls, fn (MethodCall|NullsafeMethodCall $call): bool => self::DEFAULTS === $this->nodes->methodOf($call) && [] === $call->args));
-        usort($defaults, static fn (MethodCall|NullsafeMethodCall $one, MethodCall|NullsafeMethodCall $other): int => $one->name->getStartFilePos() <=> $other->name->getStartFilePos());
-
-        return $defaults;
-    }
-
-    /**
-     * @param list<MethodCall|NullsafeMethodCall> $calls
-     *
-     * @return list<MethodCall|NullsafeMethodCall>
-     */
-    public function taggedDefaultsIn(array $calls, Assignments $assignments): array
+    public function defaultsIn(array $calls, Assignments $assignments): PhpDefaults
     {
         $tagged = [];
 
         foreach ($calls as $call) {
             $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
-
-            if (null !== $naming && self::DEFAULTS === $this->nodes->methodOf($naming)) {
-                $tagged[] = $naming;
-            }
+            $tagged = null !== $naming && self::DEFAULTS === $this->nodes->methodOf($naming) ? [...$tagged, $naming] : $tagged;
         }
 
-        return $tagged;
+        return new PhpDefaults(array_values(array_filter($calls, fn (MethodCall|NullsafeMethodCall $call): bool => self::DEFAULTS === $this->nodes->methodOf($call) && [] === $call->args)), $tagged);
     }
 
-    /**
-     * @param list<MethodCall|NullsafeMethodCall> $defaults
-     * @param list<MethodCall|NullsafeMethodCall> $taggedDefaults
-     */
-    public function inServiceOfTaggedDefaults(MethodCall|NullsafeMethodCall $call, array $defaults, array $taggedDefaults, Assignments $assignments): ?string
+    public function inServiceOfTaggedDefaults(MethodCall|NullsafeMethodCall $call, PhpDefaults $defaults, Assignments $assignments): ?string
     {
-        if (!in_array($this->nodes->methodOf($call), self::SERVICES_OF_DEFAULTS, true)) {
-            return null;
-        }
+        $isService = in_array($this->nodes->methodOf($call), self::SERVICES_OF_DEFAULTS, true);
 
-        $governing = array_last(array_filter($defaults, static fn (MethodCall|NullsafeMethodCall $default): bool => $default->name->getStartFilePos() < $call->name->getStartFilePos()));
-
-        return null !== $governing && in_array($governing, $taggedDefaults, true) ? $this->findingFor($this->classNamedBy($call, $assignments)) : null;
+        return $isService && $defaults->tagCommandsOf($call) ? $this->findingFor($this->classNamedBy($call, $assignments)) : null;
     }
 
     // Because Symfony takes a tag as its name, as a map with a name key, or as a map keyed by its name.

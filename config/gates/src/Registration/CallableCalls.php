@@ -4,18 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
-use PhpParser\Node\Identifier;
 use PhpParser\Node;
-use PhpParser\Node\Arg;
-use PhpParser\Node\Expr;
-use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Assign;
-use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\Variable;
-use PhpParser\Node\Param;
 use PhpParser\NodeFinder;
 
 // Because a config file may take ->controller(...), ->defaults(...) or ->tag(...) as a first-class callable and call it later, that call is read as the method call it stands for.
@@ -23,7 +17,7 @@ final readonly class CallableCalls
 {
     private const array REGISTERING_METHODS = ['controller', 'defaults', 'tag'];
 
-    public function __construct(private PhpNodes $nodes)
+    public function __construct(private PhpNodes $nodes, private ClosureArguments $closureArguments)
     {
     }
 
@@ -41,8 +35,8 @@ final readonly class CallableCalls
             $calls = [...$calls, ...$this->standingFor($this->registeringCallableIn($assignments->lastBefore($this->variableNameOf($call), $call)?->expr), [$call])];
         }
 
-        foreach ($this->closureArgumentsIn($statements, $assignments) as [$value, $closure, $parameter]) {
-            $calls = [...$calls, ...$this->standingFor($this->registeringCallableIn($assignments->valueOf($value)), $this->parameterCallsIn($closure, $parameter))];
+        foreach ($this->closureArguments->in($statements, $assignments) as $argument) {
+            $calls = [...$calls, ...$this->standingFor($this->registeringCallableIn($assignments->valueOf($argument->value)), $argument->callsOfParameter())];
         }
 
         return $calls;
@@ -56,21 +50,14 @@ final readonly class CallableCalls
      */
     public function handedOnIn(array $statements, Assignments $assignments): array
     {
-        $called = array_map($this->variableNameOf(...), $this->variableCallsIn($statements));
-        $followed = array_values(array_filter($this->closureArgumentsIn($statements, $assignments), fn (array $argument): bool => $this->isOnlyCalledIn($argument[1], $argument[2])));
+        $followed = array_values(array_filter($this->closureArguments->in($statements, $assignments), static fn (ClosureArgument $argument): bool => $argument->isOnlyCalled()));
+        $followedUses = [...array_map($this->variableNameOf(...), $this->variableCallsIn($statements)), ...$this->variableNamesOf($followed)];
         $handedOn = [];
 
-        foreach (new NodeFinder()->find($statements, fn (Node $node): bool => null !== $this->registeringCallableIn($node)) as $callable) {
-            if (!$callable instanceof MethodCall && !$callable instanceof NullsafeMethodCall) {
-                continue;
-            }
-
+        foreach ($this->registeringCallablesIn($statements) as $callable) {
             $variable = $assignments->variableHolding($callable);
-            $isFollowed = null === $variable ? array_any($followed, static fn (array $argument): bool => $callable === $argument[0]) : !$this->isUsedUncalled($statements, $variable, $called, $followed);
-
-            if (!$isFollowed) {
-                $handedOn[] = $callable;
-            }
+            $isFollowed = null === $variable ? array_any($followed, static fn (ClosureArgument $argument): bool => $callable === $argument->value) : !$this->isUsedUncalled($statements, $variable, $followedUses);
+            $handedOn = $isFollowed ? $handedOn : [...$handedOn, $callable];
         }
 
         return $handedOn;
@@ -112,77 +99,51 @@ final readonly class CallableCalls
         };
     }
 
-    // Each argument a call of a closure of the file hands to one of its parameters, by position or by name.
     /**
-     * @param array<Node> $statements
+     * @param list<ClosureArgument> $arguments
      *
-     * @return list<array{Expr, Closure|ArrowFunction, string}>
+     * @return list<string>
      */
-    private function closureArgumentsIn(array $statements, Assignments $assignments): array
+    private function variableNamesOf(array $arguments): array
     {
-        $arguments = [];
+        $names = [];
 
-        foreach (new NodeFinder()->findInstanceOf($statements, FuncCall::class) as $call) {
-            $closure = $call->isFirstClassCallable() ? null : $this->closureCalledBy($call, $assignments);
-
-            if (null === $closure) {
-                continue;
-            }
-
-            foreach ($call->getArgs() as $position => $argument) {
-                $parameter = $argument->unpack ? null : $this->parameterTaking($closure, $argument, $position);
-
-                if (null !== $parameter) {
-                    $arguments[] = [$argument->value, $closure, $parameter];
-                }
+        foreach ($arguments as $argument) {
+            if ($argument->value instanceof Variable && is_string($argument->value->name)) {
+                $names[] = $argument->value->name;
             }
         }
 
-        return $arguments;
-    }
-
-    private function closureCalledBy(FuncCall $call, Assignments $assignments): Closure|ArrowFunction|null
-    {
-        $called = $call->name instanceof Expr ? $assignments->valueOf($call->name) : null;
-
-        return $called instanceof Closure || $called instanceof ArrowFunction ? $called : null;
-    }
-
-    private function parameterTaking(Closure|ArrowFunction $closure, Arg $argument, int $position): ?string
-    {
-        $parameter = $argument->name instanceof Identifier ? array_find($closure->params, static fn (Param $parameter): bool => $parameter->var instanceof Variable && $argument->name?->toString() === $parameter->var->name) : $closure->params[$position] ?? null;
-
-        return null !== $parameter && !$parameter->variadic && $parameter->var instanceof Variable && is_string($parameter->var->name) ? $parameter->var->name : null;
+        return $names;
     }
 
     /**
-     * @return list<FuncCall>
+     * @param array<Node> $statements
+     *
+     * @return list<MethodCall|NullsafeMethodCall>
      */
-    private function parameterCallsIn(Closure|ArrowFunction $closure, string $parameter): array
+    private function registeringCallablesIn(array $statements): array
     {
-        return array_values(array_filter(new NodeFinder()->findInstanceOf($closure->getStmts(), FuncCall::class), fn (FuncCall $call): bool => $parameter === $this->variableNameOf($call) && !$call->isFirstClassCallable()));
+        $callables = [];
+
+        foreach (new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof MethodCall || $node instanceof NullsafeMethodCall) as $node) {
+            $callable = $this->registeringCallableIn($node);
+            $callables = null === $callable ? $callables : [...$callables, $callable];
+        }
+
+        return $callables;
     }
 
-    private function isOnlyCalledIn(Closure|ArrowFunction $closure, string $parameter): bool
-    {
-        $uses = count(new NodeFinder()->find($closure->getStmts(), static fn (Node $node): bool => $node instanceof Variable && $parameter === $node->name));
-
-        return $uses === count($this->parameterCallsIn($closure, $parameter));
-    }
-
-    // Because the variable then reaches code the gate does not read: every use of it other than its assignment, a direct call and an argument of a closure that only calls it counts.
+    // Because the variable then reaches code the gate does not read: every use of it other than its assignment and a followed use (a direct call, or an argument of a closure that only calls it) counts.
     /**
-     * @param array<Node>                                      $statements
-     * @param list<string>                                     $called
-     * @param list<array{Expr, Closure|ArrowFunction, string}> $followed
+     * @param array<Node>  $statements
+     * @param list<string> $followedUses
      */
-    private function isUsedUncalled(array $statements, string $variable, array $called, array $followed): bool
+    private function isUsedUncalled(array $statements, string $variable, array $followedUses): bool
     {
         $uses = count(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof Variable && $variable === $node->name));
         $assignments = count(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof Assign && $node->var instanceof Variable && $variable === $node->var->name));
-        $calls = count(array_filter($called, static fn (string $name): bool => $variable === $name));
-        $arguments = count(array_filter($followed, static fn (array $argument): bool => $argument[0] instanceof Variable && $variable === $argument[0]->name));
 
-        return $uses > $assignments + $calls + $arguments;
+        return $uses > $assignments + count(array_keys($followedUses, $variable, true));
     }
 }

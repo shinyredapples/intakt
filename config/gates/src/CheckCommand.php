@@ -6,6 +6,7 @@ namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\ApplicationClass;
 use Intakt\Gates\Registration\CallableCalls;
+use Intakt\Gates\Registration\ClosureArguments;
 use Intakt\Gates\Registration\ConfigFiles;
 use Intakt\Gates\Registration\PhpCommands;
 use Intakt\Gates\Registration\PhpImports;
@@ -15,6 +16,8 @@ use Intakt\Gates\Registration\PhpRoutes;
 use Intakt\Gates\Registration\PhpServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 use Intakt\Gates\Registration\YamlRoutes;
+use Intakt\Gates\Registration\YamlSections;
+use Intakt\Gates\Registration\YamlServiceImports;
 use Intakt\Gates\Registration\YamlServices;
 use InvalidArgumentException;
 use Symfony\Component\Clock\NativeClock;
@@ -195,8 +198,8 @@ final readonly class CheckCommand
             new RouteNamesGate(),
             new SymfonyAiPinsGate(),
             new AttributeRegistrationGate(
-                new YamlRegistrations(new YamlRoutes(new ApplicationClass()), new YamlServices(new ApplicationClass())),
-                new PhpRegistrations(new PhpRoutes(new ApplicationClass(), new PhpNodes()), new PhpCommands(new ApplicationClass(), new PhpNodes()), new PhpServiceClasses(new PhpNodes()), new CallableCalls(new PhpNodes()), new PhpImports(new PhpNodes())),
+                new YamlRegistrations(new YamlRoutes(new ApplicationClass()), new YamlServices(new ApplicationClass(), new YamlSections()), new YamlServiceImports(new YamlSections())),
+                new PhpRegistrations(new PhpRoutes(new ApplicationClass(), new PhpNodes()), new PhpCommands(new ApplicationClass(), new PhpNodes()), new PhpServiceClasses(new PhpNodes()), new CallableCalls(new PhpNodes(), new ClosureArguments()), new PhpImports(new PhpNodes())),
                 new ConfigFiles(),
             ),
         ];
