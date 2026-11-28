@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Ledger\Infrastructure;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ledger\Contract\LedgerEventAppended;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
+use Symfony\Contracts\Service\ResetInterface;
+
+// Holds an event appended inside a transaction until the outermost commit, because only then is it known which rows survived; the savepoints in between are left to the database to judge.
+final class LedgerAnnouncements implements ResetInterface
+{
+    /** @var array<string, LedgerEventAppended> */
+    private array $held = [];
+
+    public function __construct(
+        private readonly ManagerRegistry $registry,
+        private readonly EventDispatcherInterface $events,
+        private readonly LoggerInterface $logger,
+    ) {
+    }
+
+    public function announce(LedgerEventAppended $appended): void
+    {
+        if (!$this->connection()->isTransactionActive()) {
+            $this->events->dispatch($appended);
+
+            return;
+        }
+
+        $this->held[$appended->recorded->id->toRfc4122()] = $appended;
+    }
+
+    /**
+     * Called inside the transaction right before the driver commit, because the rows then reflect every savepoint rollback however it was written.
+     *
+     * @return list<LedgerEventAppended>
+     */
+    public function storedOfHeld(): array
+    {
+        $held = $this->held;
+        $this->held = [];
+
+        if ([] === $held) {
+            return [];
+        }
+
+        return $this->stillStored($held);
+    }
+
+    /**
+     * @param list<LedgerEventAppended> $stored
+     */
+    public function announceCommitted(array $stored): void
+    {
+        foreach ($stored as $appended) {
+            $this->events->dispatch($appended);
+        }
+    }
+
+    public function dropHeld(): void
+    {
+        $this->held = [];
+    }
+
+    public function reset(): void
+    {
+        $this->dropHeld();
+    }
+
+    private function connection(): Connection
+    {
+        $connection = $this->registry->getConnection();
+        assert($connection instanceof Connection);
+
+        return $connection;
+    }
+
+    /**
+     * @param array<string, LedgerEventAppended> $held
+     *
+     * @return list<LedgerEventAppended>
+     */
+    private function stillStored(array $held): array
+    {
+        try {
+            $ids = $this->storedIdsInLedgerOrder($held);
+        } catch (Exception $failure) {
+            // A live row a failed read leaves out is shown on reload, but a row the database discarded must never be pushed.
+            $this->logger->error('The ledger could not read which held events are stored, so none of the {count} is announced.', ['count' => count($held), 'exception' => $failure]);
+
+            return [];
+        }
+
+        return array_values(array_map(static fn (string $id): LedgerEventAppended => $held[$id], array_filter($ids, static fn (string $id): bool => isset($held[$id]))));
+    }
+
+    /**
+     * @param array<string, LedgerEventAppended> $held
+     *
+     * @return list<string>
+     *
+     * @throws Exception
+     */
+    private function storedIdsInLedgerOrder(array $held): array
+    {
+        $connection = $this->connection();
+        $ids = array_map(static fn (LedgerEventAppended $appended) => $appended->recorded->id, array_values($held));
+        $sql = 'SELECT id FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($ids), '?')).') ORDER BY position';
+        $stored = $connection->executeQuery($sql, $ids, array_fill(0, count($ids), UuidType::NAME))->fetchFirstColumn();
+
+        return array_map(static fn (mixed $id): string => self::rfc4122Of($connection->convertToPHPValue($id, UuidType::NAME)), $stored);
+    }
+
+    private static function rfc4122Of(mixed $id): string
+    {
+        return $id instanceof Uuid ? $id->toRfc4122() : '';
+    }
+}

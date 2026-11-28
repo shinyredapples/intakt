@@ -1,0 +1,342 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Ledger;
+
+use Doctrine\Common\EventManager;
+use Doctrine\DBAL\Configuration;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventAppended;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Ledger\Domain\EventRecord;
+use Intakt\Core\Ledger\Infrastructure\AnnounceAfterCommit;
+use Intakt\Core\Ledger\Infrastructure\AnnouncedLedger;
+use Intakt\Core\Ledger\Infrastructure\AnnouncingConnection;
+use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
+use Intakt\Core\Ledger\Infrastructure\LedgerAnnouncements;
+use Intakt\Core\Ledger\Infrastructure\RefuseChangesToStoredEvents;
+use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
+use PDO;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Uid\Uuid;
+
+#[Group('persistence')]
+#[CoversClass(AnnouncedLedger::class)]
+#[CoversClass(LedgerAnnouncements::class)]
+#[CoversClass(AnnounceAfterCommit::class)]
+#[CoversClass(AnnouncingConnection::class)]
+#[CoversClass(LedgerEventAppended::class)]
+#[UsesClass(DoctrineLedger::class)]
+#[UsesClass(AppendResult::class)]
+#[UsesClass(EventRecord::class)]
+#[UsesClass(LedgerEvent::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(RecordedEvents::class)]
+#[UsesClass(RefuseChangesToStoredEvents::class)]
+#[UsesClass(UtcDateTimeImmutableType::class)]
+final class AnnouncedLedgerTest extends KernelTestCase
+{
+    /**
+     * @var list<RecordedEvent>
+     */
+    private array $announced = [];
+
+    private Connection $connection;
+
+    private EntityManager $manager;
+
+    private Ledger $ledger;
+
+    public function testAnEventAppendedOutsideATransactionIsAnnouncedAtOnceWithItsStoredIdAndTime(): void
+    {
+        $this->appendOne();
+
+        self::assertSame($this->storedIds(), $this->announcedIds());
+        $stored = iterator_to_array($this->ledger->readInOrder())[0];
+        self::assertSame($stored->recordedAt->format('Y-m-d H:i:s.v'), $this->announced[0]->recordedAt->format('Y-m-d H:i:s.v'));
+    }
+
+    public function testAnEventAppendedInsideATransactionIsAnnouncedOnlyOnceTheTransactionCommits(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            self::assertSame([], $this->announced);
+        });
+
+        self::assertCount(1, $this->announced);
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testEventsOfOneTransactionAreAnnouncedInLedgerOrder(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->transactional(fn () => $this->appendOne());
+            $this->appendOne();
+        });
+
+        self::assertCount(3, $this->announced);
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testARollbackToAPlainSavepointAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->assertRolledBackToAnnouncesWhatIsStored('SAVEPOINT plain', 'ROLLBACK TO plain');
+    }
+
+    public function testARollbackToAQuotedSavepointAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->assertRolledBackToAnnouncesWhatIsStored('SAVEPOINT "say ""hi"""', 'ROLLBACK TRANSACTION TO SAVEPOINT [say "hi"]');
+    }
+
+    public function testARollbackToACommentedSavepointAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->assertRolledBackToAnnouncesWhatIsStored('SAVEPOINT /* before the work */ work', "-- undo the work\nROLLBACK /* all of it */ TO work");
+    }
+
+    public function testARollbackToAnUpperCaseSavepointAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->assertRolledBackToAnnouncesWhatIsStored('SAVEPOINT work', 'ROLLBACK TO SAVEPOINT WORK');
+    }
+
+    public function testSavepointsNamedOnlyApartByCaseAnnounceExactlyWhatTheDatabaseKept(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement('SAVEPOINT "Outer"');
+            $this->appendOne();
+            $this->connection->executeStatement('SAVEPOINT "outer"');
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO "Outer"');
+            $this->manager->clear();
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO "outer"');
+            $this->manager->clear();
+            $this->appendOne();
+        });
+
+        self::assertNotSame([], $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testARollbackPreparedBeforeTheAppendAndRunAfterItAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement('SAVEPOINT work');
+            $rollback = $this->connection->prepare('ROLLBACK TO work');
+            $this->appendOne();
+            $rollback->executeStatement();
+        });
+
+        self::assertCount(1, $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testTheSamePreparedRollbackRunTwiceWithAnAppendBetweenAnnouncesOnlyTheEventsStillStored(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT work');
+            $rollback = $this->connection->prepare('ROLLBACK TO work');
+            $this->appendOne();
+            $rollback->executeStatement();
+            $this->manager->clear();
+            $this->appendOne();
+            $rollback->executeStatement();
+            $this->manager->clear();
+            $this->appendOne();
+        });
+
+        self::assertCount(1, $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    public function testAFullRollbackAnnouncesNothing(): void
+    {
+        try {
+            $this->connection->transactional(function (): void {
+                $this->appendOne();
+
+                throw new LogicException('the work failed');
+            });
+        } catch (LogicException) {
+            $this->manager->clear();
+        }
+
+        self::assertSame([], $this->storedIds());
+        self::assertSame([], $this->announcedIds());
+    }
+
+    public function testACommitTheDatabaseRefusesAnnouncesNothing(): void
+    {
+        $this->connection->executeStatement('PRAGMA foreign_keys = ON');
+        $this->connection->executeStatement('CREATE TABLE board (id INTEGER PRIMARY KEY)');
+        $this->connection->executeStatement('CREATE TABLE card (board_id INTEGER REFERENCES board (id) DEFERRABLE INITIALLY DEFERRED)');
+        $this->connection->beginTransaction();
+        $this->appendOne();
+        $this->connection->executeStatement('INSERT INTO card (board_id) VALUES (7)');
+
+        try {
+            $this->connection->commit();
+            self::fail('The refused commit was not reported.');
+        } catch (DriverException) {
+            // SQLite keeps the transaction open after a refused commit, while DBAL counts it as ended.
+            $native = $this->connection->getNativeConnection();
+            self::assertInstanceOf(PDO::class, $native);
+            $native->rollBack();
+        }
+
+        self::assertSame([], $this->storedIds());
+        self::assertSame([], $this->announcedIds());
+    }
+
+    public function testACheckThatCannotReadTheLedgerAnnouncesNothingAndTheCommitGoesOn(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+        });
+
+        self::assertLoggedError('error', 'The ledger could not read which held events are stored, so none of the 1 is announced.');
+        self::assertSame([], $this->announced);
+        self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
+    }
+
+    public function testAFailedAppendAnnouncesNothing(): void
+    {
+        $refusing = self::createStub(Ledger::class);
+        $refusing->method('append')->willReturn(AppendResult::failed('disk full'));
+        $ledger = new AnnouncedLedger($refusing, $this->announcements(), new MockClock());
+
+        self::assertFalse($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+
+        self::assertSame([], $this->announced);
+    }
+
+    public function testAnIdWithoutATimeIsAnnouncedAtTheClocksMoment(): void
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('append')->willReturn(AppendResult::appended(Uuid::v4()));
+
+        $result = new AnnouncedLedger($ledger, $this->announcements(), new MockClock('2026-11-28 10:00:00', 'Europe/Berlin'))->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'));
+
+        self::assertTrue($result->succeeded());
+        self::assertSame('2026-11-28T09:00:00+00:00', $this->announced[0]->recordedAt->format(DATE_ATOM));
+    }
+
+    public function testTheReadsGoToTheDecoratedLedger(): void
+    {
+        $older = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, '{"n":1}', 'r1'));
+        $newer = $this->ledger->append(new LedgerEvent(LedgerEventKind::ReviewerStarted, '{"n":2}', 'r1'));
+
+        self::assertTrue($older->succeeded());
+        self::assertSame($newer->id?->toRfc4122(), $this->ledger->newestOfKindAbout(LedgerEventKind::ReviewerStarted, 'r1')?->id->toRfc4122());
+        self::assertCount(2, $this->ledger->readOfKindAbout(LedgerEventKind::ReviewerStarted, 'r1'));
+        self::assertCount(2, $this->ledger->readOfKind(LedgerEventKind::ReviewerStarted));
+        self::assertCount(0, $this->ledger->readOfKindWithoutSubject(LedgerEventKind::ReviewerStarted));
+    }
+
+    public function testTheApplicationLedgerAnnouncesThroughTheDefaultConnection(): void
+    {
+        $container = self::getContainer();
+
+        self::assertInstanceOf(AnnouncedLedger::class, $container->get(Ledger::class));
+        $connection = $container->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+        self::assertNotSame([], array_filter($connection->getConfiguration()->getMiddlewares(), static fn (object $middleware): bool => $middleware instanceof AnnounceAfterCommit));
+    }
+
+    protected function setUp(): void
+    {
+        $announcements = $this->announcements();
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([new AnnounceAfterCommit($announcements)]);
+        $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
+
+        $original = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $original);
+        $defaultManager = $original->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $defaultManager);
+        $events = $defaultManager->getEventManager();
+        self::assertInstanceOf(EventManager::class, $events);
+        $this->manager = new EntityManager($this->connection, $defaultManager->getConfiguration(), $events);
+        new SchemaTool($this->manager)->createSchema($this->manager->getMetadataFactory()->getAllMetadata());
+
+        $registry = self::createStub(ManagerRegistry::class);
+        $registry->method('getManager')->willReturn($this->manager);
+        $this->ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock('2026-11-28 12:00:00')), $announcements, new MockClock());
+    }
+
+    private function assertRolledBackToAnnouncesWhatIsStored(string $savepoint, string $rollback): void
+    {
+        $this->connection->transactional(function () use ($savepoint, $rollback): void {
+            $this->appendOne();
+            $this->connection->executeStatement($savepoint);
+            $this->appendOne();
+            $this->connection->executeStatement($rollback);
+            // As the ledger's transactional callers do, because the rolled-back record stays in the identity map.
+            $this->manager->clear();
+            $this->appendOne();
+        });
+
+        self::assertCount(2, $this->storedIds());
+        self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    private function announcements(): LedgerAnnouncements
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(LedgerEventAppended::class, function (LedgerEventAppended $appended): void {
+            $this->announced[] = $appended->recorded;
+        });
+        $registry = self::createStub(ManagerRegistry::class);
+        $registry->method('getConnection')->willReturnCallback(fn (): Connection => $this->connection);
+        $logger = self::getContainer()->get('logger');
+        self::assertInstanceOf(LoggerInterface::class, $logger);
+
+        return new LedgerAnnouncements($registry, $dispatcher, $logger);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedIds(): array
+    {
+        $stored = $this->connection->fetchFirstColumn('SELECT id FROM ledger_event ORDER BY position');
+
+        return array_map(fn (mixed $id): string => $this->connection->convertToPHPValue($id, UuidType::NAME)->toRfc4122(), $stored);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function announcedIds(): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), $this->announced);
+    }
+
+    private function appendOne(): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+    }
+}
