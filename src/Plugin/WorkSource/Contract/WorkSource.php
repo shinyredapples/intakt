@@ -8,9 +8,9 @@ use NoDiscard;
 
 interface WorkSource
 {
-    // Reads nothing from the forge when the worker will not take work, because the routine re-reads of idle workers used up the forge budget.
+    // Reads nothing from the forge when the worker will not take work, because the routine re-reads of idle workers used up the forge budget; the passed-over tasks are skipped for the next in the order, because another build slot holds them or they could not start.
     #[NoDiscard('a pick nobody looks at starts no build')]
-    public function nextWork(string $project, WorkerState $worker): WorkPick;
+    public function nextWork(string $project, WorkerState $worker, int ...$passedOver): WorkPick;
 
     public function queue(string $project): WorkQueue;
 

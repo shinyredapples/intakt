@@ -163,6 +163,24 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertSame('All parts are closed (#201, #202), so this umbrella is closed.', $this->closes->closed[0]['comment']->body);
     }
 
+    public function testATaskTheCallerPassesOverIsSkippedForTheNextOneInTheOrder(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8), Issues::task(9)]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, 7, 9);
+
+        self::assertEquals(new Task(8, 'Task 8', null), $pick->task);
+    }
+
+    public function testATickWhoseEveryReadyTaskIsPassedOverPicksNothing(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, 8, 7);
+
+        self::assertSame(NothingPicked::NoTaskReady, $pick->nothing);
+    }
+
     public function testNoUmbrellaIsClosedWhenTheListingCameBackShort(): void
     {
         $this->finishedSplit(7, 201, 202);

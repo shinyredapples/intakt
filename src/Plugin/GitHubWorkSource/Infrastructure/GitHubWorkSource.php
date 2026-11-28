@@ -43,7 +43,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     // The worker's state is asked before anything else, because a worker that will not take work this tick must cost no forge call.
-    public function nextWork(string $project, WorkerState $worker): WorkPick
+    public function nextWork(string $project, WorkerState $worker, int ...$passedOver): WorkPick
     {
         if (!$worker->takesWork()) {
             return WorkPick::nothing(NothingPicked::WorkerNotTakingWork);
@@ -66,7 +66,10 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        return $this->firstStillPickable($project, $plan, $reworks);
+        // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order; a passed-over task is left out before its pick-time write-access check, because the caller does not build it in this pick anyway.
+        $candidates = array_values(array_filter(QueueOrder::of($plan->ready, $reworks), static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true)));
+
+        return $this->firstStillPickable($project, $plan, $candidates);
     }
 
     public function queue(string $project): WorkQueue
@@ -117,13 +120,12 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
     /**
-     * @param array<int, int> $reworks
+     * @param list<QueuedIssue> $candidates
      */
-    private function firstStillPickable(string $project, IntakePlan $plan, array $reworks): WorkPick
+    private function firstStillPickable(string $project, IntakePlan $plan, array $candidates): WorkPick
     {
-        foreach (QueueOrder::of($plan->ready, $reworks) as $issue) {
+        foreach ($candidates as $issue) {
             $steered = $this->stillSteeredOrEndOfTick($project, $issue);
             if ($steered instanceof WorkPick) {
                 return $steered;
