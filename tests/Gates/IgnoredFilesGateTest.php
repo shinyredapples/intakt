@@ -500,6 +500,64 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
     }
 
+    public function testAnObjectIdShapedIdKeywordReplacingALiteralRuleInALatin1GitignoreWithoutTheIdentAttributeFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding=ISO-8859-1\n");
+        $sandbox->write('.gitignore', "# caf\xE9\n\$Id\$\n");
+        $sandbox->commitAll('chore: commit encoded rules');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+        $sandbox->write('.gitignore', "# caf\xE9\n\$Id: ".str_repeat('a', 40)." \$\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame(1, $sandbox->git('check-ignore', '--', '$Id$')->exitCode, 'git no longer excludes the literal name');
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnIdentKeywordExpandedInALatin1GitignorePasses(): void
+    {
+        $sandbox = $this->repositoryExpandingTheIdentKeywordInLatin1Rules();
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertStringStartsWith("# caf\xE9 \$Id: ", (string) file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAnIdKeywordThatIdentCheckoutKeepsAsItIsPasses(): void
+    {
+        $sandbox = $this->repositoryKeepingADoubledDollarIdKeywordUnder(".gitignore ident\n", "# \$\$Id\$\n*.log\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("# \$\$Id\$\n*.log\n", file_get_contents($sandbox->root.'/.gitignore'), 'git keeps this keyword as it is');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testADollarSignBesideThePlainIdKeywordInAnEncodedGitignoreUnderTheIdentAttributeCountsAsDiffering(): void
+    {
+        $sandbox = $this->repositoryKeepingADoubledDollarIdKeywordUnder(".gitignore text ident working-tree-encoding=ISO-8859-1\n", "# caf\xC3\xA9 \$\$Id\$\n*.log\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnExpandedIdentKeywordRewrittenToAnotherObjectIdInALatin1GitignoreFailsTheGate(): void
+    {
+        $sandbox = $this->repositoryExpandingTheIdentKeywordInLatin1Rules();
+        $sandbox->write('.gitignore', "# caf\xE9 \$Id: ".str_repeat('a', 40)." \$\n*.log\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
     public function testAGitignoreCheckedOutInTheEncodingTheCommittedAttributesNamePasses(): void
     {
         $sandbox = $this->repositoryCheckingOutRulesInLatin1();
@@ -752,6 +810,34 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->write('.gitattributes', ".gitignore ident\n");
         $sandbox->write('.gitignore', "# \$Id\$\n*.log\n");
         $sandbox->commitAll('chore: expand the ident keyword in the rules');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        return $sandbox;
+    }
+
+    private function repositoryExpandingTheIdentKeywordInLatin1Rules(): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore text ident working-tree-encoding=ISO-8859-1\n");
+        $sandbox->write('.gitignore', "# caf\xE9 \$Id\$\n*.log\n");
+        $sandbox->commitAll('chore: expand the ident keyword in latin1 rules');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        return $sandbox;
+    }
+
+    private function repositoryKeepingADoubledDollarIdKeywordUnder(string $attributes, string $stagedRules): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', $stagedRules);
+        $sandbox->commitAll('chore: commit rules with a doubled dollar sign');
+        $sandbox->write('.gitattributes', $attributes);
+        $sandbox->git('add', '.gitattributes');
+        $sandbox->git('commit', '--quiet', '--message', 'chore: add the ident attribute');
         unlink($sandbox->root.'/.gitignore');
         $sandbox->git('checkout', '--', '.gitignore');
 

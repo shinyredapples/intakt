@@ -112,11 +112,17 @@ final readonly class IgnoredFilesGate implements Gate
 
         $hashes = $this->workingTreeBlobs($workspace, $paths);
         $encodings = $this->stagedWorkingTreeEncodings($workspace, $paths);
+        $identified = $this->stagedIdentPaths($workspace, $paths);
 
         return array_values(array_filter(
             $paths,
             fn (string $path): bool => (!isset($encodings[$path]) && $hashes[$path] === $blobs[$path])
-                || $this->sameRulesAfterCheckoutConversion($this->checkedOut($this->stagedText($workspace, $blobs[$path]), $encodings[$path] ?? null), $this->workingTreeBytes($workspace, $path)),
+                || $this->sameRulesAfterCheckoutConversion(
+                    $this->stagedText($workspace, $blobs[$path])
+                        |> (fn (string $text): ?string => in_array($path, $identified, true) ? $this->identExpanded($text, $blobs[$path]) : $text)
+                        |> (fn (?string $text): ?string => null === $text ? null : $this->checkedOut($text, $encodings[$path] ?? null)),
+                    $this->workingTreeBytes($workspace, $path),
+                ),
         ));
     }
 
@@ -155,6 +161,33 @@ final readonly class IgnoredFilesGate implements Gate
         // Because git converts nothing for an empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are.
         return array_combine($records[1], $records[2])
             |> (static fn (array $values): array => array_filter($values, static fn (string $value): bool => !in_array($value, ['unspecified', 'unset', 'set', ''], true) && 1 !== preg_match('/\Autf-?8\z/i', $value)));
+    }
+
+    /**
+     * @param list<string> $paths
+     *
+     * @return list<string>
+     */
+    private function stagedIdentPaths(Workspace $workspace, array $paths): array
+    {
+        // Because only the staged ident attribute (the one CI checks out with) makes git write the keyword expanded; without it a `$Id: ... $` text is a literal rule.
+        $result = $workspace->git(['check-attr', '--cached', '-z', 'ident', '--', ...$paths]);
+
+        if (!$result->succeeded()) {
+            throw new ScopeFailure('git check-attr failed: '.$result->firstErrorLine());
+        }
+
+        preg_match_all('/\G([^\0]*)\0ident\0([^\0]*)\0/', $result->output, $records);
+
+        return array_keys(array_filter(array_combine($records[1], $records[2]), static fn (string $value): bool => 'set' === $value));
+    }
+
+    // Because git's ident checkout, before any charset conversion, writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null).
+    private function identExpanded(string $text, string $blob): ?string
+    {
+        $parts = explode('$Id$', $text);
+
+        return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
     private function stagedText(Workspace $workspace, string $blob): string
@@ -197,17 +230,16 @@ final readonly class IgnoredFilesGate implements Gate
         return false === $bytes ? null : $bytes;
     }
 
-    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; both sides are compared as the raw bytes git parses, cleaned as git's parser and ident read them.
+    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; both sides are compared as the raw bytes git parses, the staged side expanded and encoded as checkout writes it.
     private function sameRulesAfterCheckoutConversion(?string $checkedOut, ?string $workingTree): bool
     {
         return null !== $checkedOut && null !== $workingTree && $this->cleaned($checkedOut) === $this->cleaned($workingTree);
     }
 
-    // Because git's parser drops a CR byte only right before an LF byte (so a carriage return in a charset whose line end is other bytes, such as IBM037's 0D 25, stays part of the rule) and its ident clean conversion collapses the `$Id: <object id> $` it wrote to `$Id$`, neither changes the rules; any other `$Id: ... $` text is a rule edit.
+    // Because git's parser drops a CR byte only right before an LF byte, so a carriage return in a charset whose line end is other bytes, such as IBM037's 0D 25, stays part of the rule.
     private function cleaned(string $rules): string
     {
-        return str_replace("\r\n", "\n", $rules)
-            |> (static fn (string $text): string => (string) preg_replace('/\$Id: (?:[0-9a-f]{40}|[0-9a-f]{64}) \$/', '$Id$', $text));
+        return str_replace("\r\n", "\n", $rules);
     }
 
     // Because the full report must name a file the reader can untrack, a path JSON would mangle (not UTF-8), a line break or control would split or hide (C0, DEL, C1 such as U+0085, U+2028, U+2029) or a format character would reorder (U+202E) is quoted as git quotes it; \z, not $, so a trailing newline counts.
