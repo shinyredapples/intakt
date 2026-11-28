@@ -13,4 +13,10 @@ interface AccountPicks
 
     // Null when the provider's newest pick does not read back, because an older pick no longer says what the ranking last decided.
     public function latestOf(Provider $provider): ?AccountPick;
+
+    // A failed write is logged and never thrown, because a hand-off that is not recorded must not stop the call that moved.
+    public function recordHandOff(AccountHandOff $handOff): void;
+
+    // The newest hand-off away from an account of the provider; null when it does not read back, like the pick.
+    public function latestHandOffOf(Provider $provider): ?AccountHandOff;
 }

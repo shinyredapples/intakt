@@ -9,8 +9,10 @@ use DateTimeInterface;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -25,7 +27,7 @@ use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\SerializerInterface;
 
-// One row per pick with the provider as subject, so the newest pick of a provider is one indexed read; any part of that row that does not fit makes the whole row read as no pick, so a half-read pick never names a wrong reset.
+// One row per pick, and one per hand-off, with the provider as subject, so the newest of a provider is one indexed read; any part of that row that does not fit makes the whole row read as none, so a half-read pick never names a wrong reset and a half-read hand-off never a wrong account.
 #[AsAlias(AccountPicks::class)]
 final readonly class LedgerAccountPicks implements AccountPicks
 {
@@ -56,6 +58,27 @@ final readonly class LedgerAccountPicks implements AccountPicks
         $payload = $recorded instanceof RecordedEvent ? $this->payloads->of($recorded, AccountPicked::class) : null;
 
         return $payload instanceof AccountPicked && $provider->value === $payload->provider ? $this->pickOf($payload, $provider) : null;
+    }
+
+    #[Override]
+    public function recordHandOff(AccountHandOff $handOff): void
+    {
+        $left = $handOff->left;
+        $payload = $this->serializer->serialize(new AccountHandedOff($left->provider->value, $left->name, $handOff->cause->value, $handOff->took->provider->value, $handOff->took->name, self::textOf($handOff->at)), JsonEncoder::FORMAT);
+        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::AccountHandedOff, $payload, $left->provider->value));
+
+        if (!$appended->succeeded()) {
+            $this->logger->error('An account hand-off from {account} was not recorded.', ['account' => $left->key(), 'hand_off' => $payload, 'reason' => $appended->failure]);
+        }
+    }
+
+    #[Override]
+    public function latestHandOffOf(Provider $provider): ?AccountHandOff
+    {
+        $recorded = $this->ledger->newestOfKindAbout(LedgerEventKind::AccountHandedOff, $provider->value);
+        $payload = $recorded instanceof RecordedEvent ? $this->payloads->of($recorded, AccountHandedOff::class) : null;
+
+        return $payload instanceof AccountHandedOff && $provider->value === $payload->leftProvider ? $this->handOffOf($payload, $provider) : null;
     }
 
     private function payloadOf(AccountPick $pick): AccountPicked
@@ -114,5 +137,20 @@ final readonly class LedgerAccountPicks implements AccountPicks
         }
 
         return new LeftOutAccount($account, $cause, $resetsAt);
+    }
+
+    private function handOffOf(AccountHandedOff $payload, Provider $provider): ?AccountHandOff
+    {
+        $left = $this->accountOf($provider, $payload->left);
+        $cause = HandOffCause::tryFrom($payload->cause);
+        $tookProvider = Provider::tryFrom($payload->tookProvider);
+        $took = $tookProvider instanceof Provider ? $this->accountOf($tookProvider, $payload->took) : null;
+        $at = $this->momentOf($payload->at);
+
+        if (!$left instanceof Account || !$cause instanceof HandOffCause || !$took instanceof Account || !$at instanceof DateTimeImmutable) {
+            return null;
+        }
+
+        return new AccountHandOff($left, $cause, $took, $at);
     }
 }
