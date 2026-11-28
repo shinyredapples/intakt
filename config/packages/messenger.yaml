@@ -46,3 +46,5 @@ framework:
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
+            # One message per slot, so the slots fill in parallel workers and two consumers never need to share state beyond the claim statement.
+            Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
