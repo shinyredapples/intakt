@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
@@ -114,7 +115,7 @@ final readonly class PhpCommands
 
         while ($start instanceof Variable && is_string($start->name)) {
             $assigned = $assignments->lastBefore($start->name, $start);
-            $start = null === $assigned ? null : $this->namingCallOrRoot($assigned->expr);
+            $start = $assigned instanceof Assign ? $this->namingCallOrRoot($assigned->expr) : null;
         }
 
         return $start instanceof MethodCall || $start instanceof NullsafeMethodCall ? $start : null;

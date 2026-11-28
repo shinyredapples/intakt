@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
+use PhpParser\Node\Identifier;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
@@ -149,7 +150,7 @@ final readonly class CallableCalls
 
     private function parameterTaking(Closure|ArrowFunction $closure, Arg $argument, int $position): ?string
     {
-        $parameter = null === $argument->name ? $closure->params[$position] ?? null : array_find($closure->params, static fn (Param $parameter): bool => $parameter->var instanceof Variable && $argument->name?->toString() === $parameter->var->name);
+        $parameter = $argument->name instanceof Identifier ? array_find($closure->params, static fn (Param $parameter): bool => $parameter->var instanceof Variable && $argument->name?->toString() === $parameter->var->name) : $closure->params[$position] ?? null;
 
         return null !== $parameter && !$parameter->variadic && $parameter->var instanceof Variable && is_string($parameter->var->name) ? $parameter->var->name : null;
     }

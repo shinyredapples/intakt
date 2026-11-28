@@ -40,7 +40,7 @@ final readonly class Assignments
         while ($value instanceof Variable && is_string($value->name)) {
             $assigned = $this->lastBefore($value->name, $value);
 
-            if (null === $assigned) {
+            if (!$assigned instanceof Assign) {
                 return $value;
             }
 

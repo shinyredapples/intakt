@@ -11,13 +11,13 @@ use Intakt\Gates\Registration\Assignments;
 use Intakt\Gates\Registration\CallableCalls;
 use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\ConfigFiles;
+use Intakt\Gates\Registration\ConfigImport;
 use Intakt\Gates\Registration\PhpCommands;
 use Intakt\Gates\Registration\PhpImports;
 use Intakt\Gates\Registration\PhpNodes;
 use Intakt\Gates\Registration\PhpRegistrations;
 use Intakt\Gates\Registration\PhpRoutes;
 use Intakt\Gates\Registration\PhpServiceClasses;
-use Intakt\Gates\Registration\ConfigImport;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 use Intakt\Gates\Registration\YamlRoutes;
@@ -87,7 +87,7 @@ final class AttributeRegistrationGateTest extends SandboxTestCase
         yield 'PHP route naming its default controller through local variables' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$controller = '".self::CONTROLLER."';\n    \$defaults = ['_controller' => \$controller];\n    \$routes->add('demo', '/demo')->defaults(\$defaults);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
         yield 'PHP route handing its controller callable to a local closure that calls it' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$configure = static fn (callable \$controller) => \$controller('".self::CONTROLLER."');\n    \$configure(\$routes->add('demo', '/demo')->controller(...));\n};\n", 'config/routes/demo.php:3: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
         yield 'PHP route handing its controller callable to a local closure that hands it on' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$configure = static fn (callable \$controller) => array_map(\$controller, ['Vendor\\Demo']);\n    \$configure(\$routes->add('demo', '/demo')->controller(...));\n};\n", 'config/routes/demo.php:4: hands ->controller(...) on as a callable'];
-        yield 'kernel configuring a route' =>['src/Kernel.php', "<?php\nnamespace Intakt;\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController;\nfinal class Kernel\n{\n    protected function configureRoutes(\$routes): void\n    {\n        \$routes->add('demo', '/demo')->controller(PlayDemoController::class);\n    }\n}\n", 'src/Kernel.php:8: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'kernel configuring a route' => ['src/Kernel.php', "<?php\nnamespace Intakt;\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController;\nfinal class Kernel\n{\n    protected function configureRoutes(\$routes): void\n    {\n        \$routes->add('demo', '/demo')->controller(PlayDemoController::class);\n    }\n}\n", 'src/Kernel.php:8: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
     }
 
     #[DataProvider('registrationsInConfig')]

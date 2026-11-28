@@ -6,8 +6,8 @@ namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\ConfigFiles;
-use Intakt\Gates\Registration\PhpRegistrations;
 use Intakt\Gates\Registration\ConfigImport;
+use Intakt\Gates\Registration\PhpRegistrations;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 
@@ -104,9 +104,9 @@ final readonly class AttributeRegistrationGate implements Gate
 
     // Because Symfony loads every file a service file imports as services, and every file a route file imports as routes, wherever in the repository it sits, the walk follows each import once.
     /**
-     * @param list<string>                                 $repositoryFiles
-     * @param array<string, ConfigFile>                    $read
-     * @param list<string>                                 $starts
+     * @param list<string>                             $repositoryFiles
+     * @param array<string, ConfigFile>                $read
+     * @param list<string>                             $starts
      * @param callable(ConfigFile): list<ConfigImport> $importsOf
      *
      * @return array<string, ConfigFile>
