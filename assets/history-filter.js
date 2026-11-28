@@ -23,9 +23,12 @@ export function filterHistory(page, phone) {
         const picker = event.target?.closest?.(PICKER);
         const shared = page.querySelector(SHARED);
         if (picker && shared) {
-            // A live update may have taken the project off the shared filter since the page loaded; a value it does not list would leave it without a selected option, which the shell reads.
-            const listed = [...shared.options].some((option) => option.value === picker.value);
-            picker.value = listed ? picker.value : '';
+            // A pushed row's project is in the picker before the shared filter lists it, and a value the shared filter lacks would leave it without a selected option, which the shell reads. Marked as the page's own, like the ones the server rendered, so the shell keeps it over a pushed project list.
+            if (![...shared.options].some((option) => option.value === picker.value)) {
+                const own = new Option(picker.value, picker.value);
+                own.dataset.pageOption = '';
+                shared.add(own);
+            }
             shared.value = picker.value;
             shared.dispatchEvent(new Event('change'));
         }
