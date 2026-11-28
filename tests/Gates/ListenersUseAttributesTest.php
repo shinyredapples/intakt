@@ -27,6 +27,11 @@ final class ListenersUseAttributesTest extends SandboxTestCase
         $this->assertRejectedBy('architecture', 'listener-subscriber-in-kernel', self::FINDING);
     }
 
+    public function testTheKernelImplementingAnInterfaceThatExtendsEventSubscriberInterfaceFailsTheArchitectureGate(): void
+    {
+        $this->assertRejectedBy('architecture', 'listener-subscriber-through-interface', 'should not extend one of these classes: Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony\'s attributes');
+    }
+
     public function testAListenerDeclaredWithAsEventListenerPassesTheArchitectureGate(): void
     {
         $this->assertAcceptedBy('architecture', 'listener-attribute');
