@@ -4,23 +4,27 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ledger\Infrastructure;
 
+use Closure;
+use Doctrine\DBAL\Driver\Exception as DriverException;
+use Doctrine\DBAL\Exception as DbalException;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\Service\ResetInterface;
 
-// Holds an event appended inside a transaction until the outermost commit, per savepoint, because its row is not stored before then and a rollback to a savepoint takes back only the rows written since it.
+// Holds an event appended inside a transaction until the outermost commit, because its row is not stored before then. Which held rows a savepoint rollback took back is not followed: the ledger is asked right before the commit, so a row the database discarded, however the statement was written, is never announced.
 final class LedgerAnnouncements implements ResetInterface
 {
     /** @var list<LedgerEventAppended> */
     private array $held = [];
 
-    /** @var list<array{name: string, held: list<LedgerEventAppended>}> */
-    private array $savepoints = [];
-
     private bool $inTransaction = false;
 
-    public function __construct(private readonly EventDispatcherInterface $events)
-    {
+    public function __construct(
+        private readonly EventDispatcherInterface $events,
+        private readonly LoggerInterface $logger,
+    ) {
     }
 
     public function announce(LedgerEventAppended $appended): void
@@ -31,76 +35,45 @@ final class LedgerAnnouncements implements ResetInterface
             return;
         }
 
-        $last = array_key_last($this->savepoints);
-        if (null === $last) {
-            $this->held[] = $appended;
-
-            return;
-        }
-
-        $this->savepoints[$last]['held'][] = $appended;
+        $this->held[] = $appended;
     }
 
     public function transactionBegan(): void
     {
+        $this->held = [];
         $this->inTransaction = true;
     }
 
-    public function savepointCreated(string $name): void
+    /**
+     * @param Closure(list<Uuid>): list<string> $storedInLedgerOrder the RFC 4122 ids of the given events that the ledger stores, in ledger order
+     */
+    // Run inside the transaction, right before the driver commit, so the read sees every savepoint rollback. A failed read keeps none: a row missing from an open page comes back with a reload, while one announced but discarded would stay there.
+    public function keepOnlyStored(Closure $storedInLedgerOrder): void
     {
-        if ($this->inTransaction) {
-            $this->savepoints[] = ['name' => $name, 'held' => []];
+        if ([] === $this->held) {
+            return;
         }
-    }
 
-    // Released events belong to the enclosing level from now on, so a rollback there still takes them back.
-    public function savepointReleased(string $name): void
-    {
-        $at = $this->savepointNamed($name);
-        if (null === $at) {
-            $this->savepointStatementUnread();
+        $byId = [];
+        foreach ($this->held as $appended) {
+            $byId[$appended->recorded->id->toRfc4122()] = $appended;
+        }
+
+        try {
+            $stored = $storedInLedgerOrder(array_values(array_map(static fn (LedgerEventAppended $appended): Uuid => $appended->recorded->id, $byId)));
+        } catch (DriverException|DbalException $failure) {
+            $this->held = [];
+            $this->logger->warning('The stored ledger events could not be read before the commit, so none of them was announced.', ['exception' => $failure]);
 
             return;
         }
 
-        $released = array_merge(...array_column(array_slice($this->savepoints, $at), 'held'));
-        $this->savepoints = array_slice($this->savepoints, 0, $at);
-        $enclosing = array_key_last($this->savepoints);
-        if (null === $enclosing) {
-            $this->held = [...$this->held, ...$released];
-
-            return;
-        }
-
-        $this->savepoints[$enclosing]['held'] = [...$this->savepoints[$enclosing]['held'], ...$released];
-    }
-
-    // The savepoint itself stays, as the database keeps it after a rollback to it, so a later rollback to the same name still finds it.
-    public function rolledBackTo(string $name): void
-    {
-        $at = $this->savepointNamed($name);
-        if (null === $at) {
-            $this->savepointStatementUnread();
-
-            return;
-        }
-
-        $this->savepoints = array_slice($this->savepoints, 0, $at + 1);
-        $this->savepoints[$at]['held'] = [];
-    }
-
-    // Drops every held event but keeps the savepoints, because which rows the statement took back is unknown: a missing row comes back with a reload, while one announced but never stored would stay on the page.
-    public function savepointStatementUnread(): void
-    {
-        $this->held = [];
-        foreach (array_keys($this->savepoints) as $at) {
-            $this->savepoints[$at]['held'] = [];
-        }
+        $this->held = array_values(array_filter(array_map(static fn (string $id): ?LedgerEventAppended => $byId[$id] ?? null, $stored)));
     }
 
     public function committed(): void
     {
-        $held = array_merge($this->held, ...array_column($this->savepoints, 'held'));
+        $held = $this->held;
         $this->reset();
 
         foreach ($held as $appended) {
@@ -116,31 +89,6 @@ final class LedgerAnnouncements implements ResetInterface
     public function reset(): void
     {
         $this->held = [];
-        $this->savepoints = [];
         $this->inTransaction = false;
-    }
-
-    // SQLite compares savepoint names ignoring case, PostgreSQL compares a quoted one exactly, so of the savepoint each would take, the outer one is used: a rollback then drops at least the events whose rows the database took back.
-    private function savepointNamed(string $name): ?int
-    {
-        $exactly = $this->newestSavepointWhere(static fn (string $saved): bool => $saved === $name);
-        $ignoringCase = $this->newestSavepointWhere(static fn (string $saved): bool => 0 === strcasecmp($saved, $name));
-
-        return null === $exactly ? $ignoringCase : min($exactly, $ignoringCase ?? $exactly);
-    }
-
-    /**
-     * @param callable(string): bool $matches
-     */
-    // The newest one, because a database reuses a savepoint name by stacking a new savepoint over the older one.
-    private function newestSavepointWhere(callable $matches): ?int
-    {
-        for ($at = array_key_last($this->savepoints); null !== $at && $at >= 0; --$at) {
-            if ($matches($this->savepoints[$at]['name'])) {
-                return $at;
-            }
-        }
-
-        return null;
     }
 }

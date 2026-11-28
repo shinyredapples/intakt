@@ -18,6 +18,8 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final readonly class ShowHistoryController
 {
+    private const string EARLIEST = 'earliest';
+
     public function __construct(
         private Ledger $ledger,
         private LivePageRendering $pages,
@@ -32,7 +34,10 @@ final readonly class ShowHistoryController
         $events = $this->ledger->readInOrder();
         $history = History::of($events);
         $names = $this->filter->namesWith($history->projects());
-        $newest = array_last(iterator_to_array($events, false));
+        $newest = null;
+        foreach ($events as $event) {
+            $newest = $event;
+        }
 
         return new Response($this->pages->render($request, 'dashboard/history.html.twig', [
             'history' => $history,
@@ -41,8 +46,8 @@ final readonly class ShowHistoryController
             // The shared live filter update lists only the shared names, so the shell keeps these and their choice when it arrives.
             'page_projects' => array_values(array_diff($names, $this->filter->names())),
             'topics' => [DashboardTopics::HISTORY],
-            // The hub replays every row published after the newest event read here, so a row stored between this read and the page's subscription still arrives. An empty ledger names none, because the hub's history may hold rows of events no longer stored.
-            'live_cursor' => null === $newest ? null : LiveHistoryRows::hubIdOf($newest),
+            // The hub replays every row published after the newest event read here, so a row stored between this read and the page's subscription still arrives. An empty ledger has no event to name, so the hub replays its whole history (Mercure's "earliest"): the first row cannot slip past the page.
+            'live_cursor' => null === $newest ? self::EARLIEST : LiveHistoryRows::hubIdOf($newest),
         ]));
     }
 }

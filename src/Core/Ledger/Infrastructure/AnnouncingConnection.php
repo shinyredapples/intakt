@@ -4,29 +4,27 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ledger\Infrastructure;
 
+use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Exception;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
-use Doctrine\DBAL\Driver\Result;
-use Doctrine\DBAL\Driver\Statement;
 use Override;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
+use Symfony\Component\Uid\Uuid;
 
+// Sees only the outermost transaction: DBAL sends a nested one as savepoint statements, whose effect on the held events is read back from the ledger at commit instead of from their text.
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {
-    // Every quote style SQLite and PostgreSQL accept, a doubled quote standing for one, because a comment mark or a keyword inside quotes is text, not SQL.
-    private const string QUOTED = '"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|\'(?:[^\']|\'\')*\'';
+    // Below every supported engine's limit of bound values per statement.
+    private const int IDS_PER_READ = 500;
 
-    // Bare (also non-ASCII) or quoted, because a caller may write its own savepoint in any form besides the ones DBAL sends for a nested transaction.
-    private const string NAME = '("(?:[^"]|"")+"|`(?:[^`]|``)+`|\[[^\]]+\]|\'(?:[^\']|\'\')+\'|[^\s;"`\'\[\]]+)';
-    private const string CREATED = '/^\s*SAVEPOINT\s+'.self::NAME.'\s*;?\s*$/is';
-    private const string RELEASED = '/^\s*RELEASE\s+(?:SAVEPOINT\s+)?'.self::NAME.'\s*;?\s*$/is';
-    private const string ROLLED_BACK_TO = '/^\s*ROLLBACK\s+(?:(?:WORK|TRANSACTION)\s+)?TO\s+(?:SAVEPOINT\s+)?'.self::NAME.'\s*;?\s*$/is';
-    private const string SAVEPOINT_WORD = '/\b(?:SAVEPOINT|RELEASE|ROLLBACK)\b/i';
-
-    public function __construct(Connection $connection, private readonly LedgerAnnouncements $announcements)
-    {
+    public function __construct(
+        Connection $connection,
+        private readonly Driver $driver,
+        private readonly LedgerAnnouncements $announcements,
+    ) {
         parent::__construct($connection);
     }
 
@@ -37,40 +35,12 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
         $this->announcements->transactionBegan();
     }
 
-    // DBAL sends a nested transaction's savepoints as plain statements, so they are told apart here, after the database accepted them.
-    #[Override]
-    public function exec(string $sql): int|string
-    {
-        $affected = parent::exec($sql);
-        $this->followSavepoints($sql);
-
-        return $affected;
-    }
-
-    #[Override]
-    public function query(string $sql): Result
-    {
-        $result = parent::query($sql);
-        $this->followSavepoints($sql);
-
-        return $result;
-    }
-
-    // Dropped before it runs, because the statement's effect comes only with its execution, which this connection does not see.
-    #[Override]
-    public function prepare(string $sql): Statement
-    {
-        if ($this->mayTouchSavepoints($this->withoutComments($sql))) {
-            $this->announcements->savepointStatementUnread();
-        }
-
-        return parent::prepare($sql);
-    }
-
-    // The listeners run here, inside the driver's commit while DBAL still counts the transaction as open: one that opened a transaction would get a savepoint, and one that threw would report a stored commit as failed. The History push catches its own failures and opens none.
+    // The listeners run after the driver's commit, while DBAL still counts the transaction as open: one that opened a transaction would get a savepoint, and one that threw would report a stored commit as failed. The History push catches its own failures and opens none.
     #[Override]
     public function commit(): void
     {
+        $this->announcements->keepOnlyStored($this->storedInLedgerOrder(...));
+
         try {
             parent::commit();
         } catch (Exception $failure) {
@@ -90,43 +60,34 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
         parent::rollBack();
     }
 
-    // A statement that names a savepoint keyword in a form not read here (several statements in one, a full rollback) drops every held event: a missing row comes back with a reload, while a row announced but never stored would stay on the page.
-    private function followSavepoints(string $sql): void
+    /**
+     * @param list<Uuid> $ids
+     *
+     * @return list<string>
+     */
+    // Through the mapping's own type, so an id is compared in the form the ledger stored it (binary on SQLite, native on PostgreSQL).
+    private function storedInLedgerOrder(array $ids): array
     {
-        $statement = $this->withoutComments($sql);
+        $type = new UuidType();
+        $platform = $this->driver->getDatabasePlatform($this);
+        $stored = [];
 
-        if (1 === preg_match(self::CREATED, $statement, $name)) {
-            $this->announcements->savepointCreated($this->unquoted($name[1]));
-        } elseif (1 === preg_match(self::RELEASED, $statement, $name)) {
-            $this->announcements->savepointReleased($this->unquoted($name[1]));
-        } elseif (1 === preg_match(self::ROLLED_BACK_TO, $statement, $name)) {
-            $this->announcements->rolledBackTo($this->unquoted($name[1]));
-        } elseif ($this->mayTouchSavepoints($statement)) {
-            $this->announcements->savepointStatementUnread();
+        foreach (array_chunk($ids, self::IDS_PER_READ) as $chunk) {
+            $statement = $this->prepare('SELECT id, position FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($chunk), '?')).')');
+            foreach ($chunk as $at => $id) {
+                $statement->bindValue($at + 1, $type->convertToDatabaseValue($id, $platform), $type->getBindingType());
+            }
+
+            foreach ($statement->execute()->fetchAllAssociative() as $row) {
+                $id = $type->convertToPHPValue($row['id'], $platform);
+                if ($id instanceof Uuid) {
+                    $stored[(int) $row['position']] = $id->toRfc4122();
+                }
+            }
         }
-    }
 
-    // Each comment becomes a space, as the database reads it; quoted parts are kept whole, because a comment mark inside them is text.
-    private function withoutComments(string $sql): string
-    {
-        return preg_replace_callback(
-            '/('.self::QUOTED.')|--[^\n]*|\/\*.*?(?:\*\/|\z)/s',
-            static fn (array $part): string => '' !== ($part[1] ?? '') ? $part[1] : ' ',
-            $sql,
-        ) ?? $sql;
-    }
+        ksort($stored);
 
-    private function mayTouchSavepoints(string $statement): bool
-    {
-        return 1 === preg_match(self::SAVEPOINT_WORD, preg_replace('/'.self::QUOTED.'/s', ' ', $statement) ?? $statement);
-    }
-
-    private function unquoted(string $name): string
-    {
-        return match ($name[0]) {
-            '"', '`', "'" => str_replace($name[0].$name[0], $name[0], substr($name, 1, -1)),
-            '[' => substr($name, 1, -1),
-            default => $name,
-        };
+        return array_values($stored);
     }
 }

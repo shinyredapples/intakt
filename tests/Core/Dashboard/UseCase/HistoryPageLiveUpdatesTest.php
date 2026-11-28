@@ -100,11 +100,16 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $this->published[0]->getId());
     }
 
-    public function testAnEmptyHistoryPageListensWithoutACursor(): void
+    public function testAnEmptyHistoryPageAsksTheHubToReplayItsWholeHistorySoTheFirstRowCannotSlipPast(): void
     {
-        $source = $this->browser->request('GET', '/history')->filter('turbo-mercure-stream-source');
+        $page = $this->browser->request('GET', '/history');
+        self::assertCount(0, $page->filter('#history-rows tr'));
+        $source = $page->filter('turbo-mercure-stream-source');
 
-        self::assertStringNotContainsString('last_event_id', (string) $source->attr('src'));
+        self::assertCount(1, $source);
+        parse_str((string) parse_url((string) $source->attr('src'), PHP_URL_QUERY), $query);
+        self::assertSame('earliest', $query['last_event_id'] ?? null, (string) $source->attr('src'));
+        self::assertNotNull($source->attr('private'));
     }
 
     public function testAnAppendedEventPutsItsRowOnTopOfAnOpenHistoryPageExactlyAsAReloadShowsIt(): void
