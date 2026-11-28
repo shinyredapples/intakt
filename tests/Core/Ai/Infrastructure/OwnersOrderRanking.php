@@ -16,4 +16,10 @@ final readonly class OwnersOrderRanking implements AccountRanking
     {
         return new RankedAccounts($accounts, []);
     }
+
+    // Records nothing, because the tests that use it are about the call and not the pick.
+    #[Override]
+    public function record(RankedAccounts $ranked): void
+    {
+    }
 }

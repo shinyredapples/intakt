@@ -22,6 +22,7 @@ use Intakt\Core\Budget\UseCase\ReplayDay\DayReplay;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptedStep;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptLineNotUnderstood;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Watchdog\HaltsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -51,6 +52,7 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 final class DayReplayTest extends TestCase
 {
     private DayReplay $replay;
+    private PicksInMemory $picks;
 
     public function testEachStepAnswersWithItsOutcome(): void
     {
@@ -68,6 +70,15 @@ final class DayReplayTest extends TestCase
         $this->play('2026-11-02T08:00 read claude_code.team five-hour 95 2026-11-02T10:00');
 
         self::assertSame('ranked none; left out claude_code.main weekly-ceiling until 2026-11-04T08:00, claude_code.team short-window-ceiling until 2026-11-02T10:00', $this->play('2026-11-02T08:00 rank claude_code.main claude_code.team'));
+    }
+
+    public function testARankStepRecordsNoPick(): void
+    {
+        $this->play('2026-11-02T08:00 read claude_code.main weekly 95 2026-11-04T08:00');
+
+        $this->play('2026-11-02T08:00 rank claude_code.main claude_code.team');
+
+        self::assertSame([], $this->picks->recorded);
     }
 
     /**
@@ -108,7 +119,8 @@ final class DayReplayTest extends TestCase
         $readings = new ReadingsInMemory($clock);
         $holds = new HoldsInMemory($clock);
         $guard = new BudgetGuard($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new OutageWatch($readings, $clock, new EventDispatcher()), new HaltsInMemory());
-        $this->replay = new DayReplay($readings, $holds, $guard, new MeasuredRoomRanking($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0])));
+        $this->picks = new PicksInMemory();
+        $this->replay = new DayReplay($readings, $holds, $guard, new MeasuredRoomRanking($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $clock));
     }
 
     private function play(string $line): string
