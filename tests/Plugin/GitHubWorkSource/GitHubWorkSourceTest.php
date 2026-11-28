@@ -184,6 +184,29 @@ final class GitHubWorkSourceTest extends KernelTestCase
         self::assertEquals(new Task(8, 'Task 8', 12), $pick->task);
     }
 
+    public function testATaskPassedOverIsSkippedWithoutAnyCheckAndTheNextOneIsPicked(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+        $source = $this->source();
+        $source->queue('alpha');
+        $this->reads->listsUnchanged();
+        $this->historiesRead = [];
+
+        $pick = $source->nextWork('alpha', WorkerState::Free, [7]);
+
+        self::assertEquals(new Task(8, 'Task 8', null), $pick->task);
+        self::assertSame([8], $this->historiesRead);
+    }
+
+    public function testNothingIsPickedWhenEveryReadyTaskIsPassedOver(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, [7, 8]);
+
+        self::assertSame(NothingPicked::NoTaskReady, $pick->nothing);
+    }
+
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsPickedAsAReworkOfIt(): void
     {
         $this->branches->branchOf = [12 => 'feat/7-add-intake'];

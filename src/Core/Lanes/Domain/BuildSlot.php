@@ -7,10 +7,11 @@ namespace Intakt\Core\Lanes\Domain;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
-// The unique index on the task backs "never two slots on one branch" because a task is one branch, so a second slot holding it must fail; BuildSlots writes it in single statements for the same reason.
+// The unique indexes back "never two slots on one branch": two tasks that rework one pull request share its branch, so the branch is held apart from the task, and a second slot holding either must fail on every engine.
 #[ORM\Entity]
 #[ORM\Table(name: 'build_slot')]
 #[ORM\UniqueConstraint(name: 'build_slot_task', columns: ['task'])]
+#[ORM\UniqueConstraint(name: 'build_slot_branch', columns: ['project', 'branch'])]
 final readonly class BuildSlot
 {
     public function __construct(
@@ -19,6 +20,10 @@ final readonly class BuildSlot
         private int $number,
         #[ORM\Column(type: 'uuid', nullable: true)]
         private ?Uuid $task = null,
+        #[ORM\Column(length: 255, nullable: true)]
+        private ?string $project = null,
+        #[ORM\Column(length: 64, nullable: true)]
+        private ?string $branch = null,
     ) {
     }
 
@@ -30,5 +35,15 @@ final readonly class BuildSlot
     public function task(): ?Uuid
     {
         return $this->task;
+    }
+
+    public function project(): ?string
+    {
+        return $this->project;
+    }
+
+    public function branch(): ?string
+    {
+        return $this->branch;
     }
 }

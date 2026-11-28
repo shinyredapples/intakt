@@ -43,7 +43,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     // The worker's state is asked before anything else, because a worker that will not take work this tick must cost no forge call.
-    public function nextWork(string $project, WorkerState $worker): WorkPick
+    public function nextWork(string $project, WorkerState $worker, array $passedOver = []): WorkPick
     {
         if (!$worker->takesWork()) {
             return WorkPick::nothing(NothingPicked::WorkerNotTakingWork);
@@ -66,7 +66,7 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        return $this->firstStillPickable($project, $plan, $reworks);
+        return $this->firstStillPickable($project, $plan, $reworks, $passedOver);
     }
 
     public function queue(string $project): WorkQueue
@@ -120,10 +120,15 @@ final readonly class GitHubWorkSource implements WorkSource
     // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
     /**
      * @param array<int, int> $reworks
+     * @param list<int>       $passedOver
      */
-    private function firstStillPickable(string $project, IntakePlan $plan, array $reworks): WorkPick
+    private function firstStillPickable(string $project, IntakePlan $plan, array $reworks, array $passedOver): WorkPick
     {
         foreach (QueueOrder::of($plan->ready, $reworks) as $issue) {
+            if (in_array($issue->number(), $passedOver, true)) {
+                continue;
+            }
+
             $steered = $this->stillSteeredOrEndOfTick($project, $issue);
             if ($steered instanceof WorkPick) {
                 return $steered;

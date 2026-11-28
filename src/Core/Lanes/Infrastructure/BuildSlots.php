@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Types\Types;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
+// Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
 final readonly class BuildSlots
 {
     public function __construct(
@@ -15,10 +18,18 @@ final readonly class BuildSlots
     ) {
     }
 
-    // Rows appear on first use, so a changed slot count needs no migration.
+    // Rows appear on first use, so a changed slot count needs no migration; a duplicate means another worker opened the slot first, which is what was wanted.
     public function open(int $number): void
     {
-        $this->connection->executeStatement('INSERT INTO build_slot (number, task) VALUES (?, NULL) ON CONFLICT (number) DO NOTHING', [$number]);
+        if (false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE number = ?', [$number])) {
+            return;
+        }
+
+        try {
+            $this->connection->insert('build_slot', ['number' => $number], ['number' => Types::INTEGER]);
+        } catch (UniqueConstraintViolationException) {
+            return;
+        }
     }
 
     public function isFree(int $number): bool
@@ -26,13 +37,13 @@ final readonly class BuildSlots
         return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE number = ? AND task IS NULL', [$number]);
     }
 
-    // One statement checks the slot and the task together, so of two slots racing for one task exactly one gets a row changed.
-    public function claim(int $number, Uuid $task): bool
+    // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level.
+    public function claim(int $number, Uuid $task, string $project, string $branch): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = ? WHERE number = ? AND task IS NULL AND NOT EXISTS (SELECT 1 FROM build_slot AS held WHERE held.task = ?)',
-            [$task, $number, $task],
-            [UuidType::NAME, 'integer', UuidType::NAME],
+            'UPDATE build_slot SET task = ?, project = ?, branch = ? WHERE number = ? AND task IS NULL',
+            [$task, $project, $branch, $number],
+            [UuidType::NAME, Types::STRING, Types::STRING, Types::INTEGER],
         );
 
         return 1 === $changed;

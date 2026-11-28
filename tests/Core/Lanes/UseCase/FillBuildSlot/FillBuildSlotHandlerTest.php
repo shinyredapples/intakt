@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
+use Closure;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\BuildSlot;
@@ -16,8 +18,10 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\Task;
-use Intakt\Plugin\WorkSource\Contract\WorkQueue;
+use Intakt\Plugin\WorkSource\Contract\WorkerState;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -56,15 +60,58 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([9], $this->heldBySlots());
     }
 
-    // Forced order: the stale reader still sees the task as waiting, so only the claim statement can refuse it.
-    public function testTwoSlotsClaimingOneTaskLeaveItWithTheFirst(): void
+    // Forced order: slot 2 reads, records and claims task 7 after slot 1 has picked it and before slot 1 records or claims it, so slot 1 must see that claim and move on.
+    public function testTwoSlotsThatBothReadTheOrderBeforeEitherClaimsTakeTwoTasks(): void
+    {
+        $tasks = $this->tasksNumbered(7, 3);
+        $slotTwoFirst = function () use ($tasks): void {
+            $this->fillFrom(2, $this->source($tasks));
+        };
+
+        $this->fillFrom(1, $this->source($tasks, $slotTwoFirst));
+
+        self::assertSame([3, 7], $this->heldBySlots());
+        self::assertSame(['building', 'building'], $this->placesOf(7, 3));
+    }
+
+    // Forced order: the task is recorded by slot 2 between slot 1's pick and slot 1's insert, so slot 1's insert meets the unique index on project and task.
+    public function testASlotThatAddsATaskAnotherSlotAddedJustNowKeepsOneRow(): void
+    {
+        $tasks = $this->tasksNumbered(7);
+        $recordedBySlotTwo = function (): void {
+            $this->tasks()->record('demo', 7);
+        };
+
+        $this->fillFrom(1, $this->source($tasks, $recordedBySlotTwo));
+
+        self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM lane_task WHERE task = 7'));
+        self::assertSame([7], $this->heldBySlots());
+    }
+
+    // Forced order: slot 1 holds task 7 and its stale reader still offers 7 to slot 2, so only the unique index on the task refuses it.
+    public function testASlotWhoseClaimMeetsATaskAnotherSlotHoldsMovesOnToTheNext(): void
     {
         $this->fill(1, [7]);
-        $id = $this->taskNumbered(7)->id();
-        $this->slots()->open(2);
+        $offeredEvenIfHeld = self::createStub(WorkSource::class);
+        $offeredEvenIfHeld->method('nextWork')->willReturnCallback(
+            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null)),
+        );
+        $this->connection()->executeStatement("UPDATE lane_task SET state = 'waiting' WHERE task = 7");
 
-        self::assertFalse($this->slots()->claim(2, $id));
-        self::assertTrue($this->slots()->isFree(2));
+        $this->fillFrom(2, $offeredEvenIfHeld);
+
+        self::assertSame([7, 8], $this->heldBySlots());
+    }
+
+    public function testASecondSlotSkipsATaskWhosePullRequestBranchAnotherSlotHolds(): void
+    {
+        $tasks = [new Task(7, 'First issue', 42), new Task(8, 'Second issue', 42), new Task(9, 'Independent issue', null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertSame([7, 9], $this->heldBySlots());
+        self::assertSame(['building', 'waiting', 'building'], $this->placesOf(7, 8, 9));
     }
 
     public function testASlotMovesOnToTheNextTaskWhenTheFirstIsAlreadyBuilding(): void
@@ -74,6 +121,28 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(2, [7, 8]);
 
         self::assertSame([7, 8], $this->heldBySlots());
+    }
+
+    public function testATaskTheWorkSourceDoesNotPickIsNeverTaken(): void
+    {
+        $refused = self::createStub(WorkSource::class);
+        $refused->method('nextWork')->willReturn(WorkPick::nothing(NothingPicked::TrustNotChecked));
+
+        $this->fillFrom(1, $refused);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM lane_task'));
+    }
+
+    public function testASlotStaysFreeWhenTheSourceOffersAPassedOverTaskAgain(): void
+    {
+        $this->fill(1, [7]);
+        $stuck = self::createStub(WorkSource::class);
+        $stuck->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', null)));
+
+        $this->fillFrom(2, $stuck);
+
+        self::assertTrue($this->slots()->isFree(2));
     }
 
     public function testATaskStaysWaitingWhenEverySlotIsBusy(): void
@@ -100,6 +169,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, []);
 
         self::assertSame([], $this->heldBySlots());
+        self::assertTrue($this->slots()->isFree(1));
     }
 
     protected function setUp(): void
@@ -113,12 +183,11 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function fill(int $slot, array $order): void
     {
-        $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::listed(
-            array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null), $order),
-            [],
-        ));
+        $this->fillFrom($slot, $this->source($this->tasksNumbered(...$order)));
+    }
 
+    private function fillFrom(int $slot, WorkSource $source): void
+    {
         $handler = new FillBuildSlotHandler(
             $source,
             $this->slots(),
@@ -131,21 +200,42 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     }
 
     /**
+     * @return list<Task>
+     */
+    private function tasksNumbered(int ...$numbers): array
+    {
+        return array_values(array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null), $numbers));
+    }
+
+    // Picks the first task not passed over, as the work source does; the hook runs once, after the first pick is made and before it is returned.
+    /**
+     * @param list<Task> $tasks
+     */
+    private function source(array $tasks, ?Closure $afterFirstPick = null): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($tasks, &$afterFirstPick): WorkPick {
+            $next = array_find($tasks, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+            if ($afterFirstPick instanceof Closure) {
+                $hook = $afterFirstPick;
+                $afterFirstPick = null;
+                $hook();
+            }
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    /**
      * @return list<string>
      */
     private function placesOf(int ...$numbers): array
     {
-        return array_values(array_map(fn (int $number): string => $this->findTask($number)?->place() ?? 'unseen', $numbers));
-    }
+        $this->manager()->clear();
 
-    private function taskNumbered(int $number): LaneTask
-    {
-        return $this->findTask($number) ?? self::fail('No lane task.');
-    }
-
-    private function findTask(int $number): ?LaneTask
-    {
-        return $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number]);
+        return array_values(array_map(fn (int $number): string => $this->manager()->getRepository(LaneTask::class)->findOneBy(['task' => $number])?->place() ?? 'unseen', $numbers));
     }
 
     /**
@@ -153,24 +243,24 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function heldBySlots(): array
     {
-        $this->manager()->clear();
-        $held = [];
-
-        foreach ($this->manager()->getRepository(BuildSlot::class)->findBy([], ['number' => 'ASC']) as $slot) {
-            $held[] = null === $slot->task() ? null : $this->manager()->find(LaneTask::class, $slot->task())?->task();
-        }
-
-        return array_values(array_filter($held, static fn (?int $number): bool => null !== $number));
+        return array_map(intval(...), $this->connection()->fetchFirstColumn(
+            'SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number',
+        ));
     }
 
     private function slots(): BuildSlots
     {
-        return new BuildSlots(self::getContainer()->get('doctrine.dbal.default_connection'));
+        return new BuildSlots($this->connection());
     }
 
     private function tasks(): LaneTasks
     {
         return new LaneTasks($this->manager());
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager()->getConnection();
     }
 
     private function manager(): EntityManagerInterface
