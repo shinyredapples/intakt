@@ -11,6 +11,7 @@ use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LiveHistoryRows;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
@@ -47,7 +48,7 @@ final readonly class ShowHistoryController
             'page_projects' => array_values(array_diff($names, $this->filter->names())),
             'topics' => [DashboardTopics::HISTORY],
             // The hub replays every row published after the newest event read here, so a row stored between this read and the page's subscription still arrives. An empty ledger has no event to name, so the hub replays its whole history (Mercure's "earliest"): the first row cannot slip past the page.
-            'live_cursor' => null === $newest ? self::EARLIEST : LiveHistoryRows::hubIdOf($newest),
+            'live_cursor' => $newest instanceof RecordedEvent ? LiveHistoryRows::hubIdOf($newest) : self::EARLIEST,
         ]));
     }
 }
