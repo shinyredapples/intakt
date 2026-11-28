@@ -29,17 +29,6 @@ final class GitUpstreamTagsTest extends TestCase
 {
     private TemporaryRepository $upstream;
 
-    protected function setUp(): void
-    {
-        $this->upstream = new TemporaryRepository();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->upstream->remove();
-        new Filesystem()->remove($this->lookupFolder());
-    }
-
     public function testTheLookupRunsInAnEmptyFolderOfItsOwnThatItCreates(): void
     {
         $commit = $this->upstream->commitFile('src/Uid.php', 'one');
@@ -66,10 +55,12 @@ final class GitUpstreamTagsTest extends TestCase
         file_put_contents($this->lookupFolder(), 'a file where the folder would go');
         $tags = new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->lookupFolder().'/upstream-tags');
 
-        $this->expectException(UpstreamTagNotRead::class);
-        $this->expectExceptionMessage('the upstream tag could not be read: Failed to create');
-
-        $_ = $tags->commitOf($this->url(), 'v8.0.0');
+        try {
+            $_ = $tags->commitOf($this->url(), 'v8.0.0');
+            self::fail('A lookup folder that cannot be created must not name a commit.');
+        } catch (UpstreamTagNotRead $unread) {
+            self::assertStringStartsWith('the upstream tag could not be read: Failed to create', $unread->getMessage());
+        }
     }
 
     public function testALightweightTagNamesItsCommit(): void
@@ -117,18 +108,29 @@ final class GitUpstreamTagsTest extends TestCase
         }
     }
 
+    protected function setUp(): void
+    {
+        $this->upstream = new TemporaryRepository();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->upstream->remove();
+        new Filesystem()->remove($this->lookupFolder());
+    }
+
     private function tags(): GitUpstreamTags
     {
         return new GitUpstreamTags(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), $this->lookupFolder());
     }
 
-    private function lookupFolder(): string
-    {
-        return $this->upstream->path.'-lookup';
-    }
-
     private function url(): string
     {
         return 'file://'.$this->upstream->path;
+    }
+
+    private function lookupFolder(): string
+    {
+        return $this->upstream->path.'-lookup';
     }
 }

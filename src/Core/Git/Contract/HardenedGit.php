@@ -132,7 +132,7 @@ final readonly class HardenedGit
         }
 
         // Git names the object format and the attributes file, because in a worktree or a submodule the file is not under <directory>/.git; where git cannot, the call itself fails the same way. rev-parse reads no attributes, so SHA-1's empty tree serves before the format is known.
-        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, $directory, $ceiling);
+        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, [...$this->variables($directory, self::EMPTY_TREES['sha1']), ...$ceiling]);
         $answer = explode("\n", trim($query->getOutput()), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {
@@ -158,7 +158,7 @@ final readonly class HardenedGit
         }
 
         // --show-cdup prints a line only where git found a work tree, which under --bare only a core.worktree beside a "core.bare = false" of the repository's own config brings back, since that beats --bare.
-        $query = $this->query($this->question($options, ['--show-cdup']), $repository, null);
+        $query = $this->query($this->question($options, ['--show-cdup']), $repository, $this->variables(null, self::EMPTY_TREES['sha1']));
         $answer = explode("\n", rtrim($query->getOutput(), "\n"), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {
@@ -215,14 +215,14 @@ final readonly class HardenedGit
     }
 
     /**
-     * @param list<string>          $command
-     * @param array<string, string> $ceiling
+     * @param list<string>                $command
+     * @param array<string, string|false> $variables
      *
      * @throws RuntimeException
      */
-    private function query(array $command, string $directory, ?string $workTree, array $ceiling = []): Process
+    private function query(array $command, string $directory, array $variables): Process
     {
-        $query = new Process($command, $directory, [...$this->variables($workTree, self::EMPTY_TREES['sha1']), ...$ceiling]);
+        $query = new Process($command, $directory, $variables);
         $query->run();
 
         return $query;
