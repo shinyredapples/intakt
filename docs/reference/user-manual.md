@@ -340,7 +340,7 @@ The file lies in the checked folder (`--root`, else the repository), under `var/
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes"]}
+{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -429,6 +429,14 @@ A route's name says where its controller lives, so the `routes` gate of `bin/che
 - `Route "<name>" is served by <controller>, which is no class the container knows in that spelling`: the controller is written in another letter case than its class (for example `intakt\core\...`); write the class as it is declared.
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
+
+## When `bin/check` reports an event subscriber
+
+Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
+
+## When `bin/check` reports a Symfony AI version that is not pinned
+
+The `ai-pins` gate of `bin/check` (also with `--fast`) wants every `symfony/ai-*` package in `require` and `require-dev` of `composer.json` at one exact version, such as `1.2.3` or `1.0.0-BETA1`. A finding reads `composer.json: require "symfony/ai-agent" is "^1.0", not an exact version; require one release, ...`: replace the constraint with the release `composer.lock` holds (`composer show --locked symfony/ai-agent`). The gate asks Composer's own version parser, so every way of writing one release passes (`1.0`, `v1.0.0`, `=1.0.0`, `1.0.0@beta`), while `^`, `~`, `*`, `!=`, ranges, `dev-` branches, `-dev` versions and inline aliases (`1.0.0 as 1.1.0`) are refused; other packages are not judged. A `require` or `require-dev` that is a list or `null` instead of an object fails the gate.
 
 ## When `bin/check` reports a magic method
 
