@@ -68,6 +68,45 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertStringContainsString('match='.rawurlencode(DashboardTopics::SHELL), (string) $source->attr('src'));
     }
 
+    public function testThePageAsksTheHubForEveryRowPublishedAfterTheNewestEventItRead(): void
+    {
+        $this->givenTheHubRecordsWhatIsPublished();
+        $this->record(['actor' => 'owner']);
+        $this->record(['actor' => 'maintainer']);
+        $newest = array_last(iterator_to_array($this->ledger->readInOrder()));
+        self::assertInstanceOf(RecordedEvent::class, $newest);
+
+        $source = $this->browser->request('GET', '/history')->filter('turbo-mercure-stream-source');
+
+        self::assertCount(1, $source);
+        parse_str((string) parse_url((string) $source->attr('src'), PHP_URL_QUERY), $query);
+        self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $query['lastEventID'] ?? null);
+        self::assertNotNull($source->attr('private'));
+    }
+
+    public function testARowCommittedAfterThePageWasReadIsPublishedUnderAnIdTheHubReplaysAfterThePagesCursor(): void
+    {
+        $this->givenTheHubRecordsWhatIsPublished();
+        $this->record(['actor' => 'owner']);
+        $source = $this->browser->request('GET', '/history')->filter('turbo-mercure-stream-source');
+
+        $this->recordAndAnnounce(['actor' => 'maintainer']);
+
+        $newest = array_last(iterator_to_array($this->ledger->readInOrder()));
+        self::assertInstanceOf(RecordedEvent::class, $newest);
+        $read = iterator_to_array($this->ledger->readInOrder())[0];
+        parse_str((string) parse_url((string) $source->attr('src'), PHP_URL_QUERY), $query);
+        self::assertSame('urn:uuid:'.$read->id->toRfc4122(), $query['lastEventID'] ?? null);
+        self::assertSame('urn:uuid:'.$newest->id->toRfc4122(), $this->published[0]->getId());
+    }
+
+    public function testAnEmptyHistoryPageListensWithoutACursor(): void
+    {
+        $source = $this->browser->request('GET', '/history')->filter('turbo-mercure-stream-source');
+
+        self::assertStringNotContainsString('lastEventID', (string) $source->attr('src'));
+    }
+
     public function testAnAppendedEventPutsItsRowOnTopOfAnOpenHistoryPageExactlyAsAReloadShowsIt(): void
     {
         $this->givenTheHubRecordsWhatIsPublished();

@@ -43,7 +43,13 @@ final readonly class LiveHistoryRows
             return;
         }
 
-        $this->updates->publish(new LiveEvent(DashboardTopics::HISTORY, $stream));
+        $this->updates->publish(new LiveEvent(DashboardTopics::HISTORY, $stream, self::hubIdOf($appended->recorded)));
+    }
+
+    // The hub keeps each row under its event's id, so a History page can ask for every row published after the newest event it read.
+    public static function hubIdOf(RecordedEvent $recorded): string
+    {
+        return 'urn:uuid:'.$recorded->id->toRfc4122();
     }
 
     private function streamOf(RecordedEvent $recorded): string

@@ -8,6 +8,7 @@ use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Domain\History;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
+use Intakt\Core\Dashboard\Infrastructure\LiveHistoryRows;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Symfony\Component\HttpFoundation\Request;
@@ -28,8 +29,10 @@ final readonly class ShowHistoryController
     // The project only chooses the top bar filter: every row stays on the page, so the filter can switch to any project it offers.
     public function __invoke(Request $request, #[MapQueryParameter] ?string $project = null): Response
     {
-        $history = History::of($this->ledger->readInOrder());
+        $events = $this->ledger->readInOrder();
+        $history = History::of($events);
         $names = $this->filter->namesWith($history->projects());
+        $newest = array_last(iterator_to_array($events, false));
 
         return new Response($this->pages->render($request, 'dashboard/history.html.twig', [
             'history' => $history,
@@ -38,6 +41,8 @@ final readonly class ShowHistoryController
             // The shared live filter update lists only the shared names, so the shell keeps these and their choice when it arrives.
             'page_projects' => array_values(array_diff($names, $this->filter->names())),
             'topics' => [DashboardTopics::HISTORY],
+            // The hub replays every row published after the newest event read here, so a row stored between this read and the page's subscription still arrives. An empty ledger names none, because the hub's history may hold rows of events no longer stored.
+            'live_cursor' => null === $newest ? null : LiveHistoryRows::hubIdOf($newest),
         ]));
     }
 }
