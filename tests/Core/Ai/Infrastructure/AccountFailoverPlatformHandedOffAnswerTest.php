@@ -44,7 +44,6 @@ use RuntimeException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Result\DeferredResult;
-use Symfony\AI\Platform\Result\RawResultInterface;
 use Symfony\AI\Platform\Result\Stream\Delta\MetadataDelta;
 use Symfony\AI\Platform\Result\Stream\Delta\TextDelta;
 use Symfony\AI\Platform\Result\StreamResult;
@@ -55,8 +54,8 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Throwable;
 
-// The reviewers' probes of the answer a hand-off returns: its raw answer, its stream and the cooldown of the account that was left.
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(AnsweringRawResult::class)]
 #[CoversClass(StartedStream::class)]
@@ -85,7 +84,13 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
     public function testAReviewServerReadOfTheAccountThatTookTheCallCountsAfterAHandOff(): void
     {
-        $platform = $this->platform([Account::DEFAULT => $this->reviewer(limited: true, read: false), 'team' => $this->reviewer(limited: false, read: true)]);
+        $platform = $this->platform([Account::DEFAULT => $this->reviewer(
+            limited: true,
+            read: false,
+        ), 'team' => $this->reviewer(
+            limited: false,
+            read: true,
+        )]);
 
         $answer = $platform->invoke('big', 'Review.');
         $answer->asText();
@@ -95,7 +100,13 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
     public function testAReviewServerReadOnlyTheLimitedAccountReportedDoesNotCountAfterAHandOff(): void
     {
-        $platform = $this->platform([Account::DEFAULT => $this->reviewer(limited: true, read: true), 'team' => $this->reviewer(limited: false, read: false)]);
+        $platform = $this->platform([Account::DEFAULT => $this->reviewer(
+            limited: true,
+            read: true,
+        ), 'team' => $this->reviewer(
+            limited: false,
+            read: false,
+        )]);
 
         $answer = $platform->invoke('big', 'Review.');
         $answer->asText();
@@ -105,7 +116,10 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
     public function testARawAnswerThatReportsNoReadsCountsAsNoReviewServerRead(): void
     {
-        $platform = $this->platform([Account::DEFAULT => $this->reviewer(limited: true, read: true), 'team' => MockPlatformFactory::createPlatform('from team')]);
+        $platform = $this->platform([Account::DEFAULT => $this->reviewer(
+            limited: true,
+            read: true,
+        ), 'team' => MockPlatformFactory::createPlatform('from team')]);
 
         $answer = $platform->invoke('big', 'Review.');
         $answer->asText();
@@ -115,7 +129,15 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
     public function testTheRawAnswerAfterAHandOffIsTheOneOfTheAccountThatTookTheCall(): void
     {
-        $platform = $this->platform([Account::DEFAULT => $this->reviewer(limited: true, read: false, named: 'default'), 'team' => $this->reviewer(limited: false, read: false, named: 'team')]);
+        $platform = $this->platform([Account::DEFAULT => $this->reviewer(
+            limited: true,
+            read: false,
+            named: 'default',
+        ), 'team' => $this->reviewer(
+            limited: false,
+            read: false,
+            named: 'team',
+        )]);
 
         $answer = $platform->invoke('big', 'Review.');
         $before = $answer->getRawResult()->getData();
@@ -128,13 +150,10 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         self::assertSame($answer->getResult(), $raw->getObject());
     }
 
-    // The reviewers' probe: a streamed answer reports its provider's limit when its first delta is read.
+    // The reviewers' probe, because a streamed answer reports its provider's limit only when its first delta is read.
     public function testAStreamLimitedBeforeItsFirstDeltaContinuesOnTheNextRankedAccount(): void
     {
-        $limited = static function (): Generator {
-            throw new RateLimitExceededException(3600);
-            yield new TextDelta('never');
-        };
+        $limited = $this->failingBeforeItsFirstDelta(new RateLimitExceededException(3600));
         $platform = $this->platform([Account::DEFAULT => $this->streaming($limited), 'team' => $this->streaming(static fn (): Generator => yield new TextDelta('team'))]);
 
         $answer = $platform->invoke('big', 'Review.', ['stream' => true]);
@@ -172,10 +191,7 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
     public function testAStreamThatFailsBeforeItsFirstDeltaForAnotherReasonFailsWhereItIsRead(): void
     {
-        $broken = static function (): Generator {
-            throw new RuntimeException('The stream broke.');
-            yield new TextDelta('never');
-        };
+        $broken = $this->failingBeforeItsFirstDelta(new RuntimeException('The stream broke.'));
         $platform = $this->platform([Account::DEFAULT => $this->streaming($broken), 'team' => MockPlatformFactory::createPlatform('from team')]);
         $stream = $platform->invoke('big', 'Review.', ['stream' => true])->getResult();
         self::assertInstanceOf(StreamResult::class, $stream);
@@ -217,7 +233,7 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         self::assertSame('late', $answer->getResult()->getMetadata()->get('reported'));
     }
 
-    // The reviewers' probe: the limit of a later conversion step never reaches AccountPlatform's hooks.
+    // The reviewers' probe, because the limit of a later conversion step never reaches AccountPlatform's hooks, which save every other cooldown.
     public function testAnAccountLimitedByALaterConversionStepIsNotSentTheNextCallBeforeItsReset(): void
     {
         $sent = 0;
@@ -257,25 +273,12 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         $this->picks = new PicksInMemory();
     }
 
-    // Asked as the vendor's approval check asks: the returned result's raw answer must show the read.
-    private function readThroughTheServer(DeferredResult $answer): bool
-    {
-        $raw = $answer->getRawResult();
-
-        return $raw instanceof ReviewServerReads && $raw->readThrough(new ReviewServerAccess('review', 'http://localhost/mcp', 'no-credential', new ReviewTools('read_file')));
-    }
-
     private function reviewer(bool $limited, bool $read, string $named = 'reviewer'): PlatformInterface
     {
         $platform = self::createStub(PlatformInterface::class);
-        $platform->method('invoke')->willReturnCallback(function () use ($limited, $read, $named): DeferredResult {
+        $platform->method('invoke')->willReturnCallback(static function () use ($limited, $read, $named): DeferredResult {
             $mock = MockPlatformFactory::createPlatform('approve')->invoke('big', 'Review.');
-            $raw = self::createStubForIntersectionOfInterfaces([RawResultInterface::class, ReviewServerReads::class]);
-            $raw->method('readThrough')->willReturn($read);
-            $raw->method('getData')->willReturn(['account' => $named]);
-            $raw->method('getDataStream')->willReturn([['account' => $named]]);
-            $raw->method('getObject')->willReturnCallback(static fn (): object => $mock->getRawResult()->getObject());
-            $answer = new DeferredResult($mock->getResultConverter(), $raw);
+            $answer = new DeferredResult($mock->getResultConverter(), new ReadReportingRawResult($mock->getRawResult(), $named, $read));
             if ($limited) {
                 $answer->onConvert(static fn (): never => throw new RateLimitExceededException(3600));
             }
@@ -284,6 +287,35 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         });
 
         return $platform;
+    }
+
+    /**
+     * @param non-empty-array<string, PlatformInterface> $platforms
+     */
+    private function platform(array $platforms): AccountFailoverPlatform
+    {
+        return $this->platformOn($platforms, new NoCooldowns(), $this->clock);
+    }
+
+    // Read from the returned result's raw answer, because the vendor's approval check takes its read proof from there.
+    private function readThroughTheServer(DeferredResult $answer): bool
+    {
+        $raw = $answer->getRawResult();
+
+        return $raw instanceof ReviewServerReads && $raw->readThrough(new ReviewServerAccess('review', 'http://localhost/mcp', 'no-credential', new ReviewTools('read_file')));
+    }
+
+    // An empty part is yielded first, because a generator runs its body only when it is first read, as a provider's stream reports a failure.
+    /**
+     * @return Closure(): Generator
+     */
+    private function failingBeforeItsFirstDelta(Throwable $failure): Closure
+    {
+        return static function () use ($failure): Generator {
+            yield from [];
+
+            throw $failure;
+        };
     }
 
     /**
@@ -302,6 +334,17 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         return $platform;
     }
 
+    private function textOf(DeferredResult $answer): string
+    {
+        $text = '';
+        foreach ($answer->asStream() as $delta) {
+            self::assertInstanceOf(TextDelta::class, $delta);
+            $text .= $delta->getText();
+        }
+
+        return $text;
+    }
+
     private function limitedByALaterStep(int &$sent, ?int $reset): PlatformInterface
     {
         $platform = self::createStub(PlatformInterface::class);
@@ -316,30 +359,11 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
         return $platform;
     }
 
-    private function textOf(DeferredResult $answer): string
-    {
-        $text = '';
-        foreach ($answer->asStream() as $delta) {
-            self::assertInstanceOf(TextDelta::class, $delta);
-            $text .= $delta->getText();
-        }
-
-        return $text;
-    }
-
     private function storedCooldowns(): AccountCooldowns
     {
         $clock = new NativeClock();
 
         return new AccountCooldownWindows(new ReadingsInMemory($clock), new ArrayAdapter(), new LockFactory(new InMemoryStore()), $clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::ClaudeCode->value => [Account::DEFAULT, 'team']]);
-    }
-
-    /**
-     * @param non-empty-array<string, PlatformInterface> $platforms
-     */
-    private function platform(array $platforms): AccountFailoverPlatform
-    {
-        return $this->platformOn($platforms, new NoCooldowns(), $this->clock);
     }
 
     /**

@@ -26,7 +26,7 @@ final class StartedStream extends AbstractStreamListener
     }
 
     /**
-     * @throws RateLimitExceededException when the account is limited before its answer starts
+     * @throws RateLimitExceededException
      */
     public function result(): StreamResult
     {

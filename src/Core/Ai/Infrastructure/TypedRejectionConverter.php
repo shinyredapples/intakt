@@ -63,11 +63,6 @@ final class TypedRejectionConverter implements ResultConverterInterface
         }
     }
 
-    private function started(ResultInterface $result): ResultInterface
-    {
-        return $result instanceof StreamResult ? new StartedStream($result)->result() : $result;
-    }
-
     // None once the account's answer carries its usage, because the result read above already holds it and DeferredResult would add it a second time; an answer that failed to map carries none, so its usage is still read from the raw answer.
     #[Override]
     public function getTokenUsageExtractor(): ?TokenUsageExtractorInterface
@@ -77,5 +72,10 @@ final class TypedRejectionConverter implements ResultConverterInterface
         }
 
         return $this->answer->getResultConverter()->getTokenUsageExtractor();
+    }
+
+    private function started(ResultInterface $result): ResultInterface
+    {
+        return $result instanceof StreamResult ? new StartedStream($result)->result() : $result;
     }
 }
