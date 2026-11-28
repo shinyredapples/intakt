@@ -45,4 +45,26 @@ final class CooldownReadTimeTest extends TestCase
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
     }
+
+    public function testACeilingEndingAfterAnEarlierAccountsCooldownKeepsItsCauseWhenALaterLookupIsSlow(): void
+    {
+        $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
+        $ceiling = $clock->now()->modify('+62 seconds');
+        $reads = 0;
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function () use ($clock, &$reads): int {
+            if (2 === ++$reads) {
+                $clock->sleep(5);
+            }
+
+            return 60;
+        });
+        $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
+        $platforms = ['first' => MockPlatformFactory::createPlatform('answer'), 'second' => MockPlatformFactory::createPlatform('answer')];
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+
+        $platform->secondsUntilFree('model');
+
+        self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
+    }
 }

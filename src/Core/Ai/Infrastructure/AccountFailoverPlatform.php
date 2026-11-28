@@ -53,7 +53,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         private PinnedProviderCooldowns $pinnedCooldowns,
         private AccountRanking $ranking,
     ) {
-        $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns);
+        $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns, $clock);
         $this->cooling = new CoolingAccounts($provider, $ranking);
     }
 
@@ -62,8 +62,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     {
         $failures = new SendFailures();
         $routerProvider = $this->modelWaits->routerProviderOf($model);
-        $waits = $this->waits($routerProvider);
-        $readAt = $this->clock->now();
+        $waits = $this->modelWaits->perAccountReadAt($routerProvider, $readAt);
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
         // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recording that hand-off is part 3 of #4016.
         $this->recordPick($decision, $waits, $readAt);
@@ -86,8 +85,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Tier selection reads this only right before a start, and a start it refuses never reaches invoke(), so the refused start is recorded here; a free one is recorded by invoke().
     public function secondsUntilFree(string|Model $model): int
     {
-        $waits = $this->waits($this->modelWaits->routerProviderOf($model));
-        $readAt = $this->clock->now();
+        $waits = $this->modelWaits->perAccountReadAt($this->modelWaits->routerProviderOf($model), $readAt);
         $ranked = $this->startable($waits);
         if ([] !== $ranked->inOrder) {
             return 0;
@@ -130,11 +128,12 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->ranking->rank($accounts);
     }
 
-    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. The cooldown ends count from the read of the waits, never from now, because a slow ranking would push a cooldown past a ceiling that really ends later.
+    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. Each cooldown end counts from the read of its own account's wait, never from now or the last read, because a slow ranking would push a cooldown past a ceiling that really ends later.
     /**
      * @param array<string, int> $waits
+     * @param array<string, DateTimeImmutable> $readAt
      */
-    private function recordPick(RankedAccounts $decision, array $waits, DateTimeImmutable $readAt): void
+    private function recordPick(RankedAccounts $decision, array $waits, array $readAt): void
     {
         if ($this->isEveryKeyRejected(new SendFailures())) {
             return;

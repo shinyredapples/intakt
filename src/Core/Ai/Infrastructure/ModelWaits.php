@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Symfony\AI\Platform\Model;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The one per-account read that both AccountFailoverPlatform's calls and TierPlatform's selection decide by, so the two can never disagree (issue #2860); excluded from the container because each AccountFailoverPlatform builds its own over its accounts.
@@ -24,6 +26,7 @@ final readonly class ModelWaits
         private array $accounts,
         private AccountCooldowns $cooldowns,
         private PinnedProviderCooldowns $pinnedCooldowns,
+        private ClockInterface $clock,
     ) {
     }
 
@@ -41,10 +44,23 @@ final readonly class ModelWaits
      */
     public function perAccount(?string $routerProvider): array
     {
+        return $this->perAccountReadAt($routerProvider, $readAt);
+    }
+
+    // The same read as perAccount() and the time each account's wait was read at, taken right after its own lookup, because the scan over the accounts takes time and a cooldown ends that many seconds after its own read, not after the last one.
+    /**
+     * @param array<string, DateTimeImmutable> $readAt
+     *
+     * @return array<string, int>
+     */
+    public function perAccountReadAt(?string $routerProvider, ?array &$readAt = null): array
+    {
         $waits = [];
+        $readAt = [];
 
         foreach ($this->accounts as $name) {
             $waits[$name] = $this->ofAccount(new Account($this->provider, $name), $routerProvider);
+            $readAt[$name] = $this->clock->now();
         }
 
         return $waits;
