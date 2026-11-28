@@ -161,6 +161,39 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertSame(1, $this->storedCount());
     }
 
+    public function testAnEventAppendedAfterASavepointWithAQuotedNameIsNotAnnouncedOnceItWasRolledBackTo(): void
+    {
+        $this->connection->transactional(function (): void {
+            foreach (['"quoted-name"', '"say ""hi"""', '"it\'\'s"', '[bracketed name]', '`back-ticked`', "'single-quoted'", 'naïve'] as $name) {
+                $this->connection->executeStatement('SAVEPOINT '.$name);
+                $this->appendOne();
+                $this->connection->executeStatement('ROLLBACK TO SAVEPOINT '.$name);
+                $this->connection->executeStatement('RELEASE SAVEPOINT '.$name);
+                $this->manager->clear();
+            }
+        });
+
+        self::assertSame(0, $this->storedCount());
+        self::assertSame([], $this->announced);
+    }
+
+    public function testASavepointIsFoundByItsNameWhicheverWayTheNameIsQuoted(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT "say ""hi"""');
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO SAVEPOINT [say "hi"]');
+            $this->manager->clear();
+            $this->connection->executeStatement('SAVEPOINT "it\'\'s"');
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO SAVEPOINT `it\'\'s`');
+            $this->manager->clear();
+        });
+
+        self::assertSame(0, $this->storedCount());
+        self::assertSame([], $this->announced);
+    }
+
     public function testAnEventOfAReleasedSavepointIsAnnouncedWithTheOuterCommit(): void
     {
         $this->connection->transactional(function (): void {

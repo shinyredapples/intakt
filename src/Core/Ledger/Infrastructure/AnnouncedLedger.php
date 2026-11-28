@@ -88,7 +88,7 @@ final readonly class AnnouncedLedger implements Ledger
         return $this->inner->readOfKindsMentioning($texts, ...$kinds);
     }
 
-    // The stored id carries the moment the ledger stamped the row with, so the announced time is the one a read returns, to the millisecond.
+    // The stored id carries the moment the ledger stamped the row with, so the announced time is the one a read returns, to the millisecond. When the clock steps back, UuidV7 keeps ids rising past it, so the pushed time can then differ from the stored one until a reload; that rare gap is accepted.
     private function recordedAtOf(Uuid $id): DateTimeImmutable
     {
         $at = $id instanceof TimeBasedUidInterface ? $id->getDateTime() : $this->clock->now();
