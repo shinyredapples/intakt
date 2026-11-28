@@ -77,12 +77,12 @@ final readonly class HardenedGit
     public function callOutsideRepositories(string $directory, string ...$arguments): GitCall
     {
         $directory = $this->absolute($directory);
-        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder, the query for its empty tree included.
-        $ceiling = ['GIT_CEILING_DIRECTORIES' => dirname($directory)];
-        // GIT_DIR names no repository for the query, because git splits the ceiling list at a colon, so a parent path with one would still let the query find the repository above.
-        $emptyTree = $this->emptyTree($directory, [...$ceiling, 'GIT_DIR' => '/nonexistent']);
+        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder. GIT_DIR names no repository as well, because git splits the ceiling list at a colon, so a parent path with one would still let git find the repository above. Both go to the call and to the query for its empty tree.
+        $outside = ['GIT_CEILING_DIRECTORIES' => dirname($directory), 'GIT_DIR' => self::NOWHERE];
+        // With no repository to find, the query fails and SHA-1's empty tree is a fixed fallback; it runs so that a git that finds a repository after all still meets the info/attributes refusal.
+        $emptyTree = $this->emptyTree($directory, $outside);
 
-        return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
+        return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$outside]));
     }
 
     /**
@@ -120,12 +120,12 @@ final readonly class HardenedGit
     }
 
     /**
-     * @param array<string, string> $ceiling
+     * @param array<string, string> $outside
      *
      * @throws RepositoryAttributesRefused
      * @throws RuntimeException
      */
-    private function emptyTree(string $directory, array $ceiling = []): string
+    private function emptyTree(string $directory, array $outside = []): string
     {
         // Because a missing directory holds no repository, and the git call itself fails there.
         if (!is_dir($directory)) {
@@ -133,7 +133,7 @@ final readonly class HardenedGit
         }
 
         // Git names the object format and the attributes file, because in a worktree or a submodule the file is not under <directory>/.git; where git cannot, the call itself fails the same way. rev-parse reads no attributes, so SHA-1's empty tree serves before the format is known.
-        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, [...$this->variables($directory, self::EMPTY_TREES['sha1']), ...$ceiling]);
+        $query = $this->query($this->question(['--literal-pathspecs'], []), $directory, [...$this->variables($directory, self::EMPTY_TREES['sha1']), ...$outside]);
         $answer = explode("\n", trim($query->getOutput()), 2);
 
         if (!$query->isSuccessful() || 2 !== count($answer)) {
