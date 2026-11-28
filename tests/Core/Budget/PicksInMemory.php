@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Budget;
+
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\AccountPicks;
+use Override;
+
+// Keeps every pick as given, so a ranking test sees what was recorded without a ledger.
+final class PicksInMemory implements AccountPicks
+{
+    /** @var list<AccountPick> */
+    public private(set) array $recorded = [];
+
+    #[Override]
+    public function record(AccountPick $pick): void
+    {
+        $this->recorded[] = $pick;
+    }
+
+    #[Override]
+    public function latestOf(Provider $provider): ?AccountPick
+    {
+        return array_last(array_values(array_filter($this->recorded, static fn (AccountPick $pick): bool => $provider === $pick->provider)));
+    }
+}
