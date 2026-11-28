@@ -56,8 +56,10 @@ final class LedgerAnnouncements implements ResetInterface
     // Released events belong to the enclosing level from now on, so a rollback there still takes them back.
     public function savepointReleased(string $name): void
     {
-        $at = $this->newestSavepointNamed($name);
+        $at = $this->savepointNamed($name);
         if (null === $at) {
+            $this->savepointStatementUnread();
+
             return;
         }
 
@@ -76,13 +78,24 @@ final class LedgerAnnouncements implements ResetInterface
     // The savepoint itself stays, as the database keeps it after a rollback to it, so a later rollback to the same name still finds it.
     public function rolledBackTo(string $name): void
     {
-        $at = $this->newestSavepointNamed($name);
+        $at = $this->savepointNamed($name);
         if (null === $at) {
+            $this->savepointStatementUnread();
+
             return;
         }
 
         $this->savepoints = array_slice($this->savepoints, 0, $at + 1);
         $this->savepoints[$at]['held'] = [];
+    }
+
+    // Drops every held event but keeps the savepoints, because which rows the statement took back is unknown: a missing row comes back with a reload, while one announced but never stored would stay on the page.
+    public function savepointStatementUnread(): void
+    {
+        $this->held = [];
+        foreach (array_keys($this->savepoints) as $at) {
+            $this->savepoints[$at]['held'] = [];
+        }
     }
 
     public function committed(): void
@@ -107,11 +120,23 @@ final class LedgerAnnouncements implements ResetInterface
         $this->inTransaction = false;
     }
 
+    // SQLite compares savepoint names ignoring case, PostgreSQL compares a quoted one exactly, so of the savepoint each would take, the outer one is used: a rollback then drops at least the events whose rows the database took back.
+    private function savepointNamed(string $name): ?int
+    {
+        $exactly = $this->newestSavepointWhere(static fn (string $saved): bool => $saved === $name);
+        $ignoringCase = $this->newestSavepointWhere(static fn (string $saved): bool => 0 === strcasecmp($saved, $name));
+
+        return null === $exactly ? $ignoringCase : min($exactly, $ignoringCase ?? $exactly);
+    }
+
+    /**
+     * @param callable(string): bool $matches
+     */
     // The newest one, because a database reuses a savepoint name by stacking a new savepoint over the older one.
-    private function newestSavepointNamed(string $name): ?int
+    private function newestSavepointWhere(callable $matches): ?int
     {
         for ($at = array_key_last($this->savepoints); null !== $at && $at >= 0; --$at) {
-            if (0 === strcasecmp($this->savepoints[$at]['name'], $name)) {
+            if ($matches($this->savepoints[$at]['name'])) {
                 return $at;
             }
         }

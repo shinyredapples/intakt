@@ -206,6 +206,105 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertCount(1, $this->announced);
     }
 
+    public function testARollbackToASavepointFollowedByACommentStillTakesBackTheEventsHeldSinceIt(): void
+    {
+        $this->connection->transactional(function (): void {
+            foreach (['ROLLBACK TO SAVEPOINT sp -- undo', "ROLLBACK TO sp /* undo */\n", '/* undo */ ROLLBACK TO "sp"', "ROLLBACK -- undo\nTO sp"] as $rollback) {
+                $this->connection->executeStatement('SAVEPOINT sp');
+                $this->appendOne();
+                $this->connection->executeStatement($rollback);
+                $this->connection->executeStatement('RELEASE sp');
+                $this->manager->clear();
+            }
+        });
+
+        self::assertSame(0, $this->storedCount());
+        self::assertSame([], $this->announced);
+    }
+
+    public function testASavepointStatementThatCannotBeReadDropsEveryEventHeldSoFar(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT sp');
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO sp; SELECT 1');
+            $this->manager->clear();
+        });
+
+        self::assertSame(0, $this->storedCount());
+        self::assertSame([], $this->announced);
+    }
+
+    public function testAStatementThatNamesASavepointOnlyInsideTextOrACommentKeepsTheHeldEvents(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement("SELECT 'rollback to sp', \"release\" FROM (SELECT 1 AS \"release\") -- savepoint");
+        });
+
+        self::assertCount(1, $this->announced);
+    }
+
+    public function testARollbackToASavepointSentAsAQueryTakesBackTheEventsHeldSinceIt(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('SAVEPOINT sp');
+            $this->appendOne();
+            $this->connection->executeQuery('ROLLBACK TO SAVEPOINT sp')->free();
+            $this->manager->clear();
+        });
+
+        self::assertSame(0, $this->storedCount());
+        self::assertSame([], $this->announced);
+    }
+
+    public function testARollbackToAQuotedNameAlsoTakesBackANewerSavepointWhoseNameDiffersOnlyInCase(): void
+    {
+        $driverConnection = self::createStub(DriverConnection::class);
+        $driverConnection->method('exec')->willReturn(0);
+        $announcements = $this->announcements();
+        $connection = new AnnouncingConnection($driverConnection, $announcements);
+        $connection->beginTransaction();
+        $connection->exec('SAVEPOINT "Outer"');
+        $announcements->announce($this->appended());
+        $connection->exec('SAVEPOINT "outer"');
+        $connection->exec('ROLLBACK TO SAVEPOINT "Outer"');
+        $connection->commit();
+
+        self::assertSame([], $this->announced);
+    }
+
+    public function testARollbackToTheNewerOfTwoNamesThatDifferOnlyInCaseKeepsTheOlderSavepointsEvents(): void
+    {
+        $driverConnection = self::createStub(DriverConnection::class);
+        $driverConnection->method('exec')->willReturn(0);
+        $announcements = $this->announcements();
+        $connection = new AnnouncingConnection($driverConnection, $announcements);
+        $connection->beginTransaction();
+        $connection->exec('SAVEPOINT "Outer"');
+        $announcements->announce($kept = $this->appended());
+        $connection->exec('SAVEPOINT "outer"');
+        $announcements->announce($this->appended());
+        $connection->exec('ROLLBACK TO SAVEPOINT "outer"');
+        $connection->commit();
+
+        self::assertSame([$kept->recorded], $this->announced);
+    }
+
+    public function testABareSavepointNameIsFoundWhicheverCaseTheRollbackWritesIt(): void
+    {
+        $this->connection->transactional(function (): void {
+            $this->appendOne();
+            $this->connection->executeStatement('SAVEPOINT Work');
+            $this->appendOne();
+            $this->connection->executeStatement('ROLLBACK TO work');
+            $this->manager->clear();
+        });
+
+        self::assertCount(1, $this->announced);
+        self::assertSame(1, $this->storedCount());
+    }
+
     public function testACommitTheDatabaseRefusesAnnouncesNothingItHeldAndLeavesTheTransactionClosed(): void
     {
         $driverConnection = self::createStub(DriverConnection::class);
