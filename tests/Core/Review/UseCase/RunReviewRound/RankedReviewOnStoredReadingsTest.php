@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
@@ -108,6 +109,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ModelWaits::class)]
+#[UsesClass(CoolingAccounts::class)]
 #[UsesClass(SendFailures::class)]
 #[UsesClass(TierPlatform::class)]
 #[UsesClass(TypedRejectionConverter::class)]
@@ -167,7 +169,6 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
             $this->fixture->deliver($this->fixture->bus->messages[0], $this->vendorOnTwoAccounts());
             self::fail('A review started though every account is at a ceiling.');
         } catch (ReviewerRateLimited) {
-            $this->ranking->record($this->ranking->rank([new Account(Provider::ClaudeCode, Account::DEFAULT), new Account(Provider::ClaudeCode, 'team')]));
         }
 
         $pick = $picks->latestOf(Provider::ClaudeCode);
