@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Registration\ApplicationClass;
+use Intakt\Gates\Registration\PhpRegistrations;
+use Intakt\Gates\Registration\YamlRegistrations;
 use InvalidArgumentException;
 use Symfony\Component\Clock\NativeClock;
 
@@ -182,6 +185,7 @@ final readonly class CheckCommand
             new IgnoredFilesGate(),
             new RouteNamesGate(),
             new SymfonyAiPinsGate(),
+            new AttributeRegistrationGate(new YamlRegistrations(new ApplicationClass()), new PhpRegistrations(new ApplicationClass())),
         ];
     }
 

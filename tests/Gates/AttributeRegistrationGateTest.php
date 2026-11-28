@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\AttributeRegistrationGate;
+use Intakt\Gates\Registration\ApplicationClass;
+use Intakt\Gates\Registration\PhpRegistrations;
+use Intakt\Gates\Registration\YamlRegistrations;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Filesystem\Filesystem;
+
+#[CoversClass(AttributeRegistrationGate::class)]
+#[CoversClass(ApplicationClass::class)]
+#[CoversClass(YamlRegistrations::class)]
+#[CoversClass(PhpRegistrations::class)]
+final class AttributeRegistrationGateTest extends SandboxTestCase
+{
+    private const string CONTROLLER = 'Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController';
+    private const string COMMAND = 'Intakt\Core\Ai\UseCase\ListProjects\ListProjectsCommand';
+    private const string ROUTE_RULE = 'in config; declare the route with #[Route] on the controller instead (rule: routes use Symfony\'s attributes)';
+    private const string COMMAND_RULE = 'declare the command with #[AsCommand] on its class instead (rule: commands use Symfony\'s attributes)';
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function registrationsInConfig(): iterable
+    {
+        yield 'YAML route naming a controller class' => ['config/routes.yaml', "demo:\n    path: /demo\n    controller: ".self::CONTROLLER."\n", 'config/routes.yaml: route "demo" registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'YAML route naming a controller method in another letter case' => ['config/routes.yaml', "demo:\n    path: /demo\n    controller: 'INTAKT\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController::__invoke'\n", 'route "demo" registers INTAKT\Core\Dashboard\UseCase\PlayDemo\PlayDemoController::__invoke '.self::ROUTE_RULE];
+        yield 'YAML route of one environment naming a [class, method] default' => ['config/routes/dev.yaml', "when@dev:\n    demo:\n        path: /demo\n        defaults:\n            _controller: ['".self::CONTROLLER."', '__invoke']\n", 'config/routes/dev.yaml: route "demo" registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'YAML service tagged by name' => ['config/services.yaml', "services:\n    ".self::COMMAND.":\n        tags: [console.command]\n", 'config/services.yaml: service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command in config; '.self::COMMAND_RULE];
+        yield 'YAML service of one environment with a class and a tag map' => ['config/packages/commands.yaml', "when@prod:\n    services:\n        app.list:\n            class: ".self::COMMAND."\n            tags:\n                - { name: console.command, command: 'intakt:list' }\n", 'config/packages/commands.yaml: service "app.list" registers '.self::COMMAND.' as a console command'];
+        yield 'YAML service with a tag keyed by its name' => ['config/services.yaml', "services:\n    ".self::COMMAND.":\n        tags:\n            - console.command: { command: 'intakt:list' }\n", 'service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command'];
+        yield 'YAML prototype tagging every class' => ['config/services.yaml', "services:\n    Intakt\\:\n        resource: '../src/'\n        tags: [console.command]\n", 'service "Intakt\" registers Intakt\ as a console command'];
+        yield 'YAML defaults tagging every service' => ['config/services.yaml', "services:\n    _defaults:\n        tags: [console.command]\n", 'config/services.yaml: _defaults tags every service of the file "console.command"; '.self::COMMAND_RULE];
+        yield 'YAML instanceof tagging an application interface' => ['config/services.yaml', "services:\n    _instanceof:\n        Intakt\\Core\\Platform\\Contract\\Command:\n            tags: [console.command]\n", 'config/services.yaml: _instanceof Intakt\Core\Platform\Contract\Command tags its services "console.command"; '.self::COMMAND_RULE];
+        yield 'PHP route naming an aliased controller class' => ['config/routes/demo.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\nuse ".self::CONTROLLER." as Demo;\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('demo', '/demo')->controller(Demo::class);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP route naming a [class, method] default' => ['config/routes/demo.php', "<?php\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\{PlayDemoController};\nreturn static function (\$routes): void {\n    \$routes->add('demo', '/demo')->defaults(['_controller' => [PlayDemoController::class, '__invoke']]);\n};\n", 'config/routes/demo.php:4: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP route naming the controller by a named argument' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$routes?->add('demo', '/demo')?->controller(controller: '".self::CONTROLLER."::__invoke');\n};\n", 'config/routes/demo.php:3: route registers '.self::CONTROLLER.'::__invoke '.self::ROUTE_RULE];
+        yield 'PHP service tagged after a group import' => ['config/packages/commands.php', "<?php\nuse Intakt\\Core\\Ai\\UseCase\\ListProjects\\{ListProjectsCommand, ListProjectsQuery};\nreturn static function (\$container): void {\n    \$container->services()\n        ->set(ListProjectsCommand::class)\n        ->autowire()\n        ->tag('console.command', ['command' => 'intakt:list']);\n};\n", 'config/packages/commands.php:4: service registers '.self::COMMAND.' as a console command in config; '.self::COMMAND_RULE];
+        yield 'PHP service tagged by a named argument through a nullsafe call' => ['config/packages/commands.php', "<?php\nnamespace Intakt\\Core\\Ai\\UseCase\\ListProjects;\nreturn static function (\$services): void {\n    \$services?->set('app.list', ListProjectsCommand::class)?->tag(name: 'console.command');\n};\n", 'config/packages/commands.php:4: service registers '.self::COMMAND.' as a console command'];
+        yield 'PHP prototype tagging every class' => ['config/packages/commands.php', "<?php\nreturn static function (\$services): void {\n    \$services->load('Intakt\\\\', '../src/')->tag('console.command');\n};\n", 'service registers Intakt\ as a console command'];
+        yield 'PHP array config tagging a service' => ['config/packages/commands.php', "<?php\nuse ".self::COMMAND.";\nreturn ['services' => [\n    ListProjectsCommand::class => ['tags' => [['name' => 'console.command']]],\n]];\n", 'config/packages/commands.php:4: service registers '.self::COMMAND.' as a console command'];
+        yield 'PHP array config with a class and a tag keyed by its name' => ['config/packages/commands.php', "<?php\nreturn ['services' => [\n    'app.list' => ['class' => '".self::COMMAND."', 'tags' => [['console.command' => ['command' => 'intakt:list']]]],\n]];\n", 'service registers '.self::COMMAND.' as a console command'];
+        yield 'PHP array config route' => ['config/routes/demo.php', "<?php\nreturn ['demo' => ['path' => '/demo', 'controller' => '".self::CONTROLLER."']];\n", 'config/routes/demo.php:2: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'kernel configuring a route' => ['src/Kernel.php', "<?php\nnamespace Intakt;\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController;\nfinal class Kernel\n{\n    protected function configureRoutes(\$routes): void\n    {\n        \$routes->add('demo', '/demo')->controller(PlayDemoController::class);\n    }\n}\n", 'src/Kernel.php:8: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+    }
+
+    #[DataProvider('registrationsInConfig')]
+    public function testARouteOrCommandOfAnApplicationClassRegisteredInConfigFailsTheGate(string $file, string $contents, string $finding): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write($file, $contents);
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertSame(1, $run->exitCode(), $run->output());
+        self::assertStringContainsString($finding, $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function allowedConfig(): iterable
+    {
+        yield 'attribute route loaders' => ['config/routes.yaml', "controllers:\n    resource: routing.controllers\nmcp:\n    resource: .\n    type: mcp\nattributes:\n    resource: ../src/Core/\n    type: attribute\n"];
+        yield 'a vendor controller route of one environment' => ['config/routes/framework.yaml', "when@dev:\n    _errors:\n        resource: '@FrameworkBundle/Resources/config/routing/errors.php'\n    redirect:\n        path: /old\n        controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController\n"];
+        yield 'a vendor service tagged as a command' => ['config/services.yaml', "services:\n    vendor.command:\n        class: Vendor\\Tool\\ToolCommand\n        tags: [console.command]\n"];
+        yield 'an application service with another tag' => ['config/services.yaml', "services:\n    ".self::COMMAND.":\n        tags: [kernel.reset, { name: monolog.logger }]\n"];
+        yield 'an application command defined without a tag' => ['config/packages/ai.php', "<?php\nuse ".self::COMMAND.";\nreturn static function (\$container): void {\n    \$container->services()->set(ListProjectsCommand::class)->autowire()->autoconfigure()->tag('kernel.reset');\n};\n"];
+        yield 'a vendor route in PHP' => ['config/routes/vendor.php', "<?php\nuse Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController;\nreturn static function (\$routes): void {\n    \$routes->add('old', '/old')->controller(RedirectController::class);\n};\n"];
+        yield 'the gates own configuration' => ['config/gates/routes.yaml', "demo:\n    path: /demo\n    controller: ".self::CONTROLLER."\n"];
+        yield 'a route outside config' => ['tests/routes.yaml', "demo:\n    path: /demo\n    controller: ".self::CONTROLLER."\n"];
+    }
+
+    #[DataProvider('allowedConfig')]
+    public function testConfigThatRegistersNoApplicationRouteOrCommandPassesTheGate(string $file, string $contents): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write($file, $contents);
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertSame(0, $run->exitCode(), $run->output());
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testThisRepositorysConfigAndKernelPassTheGate(): void
+    {
+        $home = dirname(__DIR__, 2);
+        $sandbox = $this->emptySandbox();
+        new Filesystem()->mirror($home.'/config', $sandbox->root.'/config');
+        $sandbox->write('src/Kernel.php', (string) file_get_contents($home.'/src/Kernel.php'));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAConfigFileThatIsNoValidYamlFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/services.yaml', "services:\n  - [unclosed\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('config/services.yaml: not valid YAML, so the routes and commands it registers cannot be read', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigFileThatIsNoValidPhpFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/routes/demo.php', "<?php\nreturn static function (\$routes) {\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('config/routes/demo.php: not valid PHP, so the routes and commands it registers cannot be read', $run->findingsOf('registration'));
+    }
+
+    public function testAnUnreadableConfigFileFailsTheGate(): void
+    {
+        $this->skipWhenPermissionsAreIgnored();
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/services.yaml', "services: ~\n");
+        chmod($sandbox->root.'/config/services.yaml', 0o000);
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('config/services.yaml: not readable', $run->findingsOf('registration'));
+    }
+}
