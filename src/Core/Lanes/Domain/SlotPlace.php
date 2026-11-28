@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// Where the task a build slot holds stands: none (free), claimed but not handed to its build yet (taken), or handed to its build (building).
+// Taken apart from building, because a worker killed between its claim and its build leaves a task that was never started, and the next fill must start it first.
 enum SlotPlace: string
 {
     case Free = 'free';

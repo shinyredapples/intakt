@@ -51,6 +51,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\LaneBuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTaskNotCleared;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
@@ -209,6 +210,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
+#[CoversClass(LaneBuildTask::class)]
 #[CoversClass(TaskAdmission::class)]
 #[CoversClass(BuildTaskOutcome::class)]
 #[CoversClass(BuildTaskRequest::class)]
@@ -1342,7 +1344,7 @@ final class BuildTaskTest extends TestCase
 
     public function testABuildOfATaskTheForgeDoesNotListDidNotStartAndSaysWhy(): void
     {
-        $end = $this->taskOf(new InMemoryLedger(), [Issues::task(8)])->build($this->order(7, $this->remote->path));
+        $end = new LaneBuildTask($this->taskOf(new InMemoryLedger(), [Issues::task(8)]))->build($this->order(7, $this->remote->path));
 
         self::assertSame('project "alpha" has no open issue 7', $end->notStartedBecause);
         self::assertFalse($end->hasStarted());
@@ -1352,7 +1354,7 @@ final class BuildTaskTest extends TestCase
     {
         $ledger = new InMemoryLedger();
 
-        $end = $this->taskOf($ledger, [Issues::task(7)])->build($this->order(7, $this->remote->path));
+        $end = new LaneBuildTask($this->taskOf($ledger, [Issues::task(7)]))->build($this->order(7, $this->remote->path));
 
         self::assertTrue($end->hasStarted());
         self::assertSame('mirror', $this->stepsIn($ledger)[1]['step'] ?? null);
@@ -1363,7 +1365,7 @@ final class BuildTaskTest extends TestCase
         $this->configuredRepository = 'acme/alpha';
         $ledger = new InMemoryLedger();
 
-        $end = $this->taskOf($ledger, [Issues::task(7)])->build($this->order(7, 'https://github.com/acme/beta.git'));
+        $end = new LaneBuildTask($this->taskOf($ledger, [Issues::task(7)]))->build($this->order(7, 'https://github.com/acme/beta.git'));
 
         self::assertStringContainsString('"https://github.com/acme/beta.git"', (string) $end->notStartedBecause);
         self::assertSame([], $ledger->payloads());

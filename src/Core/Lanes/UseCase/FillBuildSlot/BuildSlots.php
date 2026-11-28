@@ -60,7 +60,7 @@ final readonly class BuildSlots
             ->getQuery()
             ->getSingleColumnResult();
 
-        return array_map(intval(...), $tasks);
+        return array_values(array_map(static fn (mixed $task): int => is_numeric($task) ? (int) $task : throw new LogicException('A build slot holds a task that is no number.'), $tasks));
     }
 
     // False when the database refused the claim because another slot holds the task's branch; the refused flush closed the manager, so it is reset and the slot must be read again.

@@ -60,7 +60,7 @@ final class BuildSlot
 
     public function heldTask(): ?SlotTask
     {
-        if (null === $this->project || null === $this->task || null === $this->remote || null === $this->image) {
+        if (null === $this->project || null === $this->task || null === $this->branch || null === $this->remote || null === $this->image) {
             return null;
         }
 

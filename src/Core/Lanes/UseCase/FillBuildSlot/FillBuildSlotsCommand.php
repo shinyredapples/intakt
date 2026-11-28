@@ -6,9 +6,8 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Lanes\Domain\LaneProject;
-use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -24,16 +23,9 @@ final readonly class FillBuildSlotsCommand
     ) {
     }
 
-    public function __invoke(
-        SymfonyStyle $io,
-        #[Argument('The project name')]
-        string $project,
-        #[Option('The remote the project\'s mirror follows: a path, a file:// or an https:// URL')]
-        string $remote = '',
-        #[Option('The project\'s job image the builds run in')]
-        string $image = '',
-    ): int {
-        $refusal = $this->refusalOf($remote, $image);
+    public function __invoke(SymfonyStyle $io, #[MapInput] FillBuildSlotsInput $input): int
+    {
+        $refusal = $this->refusalOf($input);
 
         if (null !== $refusal) {
             $io->error($refusal);
@@ -42,20 +34,20 @@ final readonly class FillBuildSlotsCommand
         }
 
         foreach (range(1, $this->slots) as $slot) {
-            $this->commands->dispatch(new FillBuildSlot($slot, new LaneProject($project, $remote, $image)));
+            $this->commands->dispatch(new FillBuildSlot($slot, new LaneProject($input->project, $input->remote, $input->image)));
             $io->writeln(sprintf('queued a fill of build slot %d', $slot));
         }
 
         return Command::SUCCESS;
     }
 
-    private function refusalOf(string $remote, string $image): ?string
+    private function refusalOf(FillBuildSlotsInput $input): ?string
     {
         if ($this->slots < 1) {
             return sprintf('The parameter %s is %d; it must be a whole number of at least 1.', BuildServices::SLOTS, $this->slots);
         }
 
-        foreach (['remote' => $remote, 'image' => $image] as $name => $value) {
+        foreach (['remote' => $input->remote, 'image' => $input->image] as $name => $value) {
             if ('' === trim($value)) {
                 return sprintf('The --%s option is required.', $name);
             }

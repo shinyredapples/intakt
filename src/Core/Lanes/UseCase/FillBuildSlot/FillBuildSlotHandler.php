@@ -19,7 +19,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// A slot builds one task at a time: it resumes the task its row holds, or takes the next one in the work source's order that no other slot holds, and after a build queues its own next fill.
+// A slot queues its own next fill after a build, because nothing else wakes a slot that just came free.
 #[AsCommandHandler]
 final readonly class FillBuildSlotHandler
 {

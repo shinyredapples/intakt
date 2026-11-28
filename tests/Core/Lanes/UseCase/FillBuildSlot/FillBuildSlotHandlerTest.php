@@ -134,7 +134,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->handlerLoggingTo($logger)(new FillBuildSlot(1, $this->lane()));
 
         self::assertSame([7, 8], array_column($this->built, 1));
-        self::assertSame('Build slot {slot} passed over task #{task} of project {project}: its build could not start: {reason}', $logger->cleanLogs()[0][1]);
+        self::assertSame('Build slot {slot} passed over task #{task} of project {project}: its build could not start: {reason}', $this->firstMessageOf($logger));
     }
 
     public function testASlotWhoseEveryTaskCannotStartEndsFreeAndQueuesNoNextFill(): void
@@ -177,7 +177,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->handlerLoggingTo($logger)(new FillBuildSlot(1, $this->lane()));
 
         self::assertSame([8], array_column($this->built, 1));
-        self::assertStringContainsString('rework of pull request', $logger->cleanLogs()[0][1]);
+        self::assertStringContainsString('rework of pull request', $this->firstMessageOf($logger));
     }
 
     // The row is left as a worker killed in the middle of the build leaves it; the fill names another remote, so only the row can name the one the build uses.
@@ -282,7 +282,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return new FillBuildSlotHandler($this->slots(), $this->workSource(), new SlotBuilds($this->builds(), new Filesystem(), $this->clones), $bus, $this->locks, $logger);
     }
 
-    // The order is the work source's, taken as given: the first ready task the caller does not pass over.
+    // A plain list stands in for the work source, because the lane takes its order as given and only the passed-over numbers matter here.
     private function workSource(): WorkSource
     {
         $source = self::createStub(WorkSource::class);
@@ -294,16 +294,22 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
                 $during();
             }
 
-            foreach ($this->ready as $number) {
-                if (!in_array($number, $passedOver, true)) {
-                    return WorkPick::picked(new Task($number, 'Task '.$number, in_array($number, $this->reworks, true) ? 100 + $number : null));
-                }
-            }
-
-            return WorkPick::nothing(NothingPicked::NoTaskReady);
+            return $this->firstReadyBut($passedOver);
         });
 
         return $source;
+    }
+
+    /**
+     * @param array<int> $passedOver
+     */
+    private function firstReadyBut(array $passedOver): WorkPick
+    {
+        foreach (array_diff($this->ready, $passedOver) as $number) {
+            return WorkPick::picked(new Task($number, 'Task '.$number, in_array($number, $this->reworks, true) ? 100 + $number : null));
+        }
+
+        return WorkPick::nothing(NothingPicked::NoTaskReady);
     }
 
     private function builds(): TaskBuilds
@@ -332,11 +338,19 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $rows = $this->connection()->fetchAllAssociative('SELECT number, place, task, branch FROM lanes_build_slot ORDER BY number');
 
         return array_map(static fn (array $row): array => [
-            'number' => (int) $row['number'],
-            'place' => (string) $row['place'],
-            'task' => null === $row['task'] ? null : (int) $row['task'],
-            'branch' => null === $row['branch'] ? null : (string) $row['branch'],
+            'number' => self::whole($row['number']),
+            'place' => self::text($row['place']),
+            'task' => null === $row['task'] ? null : self::whole($row['task']),
+            'branch' => null === $row['branch'] ? null : self::text($row['branch']),
         ], $rows);
+    }
+
+    private function firstMessageOf(BufferingLogger $logger): string
+    {
+        $first = $logger->cleanLogs()[0] ?? null;
+        self::assertIsArray($first);
+
+        return self::text($first[1] ?? null);
     }
 
     private function lane(): LaneProject
@@ -355,6 +369,20 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function connection(): Connection
     {
         return $this->manager()->getConnection();
+    }
+
+    private static function whole(mixed $value): int
+    {
+        self::assertIsNumeric($value);
+
+        return (int) $value;
+    }
+
+    private static function text(mixed $value): string
+    {
+        self::assertIsString($value);
+
+        return $value;
     }
 
     private function manager(): EntityManagerInterface

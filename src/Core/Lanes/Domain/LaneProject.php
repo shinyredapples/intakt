@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// The project a lane builds for, with the remote its mirror follows and the job image its builds run in, as intakt:build:task takes them.
+// The remote and the image travel with the project, because no project setting names them yet and intakt:build:task takes them from its caller too.
 final readonly class LaneProject
 {
     public function __construct(
