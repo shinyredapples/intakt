@@ -38,23 +38,14 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
         $affected = parent::exec($sql);
 
         if (1 === preg_match(self::CREATED, $sql, $name)) {
-            $this->announcements->savepointCreated(self::unquoted($name[1]));
+            $this->announcements->savepointCreated($this->unquoted($name[1]));
         } elseif (1 === preg_match(self::RELEASED, $sql, $name)) {
-            $this->announcements->savepointReleased(self::unquoted($name[1]));
+            $this->announcements->savepointReleased($this->unquoted($name[1]));
         } elseif (1 === preg_match(self::ROLLED_BACK_TO, $sql, $name)) {
-            $this->announcements->rolledBackTo(self::unquoted($name[1]));
+            $this->announcements->rolledBackTo($this->unquoted($name[1]));
         }
 
         return $affected;
-    }
-
-    private static function unquoted(string $name): string
-    {
-        return match ($name[0]) {
-            '"', '`', "'" => str_replace($name[0].$name[0], $name[0], substr($name, 1, -1)),
-            '[' => substr($name, 1, -1),
-            default => $name,
-        };
     }
 
     // The listeners run here, inside the driver's commit while DBAL still counts the transaction as open: one that opened a transaction would get a savepoint, and one that threw would report a stored commit as failed. The History push catches its own failures and opens none.
@@ -78,5 +69,14 @@ final class AnnouncingConnection extends AbstractConnectionMiddleware
     {
         $this->announcements->rolledBack();
         parent::rollBack();
+    }
+
+    private function unquoted(string $name): string
+    {
+        return match ($name[0]) {
+            '"', '`', "'" => str_replace($name[0].$name[0], $name[0], substr($name, 1, -1)),
+            '[' => substr($name, 1, -1),
+            default => $name,
+        };
     }
 }
