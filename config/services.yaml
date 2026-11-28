@@ -27,6 +27,8 @@ parameters:
     !php/const Intakt\Core\Build\Contract\BuildServices::IDLE_SECONDS: 600
     !php/const Intakt\Core\Build\Contract\BuildServices::CEILING_TOKENS: 20000000
     !php/const Intakt\Core\Build\Contract\BuildServices::TASK_TOTAL_TOKENS: 50000000
+    # Each build slot clones its task into slot-<number> below this folder, removed before each build so a killed worker's clone never refuses the next one.
+    !php/const Intakt\Core\Lanes\Contract\LanesServices::CLONES_DIRECTORY: '%kernel.project_dir%/var/lanes'
     # Trusted dependency installs live here, written only by the orchestrator's own process and never mounted into a build job (docs/architecture/check-job.md#the-dependency-snapshot-store).
     !php/const Intakt\Core\HandBack\Contract\HandBackServices::DEPENDENCY_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/dependency-snapshots'
     # The snapshots the store keeps (at least 1); the least recently used one past the count is evicted unless a check holds it.

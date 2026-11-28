@@ -44,5 +44,7 @@ framework:
             Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation: async
             # Queued in the watch tick's transaction, so the worker's lookup of the judged round runs only after the hand-over line has committed.
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
+            # A build runs for up to an hour, so a slot's fill runs in a queue worker; a fill of a slot whose worker was killed is handed out again and resumes the slot from its row.
+            Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async

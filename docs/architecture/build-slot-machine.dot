@@ -1,0 +1,14 @@
+digraph workflow {
+  ratio="compress" rankdir="LR"
+  node [fontsize="9" fontname="Arial" color="#333333" fillcolor="lightblue" fixedsize="false" width="1"];
+  edge [fontsize="9" fontname="Arial" color="#333333" arrowhead="normal" arrowsize="0.5"];
+
+  place_4ff88aaddbd209d8026924c2cc2836b408698823 [label=<<B>free</B>>, shape=circle style="filled"];
+  place_13ed36557c1aed52ec0379878f553bf48da16d93 [label=<<B>taken</B>>, shape=circle];
+  place_b8114546a306ba121b286d2755b51e26e7bdb407 [label=<<B>building</B>>, shape=circle];
+  place_4ff88aaddbd209d8026924c2cc2836b408698823 -> place_13ed36557c1aed52ec0379878f553bf48da16d93 [label="take" style="solid"];
+  place_13ed36557c1aed52ec0379878f553bf48da16d93 -> place_b8114546a306ba121b286d2755b51e26e7bdb407 [label="start" style="solid"];
+  place_b8114546a306ba121b286d2755b51e26e7bdb407 -> place_4ff88aaddbd209d8026924c2cc2836b408698823 [label="finish" style="solid"];
+  place_b8114546a306ba121b286d2755b51e26e7bdb407 -> place_4ff88aaddbd209d8026924c2cc2836b408698823 [label="release" style="solid"];
+}
+
