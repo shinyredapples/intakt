@@ -14,8 +14,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     // Because the shipped routes are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
 
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one.
-    // Because Symfony serves a declared function without loading a class of its name, a class autoloader that throws for that name does not stop the function from counting.
+    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; a declared function it serves without loading a class, so an autoloader throwing for that name is ignored.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
