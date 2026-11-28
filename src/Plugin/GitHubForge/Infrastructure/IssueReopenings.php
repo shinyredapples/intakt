@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use DateTimeImmutable;
+use Generator;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use JsonException;
@@ -32,15 +33,33 @@ final readonly class IssueReopenings
     {
         $after = $this->moments->parse($moment);
         $closed = false;
-        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            [$events, $hasNextPage] = $this->page($repositoryPath.'/issues/'.$number.'/events', $page);
-            if ($this->reopensIn($events, $after, $closed)) {
+        foreach ($this->events($repositoryPath.'/issues/'.$number.'/events') as $event) {
+            if ($closed && self::REOPENED === $event['event']) {
                 return true;
             }
 
+            $closed = $closed || $this->isCloseFrom($event, $after);
+        }
+
+        return false;
+    }
+
+    // A page at a time and only as far as needed, because the reopening that answers the question is often on the first page.
+    /**
+     * @return Generator<int, array{event: string, created_at: string}>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function events(string $path): Generator
+    {
+        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
+            [$events, $hasNextPage] = $this->page($path, $page);
+            yield from $events;
+
             // Only the `Link` header ends the scan, because a page can come back short and still name a next one.
             if (!$hasNextPage) {
-                return false;
+                return;
             }
         }
 
@@ -83,25 +102,6 @@ final readonly class IssueReopenings
         $created = is_array($event) ? ($event['created_at'] ?? null) : null;
 
         return is_string($kind) && is_string($created) ? ['event' => $kind, 'created_at' => $created] : throw new ForgeReadFailed('GitHub listed an event without its kind or time.');
-    }
-
-    // Carries whether a close was seen across pages, because the close and the reopening after it can be listed on different pages.
-    /**
-     * @param list<array{event: string, created_at: string}> $events
-     *
-     * @throws ForgeReadFailed
-     */
-    private function reopensIn(array $events, DateTimeImmutable $after, bool &$closed): bool
-    {
-        foreach ($events as $event) {
-            if ($closed && self::REOPENED === $event['event']) {
-                return true;
-            }
-
-            $closed = $closed || $this->isCloseFrom($event, $after);
-        }
-
-        return false;
     }
 
     /**
