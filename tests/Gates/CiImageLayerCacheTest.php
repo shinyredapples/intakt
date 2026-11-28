@@ -40,7 +40,7 @@ final class CiImageLayerCacheTest extends SandboxTestCase
     // A fake docker whose load leaves no image under the expected tag, as a tar saved under another tag would.
     public function testATarThatLoadsWithoutTheExpectedTagStillLeadsToBuildx(): void
     {
-        [$succeeded, $loaded, $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 1 ;;");
+        ['succeeded' => $succeeded, 'loaded' => $loaded, 'root' => $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 1 ;;");
 
         self::assertTrue($succeeded);
         self::assertFileExists($root.'/loaded');
@@ -50,7 +50,7 @@ final class CiImageLayerCacheTest extends SandboxTestCase
 
     public function testATarThatLoadsUnderTheExpectedTagSkipsBuildx(): void
     {
-        [$succeeded, $loaded, $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 0 ;;");
+        ['succeeded' => $succeeded, 'loaded' => $loaded, 'root' => $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 0 ;;");
 
         self::assertTrue($succeeded);
         self::assertTrue($loaded);
@@ -60,7 +60,7 @@ final class CiImageLayerCacheTest extends SandboxTestCase
 
     public function testAFailedLoadFailsTheStepWithoutMarkingTheImageLoaded(): void
     {
-        [$succeeded, $loaded] = $this->runTheLoadStep("load) exit 1 ;;\n  image) exit 0 ;;");
+        ['succeeded' => $succeeded, 'loaded' => $loaded] = $this->runTheLoadStep("load) exit 1 ;;\n  image) exit 0 ;;");
 
         self::assertFalse($succeeded);
         self::assertFalse($loaded);
@@ -103,7 +103,7 @@ final class CiImageLayerCacheTest extends SandboxTestCase
         self::assertStringNotContainsString('continue-on-error', (string) file_get_contents(self::ACTION));
     }
 
-    /** @return array{bool, bool, string} whether the step succeeded, whether it wrote loaded=true, and the sandbox root */
+    /** @return array{succeeded: bool, loaded: bool, root: string} */
     private function runTheLoadStep(string $dockerCases): array
     {
         $sandbox = $this->emptySandbox();
@@ -116,7 +116,7 @@ final class CiImageLayerCacheTest extends SandboxTestCase
             ['KEY' => 'intakt-ci-image-abc', 'RUNNER_TEMP' => $sandbox->root.'/tmp', 'GITHUB_OUTPUT' => $sandbox->root.'/output'],
         );
 
-        return [$result->succeeded(), str_contains((string) file_get_contents($sandbox->root.'/output'), 'loaded=true'), $sandbox->root];
+        return ['succeeded' => $result->succeeded(), 'loaded' => str_contains((string) file_get_contents($sandbox->root.'/output'), 'loaded=true'), 'root' => $sandbox->root];
     }
 
     private function buildxRuns(bool $loaded): bool
