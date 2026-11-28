@@ -79,9 +79,11 @@ final readonly class LiveTrends
     {
         try {
             $this->publishedWhileFree($lock);
-        } finally {
-            throw $failure;
+        } catch (Throwable) {
+            // The second failure is dropped on purpose: the first one is what the caller logs.
         }
+
+        throw $failure;
     }
 
     // True when the ledger read after the release renders what was pushed, so no newer figures wait for this worker.

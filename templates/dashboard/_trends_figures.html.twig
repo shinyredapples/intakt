@@ -94,7 +94,8 @@
         <p class="legend chart-legend"><span><i class="c-swatch"></i>Found by one reviewer only</span><span><i class="c-swatch c-whole"></i>Also found by others</span></p>
         <div class="multiples{{ drawnReviewers|length == 1 ? ' one' }}">
             {% for reviewer in drawnReviewers %}
-            <figure class="multiple">
+            {#- An id from the role, not the position, so a push that adds a reviewer before this one morphs each reviewer's own bars and keeps focus and the tip on them. -#}
+            <figure class="multiple" id="chart-catches-{{ reviewer.role|lower|replace({' ': '-'}) }}">
                 <figcaption class="sub-h">{{ reviewer.role|capitalize }}</figcaption>
                 {{ include('dashboard/components/bar_chart.html.twig', {name: 'Findings of the ' ~ reviewer.role ~ ' reviewer by severity', bars: reviewer.bars, top: catches.scaleTop}, with_context = false) }}
             </figure>
