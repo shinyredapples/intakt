@@ -348,6 +348,32 @@ final class BuildScriptTest extends TestCase
         self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
     }
 
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":[],"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{ "id":"msg_01",	"usage":{ "input_tokens":1, "output_tokens":2, "cache_read_input_tokens":3, "cache_creation_input_tokens":4}}}'])]
+    public function testUsageKeysThatFollowAnOpeningBraceOrACommaAreReadAsTheMessagesUsage(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":"x" "usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"model":"m" "id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"x":"y" "output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    public function testAUsageKeyAfterAMissingCommaIsNoKeyOfTheMessageSoTheUsageIsMalformed(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
     public function testTheSessionIsStartedWithASettingsArgumentWhoseEnvGivesBothBashTimeoutsTheToolTimeLimitInMilliseconds(): void
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"');

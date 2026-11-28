@@ -29,14 +29,20 @@ stream="${TMPDIR:-/work}/session.jsonl"
 # and on the stream's file after the session, which replaces whatever the output holds by then.
 # The CLI writes each record as one line of compact JSON with its type first. The line is walked by its strings and brackets, so only the id and usage keys of the message itself are read,
 # never a key of the same name in a tool input, wherever it stands; a count that is not a plain whole number is left out, so the reader reports the usage as malformed.
+# A key it reads must follow { or , (whitespace aside), where JSON puts one, because a string after a missing comma is no key of the message; such a line is written as a record without an id.
 # A line that ends before its record does is the session's cut and is not counted when it is the stream's last; with a line after it, it is written as a record without an id, and so is an assistant line past 64 MiB, so the reader reports malformed instead of counting that message as nothing.
 usage_filter='
-function record(s,    depth, c, key, outer, inner, id, has, n, out, at) {
+function record(s,    depth, c, key, outer, inner, id, has, n, out, at, last, before) {
     depth = 0
     has = 0
+    last = ""
     split("", n)
     while (match(s, /[]["{}]/)) {
         c = substr(s, RSTART, 1)
+        before = substr(s, 1, RSTART - 1)
+        gsub(/[ \t\r]/, "", before)
+        before = before == "" ? last : substr(before, length(before), 1)
+        last = c
         if (c != "\"") {
             s = substr(s, RSTART + 1)
             depth += (c == "{" || c == "[") ? 1 : -1
@@ -73,6 +79,9 @@ function record(s,    depth, c, key, outer, inner, id, has, n, out, at) {
             inner = ""
         } else if (depth == 2 && outer == "message") {
             inner = key
+            if ((key == "id" || key == "usage") && before !~ /^[{,]$/) {
+                return marker
+            }
             if (key == "id") {
                 id = match(s, /^:"[A-Za-z0-9_-]+"[,}]/) ? "\"id\":" substr(s, 2, RLENGTH - 2) : ""
             } else if (key == "usage") {
@@ -80,6 +89,9 @@ function record(s,    depth, c, key, outer, inner, id, has, n, out, at) {
                 split("", n)
             }
         } else if (depth == 3 && outer == "message" && inner == "usage" && key ~ /^(input_tokens|output_tokens|cache_read_input_tokens|cache_creation_input_tokens)$/) {
+            if (before !~ /^[{,]$/) {
+                return marker
+            }
             if (match(s, /^:(0|[1-9][0-9]*)[,}]/)) {
                 n[key] = substr(s, 2, RLENGTH - 2)
             } else {
