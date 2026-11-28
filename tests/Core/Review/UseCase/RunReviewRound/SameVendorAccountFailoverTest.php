@@ -32,7 +32,6 @@ use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMovesToAnotherAccount;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AccountLimitedVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
@@ -73,7 +72,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 
-// Through the real vendor stack down to two in-memory providers, so the move is proven end to end and not only at one layer; the first account answers with a 429.
+// Through the real vendor stack down to two in-memory providers, so the move is proven end to end and not only at one layer; the first account answers with a 429 before its answer starts, so the same run continues on the other account.
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewerMovesToAnotherAccount::class)]
@@ -127,13 +126,13 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         self::assertFalse($this->fixture->reviewer($message->reviewerId)->hasRestarted());
     }
 
-    public function testARoundWithOneOfTwoAccountsOutMovesTheReviewerToTheOtherAccountAndOwesNoCatchUp(): void
+    public function testARoundWithOneOfTwoAccountsLimitedBeforeItsAnswerIsAnsweredByTheOtherAccountInTheSameRunAndOwesNoCatchUp(): void
     {
         $round = $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
         $vendor = $this->vendorOnTwoAccounts();
 
-        $this->deliverUntilItStays($message, $vendor);
+        $this->fixture->deliver($message, $vendor);
 
         $stored = $this->fixture->round($round->id()->toRfc4122());
         self::assertSame(RoundState::Complete, $stored->state());
@@ -144,9 +143,6 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
             LedgerEventKind::ReviewerStarted,
             LedgerEventKind::UsageRecorded,
             LedgerEventKind::AccountCooledDown,
-            LedgerEventKind::UsageRecorded,
-            LedgerEventKind::ReviewerStarted,
-            LedgerEventKind::UsageRecorded,
             LedgerEventKind::UsageRecorded,
             LedgerEventKind::VerdictReceived,
             LedgerEventKind::ReviewerFindingsRecorded,
@@ -180,7 +176,7 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         [$first, $second] = $this->fixture->bus->messages;
         $vendor = $this->vendorOnTwoAccounts();
 
-        $this->deliverUntilItStays($first, $vendor);
+        $this->fixture->deliver($first, $vendor);
         $this->fixture->deliver($second, $vendor);
 
         self::assertSame(ReviewerState::Verdict, $this->fixture->reviewer($second->reviewerId)->state());
@@ -216,18 +212,6 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $this->fixture->clock, self::createStub(ReviewServerAccesses::class));
 
         return new AccountLimitedVendor($vendor, $resolver, $this->cooldowns);
-    }
-
-    // Delivered again as Messenger does after the recoverable move, so the retry runs on the next account.
-    private function deliverUntilItStays(ReviewWithReviewer $message, Vendor $vendor): void
-    {
-        try {
-            $this->fixture->deliver($message, $vendor);
-            self::fail('The limited account gave a verdict.');
-        } catch (ReviewerMovesToAnotherAccount) {
-        }
-
-        $this->fixture->deliver($message, $vendor);
     }
 
     /**

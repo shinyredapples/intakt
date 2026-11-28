@@ -80,7 +80,7 @@ final class PinnedProviderCooldownTest extends TestCase
     {
         $answer = $this->accounts(new FailingWhenRead(new RateLimitExceededException(90)), $this->answering('second'))->invoke(self::PINNED, 'Review.');
 
-        $this->failureOf(static fn (): string => $answer->asText());
+        self::assertSame('second', $answer->asText());
 
         self::assertSame(90, $this->pins->secondsUntilFree($this->deepinfra(Account::DEFAULT)));
     }
@@ -236,7 +236,7 @@ final class PinnedProviderCooldownTest extends TestCase
     {
         $answer = $this->accounts(new FailingWhenRead(new RateLimitExceededException(120)), $this->answering('second'))->invoke($model, 'Review.');
 
-        $this->failureOf(static fn (): string => $answer->asText());
+        self::assertSame('second', $answer->asText());
 
         self::assertSame(array_fill(0, count($tails), 0), array_map(fn (string $tail): int => $this->pins->secondsUntilFree($this->pinned(Account::DEFAULT, $tail)), $tails));
     }

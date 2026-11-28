@@ -7,6 +7,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 use Closure;
 use Override;
 use Symfony\AI\Platform\Exception\AuthenticationException;
+use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\RawResultInterface;
@@ -16,19 +17,26 @@ use Symfony\AI\Platform\TokenUsage\TokenUsageExtractorInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Throwable;
 
-// Reads the account's own answer, so its cooldown and metadata stay as they are; excluded from the container because AccountFailoverPlatform builds one per call.
+// Reads the account's own answer, so its cooldown and metadata stay as they are; not readonly, because a limit read before the answer starts hands the call to the next account, whose answer is then the one read; excluded from the container because AccountFailoverPlatform builds one per call.
 #[Exclude]
-final readonly class TypedRejectionConverter implements ResultConverterInterface
+final class TypedRejectionConverter implements ResultConverterInterface
 {
     private const string TOKEN_USAGE = 'token_usage';
 
     /**
-     * @param Closure(): Throwable $typed
+     * @param Closure(DeferredResult): Throwable $typed
+     * @param Closure(RateLimitExceededException, DeferredResult): DeferredResult $handOff
      */
     public function __construct(
         private DeferredResult $answer,
-        private Closure $typed,
+        private readonly Closure $typed,
+        private readonly Closure $handOff,
     ) {
+    }
+
+    public function answer(): DeferredResult
+    {
+        return $this->answer;
     }
 
     #[Override]
@@ -37,13 +45,18 @@ final readonly class TypedRejectionConverter implements ResultConverterInterface
         return $this->answer->getResultConverter()->supports($model);
     }
 
+    // A limit thrown here comes before any answer, because a stream that is cut off later fails while it is read, after this conversion returned.
     #[Override]
     public function convert(RawResultInterface $result, array $options = []): ResultInterface
     {
-        try {
-            return $this->answer->getResult();
-        } catch (AuthenticationException) {
-            throw ($this->typed)();
+        while (true) {
+            try {
+                return $this->answer->getResult();
+            } catch (AuthenticationException) {
+                throw ($this->typed)($this->answer);
+            } catch (RateLimitExceededException $limited) {
+                $this->answer = ($this->handOff)($limited, $this->answer);
+            }
         }
     }
 
