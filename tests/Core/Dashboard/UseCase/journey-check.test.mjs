@@ -36,12 +36,13 @@ function scratch() {
 
 // The page doubles never load a document, so the report the journey check installs is accepted and never called.
 const REPORTS_UNUSED = { exposeBinding: async () => {}, addInitScript: async () => {}, evaluate: async () => {} };
-// A page double whose every address reports HTTP 200 once it is reached, as a document or a render there would.
+// A page double whose every address reports HTTP 200 once it is reached, as a document or a render there would; a move pushes the address without a report, as Turbo does before its answer is rendered.
 function reportingVisits(page, origin) {
     let reportTo = () => {};
-    const visit = (path) => { page.at = origin + path; page.emit('framenavigated', page); reportTo({ frame: page }, page.at, 200); };
+    const move = (path) => { page.at = origin + path; page.emit('framenavigated', page); };
+    const visit = (path) => { move(path); reportTo({ frame: page }, page.at, 200); };
 
-    return { visit, reports: { exposeBinding: async (name, callback) => { reportTo = callback; }, addInitScript: async () => {}, evaluate: async () => {} } };
+    return { visit, move, reports: { exposeBinding: async (name, callback) => { reportTo = callback; }, addInitScript: async () => {}, evaluate: async () => {} } };
 }
 
 // Stands in for a browser whose page cannot find the button and cannot take a screenshot either.
@@ -252,6 +253,45 @@ test('a verdict seen on the review page right before the page leaves and returns
     await steps[1].run(page, origin);
 
     await assert.rejects(steps[3].run(page, origin), /the page moved on to http:\/\/localhost\/reviews\/r1 while http:\/\/localhost\/reviews\/r1 was looked at/);
+});
+
+test('a success the review page reported before the page went back to /demo and pushed it again without a render fails step 4', async () => {
+    const origin = 'http://localhost';
+    const page = new EventEmitter();
+    page.at = `${origin}/setup?step=5`;
+    const { visit, move, reports } = reportingVisits(page, origin);
+    const locator = {
+        filter: () => locator,
+        first: () => locator,
+        click: async () => { visit('/demo'); visit('/reviews/r1'); visit('/demo'); move('/reviews/r1'); },
+        waitFor: async () => {},
+    };
+    Object.assign(page, { url: () => page.at, mainFrame: () => page, getByRole: () => locator, ...reports });
+    await JOURNEYS[0].steps[1].run(page, origin);
+
+    await assert.rejects(seeRoleSince('/demo', 'heading', 'Changes needed', 200).run(page, origin), /the review page http:\/\/localhost\/reviews\/r1 was not shown with a success status/);
+});
+
+// Forces the order: the page leaves the review page only once the step waits for its report, so the wait must end on the move, not on its deadline.
+test('a review page that leaves for /elsewhere while its report is awaited fails step 4 at once', async () => {
+    const origin = 'http://localhost';
+    const page = new EventEmitter();
+    page.at = `${origin}/setup?step=5`;
+    const { visit, move, reports } = reportingVisits(page, origin);
+    const locator = {
+        filter: () => locator,
+        first: () => locator,
+        click: async () => { visit('/demo'); move('/reviews/r1'); },
+        waitFor: async () => {},
+    };
+    Object.assign(page, { url: () => page.at, mainFrame: () => page, getByRole: () => locator, ...reports });
+    await JOURNEYS[0].steps[1].run(page, origin);
+    const started = performance.now();
+    const step = seeRoleSince('/demo', 'heading', 'Changes needed', 60_000).run(page, origin);
+    setImmediate(() => move('/elsewhere'));
+
+    await assert.rejects(step, /the page left \/demo for http:\/\/localhost\/elsewhere, not for a review page on http:\/\/localhost/);
+    assert.ok(performance.now() - started < 5_000);
 });
 
 // Forces the order with a stand-in clock (the step's start, the wait for the review page's report, the look's start, the match): the review page is reached and shown, then the step's time runs out before the look starts, or the look matches only after it ran out.

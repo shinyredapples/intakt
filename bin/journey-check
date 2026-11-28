@@ -224,7 +224,7 @@ function press(role, name) {
 // A page can change its address with or without loading a new document (Turbo fetches the page and pushes the address), so the main frame's addresses and the statuses its documents report are kept apart and joined by address.
 async function watch(page) {
   TRAILS.get(page)?.stop();
-  const trail = { visits: [], statuses: new Map(), changed: () => {} };
+  const trail = { visits: [], statuses: new Map(), reportedAfter: new Map(), changed: () => {} };
   const visited = (frame) => {
     if (frame !== page.mainFrame()) return;
     trail.visits.push(withoutFragment(frame.url()));
@@ -249,7 +249,7 @@ async function listenToReports(page) {
       if (source.frame !== page.mainFrame()) return;
       const trail = TRAILS.get(page);
       if (trail === undefined || typeof address !== 'string' || !URL.canParse(address)) return;
-      recordStatus(trail.statuses, withoutFragment(address), code);
+      recordStatus(trail, withoutFragment(address), code);
       trail.changed();
     });
     await page.addInitScript(REPORTER);
@@ -286,8 +286,15 @@ const REPORTER = `(() => {
 })()`;
 
 // The latest report for an address is the page that shows it; no status, or 0, is no answer seen.
-function recordStatus(statuses, address, code) {
-  statuses.set(address, Number.isInteger(code) && code > 0 ? code : undefined);
+// How many visits came before the report is kept with it, so a wait can tell a report of the latest arrival at an address from one of an earlier arrival there.
+function recordStatus(trail, address, code) {
+  trail.statuses.set(address, Number.isInteger(code) && code > 0 ? code : undefined);
+  trail.reportedAfter.set(address, trail.visits.length);
+}
+
+// A report counts for the latest arrival at an address only when it came after that arrival, as a page that left and pushed the address again without a render shows nothing the earlier report vouched for.
+function reportedSinceArrival(trail, address) {
+  return (trail.reportedAfter.get(address) ?? -1) > trail.visits.lastIndexOf(address);
 }
 
 function withoutFragment(address) {
@@ -356,7 +363,7 @@ function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS) {
 }
 
 // The demo page stays until a queue worker starts the run, so it may take as long as what is looked for; any other address ends the wait at once.
-// Turbo pushes the review address before the answer replaces the demo page's content, so the wait goes on, within the same deadline, until the review page reported a document or a render of its own; any status but a success fails.
+// Turbo pushes the review address before the answer replaces the demo page's content, so the wait goes on, within the same deadline, until the review page reported a document or a render of its own since the page last arrived there, or the page left it; any status but a success fails.
 // The review page it judged and the trail's length are taken together, so a move after the judgement (back to the demo page included) counts as a move.
 async function waitForReviewPage(page, address, pathOnSite, timeout, deadline) {
   const expected = new URL(address + pathOnSite);
@@ -365,13 +372,13 @@ async function waitForReviewPage(page, address, pathOnSite, timeout, deadline) {
   const at = withoutFragment(page.url());
   expectReviewPagesSince(page, address, pathOnSite);
   if (!isReviewPage(at, address)) throw new Error(`the page stayed at ${originAndPath(at)}, not on a review page`);
-  const reported = await holdsWithin(trail, () => trail.statuses.has(at), Math.max(0, deadline - performance.now()));
-  if (!reported || !isSuccess(trail.statuses.get(at))) {
-    throw new Error(`the review page ${originAndPath(at)} was not shown with a success status within ${timeout / 1000} s; the press led to ${describe(trail)}`);
-  }
+  const reported = await holdsWithin(trail, () => reportedSinceArrival(trail, at) || withoutFragment(page.url()) !== at, Math.max(0, deadline - performance.now()));
   const visits = trail.visits.length;
   expectReviewPagesSince(page, address, pathOnSite);
   if (withoutFragment(page.url()) !== at) throw new Error(`the page moved on to ${originAndPath(page.url())} before ${originAndPath(at)} was shown`);
+  if (!reported || !reportedSinceArrival(trail, at) || !isSuccess(trail.statuses.get(at))) {
+    throw new Error(`the review page ${originAndPath(at)} was not shown with a success status within ${timeout / 1000} s; the press led to ${describe(trail)}`);
+  }
 
   return { review: at, visits };
 }
