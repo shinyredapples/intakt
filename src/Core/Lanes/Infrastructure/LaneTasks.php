@@ -16,7 +16,7 @@ final readonly class LaneTasks
     ) {
     }
 
-    // A task the lane has not seen yet is waiting by definition; null for one that is already building, parked, pushed or failed.
+    // Null for a task in any other place, because only a waiting task may take a slot; one the lane has not seen yet is waiting.
     public function waiting(string $project, int $number): ?LaneTask
     {
         $task = $this->manager->getRepository(LaneTask::class)->findOneBy(['project' => $project, 'task' => $number])

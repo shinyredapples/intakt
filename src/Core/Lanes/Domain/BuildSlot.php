@@ -7,19 +7,18 @@ namespace Intakt\Core\Lanes\Domain;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
-// Written only through Infrastructure\BuildSlots' single statements, because a check-then-write on a slot would let two consumers take one task.
-// The unique index on the task is the backstop of "never two slots on one branch": a task is one branch and holds at most one slot.
+// The unique index on the task backs "never two slots on one branch" because a task is one branch, so a second slot holding it must fail; BuildSlots writes it in single statements for the same reason.
 #[ORM\Entity]
 #[ORM\Table(name: 'build_slot')]
 #[ORM\UniqueConstraint(name: 'build_slot_task', columns: ['task'])]
-final class BuildSlot
+final readonly class BuildSlot
 {
     public function __construct(
         #[ORM\Id]
         #[ORM\Column]
-        private readonly int $number,
+        private int $number,
         #[ORM\Column(type: 'uuid', nullable: true)]
-        private readonly ?Uuid $task = null,
+        private ?Uuid $task = null,
     ) {
     }
 

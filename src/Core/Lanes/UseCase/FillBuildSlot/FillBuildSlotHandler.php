@@ -57,7 +57,7 @@ final readonly class FillBuildSlotHandler
         foreach ($order as $task) {
             $waiting = $this->tasks->waiting($command->project, $task->number);
 
-            if (null !== $waiting && $this->slots->claim($command->slot, $waiting->id())) {
+            if ($waiting instanceof LaneTask && $this->slots->claim($command->slot, $waiting->id())) {
                 $this->start($waiting);
 
                 return;

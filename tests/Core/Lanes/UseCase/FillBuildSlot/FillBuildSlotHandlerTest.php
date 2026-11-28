@@ -113,7 +113,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function fill(int $slot, array $order): void
     {
-        $source = $this->createStub(WorkSource::class);
+        $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::listed(
             array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null), $order),
             [],
@@ -135,7 +135,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function placesOf(int ...$numbers): array
     {
-        return array_map(fn (int $number): string => $this->findTask($number)?->place() ?? 'unseen', $numbers);
+        return array_values(array_map(fn (int $number): string => $this->findTask($number)?->place() ?? 'unseen', $numbers));
     }
 
     private function taskNumbered(int $number): LaneTask
@@ -160,7 +160,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $held[] = null === $slot->task() ? null : $this->manager()->find(LaneTask::class, $slot->task())?->task();
         }
 
-        return array_values(array_filter($held));
+        return array_values(array_filter($held, static fn (?int $number): bool => null !== $number));
     }
 
     private function slots(): BuildSlots
