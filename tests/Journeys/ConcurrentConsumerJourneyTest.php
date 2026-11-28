@@ -64,6 +64,21 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     /** @var list<ConsumerProcess> */
     private array $consumers = [];
 
+    public function testOneConcurrentConsumerRunsReviewersTogetherHoldsTheAccountCapStopsAReviewerEndsOnSigtermAndIsReplacedAtItsLimit(): void
+    {
+        $this->step('create the database', fn () => self::assertStringContainsString('[OK]', $this->console(['doctrine:migrations:migrate'])));
+        $this->step('seed the sample project', $this->seedTheSampleProject(...));
+        $this->step('start the dashboard the reviewers read the change through', fn () => $this->server = ReviewServer::start());
+        $this->step('start one consumer with --concurrency', $this->startTheConsumer(...));
+        $this->step('run the first round, whose reviewers run one after the other', $this->runTheFirstRoundCold(...));
+        $this->step('run two reviewers of one round at the same time', $this->runTwoReviewersTogether(...));
+        $this->step('refuse a call over the account cap and start it once a place is free', $this->holdTheAccountCap(...));
+        $this->step('cancel a running reviewer on a stop request', $this->stopARunningReviewer(...));
+        $this->step('end the idle consumer on SIGTERM', $this->endTheIdleConsumer(...));
+        $this->step('replace a consumer at its message limit (the default fetch size leaves a fetched message behind)', $this->replaceAConsumerAtItsMessageLimit(...));
+        $this->step('end a consumer on SIGTERM during a review within the grace time, the message kept', $this->endOnSigtermDuringAReview(...));
+    }
+
     // Each recorded worker is killed only through killWorker(), which checks it is still a worker of that consumer while the consumer and the processes above the worker are stopped, so a PID the system gave to another process is never signalled.
     protected function tearDown(): void
     {
@@ -88,21 +103,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     protected function journey(): string
     {
         return 'concurrent consumer';
-    }
-
-    public function testOneConcurrentConsumerRunsReviewersTogetherHoldsTheAccountCapStopsAReviewerEndsOnSigtermAndIsReplacedAtItsLimit(): void
-    {
-        $this->step('create the database', fn () => self::assertStringContainsString('[OK]', $this->console(['doctrine:migrations:migrate'])));
-        $this->step('seed the sample project', $this->seedTheSampleProject(...));
-        $this->step('start the dashboard the reviewers read the change through', fn () => $this->server = ReviewServer::start());
-        $this->step('start one consumer with --concurrency', $this->startTheConsumer(...));
-        $this->step('run the first round, whose reviewers run one after the other', $this->runTheFirstRoundCold(...));
-        $this->step('run two reviewers of one round at the same time', $this->runTwoReviewersTogether(...));
-        $this->step('refuse a call over the account cap and start it once a place is free', $this->holdTheAccountCap(...));
-        $this->step('cancel a running reviewer on a stop request', $this->stopARunningReviewer(...));
-        $this->step('end the idle consumer on SIGTERM', $this->endTheIdleConsumer(...));
-        $this->step('replace a consumer at its message limit (the default fetch size leaves a fetched message behind)', $this->replaceAConsumerAtItsMessageLimit(...));
-        $this->step('end a consumer on SIGTERM during a review within the grace time, the message kept', $this->endOnSigtermDuringAReview(...));
     }
 
     private function seedTheSampleProject(): void

@@ -16,13 +16,6 @@ final class InstanceDatabaseTest extends TestCase
 
     private PDO $pdo;
 
-    protected function setUp(): void
-    {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $this->pdo->exec('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY, body TEXT, headers TEXT, queue_name TEXT, delivered_at TEXT)');
-        $this->pdo->exec('CREATE TABLE ledger_event (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)');
-    }
-
     public function testQueuedMessagesAreCountedByTheirClassInTheDefaultQueueOnly(): void
     {
         $this->message('default', null);
@@ -81,6 +74,13 @@ final class InstanceDatabaseTest extends TestCase
 
         self::assertSame(2, $database->ledgerRows('reviewer_started'));
         self::assertSame([['reviewer' => 'b']], $database->payloads('reviewer_started', 1));
+    }
+
+    protected function setUp(): void
+    {
+        $this->pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $this->pdo->exec('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY, body TEXT, headers TEXT, queue_name TEXT, delivered_at TEXT)');
+        $this->pdo->exec('CREATE TABLE ledger_event (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)');
     }
 
     private function message(string $queue, ?string $deliveredAt): void
