@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\LocalGitForge\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Disk\Contract\DiskSpace;
 use Intakt\Core\Git\Contract\ArchivedBranch;
 use Intakt\Core\Git\Contract\ArchivedHead;
 use Intakt\Core\Git\Contract\ArchivedHeadPush;
@@ -863,7 +864,7 @@ final class LocalForgeBranchesTest extends TestCase
                 $this->branches()->restore(new BranchRestore('alpha', 'intakt/feature', new CommitId($archived)));
                 self::fail('A push through a symbolic branch made during the restore must not count as a restore.');
             } catch (ForgeWriteFailed $refused) {
-                self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. Nothing was removed; the refs new since the push began that hold the archived head are refs/heads/intakt/feature, refs/heads/intakt/other.', $refused->getMessage());
+                self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. Nothing was removed; the refs new since the push began that hold the archived head are refs/heads/intakt/other. The symbolic refs that now resolve to the archived head and were not listed before the push are refs/heads/intakt/feature; each may have existed before the push with a missing target.', $refused->getMessage());
             }
         });
 
@@ -907,7 +908,7 @@ final class LocalForgeBranchesTest extends TestCase
 
     private function archiveAndDeleteFeature(string $head): void
     {
-        new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), $this->locks, new Mirrors($this->mirrors()))->update('alpha', $this->repository->path);
+        new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), $this->locks, new Mirrors($this->mirrors()), self::createStub(DiskSpace::class))->update('alpha', $this->repository->path);
         $clock = new MockClock(new DateTimeImmutable('2026-11-24 09:30:05', new DateTimeZone('UTC')));
         new DeleteBranchAfterArchive(new MirrorBranchArchive(new HardenedGit(), new Filesystem(), $this->locks, $clock, new Mirrors($this->mirrors()), new Mirrors($this->archive())), $this->branches())
             ->delete('alpha', $this->branch('intakt/feature'));

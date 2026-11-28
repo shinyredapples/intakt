@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Git\UseCase\PushBranch;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Disk\Contract\DiskSpace;
 use Intakt\Core\Git\Contract\ArchivedBranch;
 use Intakt\Core\Git\Contract\ArchivedHead;
 use Intakt\Core\Git\Contract\BranchHead;
@@ -366,7 +367,7 @@ final class PushArchivedHeadTest extends TestCase
 
     private function archiveTopicAndDeleteItOnTheForge(): void
     {
-        new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), $this->locks, new Mirrors($this->root.'/mirrors'))->update('alpha', $this->forge->path);
+        new UpdateMirror(new HardenedGit(), new NetworkGit(new RecordingClock(), new NullLogger()), new Filesystem(), $this->locks, new Mirrors($this->root.'/mirrors'), self::createStub(DiskSpace::class))->update('alpha', $this->forge->path);
         $clock = new MockClock(new DateTimeImmutable('2026-11-24 09:30:05', new DateTimeZone('UTC')));
         new MirrorBranchArchive(new HardenedGit(), new Filesystem(), $this->locks, $clock, new Mirrors($this->root.'/mirrors'), new Mirrors($this->root.'/archive'))
             ->archive(new MirroredHead('alpha', new BranchHead('topic', $this->topicHead)));
