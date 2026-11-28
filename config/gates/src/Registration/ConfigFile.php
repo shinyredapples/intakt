@@ -6,7 +6,7 @@ namespace Intakt\Gates\Registration;
 
 use PhpParser\Node;
 
-// One config file as read once: its YAML, its PHP statements, or why it could not be read.
+// Read once and kept, because the service classes, the findings and the route imports all read the same file.
 final readonly class ConfigFile
 {
     /**

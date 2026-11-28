@@ -5,8 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\ApplicationClass;
+use Intakt\Gates\Registration\ConfigFiles;
+use Intakt\Gates\Registration\PhpCommands;
+use Intakt\Gates\Registration\PhpNodes;
 use Intakt\Gates\Registration\PhpRegistrations;
+use Intakt\Gates\Registration\PhpRoutes;
+use Intakt\Gates\Registration\PhpServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
+use Intakt\Gates\Registration\YamlRoutes;
+use Intakt\Gates\Registration\YamlServices;
 use InvalidArgumentException;
 use Symfony\Component\Clock\NativeClock;
 
@@ -185,7 +192,11 @@ final readonly class CheckCommand
             new IgnoredFilesGate(),
             new RouteNamesGate(),
             new SymfonyAiPinsGate(),
-            new AttributeRegistrationGate(new YamlRegistrations(new ApplicationClass()), new PhpRegistrations(new ApplicationClass())),
+            new AttributeRegistrationGate(
+                new YamlRegistrations(new YamlRoutes(new ApplicationClass()), new YamlServices(new ApplicationClass())),
+                new PhpRegistrations(new PhpRoutes(new ApplicationClass(), new PhpNodes()), new PhpCommands(new ApplicationClass(), new PhpNodes()), new PhpServiceClasses(new PhpNodes())),
+                new ConfigFiles(),
+            ),
         ];
     }
 

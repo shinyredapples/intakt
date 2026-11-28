@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
-// A resource a route file imports, as written, with the loader type it names.
+// Because Symfony resolves an imported resource against the folder of the file that imports it, the import keeps the resource as written until that file is known.
 final readonly class RouteImport
 {
     // Because only these load another route file; an attribute, directory, service or custom import reads classes or bundles, not config.
@@ -19,11 +19,11 @@ final readonly class RouteImport
     /**
      * @param list<string> $repositoryFiles
      *
-     * @return list<string> the repository files the import loads, relative to the repository root
+     * @return list<string>
      */
     public function filesFrom(string $importingFile, array $repositoryFiles): array
     {
-        // A bundle resource (@FrameworkBundle/...) and an absolute path lie outside the repository.
+        // Skipped, because a bundle resource (@FrameworkBundle/...) and an absolute path lie outside the repository.
         if (!in_array($this->type, self::FILE_TYPES, true) || '' === $this->resource || in_array($this->resource[0], ['@', '/'], true)) {
             return [];
         }
@@ -43,7 +43,7 @@ final readonly class RouteImport
         return array_values(array_filter($repositoryFiles, static fn (string $file): bool => 1 === preg_match($pattern, $file)));
     }
 
-    // Null when the path climbs above the repository root.
+    // Null when the path climbs above the repository root, because no file there is the repository's to judge.
     private function normalized(string $path): ?string
     {
         $parts = [];
@@ -63,7 +63,7 @@ final readonly class RouteImport
         return implode('/', $parts);
     }
 
-    // As Symfony's glob resource reads it: * and ? stay inside one folder, ** crosses folders, {a,b} names alternatives.
+    // Because Symfony's glob resource matches * and ? inside one folder, ** across folders and {a,b} as alternatives, the pattern reads them the same way.
     private function patternOf(string $glob): string
     {
         $pattern = preg_quote($glob, '#');

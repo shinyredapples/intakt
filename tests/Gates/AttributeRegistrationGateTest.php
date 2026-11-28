@@ -7,11 +7,19 @@ namespace Intakt\Tests\Gates;
 use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController;
 use Intakt\Gates\AttributeRegistrationGate;
 use Intakt\Gates\Registration\ApplicationClass;
+use Intakt\Gates\Registration\Assignments;
 use Intakt\Gates\Registration\ConfigFile;
+use Intakt\Gates\Registration\ConfigFiles;
+use Intakt\Gates\Registration\PhpCommands;
+use Intakt\Gates\Registration\PhpNodes;
 use Intakt\Gates\Registration\PhpRegistrations;
+use Intakt\Gates\Registration\PhpRoutes;
+use Intakt\Gates\Registration\PhpServiceClasses;
 use Intakt\Gates\Registration\RouteImport;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
+use Intakt\Gates\Registration\YamlRoutes;
+use Intakt\Gates\Registration\YamlServices;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Filesystem\Filesystem;
@@ -23,6 +31,14 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(ServiceClasses::class)]
 #[CoversClass(RouteImport::class)]
 #[CoversClass(ConfigFile::class)]
+#[CoversClass(ConfigFiles::class)]
+#[CoversClass(YamlRoutes::class)]
+#[CoversClass(YamlServices::class)]
+#[CoversClass(PhpNodes::class)]
+#[CoversClass(PhpRoutes::class)]
+#[CoversClass(PhpCommands::class)]
+#[CoversClass(PhpServiceClasses::class)]
+#[CoversClass(Assignments::class)]
 final class AttributeRegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = PlayDemoController::class;
@@ -42,7 +58,7 @@ final class AttributeRegistrationGateTest extends SandboxTestCase
         yield 'YAML service of one environment with a class and a tag map' => ['config/packages/commands.yaml', "when@prod:\n    services:\n        app.list:\n            class: ".self::COMMAND."\n            tags:\n                - { name: console.command, command: 'intakt:list' }\n", 'config/packages/commands.yaml: service "app.list" registers '.self::COMMAND.' as a console command'];
         yield 'YAML service with a tag keyed by its name' => ['config/services.yaml', "services:\n    ".self::COMMAND.":\n        tags:\n            - console.command: { command: 'intakt:list' }\n", 'service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command'];
         yield 'YAML prototype tagging every class' => ['config/services.yaml', "services:\n    Intakt\\:\n        resource: '../src/'\n        tags: [console.command]\n", 'service "Intakt\" registers Intakt\ as a console command'];
-        yield 'YAML defaults tagging an application service of the file' => ['config/services.yaml', "services:\n    _defaults:\n        tags: [console.command]\n    vendor.command:\n        class: Vendor\\Tool\\ToolCommand\n    ".self::COMMAND.": ~\n", 'config/services.yaml: service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command in config through the "_defaults" tag; declare the command with #[AsCommand]'];
+        yield 'YAML defaults tagging an application service of the file' => ['config/services.yaml', "services:\n    _defaults:\n        tags: [console.command]\n    vendor.command:\n        class: Vendor\\Tool\\ToolCommand\n    ".self::COMMAND.": ~\n", 'config/services.yaml: service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command in config; '.self::COMMAND_RULE];
         yield 'YAML instanceof tagging an application interface' => ['config/services.yaml', "services:\n    _instanceof:\n        Intakt\\Core\\Platform\\Contract\\Command:\n            tags: [console.command]\n", 'config/services.yaml: _instanceof Intakt\Core\Platform\Contract\Command tags its services "console.command"; '.self::COMMAND_RULE];
         yield 'PHP route naming an aliased controller class' => ['config/routes/demo.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\nuse ".self::CONTROLLER." as Demo;\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('demo', '/demo')->controller(Demo::class);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
         yield 'PHP route naming a [class, method] default' => ['config/routes/demo.php', "<?php\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\{PlayDemoController};\nreturn static function (\$routes): void {\n    \$routes->add('demo', '/demo')->defaults(['_controller' => [PlayDemoController::class, '__invoke']]);\n};\n", 'config/routes/demo.php:4: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];

@@ -10,8 +10,8 @@ final readonly class ServiceClasses
     private const string METHOD_SEPARATOR = '::';
 
     /**
-     * @param array<string, string> $classes service ID => class
-     * @param array<string, string> $aliases service ID => the service ID it aliases
+     * @param array<string, string> $classes
+     * @param array<string, string> $aliases
      */
     public function __construct(private array $classes = [], private array $aliases = [])
     {
