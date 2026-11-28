@@ -39,7 +39,11 @@ final readonly class PhpRegistrations
         $findings = [];
 
         foreach (new NodeFinder()->find($this->resolvedStatements($code), static fn (Node $node): bool => $node instanceof MethodCall || $node instanceof NullsafeMethodCall || $node instanceof ArrayItem) as $node) {
-            $finding = $node instanceof ArrayItem ? $this->itemFinding($node) : $this->callFinding($node);
+            $finding = match (true) {
+                $node instanceof ArrayItem => $this->itemFinding($node),
+                $node instanceof MethodCall, $node instanceof NullsafeMethodCall => $this->callFinding($node),
+                default => null,
+            };
 
             if (null !== $finding) {
                 $findings[] = sprintf('%s:%d: %s', $file, $node->getStartLine(), $finding);

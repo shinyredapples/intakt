@@ -34,7 +34,7 @@ final readonly class YamlRegistrations
 
             $controller = $this->controllerOf($route);
 
-            if ($this->application->isNamedBy($controller)) {
+            if (is_string($controller) && $this->application->isNamedBy($controller)) {
                 $findings[] = sprintf('%s: route "%s" registers %s in config; %s', $file, $name, $controller, ApplicationClass::ROUTE_RULE);
             }
         }
