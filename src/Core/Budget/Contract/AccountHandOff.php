@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\Contract;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Account;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -18,5 +19,8 @@ final readonly class AccountHandOff
         public Account $took,
         public DateTimeImmutable $at,
     ) {
+        if ($left->key() === $took->key()) {
+            throw new InvalidArgumentException('A call that stayed on its account is not a hand-off.');
+        }
     }
 }

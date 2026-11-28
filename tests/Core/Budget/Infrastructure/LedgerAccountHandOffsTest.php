@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountHandOff;
@@ -128,6 +129,7 @@ final class LedgerAccountHandOffsTest extends TestCase
         yield 'a moment with an offset written +0000' => [self::row(['at' => '2026-11-28T12:30:00+0000'])];
         yield 'a moment that ends in a NUL byte' => [self::row(['at' => self::AT."\0"])];
         yield 'a missing account that took the call' => [self::row(['took' => null])];
+        yield 'the same account left and taking the call' => [self::row(['took' => 'default'])];
         yield 'no JSON' => ['{"left_provider":'];
     }
 
@@ -138,6 +140,13 @@ final class LedgerAccountHandOffsTest extends TestCase
         $ledger->method('newestOfKindAbout')->willReturn($this->stored($payload));
 
         self::assertNull($this->handOffs($ledger)->latestHandOffOf(Provider::ClaudeCode));
+    }
+
+    public function testAHandOffNamingTheSameAccountTwiceIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new AccountHandOff($this->account('default'), HandOffCause::Limit, $this->account('default'), $this->at());
     }
 
     public function testAStoredHandOffWrittenByHandReadsBack(): void

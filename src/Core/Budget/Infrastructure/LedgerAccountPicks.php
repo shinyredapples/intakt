@@ -147,7 +147,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
         $took = $tookProvider instanceof Provider ? $this->accountOf($tookProvider, $payload->took) : null;
         $at = $this->momentOf($payload->at);
 
-        if (!$left instanceof Account || !$cause instanceof HandOffCause || !$took instanceof Account || !$at instanceof DateTimeImmutable) {
+        if (!$left instanceof Account || !$cause instanceof HandOffCause || !$took instanceof Account || !$at instanceof DateTimeImmutable || $left->key() === $took->key()) {
             return null;
         }
 
