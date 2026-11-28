@@ -114,6 +114,14 @@ final class PublishHistoryRowTest extends KernelTestCase
         return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 
+    private function twig(): Environment
+    {
+        $twig = self::getContainer()->get('twig');
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return $twig;
+    }
+
     private function publisher(Environment $twig): PublishHistoryRow
     {
         $hub = new MockHub('http://localhost/.well-known/mercure', new StaticTokenProvider('token'), function (Update $update): string {
@@ -123,13 +131,5 @@ final class PublishHistoryRowTest extends KernelTestCase
         });
 
         return new PublishHistoryRow($twig, new MercureLiveUpdates($hub, $this->log), $this->log);
-    }
-
-    private function twig(): Environment
-    {
-        $twig = self::getContainer()->get('twig');
-        self::assertInstanceOf(Environment::class, $twig);
-
-        return $twig;
     }
 }
