@@ -345,7 +345,7 @@ final class ShowQueueCommandTest extends KernelTestCase
         $umbrellas = new RecordedSplitUmbrellas($this->ledger);
         $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', $this->eligibilityLabel)), $references, $this->logger, $umbrellas);
         $parts = self::createStub(TaskParts::class);
-        $parts->method('isFiledPart')->willReturn(true);
+        $parts->method('isFiledPartOf')->willReturn(true);
 
         return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references), $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
     }

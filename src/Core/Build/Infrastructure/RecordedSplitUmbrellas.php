@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\FinishedSplit;
 use Intakt\Core\Build\Contract\FinishedSplits;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -42,7 +43,7 @@ final readonly class RecordedSplitUmbrellas implements SplitUmbrellas
             $umbrella = $this->taskIn($fields);
             $parts = $this->partsIn($fields, $umbrella);
             if (0 !== $umbrella && [] !== $parts) {
-                $splits[] = new FinishedSplit($umbrella, ...$parts);
+                $splits[] = new FinishedSplit($umbrella, SizingRecords::keyOf($project, $umbrella), ...$parts);
             }
         }
 

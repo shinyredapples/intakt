@@ -70,7 +70,14 @@ final class RecordedSplitUmbrellasTest extends TestCase
     {
         $umbrellas = $this->umbrellasOf($this->planned('alpha', '7'), $this->split('{"project":"alpha","task":"7","run":"r1","parts":[101,100]}'));
 
-        self::assertEquals([new FinishedSplit(7, 101, 100)], $umbrellas->finishedOf('alpha')->all());
+        self::assertEquals([new FinishedSplit(7, SizingRecords::keyOf('alpha', 7), 101, 100)], $umbrellas->finishedOf('alpha')->all());
+    }
+
+    public function testAFinishedSplitCarriesTheKeyItsPartsMarkersName(): void
+    {
+        $umbrellas = $this->umbrellasOf($this->split('{"project":"alpha","task":"7","run":"r1","parts":[101]}'));
+
+        self::assertSame([SizingRecords::keyOf('alpha', 7)], array_map(static fn (FinishedSplit $split): string => $split->key, $umbrellas->finishedOf('alpha')->all()));
     }
 
     public function testASplitPlanWithoutItsFinishedSplitNamesNoPartsToCloseOn(): void

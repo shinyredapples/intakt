@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskCloses;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -79,6 +80,89 @@ final class GitHubTaskClosesTest extends TestCase
         $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the close of #7 without that issue closed.'));
 
         $this->close($issue);
+    }
+
+    public function testAnOverlappingCloseThatStartsBetweenTheReadAndThePostPostsNoSecondComment(): void
+    {
+        $issue = new ScriptedIssue();
+        $overlapping = null;
+        $issue->whileCommentsAreRead = function () use ($issue, &$overlapping): void {
+            try {
+                $this->close($issue);
+            } catch (ForgeWriteFailed $busy) {
+                $overlapping = $busy->getMessage();
+            }
+        };
+
+        $this->close($issue);
+
+        self::assertSame([[self::STORED], 'Another run is closing #7.'], [$issue->posted(), $overlapping]);
+    }
+
+    public function testAClosedIssueOfTheProjectsRepositoryIsClosedHere(): void
+    {
+        $issue = new ScriptedIssue();
+
+        self::assertTrue($issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201));
+        self::assertSame(['GET https://api.github.com/repos/acme/widget/issues/201'], $issue->requests);
+    }
+
+    public function testAnOpenIssueIsNotClosedHere(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->issueAnswers[201] = '{"number":201,"state":"open","repository_url":"https://api.github.com/repos/acme/widget"}';
+
+        self::assertFalse($issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201));
+    }
+
+    public function testAnIssueTransferredToAnotherRepositoryIsNotClosedHereThoughItIsClosedThere(): void
+    {
+        $issue = new ScriptedIssue();
+        // GitHub follows a transferred issue to where it lives now, under that repository's number.
+        $issue->issueAnswers[201] = '{"number":201,"state":"closed","repository_url":"https://api.github.com/repos/acme/gadget"}';
+        $issue->issueAnswers[202] = '{"number":5,"state":"closed","repository_url":"https://api.github.com/repos/acme/widget"}';
+
+        self::assertSame([false, false], [$issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201), $issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 202)]);
+    }
+
+    public function testTheRepositoryIsComparedWithoutRegardToCase(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->issueAnswers[201] = '{"number":201,"state":"closed","repository_url":"https://api.github.com/repos/Acme/Widget"}';
+
+        self::assertTrue($issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function answersThatAreNoIssue(): iterable
+    {
+        yield 'not JSON' => ['<html>'];
+        yield 'a list' => ['[]'];
+        yield 'without a state' => ['{"number":201,"repository_url":"https://api.github.com/repos/acme/widget"}'];
+        yield 'a pull request' => ['{"number":201,"state":"closed","repository_url":"https://api.github.com/repos/acme/widget","pull_request":{}}'];
+    }
+
+    #[DataProvider('answersThatAreNoIssue')]
+    public function testAnAnswerThatIsNoIssueFailsTheRead(string $answer): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->issueAnswers[201] = $answer;
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201);
+    }
+
+    public function testAReadGitHubRefusesFailsTheRead(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->refusal = 500;
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201);
     }
 
     private function close(ScriptedIssue $issue): void

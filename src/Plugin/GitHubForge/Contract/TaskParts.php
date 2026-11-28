@@ -22,4 +22,7 @@ interface TaskParts
 
     // Whether a filing of a part of this project kept this issue number, known from that moment on, because a split that stopped before its end has no other record of the parts it filed, and an edit can remove a part's marker.
     public function isFiledPart(string $project, int $issue): bool;
+
+    // As isFiledPart, and the filing's marker names this split's key, because after a remap another split in the new repository may have filed parts under the same numbers.
+    public function isFiledPartOf(string $project, int $issue, string $splitKey): bool;
 }

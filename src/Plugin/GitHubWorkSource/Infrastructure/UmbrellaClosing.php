@@ -36,46 +36,49 @@ final readonly class UmbrellaClosing
         $stayedOpen = [];
 
         foreach ($this->umbrellas->finishedOf($project)->all() as $split) {
-            if (!$this->isDone($project, $split, $plan) || isset($closed[$split->umbrella]) || isset($stayedOpen[$split->umbrella])) {
+            if (isset($closed[$split->umbrella]) || isset($stayedOpen[$split->umbrella]) || !$this->isCandidate($project, $split, $plan)) {
                 continue;
             }
 
-            $failure = $this->failureOfClosing($project, $split);
-            if (null === $failure) {
+            $outcome = $this->outcomeOfClosing($project, $split);
+            if (true === $outcome) {
                 $closed[$split->umbrella] = $split;
-
-                continue;
+            } elseif (is_string($outcome)) {
+                $stayedOpen[$split->umbrella] = $outcome;
             }
-
-            $stayedOpen[$split->umbrella] = $failure;
         }
 
         return new ClosedUmbrellas(array_values($closed), $stayedOpen);
     }
 
-    // Each part must be a part this project's current repository filed, because after a remap to another repository the same numbers name other issues.
-    private function isDone(string $project, FinishedSplit $split, IntakePlan $plan): bool
+    // Each part must have been filed in this project's current repository under this split's marker, because after a remap another split there may have filed parts under the same numbers. The umbrella's own number is checked only against the current repository's open listing, so a split recorded before a remap can close only an open issue whose parts that repository filed under its key.
+    private function isCandidate(string $project, FinishedSplit $split, IntakePlan $plan): bool
     {
         return $plan->isOpen($split->umbrella)
             && !array_any($split->parts, $plan->isOpen(...))
-            && array_all($split->parts, fn (int $part): bool => $this->parts->isFiledPart($project, $part));
+            && array_all($split->parts, fn (int $part): bool => $this->parts->isFiledPartOf($project, $part, $split->key));
     }
 
-    // Null once closed; a refused close is only logged, because the umbrella stays in the open listing and the next tick tries again.
-    private function failureOfClosing(string $project, FinishedSplit $split): ?string
+    // True once closed, false while a part is not closed here, else why it stayed open; a failed read or close is only logged, because the umbrella stays in the open listing and the next tick tries again.
+    private function outcomeOfClosing(string $project, FinishedSplit $split): bool|string
     {
         $parts = implode(', ', array_map(static fn (int $part): string => '#'.$part, $split->parts));
 
         try {
+            // Each part is read on its own, because the listing also leaves out a part transferred away and one filed by a split that finished after the listing was read.
+            if (!array_all($split->parts, fn (int $part): bool => $this->closes->isClosedHere($project, $part))) {
+                return false;
+            }
+
             $this->closes->closeAsCompleted($project, $split->umbrella, new KeyedComment(sprintf('All parts are closed (%s), so this umbrella is closed.', $parts), self::COMMENT_KEY));
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
-            $this->logger->warning('Umbrella #{number} of project {project} has every part closed but was not closed, so the next tick tries again: {reason}', ['number' => $split->umbrella, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->warning('Umbrella #{number} of project {project} has no part open in the listing but was not closed, so the next tick tries again: {reason}', ['number' => $split->umbrella, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure->getMessage();
         }
 
         $this->logger->info('Umbrella #{number} of project {project} is closed: its parts {parts} are closed.', ['number' => $split->umbrella, 'project' => $project, 'parts' => $parts]);
 
-        return null;
+        return true;
     }
 }

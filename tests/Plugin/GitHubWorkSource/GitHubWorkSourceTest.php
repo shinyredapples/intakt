@@ -1135,7 +1135,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $umbrellas = new RecordedSplitUmbrellas($this->ledger);
         $listing = new CompleteListing($reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', $this->eligibilityLabel)), new IssueReferences(), $this->logger, $umbrellas);
         $parts = self::createStub(TaskParts::class);
-        $parts->method('isFiledPart')->willReturn(true);
+        $parts->method('isFiledPartOf')->willReturn(true);
 
         return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences()), $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
     }

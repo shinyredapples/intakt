@@ -18,4 +18,11 @@ interface TaskCloses
      * @throws ForgeRateLimited
      */
     public function closeAsCompleted(string $project, int $number, KeyedComment $comment): void;
+
+    // Asked of the forge for this one issue, because its absence from a listing also means it was transferred away or filed after the listing was read.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function isClosedHere(string $project, int $number): bool;
 }

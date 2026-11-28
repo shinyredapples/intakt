@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskCloses;
+use JsonException;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Lock\LockFactory;
 
 #[AsAlias(TaskCloses::class)]
 final readonly class GitHubTaskCloses implements TaskCloses
@@ -17,11 +21,55 @@ final readonly class GitHubTaskCloses implements TaskCloses
         private GitHubTaskComments $comments,
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
+        private LockFactory $locks,
     ) {
     }
 
+    // Held across the comment and the close and not waited for, because two overlapping runs would both read the comments before either posts and both post; the busy one fails and the next tick finds the issue closed.
     #[Override]
     public function closeAsCompleted(string $project, int $number, KeyedComment $comment): void
+    {
+        $lock = $this->locks->createLock('task-close-'.hash('sha256', strlen($project).':'.$project.':'.$number));
+        if (!$lock->acquire()) {
+            throw new ForgeWriteFailed(sprintf('Another run is closing #%d.', $number));
+        }
+
+        try {
+            $this->closedWithComment($project, $number, $comment);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // False for an answer about another issue or another repository, because GitHub follows a transferred issue to where it lives now, and a part moved away is not closed here.
+    #[Override]
+    public function isClosedHere(string $project, int $number): bool
+    {
+        $path = $this->repositories->addressOf($project)->path();
+        $answer = $this->calls->read($path.'/issues/'.$number, [])->body;
+
+        try {
+            $issue = json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered the read of an issue with something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        $state = is_array($issue) ? ($issue['state'] ?? null) : null;
+        if (!is_array($issue) || !str_starts_with(ltrim($answer), '{') || !is_string($state) || array_key_exists('pull_request', $issue)) {
+            throw new ForgeReadFailed(sprintf('GitHub answered the read of #%d with something other than an issue.', $number));
+        }
+
+        $repository = $issue['repository_url'] ?? null;
+
+        return $number === ($issue['number'] ?? null) && is_string($repository) && str_ends_with(strtolower($repository), strtolower($path)) && 'closed' === $state;
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     */
+    private function closedWithComment(string $project, int $number, KeyedComment $comment): void
     {
         $this->comments->postOnce($project, $number, $comment);
 
