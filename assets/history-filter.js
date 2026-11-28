@@ -23,12 +23,8 @@ export function filterHistory(page, phone) {
         const picker = event.target?.closest?.(PICKER);
         const shared = page.querySelector(SHARED);
         if (picker && shared) {
-            // A pushed row's project is in the picker before the shared filter lists it, and a value the shared filter lacks would leave it without a selected option, which the shell reads. Marked as the page's own, like the ones the server rendered, so the shell keeps it over a pushed project list.
-            if (![...shared.options].some((option) => option.value === picker.value)) {
-                const own = new Option(picker.value, picker.value);
-                own.dataset.pageOption = '';
-                shared.add(own);
-            }
+            // A pushed project list may have dropped a pushed row's project from the shared filter, and a value it lacks would leave it without a selected option, which the shell reads.
+            offerToShared(shared, picker.value);
             shared.value = picker.value;
             shared.dispatchEvent(new Event('change'));
         }
@@ -85,16 +81,33 @@ function pickedProject(page, toolbar, phone) {
     return phone.matches ? picker.value : '';
 }
 
-// The server lists the projects of the rows it rendered; a row a live update pushed later may name another, and the phone has no other way to narrow to it. The empty name is left out, as the server leaves it out, because it is All projects.
+// The server lists the projects of the rows it rendered, in the picker and in the top bar's filter; a row a live update pushed later may name another, which neither could narrow to otherwise. The empty name is left out, as the server leaves it out, because it is All projects.
 function offerRowProjects(page, picker) {
     const listed = new Set([...picker.options].map((option) => option.value));
+    const shared = page.querySelector(SHARED);
     page.querySelectorAll('.ledger tbody tr').forEach((row) => {
         const project = row.dataset.project;
-        if (project && !listed.has(project)) {
+        if (!project) {
+            return;
+        }
+        if (!listed.has(project)) {
             listed.add(project);
             picker.add(new Option(project, project));
         }
+        if (shared) {
+            offerToShared(shared, project);
+        }
     });
+}
+
+// Marked as the page's own, like the History projects the server renders outside the shared list, so the shell keeps it over a pushed project list.
+function offerToShared(shared, project) {
+    if (project === '' || [...shared.options].some((option) => option.value === project)) {
+        return;
+    }
+    const own = new Option(project, project);
+    own.dataset.pageOption = '';
+    shared.add(own);
 }
 
 // As the shell's filter does, a row of no project shows under every project.

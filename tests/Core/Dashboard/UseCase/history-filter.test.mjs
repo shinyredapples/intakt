@@ -245,7 +245,7 @@ test('a pushed row of a project neither the picker nor the shared filter lists a
     page.rows.unshift(gamma);
 
     page.listeners['intakt:project-shown']();
-    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
+    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta', 'Gamma']);
     picker.value = 'Gamma';
     page.listeners.input({ target: picker });
     page.listeners.change({ target: picker });
@@ -267,6 +267,39 @@ test('a chosen project the shared filter lacks is added to it once, marked as th
 
     assert.deepEqual(page.shared.options.map((option) => [option.value, option.text, option.dataset]), [['', undefined, undefined], ['Alpha', undefined, undefined], ['Beta', undefined, undefined], ['Gamma', 'Gamma', { pageOption: '' }]]);
     assert.equal(page.shared.value, 'Gamma');
+});
+
+// On a wider screen the shell, not this module, hides the rows of the other projects when its filter changes.
+function chooseInTopBar(page, project) {
+    page.shared.value = project;
+    page.rows.forEach((row) => {
+        row.hidden = project !== '' && row.dataset.project !== undefined && row.dataset.project !== project;
+    });
+    page.listeners['intakt:project-shown']();
+}
+
+test('on a wider screen a pushed row of a new project adds it to the top bar\'s filter, and choosing it there narrows the rows', () => {
+    const { page, alpha, beta, intakt } = historyOfAlphaAndBeta(false);
+    const gamma = new FakeRow('Owner asked Gamma', 'dashboard', 'projects', 'Gamma');
+    page.rows.unshift(gamma);
+
+    page.listeners['intakt:project-shown']();
+    chooseInTopBar(page, 'Gamma');
+
+    assert.deepEqual(page.shared.options.map((option) => [option.value, option.text, option.dataset]), [['', undefined, undefined], ['Alpha', undefined, undefined], ['Beta', undefined, undefined], ['Gamma', 'Gamma', { pageOption: '' }]]);
+    assert.equal(page.shared.value, 'Gamma');
+    assert.deepEqual([gamma, alpha, beta, intakt].map((row) => row.hidden), [false, true, true, false]);
+    assert.equal(page.none.textContent, '');
+});
+
+test('a pushed row of a project the top bar already lists adds no second option there', () => {
+    const { page } = historyOfAlphaAndBeta(false);
+    page.rows.unshift(new FakeRow('Owner asked Beta again', 'dashboard', 'projects', 'Beta'));
+
+    page.listeners['intakt:project-shown']();
+    page.listeners['intakt:project-shown']();
+
+    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
 });
 
 test('a project the shared filter lists is handed on without a second option', () => {
