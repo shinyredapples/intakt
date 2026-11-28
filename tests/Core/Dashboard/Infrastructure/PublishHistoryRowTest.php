@@ -46,12 +46,11 @@ use Twig\Error\RuntimeError;
 #[UsesClass(RecordedEvents::class)]
 final class PublishHistoryRowTest extends KernelTestCase
 {
+    private const string ROUND = '0199a3c0-0000-7000-8000-000000000001';
     /**
      * @var list<Update>
      */
     private array $published = [];
-
-    private const string ROUND = '0199a3c0-0000-7000-8000-000000000001';
 
     private BufferingLogger $log;
 
