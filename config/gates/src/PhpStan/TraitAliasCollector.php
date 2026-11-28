@@ -99,7 +99,7 @@ final readonly class TraitAliasCollector implements Collector
         ];
     }
 
-    // because a wrapper trait whose file a changed-files run did not analyze has no collected block, its own `use` blocks are read from its file as written
+    // because a wrapper trait whose file a changed-files run did not analyze has no collected block, its own `use` blocks are read from its file as written; the declaration is matched by its name too, since several traits may start on one line
     /**
      * @return Adaptations
      */
@@ -107,7 +107,10 @@ final readonly class TraitAliasCollector implements Collector
     {
         $file = $trait->getFileName();
         $line = $trait->getNativeReflection()->getStartLine();
-        $declaration = null === $file ? null : new NodeFinder()->findFirst($this->parser->parseFile($file), static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line);
+        $declaration = null === $file ? null : new NodeFinder()->findFirst(
+            $this->parser->parseFile($file),
+            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && null !== $node->namespacedName && self::names($node->namespacedName->toString(), $trait),
+        );
         $uses = $declaration instanceof Trait_ ? $declaration->getTraitUses() : [];
 
         return [

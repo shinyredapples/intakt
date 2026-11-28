@@ -38,6 +38,8 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 {
     private const string FINDING = ' is not named as a sentence: name it test followed by at least three camel-case words that state the behavior, such as testTheFormIsSent().';
 
+    private const string OWN_TEST_RUNS = "    public function testRuns(): void {}\n";
+
     public function testAShortAliasOfATraitUnderSourceIsReportedAtTheAliasInTheTestClass(): void
     {
         $this->assertRuleRejects('test-method-alias-of-src-trait', 'tests/VerifyTest.php:12 intakt.testMethodSentence Test method Intakt\Sample\VerifyTest::testVerify()'.self::FINDING);
@@ -988,7 +990,7 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 
     public function testAPublicConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyFirstBeatsAProtectedAbstractAliasOfItsName(): void
     {
-        $findings = $this->findingsOfSlotWrapper('DirectFirst', "trait DirectFirstRequired { abstract protected function testRuns(): void; }\ntrait DirectFirstProvided { public function testGo(): void {} }\ntrait DirectFirstWrapper { use DirectFirstProvided, DirectFirstRequired { DirectFirstRequired::testRuns as protected testGo; } }\n");
+        $findings = $this->findingsOfSlotWrapper('DirectFirst', "trait DirectFirstRequired { abstract protected function testRuns(): void; }\ntrait DirectFirstProvided { public function testGo(): void {} }\ntrait DirectFirstWrapper { use DirectFirstProvided, DirectFirstRequired { DirectFirstRequired::testRuns as protected testGo; } }\n", self::OWN_TEST_RUNS);
 
         self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
     }
@@ -1009,9 +1011,34 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 
     public function testAProtectedConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyBeatsAPublicAbstractAliasOfItsName(): void
     {
-        $findings = $this->findingsOfSlotWrapper('HiddenDirect', "trait HiddenDirectRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectProvided { protected function testGo(): void {} }\ntrait HiddenDirectWrapper { use HiddenDirectRequired, HiddenDirectProvided { HiddenDirectRequired::testRuns as public testGo; } }\n");
+        $findings = $this->findingsOfSlotWrapper('HiddenDirect', "trait HiddenDirectRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectProvided { protected function testGo(): void {} }\ntrait HiddenDirectWrapper { use HiddenDirectRequired, HiddenDirectProvided { HiddenDirectRequired::testRuns as public testGo; } }\n", self::OWN_TEST_RUNS);
 
         self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAProtectedConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyFirstBeatsAPublicAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenDirectFirst', "trait HiddenDirectFirstRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectFirstProvided { protected function testGo(): void {} }\ntrait HiddenDirectFirstWrapper { use HiddenDirectFirstProvided, HiddenDirectFirstRequired { HiddenDirectFirstRequired::testRuns as public testGo; } }\n", self::OWN_TEST_RUNS);
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAProtectedConcreteAliasAWrapperThatIsNotAnalyzedGivesFirstBeatsAPublicAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenAliasFirst', "trait HiddenAliasFirstRequired { abstract public function testGo(): void; }\ntrait HiddenAliasFirstProvided { public function testRuns(): void {} }\ntrait HiddenAliasFirstWrapper { use HiddenAliasFirstProvided, HiddenAliasFirstRequired { HiddenAliasFirstProvided::testRuns as protected testGo; } }\n");
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAWrapperThatIsNotAnalyzedIsFoundWhenItSharesItsLineWithTheTraitsItUses(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/SharedLineWrapper.php';
+        $sandbox->write($file, '<?php trait SharedLineRequired { abstract protected function testGo(): void; } trait SharedLineProvided { public function testRuns(): void {} } trait SharedLineWrapper { use SharedLineProvided, SharedLineRequired { SharedLineProvided::testRuns as public testGo; } }');
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/AliasCase.php', "<?php\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase {\nuse SharedLineWrapper { testGo as testTry; }\n}");
+
+        self::assertStringContainsString('tests/AliasCase.php:3 intakt.testMethodSentence Test method AliasCase::testTry()', $this->ruleFindingsIn($sandbox));
     }
 
     public function testAProtectedConcreteAliasAWrapperThatIsNotAnalyzedGivesBeatsAPublicAbstractMethodOfItsNameBroughtDirectly(): void
@@ -1066,11 +1093,11 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         return [new TestMethodCollector(), new TraitAliasCollector($parser), new TraitMethodLineCollector(), new TestProviderCollector(self::createReflectionProvider())];
     }
 
-    private function findingsOfSlotWrapper(string $prefix, string $traits): string
+    private function findingsOfSlotWrapper(string $prefix, string $traits, string $members = ''): string
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write("tests/Gates/Fixtures/{$prefix}Wrapper.php", "<?php\n\nnamespace Intakt\\Sample;\n\n".$traits);
-        $sandbox->write('tests/AliasCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$prefix}Wrapper { testGo as testTry; }\n}\n");
+        $sandbox->write('tests/AliasCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$prefix}Wrapper { testGo as testTry; }\n{$members}}\n");
         require_once $sandbox->root."/tests/Gates/Fixtures/{$prefix}Wrapper.php";
 
         return $this->ruleFindingsIn($sandbox);
