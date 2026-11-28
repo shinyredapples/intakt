@@ -97,7 +97,7 @@ final readonly class RouteNamesFollowUseCases
             return [];
         }
 
-        return array_values(array_filter([$this->aliasFindingFor($name, $used, $declared), $this->findingFor($name, $declared)]));
+        return array_values(array_filter([$this->aliasFindingFor($name, $used, $declared), $this->findingFor($name, $declared)], is_string(...)));
     }
 
     // Because a class_alias name may sit in another folder than the class it names, a name differing in more than letter case hides the use case.
