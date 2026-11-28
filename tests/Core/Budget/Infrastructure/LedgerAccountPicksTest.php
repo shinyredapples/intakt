@@ -77,6 +77,18 @@ final class LedgerAccountPicksTest extends TestCase
         self::assertEquals($leftOut, $read->leftOut);
     }
 
+    public function testALeftOutAccountOfAnotherProviderReadsBackWithItsOwnProvider(): void
+    {
+        $picks = $this->picks(new InMemoryLedger());
+        $pick = new AccountPick(Provider::ClaudeCode, $this->account('team'), [
+            new LeftOutAccount(new Account(Provider::Codex, 'team'), LeftOutCause::AtWeeklyCeiling, $this->reset()),
+        ], $this->at());
+
+        $picks->record($pick);
+
+        self::assertSame(Provider::Codex, $picks->latestOf(Provider::ClaudeCode)?->leftOut[0]->account->provider);
+    }
+
     public function testAMomentInAnotherZoneIsStoredAndReadBackInUtc(): void
     {
         $ledger = new InMemoryLedger();
@@ -132,6 +144,7 @@ final class LedgerAccountPicksTest extends TestCase
         yield 'a reset that ends in a NUL byte' => [self::row(['resets_at' => self::RESET."\0"])];
         yield 'an unknown cause' => [self::row(['cause' => 'tired'])];
         yield 'a left-out account name the configuration refuses' => [self::row(['account' => 'Main'])];
+        yield 'a left-out account of an unknown provider' => [self::row(['provider' => 'nobody'])];
         yield 'a picked account name the configuration refuses' => [self::row(pick: ['picked' => 'Team'])];
         yield 'a time that is no ATOM moment' => [self::row(pick: ['at' => '2026-11-28 12:00'])];
         yield 'a time that ends in a NUL byte' => [self::row(pick: ['at' => self::AT."\0"])];
@@ -167,7 +180,7 @@ final class LedgerAccountPicksTest extends TestCase
         return json_encode([
             'provider' => 'claude_code',
             'picked' => 'team',
-            'left_out' => [[...['account' => 'main', 'cause' => 'weekly-ceiling', 'resets_at' => self::RESET], ...$leftOut]],
+            'left_out' => [[...['provider' => 'claude_code', 'account' => 'main','cause' => 'weekly-ceiling', 'resets_at' => self::RESET], ...$leftOut]],
             'at' => self::AT,
             ...$pick,
         ], JSON_THROW_ON_ERROR);

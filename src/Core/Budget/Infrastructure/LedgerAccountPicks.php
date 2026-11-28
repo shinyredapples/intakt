@@ -60,7 +60,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
 
     private function payloadOf(AccountPick $pick): AccountPicked
     {
-        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->name, $left->cause->value, $left->resetsAt instanceof DateTimeImmutable ? self::textOf($left->resetsAt) : null), $pick->leftOut);
+        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->provider->value, $left->account->name,$left->cause->value, $left->resetsAt instanceof DateTimeImmutable ? self::textOf($left->resetsAt) : null), $pick->leftOut);
 
         return new AccountPicked($pick->provider->value, $pick->picked?->name, $leftOut, self::textOf($pick->at));
     }
@@ -75,7 +75,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
     {
         $at = self::momentOf($payload->at);
         $picked = self::accountOf($provider, $payload->picked);
-        $read = array_map(static fn (PickedLeftOut $left): ?LeftOutAccount => self::leftOutOf($left, $provider), $payload->leftOut);
+        $read = array_map(self::leftOutOf(...), $payload->leftOut);
         $leftOut = array_values(array_filter($read, static fn (?LeftOutAccount $left): bool => $left instanceof LeftOutAccount));
 
         if (!$at instanceof DateTimeImmutable || (null !== $payload->picked && !$picked instanceof Account) || count($leftOut) !== count($read)) {
@@ -102,9 +102,10 @@ final readonly class LedgerAccountPicks implements AccountPicks
         return null !== $name && 1 === preg_match(Account::NAME_PATTERN, $name) ? new Account($provider, $name) : null;
     }
 
-    private static function leftOutOf(PickedLeftOut $left, Provider $provider): ?LeftOutAccount
+    private static function leftOutOf(PickedLeftOut $left): ?LeftOutAccount
     {
-        $account = self::accountOf($provider, $left->account);
+        $provider = Provider::tryFrom($left->provider);
+        $account = $provider instanceof Provider ? self::accountOf($provider, $left->account) : null;
         $cause = LeftOutCause::tryFrom($left->cause);
         $resetsAt = null === $left->resetsAt ? null : self::momentOf($left->resetsAt);
 

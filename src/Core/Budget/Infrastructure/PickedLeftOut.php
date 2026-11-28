@@ -6,11 +6,12 @@ namespace Intakt\Core\Budget\Infrastructure;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The account by its name alone, because the row's provider names the rest of its key.
+// Its own provider, because a ranking spans providers and the row's provider is only the picked account's.
 #[Exclude]
 final readonly class PickedLeftOut
 {
     public function __construct(
+        public string $provider,
         public string $account,
         public string $cause,
         public ?string $resetsAt,
