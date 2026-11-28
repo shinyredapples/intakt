@@ -27,6 +27,14 @@ final class TrendsChartIdentityTest extends KernelTestCase
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function reviewer(string $role): array
+    {
+        return ['role' => $role, 'bars' => [['label' => 'P1', 'value' => 1, 'part' => 1, 'inWords' => 'One', 'reading' => '1 P1 finding', 'detail' => 'Found alone']]];
+    }
+
+    /**
      * @param list<array<string, mixed>> $reviewers
      *
      * @return list<string|null>
@@ -45,13 +53,5 @@ final class TrendsChartIdentityTest extends KernelTestCase
         $page = new Crawler($twig->render(self::PARTIAL, ['trends' => $trends, 'bench' => null, 'sample_can_start' => false]));
 
         return $page->filter('#chart-catches figure')->each(static fn (Crawler $figure): ?string => $figure->attr('id'));
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function reviewer(string $role): array
-    {
-        return ['role' => $role, 'bars' => [['label' => 'P1', 'value' => 1, 'part' => 1, 'inWords' => 'One', 'reading' => '1 P1 finding', 'detail' => 'Found alone']]];
     }
 }

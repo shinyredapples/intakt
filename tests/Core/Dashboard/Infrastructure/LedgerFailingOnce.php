@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
 use RuntimeException;
@@ -54,6 +55,14 @@ final class LedgerFailingOnce implements Ledger
         $this->failOnce();
 
         return $this->ledger->readOfKindAbout($kind, $subject);
+    }
+
+    #[Override]
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        $this->failOnce();
+
+        return $this->ledger->newestOfKindAbout($kind, $subject);
     }
 
     #[Override]
