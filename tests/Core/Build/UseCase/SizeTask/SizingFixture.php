@@ -6,10 +6,15 @@ namespace Intakt\Tests\Core\Build\UseCase\SizeTask;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
+use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\SizeTask\EligibleTasks;
 use Intakt\Core\Build\UseCase\SizeTask\SizeTask;
 use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
+use Intakt\Core\Build\UseCase\SizeTask\SmallPoolSplit;
+use Intakt\Core\Build\UseCase\SizeTask\SplitTask;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -30,13 +35,26 @@ final readonly class SizingFixture
 
     public SampleIssue $issue;
 
+    public FiledParts $parts;
+
+    public KindRefusingLedger $splitLedger;
+
+    // Every record goes to the kept ledger, the in-memory one unless a test passes the persistent ledger.
+    public Ledger $kept;
+
     public function __construct(
         private ManagerRegistry $registry,
         public InMemoryLedger $ledger = new InMemoryLedger(),
         int $number = 7,
+        ?Ledger $kept = null,
+        // Two accounts by default, so only a test of the small pool meets its lower split tier.
+        private EnabledAccounts $accounts = new ConfiguredAccounts(['anthropic' => ['first', 'second']]),
     ) {
+        $this->kept = $kept ?? $this->ledger;
         $this->parked = ParkedTaskTable::inMemory();
         $this->comments = new PostedTaskComments();
+        $this->parts = new FiledParts($this->kept);
+        $this->splitLedger = new KindRefusingLedger($this->kept);
         $this->issue = new SampleIssue($number);
     }
 
@@ -45,16 +63,18 @@ final readonly class SizingFixture
         return new SizeTask(
             $this->eligibleTasks($accounts),
             $vendor,
-            new SizingRecords($this->ledger),
+            new SizingRecords($this->kept),
             $this->parkedTasks(),
             $comments ?? $this->comments,
             new LockFactory(new InMemoryStore()),
+            new SplitTask($this->splitLedger, $this->parts, $comments ?? $this->comments),
+            new SmallPoolSplit($this->accounts),
         );
     }
 
     public function parkedTasks(): ParkedTasks
     {
-        return new ParkedTasks($this->parked, $this->ledger, $this->registry, new MockClock('2026-11-28 12:00:00 UTC'));
+        return new ParkedTasks($this->parked, $this->kept, $this->registry, new MockClock('2026-11-28 12:00:00 UTC'));
     }
 
     public function eligibleTasks(SteeringAccounts $accounts = new SteeringLogins(SampleIssue::OWNER)): EligibleTasks
