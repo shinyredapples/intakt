@@ -83,12 +83,32 @@ final class InstallCheckCommandTest extends TestCase
 
     public function testARepositoryThatCannotBeClonedExitsTwoAndLeavesNoTemporaryFolder(): void
     {
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/missing'], self::CHECKOUT, ['PATH' => $this->directory.':'.getenv('PATH'), 'TMPDIR' => $this->directory], null, 60);
-        $run->run();
+        $run = $this->installCheckOf($this->directory.'/missing', []);
 
         self::assertSame(2, $run->getExitCode());
         self::assertStringContainsString('the install check could not run: git clone failed', $run->getErrorOutput());
         self::assertSame([], glob($this->directory.'/intakt-install-check-*'));
+    }
+
+    public function testARepositoryThatCannotBeClonedWritesAReportWithOneFailedCouldNotRunStep(): void
+    {
+        $run = $this->installCheckOf($this->directory.'/missing', []);
+        $report = InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'));
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertCount(1, $report->steps);
+        self::assertSame([InstallReport::COULD_NOT_RUN, InstallStatus::Failed], [$report->steps[0]->name, $report->steps[0]->status]);
+        self::assertStringStartsWith('git clone failed: ', $report->steps[0]->tail);
+        self::assertSame('the install check could not run: '.$report->steps[0]->tail."\n", $run->getErrorOutput());
+    }
+
+    public function testACouldNotRunStopWithARepositoryFilesOneIssueThroughJourneyAlarmAndStillExitsTwo(): void
+    {
+        $run = $this->installCheckOf($this->directory.'/missing', ['GITHUB_REPOSITORY' => 'example/repo', 'GH_TOKEN' => 'stand-in-'.bin2hex(random_bytes(8))]);
+
+        self::assertSame(2, $run->getExitCode(), $run->getOutput().$run->getErrorOutput());
+        self::assertStringContainsString('filed https://github.com/example/repo/issues/7', $run->getOutput());
+        self::assertStringContainsString('git clone failed', (string) file_get_contents($this->directory.'/gh-calls.jsonl'));
     }
 
     protected function setUp(): void
@@ -114,7 +134,16 @@ final class InstallCheckCommandTest extends TestCase
     private function installCheck(string $command, array $environment): Process
     {
         new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/repository'], self::CHECKOUT, [
+
+        return $this->installCheckOf($this->directory.'/repository', $environment);
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    private function installCheckOf(string $repository, array $environment): Process
+    {
+        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $repository], self::CHECKOUT, [
             'PATH' => $this->directory.':'.getenv('PATH'),
             'TMPDIR' => $this->directory,
             'OPENAI_API_KEY' => $this->key,
@@ -128,6 +157,8 @@ final class InstallCheckCommandTest extends TestCase
         $run->run();
 
         if (1 === preg_match('/^logs and screenshots in (var\/install-check\/\S+)$/m', $run->getOutput(), $logs)) {
+            // The logs folder is removed to keep the checkout clean, so its report is kept beside the fakes for the test to read.
+            new Filesystem()->copy(self::CHECKOUT.'/'.$logs[1].'/report.json', $this->directory.'/report.json');
             new Filesystem()->remove(self::CHECKOUT.'/'.$logs[1]);
         }
 

@@ -348,6 +348,22 @@ final class InstallCheckTest extends TestCase
         self::assertSame('closed #7 (install: docker compose up -d --wait)', $this->alarm($fixed, [['number' => 7, 'body' => $open]]));
     }
 
+    public function testARunThatGetsPastTheStopClosesTheCouldNotRunIssueEvenWhenAStepFails(): void
+    {
+        $this->alarm(InstallReport::couldNotRun('git clone failed'));
+        $open = $this->github[0]['input'];
+
+        $failing = new InstallReport([new InstallStepResult('install: docker compsoe up -d --wait', InstallStatus::Failed, 'typo')]);
+
+        self::assertSame("filed https://github.com/example/repo/issues/7\nclosed #3 (".InstallReport::COULD_NOT_RUN.')', $this->alarm($failing, [['number' => 3, 'body' => $open]]));
+    }
+
+    public function testACouldNotRunReportFilesOneIssueWithTheStopsMessage(): void
+    {
+        self::assertSame('filed https://github.com/example/repo/issues/7', $this->alarm(InstallReport::couldNotRun('git clone failed')));
+        self::assertStringContainsString("```\ngit clone failed\n```", $this->github[0]['input']);
+    }
+
     public function testASecondFailureOfTheSameStepUpdatesTheOpenIssue(): void
     {
         $failed = new InstallReport([new InstallStepResult('journey-check', InstallStatus::Failed, 'boom')]);

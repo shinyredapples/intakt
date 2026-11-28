@@ -9,11 +9,19 @@ use JsonException;
 // The report is the hand-off between bin/install-check and bin/journey-alarm, so it is read as untrusted input.
 final readonly class InstallReport
 {
+    public const string COULD_NOT_RUN = 'could not run';
+
     /**
      * @param list<InstallStepResult> $steps
      */
     public function __construct(public array $steps)
     {
+    }
+
+    // A check that never started still hands the alarm a report, so the stop files a task instead of only turning the run red.
+    public static function couldNotRun(string $message): self
+    {
+        return new self([new InstallStepResult(self::COULD_NOT_RUN, InstallStatus::Failed, $message)]);
     }
 
     public static function fromJson(string $json): self
