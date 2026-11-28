@@ -744,15 +744,96 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
     }
 
-    public function testAnEncodedGitignoreUnderTextAutoWithEolCrlfCountsAsDiffering(): void
+    public function testALatin1GitignoreCheckedOutUnderTextAutoWithEolCrlfPasses(): void
+    {
+        $sandbox = $this->repositoryCheckingOutLatin1RulesUnder(".gitignore text=auto eol=crlf working-tree-encoding=ISO-8859-1\n", "caf\xE9.log\r\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAnUnstagedRuleEditInALatin1GitignoreUnderTextAutoWithEolCrlfStillFailsTheGate(): void
+    {
+        $sandbox = $this->repositoryCheckingOutLatin1RulesUnder(".gitignore text=auto eol=crlf working-tree-encoding=ISO-8859-1\n", "caf\xE9.log\r\n");
+        $sandbox->write('.gitignore', "caf\xE9.bak\r\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnIbm037GitignoreUnderTextAutoWithEolCrlfCountsAsDiffering(): void
+    {
+        $sandbox = $this->repositoryCheckingOutIbm037RulesThatExcludeATrackedPathUnder('text=auto eol=crlf', "\x81\x25");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertContains($this->differsFromIndex('.gitignore'), $result->findings);
+    }
+
+    public function testAddingTheShiftResetThatGitDoesNotWriteAfterAnIso2022JpRuleFailsTheGate(): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
-        $sandbox->write('.gitattributes', ".gitignore text=auto eol=crlf working-tree-encoding=ISO-8859-1\n");
-        $sandbox->write('.gitignore', "caf\xE9.log\n");
-        $sandbox->commitAll('chore: check out the rules in latin1 with automatic line ends');
+        $sandbox->write('.gitignore', "\u{3042}");
+        $sandbox->commitAll('chore: commit a rule without a line end');
+        $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding=ISO-2022-JP\n");
+        $sandbox->git('add', '.gitattributes');
         unlink($sandbox->root.'/.gitignore');
         $sandbox->git('checkout', '--', '.gitignore');
+        $checkedOut = (string) file_get_contents($sandbox->root.'/.gitignore');
+        $sandbox->write($checkedOut, "tracked\n");
+        $sandbox->git('add', '--force', '--', $checkedOut);
+        $sandbox->write('.gitignore', $checkedOut."\e(B");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("\e\$B\$\"", $checkedOut);
+        self::assertSame(1, $sandbox->git('check-ignore', '--no-index', '--', $checkedOut)->exitCode, 'git no longer excludes the tracked path');
+        self::assertContains($this->differsFromIndex('.gitignore'), $result->findings);
+    }
+
+    public function testAnIso2022JpGitignoreOfAsciiRulesCheckedOutByTheCommittedAttributesPasses(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesIn('ISO-2022-JP', "*.log\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAWorkingTreeEncodingThatIsTheStringSetCountsAsDiffering(): void
+    {
+        $sandbox = $this->repositoryIgnoring("*.log\n");
+        $sandbox->write('.gitattributes', ".gitignore working-tree-encoding=set\n");
+        $sandbox->git('add', '.gitattributes');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnIdentEqualsSetInAnAttributesCommentLeavesACleanLatin1IdentCheckoutPassing(): void
+    {
+        $sandbox = $this->repositoryCheckingOutLatin1RulesUnder("# The `ident=set` spelling is a string.\n.gitignore ident text working-tree-encoding=ISO-8859-1\n", "# caf\xE9 \$Id\$\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAnIdentEqualsSetAssignedAfterAnotherAttributeStillFailsAnExpandedRuleWrittenOverIt(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', "  .gitignore text ident=set\n");
+        $sandbox->write('.gitignore', "\$Id\$\n");
+        $sandbox->commitAll('chore: commit rules under a string ident value');
+        $blob = trim($sandbox->git('rev-parse', ':.gitignore')->output);
+        $sandbox->write('.gitignore', '$Id: '.$blob." \$\n");
 
         $result = $sandbox->gateResult(new IgnoredFilesGate());
 
@@ -984,6 +1065,19 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->startRepository();
         $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding=ISO-8859-1\n");
         $sandbox->write('.gitignore', "caf\xE9.log\n");
+        $sandbox->commitAll('chore: check out the rules in latin1');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        return $sandbox;
+    }
+
+    private function repositoryCheckingOutLatin1RulesUnder(string $attributes, string $rules): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', $attributes);
+        $sandbox->write('.gitignore', $rules);
         $sandbox->commitAll('chore: check out the rules in latin1');
         unlink($sandbox->root.'/.gitignore');
         $sandbox->git('checkout', '--', '.gitignore');

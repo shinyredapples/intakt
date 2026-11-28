@@ -28,10 +28,10 @@ final readonly class GitignoreCheckout
      */
     public function withAmbiguousValues(array $attributes, string $attributeSources): array
     {
-        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous; a substring match, so a false hit only fails closed.
+        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous. Git skips a line whose first non-blank character is `#` and splits the rest at blanks, so only such a blank-delimited word counts; the pattern word counts too, so a false hit only fails closed.
         return array_map(
             static fn (array $values): array => array_merge($values, array_fill_keys(
-                array_keys(array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true) && str_contains($attributeSources, $name.'='.$values[$name]), ARRAY_FILTER_USE_BOTH)),
+                array_keys(array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true) && 1 === preg_match('/^(?![ \t\r]*#).*(?<![^ \t\r\n])'.preg_quote($name.'='.$values[$name], '/').'(?![^ \t\r\n])/m', $attributeSources), ARRAY_FILTER_USE_BOTH)),
                 self::AMBIGUOUS,
             )),
             $attributes,
@@ -77,10 +77,10 @@ final readonly class GitignoreCheckout
      */
     private function convertingEncoding(array $attributes): ?string
     {
-        // Because git converts nothing for an empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are.
+        // Because git converts nothing for an unspecified or empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are; "set" and "unset" are no charset (git refuses the switch, and check-attr prints the string `=set` alike), so they are returned to fail as unknown.
         $value = $attributes['working-tree-encoding'];
 
-        return in_array($value, ['unspecified', 'unset', 'set', ''], true) || 1 === preg_match('/\Autf-?8\z/i', $value) ? null : $value;
+        return in_array($value, ['unspecified', ''], true) || 1 === preg_match('/\Autf-?8\z/i', $value) ? null : $value;
     }
 
     // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a text without `$Id` is left as it is, as git leaves it.
@@ -95,7 +95,7 @@ final readonly class GitignoreCheckout
         return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
-    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
     /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
@@ -103,18 +103,27 @@ final readonly class GitignoreCheckout
     {
         $encoding = $this->convertingEncoding($attributes);
 
-        if (null === $encoding || '' === $blob) {
+        if (null === $encoding) {
             return $blob;
         }
 
-        $text = $this->lineEnded($blob, $attributes);
-
-        if (null === $text) {
+        if (in_array($encoding, ['set', 'unset'], true)) {
             return null;
         }
 
-        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
+        if ('' === $blob) {
+            return $blob;
+        }
 
+        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
+        $text = $this->lineEnded($blob, $attributes, $charset);
+        $encoded = null === $text ? null : $this->converted($text, $charset);
+
+        return null === $encoded || null === $text || !$this->isStateless($text, $charset) ? null : $mark.$encoded;
+    }
+
+    private function converted(string $text, string $charset): ?string
+    {
         // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
         set_error_handler(static fn (): bool => true);
 
@@ -124,16 +133,25 @@ final readonly class GitignoreCheckout
             restore_error_handler();
         }
 
-        return false === $encoded ? null : $mark.$encoded;
+        return false === $encoded ? null : $encoded;
     }
 
-    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `text`, or the legacy `crlf` that git asks when `text` decides nothing, marks the file binary; `auto` decides by content and an ambiguous value by an attribute line, which this gate does not reproduce (null); without `eol=crlf` the defaults leave LF as it is.
+    // Because PHP's iconv ends a stateful charset's text with the shift back to the initial state (ISO-2022-JP's ESC ( B after a kana), which git's checkout does not write, a text holding a character whose doubled encoding is not its encoding twice cannot be reproduced; a stateless charset writes every character the same way wherever it stands.
+    private function isStateless(string $text, string $charset): bool
+    {
+        return array_all(
+            array_unique(preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []),
+            fn (string $character): bool => $this->converted($character.$character, $charset) === $this->converted($character, $charset).$this->converted($character, $charset),
+        );
+    }
+
+    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `text`, or the legacy `crlf` that git asks when `text` decides nothing, marks the file binary; `auto` decides by content and an ambiguous value by an attribute line, which this gate does not reproduce (null); without `eol=crlf` the defaults leave LF as it is. A charset that writes CR LF as the bytes 0D 0A needs no decision, because the comparison folds that pair on both sides, so a CR inserted or not compares the same.
     /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
-    private function lineEnded(string $text, array $attributes): ?string
+    private function lineEnded(string $text, array $attributes, string $charset): ?string
     {
-        if ('crlf' !== $attributes['eol']) {
+        if ('crlf' !== $attributes['eol'] || "\r\n" === $this->converted("\r\n", $charset)) {
             return $text;
         }
 
