@@ -73,7 +73,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         $this->pushTo($page);
 
         self::assertSame($this->rowsOf($this->openHistoryPage()), $this->rowsOf($page));
-        self::assertSame(['maintainer', 'owner'], array_map(static fn (Element $who): string => $who->textContent, iterator_to_array($page->querySelectorAll('.ledger tbody .who'))));
+        self::assertSame(['maintainer', 'owner'], array_map(static fn (Element $who): string => (string) $who->textContent, iterator_to_array($page->querySelectorAll('.ledger tbody .who'))));
     }
 
     public function testTheFirstEventFillsAnEmptyHistoryPageWithItsTableAndFilters(): void
@@ -188,7 +188,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         new PublishHistoryRow($twig, new MercureLiveUpdates($hub, new NullLogger()), new NullLogger())(new LedgerEventAppended($recorded));
     }
 
-    // Applied to the page that was open before the event, as the hub hands it the update.
+    // Applied to the page opened before the event, because that is the page the hub hands the update to.
     private function pushTo(HTMLDocument $page): void
     {
         self::assertNotSame([], $this->published);
@@ -202,7 +202,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
      */
     private function rowsOf(HTMLDocument $page): array
     {
-        return array_map(static fn (Element $row): string => $row->outerHTML, iterator_to_array($page->querySelectorAll('.ledger tbody tr')));
+        return array_values(array_map(static fn (Element $row): string => $row->outerHTML, iterator_to_array($page->querySelectorAll('.ledger tbody tr'))));
     }
 
     // Does what Turbo does with each stream of an update, where a target the page lacks is skipped; a test counts the applied ones, so a stream that reaches no page still fails.

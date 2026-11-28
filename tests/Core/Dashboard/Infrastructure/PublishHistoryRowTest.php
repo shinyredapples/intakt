@@ -92,7 +92,13 @@ final class PublishHistoryRowTest extends KernelTestCase
         $this->publisher($twig)(new LedgerEventAppended($recorded));
 
         self::assertSame([], $this->published);
-        self::assertSame([['warning', 'A history row was not published.', $recorded->id->toRfc4122()]], array_map(static fn (array $record): array => [$record[0], $record[1], $record[2]['event'] ?? null], $this->log->cleanLogs()));
+        $records = $this->log->cleanLogs();
+        self::assertCount(1, $records);
+        $record = $records[0];
+        self::assertIsArray($record);
+        $context = $record[2] ?? null;
+        self::assertIsArray($context);
+        self::assertSame(['warning', 'A history row was not published.', $recorded->id->toRfc4122()], [$record[0] ?? null, $record[1] ?? null, $context['event'] ?? null]);
     }
 
     protected function setUp(): void
@@ -100,12 +106,12 @@ final class PublishHistoryRowTest extends KernelTestCase
         $this->log = new BufferingLogger();
     }
 
-    private function twig(): Environment
+    /**
+     * @param array<string, string> $payload
+     */
+    private function recorded(array $payload): RecordedEvent
     {
-        $twig = self::getContainer()->get('twig');
-        self::assertInstanceOf(Environment::class, $twig);
-
-        return $twig;
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 
     private function publisher(Environment $twig): PublishHistoryRow
@@ -119,11 +125,11 @@ final class PublishHistoryRowTest extends KernelTestCase
         return new PublishHistoryRow($twig, new MercureLiveUpdates($hub, $this->log), $this->log);
     }
 
-    /**
-     * @param array<string, string> $payload
-     */
-    private function recorded(array $payload): RecordedEvent
+    private function twig(): Environment
     {
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        $twig = self::getContainer()->get('twig');
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return $twig;
     }
 }
