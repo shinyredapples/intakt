@@ -276,6 +276,71 @@ final class HardenedGitTest extends TestCase
         }
     }
 
+    public function testACallOutsideRepositoriesFindsNoRepositoryAboveItsFolder(): void
+    {
+        $folder = $this->repository->path.'/lookup';
+        mkdir($folder);
+
+        $call = new HardenedGit()->callOutsideRepositories($folder, 'rev-parse', '--git-dir');
+        $process = $this->start($call->command, $call->environment, $call->directory);
+
+        self::assertSame(realpath($this->repository->path), [...$call->environment]['GIT_CEILING_DIRECTORIES']);
+        self::assertFalse($process->isSuccessful());
+        self::assertStringContainsString('not a git repository', $process->getErrorOutput());
+    }
+
+    public function testACallOutsideRepositoriesIsNotRefusedForTheInfoAttributesOfARepositoryAboveItsFolder(): void
+    {
+        $folder = $this->repository->path.'/lookup';
+        mkdir($folder);
+        file_put_contents($this->repository->path.'/.git/info/attributes', "*.txt -diff\n");
+
+        $call = new HardenedGit()->callOutsideRepositories($folder, 'version');
+
+        self::assertStringStartsWith('git version ', $this->runGit($call->command, $call->environment, $call->directory));
+    }
+
+    public function testACallOutsideRepositoriesNamesNoRepositoryInItsEnvironment(): void
+    {
+        $folder = $this->repository->path.'/lookup';
+        mkdir($folder);
+
+        $call = new HardenedGit()->callOutsideRepositories($folder, 'version');
+
+        self::assertSame('/nonexistent', [...$call->environment]['GIT_DIR']);
+    }
+
+    public function testACallOutsideRepositoriesFindsNoRepositoryAboveAParentPathWithAColon(): void
+    {
+        $call = new HardenedGit()->callOutsideRepositories($this->folderBelowAColonPath(), 'rev-parse', '--git-dir');
+        $process = $this->start($call->command, $call->environment, $call->directory);
+
+        self::assertFalse($process->isSuccessful(), $process->getOutput());
+        self::assertStringContainsString('not a git repository', $process->getErrorOutput());
+    }
+
+    public function testACallOutsideRepositoriesReadsNoConfigOfARepositoryAboveAParentPathWithAColon(): void
+    {
+        $this->repository->configure('probe.marker', 'seen');
+
+        $call = new HardenedGit()->callOutsideRepositories($this->folderBelowAColonPath(), 'config', '--get', 'probe.marker');
+        $process = $this->start($call->command, $call->environment, $call->directory);
+
+        self::assertFalse($process->isSuccessful(), $process->getOutput());
+        self::assertSame('', $process->getOutput());
+    }
+
+    public function testTheInfoAttributesOfARepositoryAboveAParentPathWithAColonNeitherRefuseNorApply(): void
+    {
+        file_put_contents($this->repository->path.'/.git/info/attributes', "*.txt -diff\n");
+
+        $call = new HardenedGit()->callOutsideRepositories($this->folderBelowAColonPath(), 'check-attr', 'diff', '--', 'a.txt');
+        $process = $this->start($call->command, $call->environment, $call->directory);
+
+        self::assertFalse($process->isSuccessful(), $process->getOutput());
+        self::assertStringContainsString('not a git repository', $process->getErrorOutput());
+    }
+
     public function testABareCallNamesTheRepositoryAndLeavesTheWorkTreeUnset(): void
     {
         $mirror = $this->mirror();
@@ -421,6 +486,15 @@ final class HardenedGitTest extends TestCase
         $this->runGit(['git', 'clone', '--mirror', '--quiet', '--', $this->repository->path, $mirror], self::UNHARDENED);
 
         return $mirror;
+    }
+
+    private function folderBelowAColonPath(): string
+    {
+        // Git splits GIT_CEILING_DIRECTORIES at a colon, so this parent path is no ceiling and the repository above stays in reach of discovery.
+        $folder = $this->repository->path.'/outside:repo/lookup';
+        mkdir($folder, recursive: true);
+
+        return $folder;
     }
 
     private function decoy(): string
