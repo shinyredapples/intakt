@@ -172,7 +172,7 @@ final class CloseUmbrellasOnTheContainerTest extends KernelTestCase
     {
         $key = SizingRecords::keyOf('alpha', $umbrella);
         $events = [new LedgerEvent(LedgerEventKind::TaskSplitPlanned, sprintf('{"project":"alpha","task":"%d","size":"split","run":"r1","parts":[],"labels":[]}', $umbrella), 'split-'.$umbrella)];
-        foreach ($parts as $index => $part) {
+        foreach (array_values($parts) as $index => $part) {
             $marker = sprintf('<!-- intakt:part %s %d -->', $key, $index + 1);
             $events[] = new LedgerEvent(LedgerEventKind::PartIssueCreated, json_encode(['project' => 'alpha', 'repository' => '/repos/acme/widget', 'issue' => $part, 'marker' => $marker], JSON_THROW_ON_ERROR), $key.'-part-'.$part);
         }

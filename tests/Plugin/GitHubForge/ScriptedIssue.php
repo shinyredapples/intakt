@@ -169,6 +169,22 @@ final class ScriptedIssue
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
     }
 
+    /**
+     * @param array<mixed> $options
+     */
+    private function changed(array $options): ResponseInterface
+    {
+        if (null !== $this->closeRefusal) {
+            return new MockResponse('{"message":"Refused"}', ['http_code' => $this->closeRefusal]);
+        }
+
+        $body = $options['body'] ?? '';
+        $this->changes[] = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
+        $this->state = 'closed';
+
+        return new MockResponse(json_encode(['number' => self::NUMBER, 'state' => $this->answeredState ?? $this->state], JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
     private function read(string $url): ResponseInterface
     {
         if (1 === preg_match('#/issues/(\d+)$#', (string) parse_url($url, PHP_URL_PATH), $issue)) {
@@ -185,21 +201,5 @@ final class ScriptedIssue
         $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
 
         return new MockResponse(json_encode(array_slice($this->comments, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
-    }
-
-    /**
-     * @param array<mixed> $options
-     */
-    private function changed(array $options): ResponseInterface
-    {
-        if (null !== $this->closeRefusal) {
-            return new MockResponse('{"message":"Refused"}', ['http_code' => $this->closeRefusal]);
-        }
-
-        $body = $options['body'] ?? '';
-        $this->changes[] = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
-        $this->state = 'closed';
-
-        return new MockResponse(json_encode(['number' => self::NUMBER, 'state' => $this->answeredState ?? $this->state], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 }

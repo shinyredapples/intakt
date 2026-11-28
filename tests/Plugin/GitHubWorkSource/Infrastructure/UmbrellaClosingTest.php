@@ -112,7 +112,7 @@ final class UmbrellaClosingTest extends TestCase
         self::assertSame([[], []], [$result->closed, $result->stayedOpen]);
         $logs = $this->logger->cleanLogs();
         self::assertSame(['info'], array_column($logs, 0));
-        self::assertSame('Umbrella #{number} of project {project} was reopened after its close, so it is left open.', $logs[0][1] ?? null);
+        self::assertSame(['Umbrella #{number} of project {project} was reopened after its close, so it is left open.'], array_column($logs, 1));
     }
 
     public function testAnUmbrellaAnotherRunIsClosingIsSkippedWithoutAFault(): void
@@ -214,16 +214,16 @@ final class UmbrellaClosingTest extends TestCase
         $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplit, $payload, 'split-7'));
     }
 
-    private function splitOf7(): FinishedSplit
-    {
-        return new FinishedSplit(7, SizingRecords::keyOf('alpha', 7), 201, 202);
-    }
-
     private function closeOver(int ...$open): ClosedUmbrellas
     {
         $parts = self::createStub(TaskParts::class);
         $parts->method('isFiledPartOf')->willReturnCallback(fn (string $project, int $issue, string $splitKey): bool => in_array($issue, $this->filedParts, true) && $splitKey === $this->filedKey);
 
         return new UmbrellaClosing(new RecordedSplitUmbrellas($this->ledger), $parts, $this->closes, $this->logger)->closeFinished('alpha', new IntakePlan([], [], [], [], [], [], array_values($open)));
+    }
+
+    private function splitOf7(): FinishedSplit
+    {
+        return new FinishedSplit(7, SizingRecords::keyOf('alpha', 7), 201, 202);
     }
 }

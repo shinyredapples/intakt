@@ -56,7 +56,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
         $issue = $this->issueAt($path, $number);
         $repository = $issue['repository_url'] ?? null;
 
-        return $number === ($issue['number'] ?? null) && is_string($repository) && str_ends_with(strtolower($repository), strtolower($path)) && 'closed' === $issue['state'];
+        return $number === ($issue['number'] ?? null) && is_string($repository) && str_ends_with(strtolower($repository), strtolower($path)) && 'closed' === ($issue['state'] ?? null);
     }
 
     // Both the comment and GitHub's reason, because the comment alone also stays after a close GitHub refused, which the next tick must retry; an open issue whose reason is "reopened" was closed and opened again by a person.
@@ -69,11 +69,11 @@ final readonly class GitHubTaskCloses implements TaskCloses
     {
         $issue = $this->issueAt($this->repositories->addressOf($project)->path(), $number);
 
-        return 'open' === $issue['state'] && 'reopened' === ($issue['state_reason'] ?? null) && $this->comments->holds($project, $number, $comment->key);
+        return 'open' === ($issue['state'] ?? null) && 'reopened' === ($issue['state_reason'] ?? null) && $this->comments->holds($project, $number, $comment->key);
     }
 
     /**
-     * @return array{state: string}&array<mixed>
+     * @return array<mixed>
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -93,7 +93,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
             throw new ForgeReadFailed(sprintf('GitHub answered the read of #%d with something other than an issue.', $number));
         }
 
-        return ['state' => $state, ...$issue];
+        return $issue;
     }
 
     /**
