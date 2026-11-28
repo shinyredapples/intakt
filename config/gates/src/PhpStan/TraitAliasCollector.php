@@ -151,8 +151,7 @@ final readonly class TraitAliasCollector implements Collector
     private function exposedVisibility(ClassReflection $wrapper, ReflectionMethod $method, array $adaptations): int
     {
         $name = $method->getName();
-        $alias = $this->aliasNamed($adaptations, $name);
-        $source = $this->supplyingTrait($wrapper, $name, $adaptations);
+        [$alias, $source] = $this->supplier($wrapper, $name, $adaptations);
         $written = null === $alias ? $this->hiddenTo($adaptations, $name, $source) : $alias['visibility'];
 
         if (0 !== $written) {
@@ -166,33 +165,34 @@ final readonly class TraitAliasCollector implements Collector
         return $this->visibilityIn($source, $alias['method'] ?? $name);
     }
 
+    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first, also when two aliases of one name bring both
     /**
      * @param Adaptations $adaptations
      *
-     * @return AliasRecord|null
+     * @return array{AliasRecord|null, ClassReflection|null}
      */
-    private function aliasNamed(array $adaptations, string $name): ?array
+    private function supplier(ClassReflection $wrapper, string $name, array $adaptations): array
     {
-        return array_find($adaptations['aliases'], static fn (array $adaptation): bool => null !== $adaptation['name'] && 0 === strcasecmp($adaptation['name'], $name));
-    }
+        $aliases = array_values(array_filter($adaptations['aliases'], static fn (array $adaptation): bool => null !== $adaptation['name'] && 0 === strcasecmp($adaptation['name'], $name)));
+        $candidates = [];
 
-    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first
-    /**
-     * @param Adaptations $adaptations
-     */
-    private function supplyingTrait(ClassReflection $wrapper, string $name, array $adaptations): ?ClassReflection
-    {
-        $alias = $this->aliasNamed($adaptations, $name);
-        $original = $alias['method'] ?? $name;
-        $named = $alias['trait'] ?? null;
-        $candidates = array_values(array_filter(
-            null === $named
+        foreach ([] === $aliases ? [null] : $aliases as $alias) {
+            $original = $alias['method'] ?? $name;
+            $named = $alias['trait'] ?? null;
+            $traits = null === $named
                 ? $this->unexcludedTraits($wrapper, $original, $adaptations['exclusions'])
-                : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait)),
-            static fn (ClassReflection $trait): bool => $trait->getNativeReflection()->hasMethod($original),
-        ));
+                : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait));
 
-        return array_find($candidates, static fn (ClassReflection $trait): bool => !$trait->getNativeReflection()->getMethod($original)->isAbstract()) ?? $candidates[0] ?? null;
+            foreach ($traits as $trait) {
+                if ($trait->getNativeReflection()->hasMethod($original)) {
+                    $candidates[] = [$alias, $trait, $original];
+                }
+            }
+        }
+
+        $bound = array_find($candidates, static fn (array $candidate): bool => !$candidate[1]->getNativeReflection()->getMethod($candidate[2])->isAbstract()) ?? $candidates[0] ?? null;
+
+        return null === $bound ? [$aliases[0] ?? null, null] : [$bound[0], $bound[1]];
     }
 
     // because PHP lets the last visibility-only adaptation win and applies one that names a trait to that trait's method only, so a change of the trait insteadof excludes does not hide the method it selects

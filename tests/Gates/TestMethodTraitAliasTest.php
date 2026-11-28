@@ -960,6 +960,25 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertSame('tests/Gates/Fixtures/AbstractSlotWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\AbstractSlotProvided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAnAliasAWrapperThatIsNotAnalyzedGivesBothAProtectedAbstractAndAConcreteMethodTakesTheConcreteVisibility(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/Gates/Fixtures/AliasedSlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait AliasedSlotRequired { abstract protected function testRuns(): void; }\ntrait AliasedSlotProvided { public function testRuns(): void {} }\ntrait AliasedSlotWrapper { use AliasedSlotRequired, AliasedSlotProvided { AliasedSlotRequired::testRuns as testGo; AliasedSlotProvided::testRuns as testGo; } }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use AliasedSlotWrapper { testGo as testTry; }
+        }
+        PHP_WRAP);
+        require_once $sandbox->root.'/tests/Gates/Fixtures/AliasedSlotWrapper.php';
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
     public function testAShortConcreteTraitMethodUnderTestsBesideAnAbstractOneIsReportedInTheTraitThatDeclaresIt(): void
     {
         $sandbox = $this->emptySandbox();
