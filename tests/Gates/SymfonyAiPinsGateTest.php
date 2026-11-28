@@ -22,16 +22,16 @@ final class SymfonyAiPinsGateTest extends SandboxTestCase
         yield 'tilde' => ['~1.0.0'];
         yield 'wildcard' => ['*'];
         yield 'partial wildcard' => ['1.0.*'];
-        yield 'two parts' => ['1.0'];
         yield 'comparison range' => ['>=1.0 <2.0'];
         yield 'hyphen range' => ['1.0.0 - 1.1.0'];
         yield 'alternatives' => ['1.0.0 || 1.1.0'];
-        yield 'equals sign' => ['=1.0.0'];
+        yield 'exclusion' => ['!=1.0.0'];
         yield 'branch' => ['dev-main'];
-        yield 'stability flag' => ['1.0.0@beta'];
-        yield 'leading v' => ['v1.0.0'];
-        yield 'four parts' => ['1.0.0.0'];
-        yield 'surrounding space' => [' 1.0.0'];
+        yield 'branch alias' => ['1.0.x-dev'];
+        yield 'development version' => ['1.0.0-dev'];
+        yield 'inline alias' => ['1.0.0 as 1.1.0'];
+        yield 'no version at all' => ['latest'];
+        yield 'empty' => [''];
     }
 
     #[DataProvider('ranges')]
@@ -68,6 +68,12 @@ final class SymfonyAiPinsGateTest extends SandboxTestCase
         yield 'beta' => ['1.0.0-BETA1'];
         yield 'release candidate with a dot' => ['2.0.0-rc.2'];
         yield 'alpha without a number' => ['0.4.0-alpha'];
+        yield 'two parts' => ['1.0'];
+        yield 'equals sign' => ['=1.0.0'];
+        yield 'leading v' => ['v1.0.0'];
+        yield 'four parts' => ['1.0.0.0'];
+        yield 'stability flag on one release' => ['1.0.0@beta'];
+        yield 'surrounding space' => [' 1.0.0 '];
     }
 
     #[DataProvider('exactVersions')]
@@ -133,6 +139,37 @@ final class SymfonyAiPinsGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('ai-pins'), $run->output());
         self::assertStringContainsString('composer.json: "require" is not an object', $run->findingsOf('ai-pins'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function sectionsThatAreNoObject(): iterable
+    {
+        yield 'require that is null' => ['{"require": null}', 'composer.json: "require" is not an object'];
+        yield 'require that is a list' => ['{"require": ["symfony/ai-agent"]}', 'composer.json: "require" is not an object'];
+        yield 'require-dev that is an empty list' => ['{"require-dev": []}', 'composer.json: "require-dev" is not an object'];
+        yield 'manifest that is a list' => ['[{"require": {"symfony/ai-agent": "^1.0"}}]', 'composer.json holds no JSON object'];
+    }
+
+    #[DataProvider('sectionsThatAreNoObject')]
+    public function testAManifestOrSectionThatIsAJsonListOrNullFailsTheGate(string $json, string $finding): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('composer.json', $json);
+
+        $run = $sandbox->check('--only=ai-pins');
+
+        self::assertTrue($run->failed('ai-pins'), $run->output());
+        self::assertStringContainsString($finding, $run->findingsOf('ai-pins'));
+    }
+
+    public function testAManifestWithEmptySectionObjectsPassesTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('composer.json', '{"require": {}, "require-dev": {}}');
+
+        self::assertTrue($sandbox->check('--only=ai-pins')->passed('ai-pins'));
     }
 
     /**
