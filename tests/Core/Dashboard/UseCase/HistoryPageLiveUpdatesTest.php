@@ -211,7 +211,7 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
         $applied = 0;
         foreach (HTMLDocument::createFromString('<!DOCTYPE html>'.$streams, LIBXML_NOERROR)->querySelectorAll('turbo-stream') as $stream) {
             $target = $page->getElementById((string) $stream->getAttribute('target'));
-            if (null === $target) {
+            if (!$target instanceof Element) {
                 continue;
             }
             $content = (string) $stream->querySelector('template')?->innerHTML;

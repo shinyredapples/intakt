@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class ShowHistoryController
 {
@@ -42,7 +43,7 @@ final readonly class ShowHistoryController
             // The shared live filter update lists only the shared names, so the shell keeps these and their choice when it arrives.
             'page_projects' => array_values(array_diff($names, $this->filter->names())),
             'topics' => [DashboardTopics::HISTORY],
-            'last_event_id' => null === $history->lastRead ? self::EARLIEST : PublishHistoryRow::updateIdOf($history->lastRead),
+            'last_event_id' => $history->lastRead instanceof Uuid ? PublishHistoryRow::updateIdOf($history->lastRead) : self::EARLIEST,
         ]));
     }
 }
