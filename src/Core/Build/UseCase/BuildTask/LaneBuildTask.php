@@ -10,7 +10,7 @@ use Intakt\Core\Build\Contract\TaskBuildOrder;
 use Intakt\Core\Build\Contract\TaskBuilds;
 use Override;
 
-// A run that fails at a step before its build job, or whose remote is refused, never started, because no job was launched for it (docs/design/05-architecture/06-budget-and-model-planner.md, a job that cannot start never idles a slot).
+// A run that fails at a step before its build job, whose build job is refused before it is launched, or whose remote is refused, never started, because no job was launched for it (docs/design/05-architecture/06-budget-and-model-planner.md, a job that cannot start never idles a slot).
 final readonly class LaneBuildTask implements TaskBuilds
 {
     private const string PARKED = 'its build job asked a question, so the task is parked until it is answered';
@@ -32,7 +32,7 @@ final readonly class LaneBuildTask implements TaskBuilds
         }
 
         if (null !== $outcome->failure) {
-            return $this->beforeTheBuildJob($outcome->last) ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::unpushed($outcome->failure);
+            return $outcome->jobNotLaunched || $this->beforeTheBuildJob($outcome->last) ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::unpushed($outcome->failure);
         }
 
         return $outcome->parked() ? TaskBuildEnd::unpushed(self::PARKED) : TaskBuildEnd::pushed();

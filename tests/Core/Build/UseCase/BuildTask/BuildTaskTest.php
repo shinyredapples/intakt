@@ -1360,6 +1360,43 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['mirror', 'failed'], [$this->stepsIn($ledger)[1]['step'] ?? null, $this->stepsIn($ledger)[1]['outcome'] ?? null]);
     }
 
+    public function testABuildWhoseJobTheRunnerRefusedBeforeLaunchDidNotStartAndSaysWhy(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(JobRefused::forLimits());
+        $this->runner = $runner;
+        $ledger = new InMemoryLedger();
+
+        $end = new LaneBuildTask($this->taskOf($ledger, [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+
+        self::assertSame('A job needs a positive memory limit, CPU share and run time.', $end->notStartedBecause);
+        self::assertSame(['build_job', 'failed'], [$this->stepsIn($ledger)[3]['step'] ?? null, $this->stepsIn($ledger)[3]['outcome'] ?? null]);
+    }
+
+    public function testABuildOfAProjectWithoutRoutingRulesDidNotStart(): void
+    {
+        $this->routing = new ConfiguredBuildRouting([], new ModelRouting());
+
+        $end = new LaneBuildTask($this->taskOf(new InMemoryLedger(), [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+
+        self::assertFalse($end->hasStarted());
+    }
+
+    // The prompt folder is a file, so the step fails on the filesystem; such a failure can also come after the job ran, so it never counts as a job that was not launched.
+    public function testABuildWhoseBuildJobStepFailedOnTheFilesystemCountsAsStartedAndUnpushed(): void
+    {
+        $prompts = $this->mirrors.'-prompts';
+        new Filesystem()->dumpFile($prompts, 'no folder');
+
+        try {
+            $end = new LaneBuildTask($this->taskOf(new InMemoryLedger(), [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+        } finally {
+            new Filesystem()->remove($prompts);
+        }
+
+        self::assertSame([true, false], [$end->hasStarted(), $end->wasPushed()]);
+    }
+
     public function testABuildWhoseJobRanAndFailedStartedButEndedUnpushedAndSaysWhy(): void
     {
         $this->runner = $this->committingRunner();
