@@ -140,6 +140,19 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
         self::assertEquals(2, $this->fixture->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM budget_window_reading'));
     }
 
+    public function testAReviewThatStartsOnItsSecondAccountLeavesARowNamingThatAccountAndTheFirstOneAtItsCeiling(): void
+    {
+        $this->store(Account::DEFAULT, 95.0, '+2 days');
+        $this->store('team', 20.0, '+2 days');
+        $this->fixture->start(1);
+
+        $this->fixture->deliver($this->fixture->bus->messages[0], $this->vendorOnTwoAccounts());
+
+        $pick = new LedgerAccountPicks($this->fixture->ledger(), $this->fixture->ledgerPayloads(), StoredSerializerFactory::create(), new NullLogger())->latestOf(Provider::ClaudeCode);
+        self::assertSame('team', $pick?->picked?->name);
+        self::assertSame([Account::DEFAULT => $this->resetIn('+2 days')], array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left->resetsAt?->format(DATE_ATOM)], $pick->leftOut), 1, 0));
+    }
+
     public function testAReviewWhoseEveryAccountIsAtAStoredCeilingSendsNoCallAndWaitsForTheEarliestReset(): void
     {
         $this->store(Account::DEFAULT, 95.0, '+2 days');
