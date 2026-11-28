@@ -979,6 +979,48 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAPublicConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyBeatsAProtectedAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DirectAfter', "trait DirectAfterRequired { abstract protected function testRuns(): void; }\ntrait DirectAfterProvided { public function testRuns(): void {} public function testGo(): void {} }\ntrait DirectAfterWrapper { use DirectAfterRequired, DirectAfterProvided { DirectAfterRequired::testRuns as protected testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAPublicConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyFirstBeatsAProtectedAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DirectFirst', "trait DirectFirstRequired { abstract protected function testRuns(): void; }\ntrait DirectFirstProvided { public function testGo(): void {} }\ntrait DirectFirstWrapper { use DirectFirstProvided, DirectFirstRequired { DirectFirstRequired::testRuns as protected testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAConcreteAliasAWrapperThatIsNotAnalyzedGivesBeatsAProtectedAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('AliasAfter', "trait AliasAfterRequired { abstract protected function testGo(): void; }\ntrait AliasAfterProvided { public function testRuns(): void {} }\ntrait AliasAfterWrapper { use AliasAfterRequired, AliasAfterProvided { AliasAfterProvided::testRuns as testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAConcreteAliasAWrapperThatIsNotAnalyzedGivesFirstBeatsAProtectedAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('AliasFirst', "trait AliasFirstRequired { abstract protected function testGo(): void; }\ntrait AliasFirstProvided { public function testRuns(): void {} }\ntrait AliasFirstWrapper { use AliasFirstProvided, AliasFirstRequired { AliasFirstProvided::testRuns as testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAProtectedConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyBeatsAPublicAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenDirect', "trait HiddenDirectRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectProvided { protected function testGo(): void {} }\ntrait HiddenDirectWrapper { use HiddenDirectRequired, HiddenDirectProvided { HiddenDirectRequired::testRuns as public testGo; } }\n");
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAProtectedConcreteAliasAWrapperThatIsNotAnalyzedGivesBeatsAPublicAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenAlias', "trait HiddenAliasRequired { abstract public function testGo(): void; }\ntrait HiddenAliasProvided { public function testRuns(): void {} }\ntrait HiddenAliasWrapper { use HiddenAliasRequired, HiddenAliasProvided { HiddenAliasProvided::testRuns as protected testGo; } }\n");
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
     public function testAShortConcreteTraitMethodUnderTestsBesideAnAbstractOneIsReportedInTheTraitThatDeclaresIt(): void
     {
         $sandbox = $this->emptySandbox();
@@ -1022,5 +1064,15 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertInstanceOf(Parser::class, $parser);
 
         return [new TestMethodCollector(), new TraitAliasCollector($parser), new TraitMethodLineCollector(), new TestProviderCollector(self::createReflectionProvider())];
+    }
+
+    private function findingsOfSlotWrapper(string $prefix, string $traits): string
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write("tests/Gates/Fixtures/{$prefix}Wrapper.php", "<?php\n\nnamespace Intakt\\Sample;\n\n".$traits);
+        $sandbox->write('tests/AliasCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$prefix}Wrapper { testGo as testTry; }\n}\n");
+        require_once $sandbox->root."/tests/Gates/Fixtures/{$prefix}Wrapper.php";
+
+        return $this->ruleFindingsIn($sandbox);
     }
 }

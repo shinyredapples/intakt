@@ -165,7 +165,7 @@ final readonly class TraitAliasCollector implements Collector
         return $this->visibilityIn($source, $alias['method'] ?? $name);
     }
 
-    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first, also when two aliases of one name bring both
+    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first; because every alias that gives the name and every trait that brings it directly compete for that slot, a direct method is a candidate beside the aliases, in the order of the traits that bring them
     /**
      * @param Adaptations $adaptations
      *
@@ -174,9 +174,10 @@ final readonly class TraitAliasCollector implements Collector
     private function supplier(ClassReflection $wrapper, string $name, array $adaptations): array
     {
         $aliases = array_values(array_filter($adaptations['aliases'], static fn (array $adaptation): bool => null !== $adaptation['name'] && 0 === strcasecmp($adaptation['name'], $name)));
+        $position = array_flip(array_map(static fn (ClassReflection $trait): string => $trait->getName(), array_values($wrapper->getTraits())));
         $candidates = [];
 
-        foreach ([] === $aliases ? [null] : $aliases as $alias) {
+        foreach ([...$aliases, null] as $alias) {
             $original = $alias['method'] ?? $name;
 
             foreach ($this->traitsBringing($wrapper, ['trait' => $alias['trait'] ?? null, 'method' => $original], $adaptations['exclusions']) as $trait) {
@@ -184,6 +185,7 @@ final readonly class TraitAliasCollector implements Collector
             }
         }
 
+        usort($candidates, static fn (array $left, array $right): int => $position[$left[1]->getName()] <=> $position[$right[1]->getName()]);
         $bound = array_find($candidates, static fn (array $candidate): bool => !$candidate[1]->getNativeReflection()->getMethod($candidate[2])->isAbstract()) ?? $candidates[0] ?? null;
 
         return null === $bound ? [$aliases[0] ?? null, null] : [$bound[0], $bound[1]];
