@@ -90,7 +90,7 @@ final readonly class RouteNamesFollowUseCases
         $candidates = array_filter([
             $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')] ?? null,
             $this->declaredClasses[strtolower($this->classOf($controller))] ?? null,
-        ]);
+        ], is_string(...));
 
         // Because a route served by nothing the gate can load could hide an Intakt controller behind any name, it fails closed.
         if ([] === $candidates) {
