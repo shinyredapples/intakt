@@ -37,13 +37,13 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Not a credential, because the scripted API ignores it; the seed only checks that a key is present.
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     private const int CONCURRENCY = 2;
-    // Long enough for a stop request to land while the call is held, short enough for the whole journey to stay well inside its limit.
+    // Held this long so a stop request lands while the call runs, and no longer so the whole journey stays well inside its limit.
     private const float CALL_SECONDS = 4.0;
     // Longer than the entrypoint's grace, so SIGTERM reaches the consumer while a review is in flight and stays so.
     private const float LONG_CALL_SECONDS = 30.0;
-    // Docker's default stop timeout, after which it kills the container.
+    // Docker's default stop timeout, because Docker kills the container once it is over.
     private const float GRACE_SECONDS = 10.0;
-    // What docker/entrypoint.sh waits after its SIGTERM before it kills what still runs.
+    // What docker/entrypoint.sh waits after its SIGTERM, because it kills what still runs once the wait is over.
     private const float ENTRYPOINT_WAIT_SECONDS = 8.0;
     private const float WAIT_SECONDS = 40.0;
     private const string QUEUE_VARIABLE = 'MESSENGER_TRANSPORT_DSN';
@@ -192,7 +192,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertNotNull($this->consumer()->endedWithin(self::GRACE_SECONDS), 'the idle consumer did not end on SIGTERM');
     }
 
-    // Observed, not wished for: a consumer at --limit fetches --fetch-size messages at once, by default its --concurrency, handles one and leaves the other delivered and unacknowledged, which the Doctrine transport hands out again only after redeliver_timeout (90 minutes); with --fetch-size=1 it leaves none.
+    // Pinned as observed, not as wished for, because a consumer at --limit fetches --fetch-size messages at once, by default its --concurrency, handles one and leaves the other delivered and unacknowledged, which the Doctrine transport hands out again only after redeliver_timeout (90 minutes); with --fetch-size=1 it leaves none.
     private function replaceAConsumerAtItsMessageLimit(): void
     {
         $this->openRoundWithQueuedReviewers();
@@ -230,125 +230,9 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertSame($queued, $this->database()->queued(ReviewWithReviewer::class), 'an interrupted message left the transport');
     }
 
-    /**
-     * @param list<ScriptedCall> $calls
-     */
-    private function killAsTheContainerStops(ConsumerProcess $consumer, array $calls): void
+    private function scripts(): ScriptDirectory
     {
-        foreach ($calls as $call) {
-            self::assertTrue($consumer->killWorker($call->pid, $call->processStart), 'the worker of call '.$call->number.' was not killed');
-        }
-
-        $consumer->kill();
-    }
-
-    /**
-     * @param callable(): void $open
-     *
-     * @return list<ScriptedCall>
-     */
-    private function callsOfARound(callable $open): array
-    {
-        $before = count($this->scripts()->calls());
-        $open();
-        $this->waitForTheJudge();
-
-        return array_slice($this->scripts()->calls(), $before);
-    }
-
-    /**
-     * @param list<ScriptedCall> $calls
-     */
-    private function mostAtOnce(array $calls): int
-    {
-        $most = 0;
-
-        foreach ($calls as $call) {
-            $running = array_filter($calls, static fn (ScriptedCall $other): bool => $other->startedAt <= $call->startedAt && $call->startedAt < ($other->endedAt ?? INF));
-            $most = max($most, count($running));
-        }
-
-        return $most;
-    }
-
-    private function openRound(): void
-    {
-        ++$this->round;
-        $bus = $this->serviceWith(MessageBusInterface::class, $this->environment());
-        $requested = new RequestedRound(SampleRepository::BRANCH, $this->round, new ChangeSource($this->directory.'/sample', SampleRepository::BASE));
-        $id = $bus->dispatch(new StartReview(SampleProject::NAME, SampleProject::TASK, $requested))->last(HandledStamp::class)?->getResult();
-        $this->roundId = is_string($id) ? $id : throw new RuntimeException('The review start returned no round id.');
-    }
-
-    private function openRoundWithQueuedReviewers(): void
-    {
-        $this->openRound();
-
-        // One message at a time, without the script, until two reviewers wait on the transport, so no reviewer runs before its case; a consumer at its limit may have left reviewers of an earlier round there.
-        for ($step = 0; $step < 8 && 2 > $this->database()->queued(ReviewWithReviewer::class); ++$step) {
-            $this->console(['messenger:consume', 'async', '--limit=1', '--time-limit=5'], [...$this->environment(), self::QUEUE_VARIABLE => self::SHARED_QUEUE]);
-        }
-
-        self::assertGreaterThanOrEqual(2, $this->database()->queued(ReviewWithReviewer::class));
-    }
-
-    private function waitForTheJudge(): void
-    {
-        $this->waitUntil(fn (): bool => $this->round === $this->database()->ledgerRows('judge_done'), 'round '.$this->round.' was not judged');
-    }
-
-    /**
-     * @param list<string> $options
-     */
-    private function consume(array $options): ConsumerProcess
-    {
-        $consumer = ConsumerProcess::startedIn(self::ROOT, self::CONCURRENCY, [
-            ...$this->environment(),
-            self::QUEUE_VARIABLE => self::SHARED_QUEUE,
-            'INTAKT_JOURNEY_SCRIPTS' => $this->scriptPath(),
-            'DASHBOARD_PORT' => (string) $this->server?->port,
-            'REVIEW_MCP_BASE_URL' => (string) $this->server?->address(),
-        ], $options);
-        $this->consumers[] = $consumer;
-
-        return $consumer;
-    }
-
-    private function consumer(): ConsumerProcess
-    {
-        return array_last($this->consumers) ?? throw new RuntimeException('No consumer was started.');
-    }
-
-    /**
-     * @param list<string> $options
-     */
-    private function consumeToTheLimit(array $options): void
-    {
-        $consumer = $this->consume(['--limit=1', ...$options]);
-
-        self::assertNotNull($consumer->endedWithin(self::WAIT_SECONDS), 'the consumer did not stop at its limit');
-        self::assertSame(0, $consumer->exitCode());
-    }
-
-    // Read from the container, so the journey holds one place fewer than the cap the reviewers are given.
-    private function accountCap(): int
-    {
-        $cap = $this->parameterWith(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS, $this->environment());
-
-        return is_int($cap) ? $cap : self::fail('the account cap is not a number');
-    }
-
-    // The semaphore VendorAccountLimit takes for the account, with its ceiling, so the places count against the reviewers' cap.
-    private function takeAccountPlaces(int $places): void
-    {
-        $cap = $this->accountCap();
-        $factory = $this->serviceWith(SemaphoreFactory::class, $this->environment());
-
-        for ($place = 0; $place < $places; ++$place) {
-            $semaphore = $factory->createSemaphore('vendor-account-'.Provider::Anthropic->value, $cap, ttlInSecond: 3600.0);
-            self::assertTrue($semaphore->acquire(), 'the journey could not take a place of the account');
-            $this->held[] = $semaphore;
-        }
+        return new ScriptDirectory($this->scriptPath(), new MonotonicClock());
     }
 
     private function releaseAccountPlaces(): void
@@ -361,22 +245,21 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     /**
-     * @param callable(): bool $condition
+     * @return array<string,string>
      */
-    private function waitUntil(callable $condition, string $failure): void
+    private function environment(): array
     {
-        $clock = new MonotonicClock();
-        $until = $clock->now()->modify(sprintf('+%d seconds', (int) self::WAIT_SECONDS));
+        return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration()];
+    }
 
-        while ($clock->now() < $until) {
-            if ($condition()) {
-                return;
-            }
+    private function configuration(): string
+    {
+        return $this->directory.'/intakt.yaml';
+    }
 
-            $clock->sleep(0.05);
-        }
-
-        self::fail($failure);
+    private function scriptPath(): string
+    {
+        return $this->directory.'/script';
     }
 
     // An approving verdict streamed in two deltas, because the reviewer's stop check runs at each one.
@@ -409,21 +292,84 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     /**
-     * @param array<string,mixed> $data
+     * @param list<string> $options
      */
-    private function event(string $name, array $data): string
+    private function consume(array $options): ConsumerProcess
     {
-        return 'event: '.$name."\ndata: ".json_encode($data, JSON_THROW_ON_ERROR)."\n\n";
+        $consumer = ConsumerProcess::startedWith(self::ROOT, ConsumerProcess::command(self::CONCURRENCY, $options), [
+            ...$this->environment(),
+            self::QUEUE_VARIABLE => self::SHARED_QUEUE,
+            'INTAKT_JOURNEY_SCRIPTS' => $this->scriptPath(),
+            'DASHBOARD_PORT' => (string) $this->server?->port,
+            'REVIEW_MCP_BASE_URL' => (string) $this->server?->address(),
+        ]);
+        $this->consumers[] = $consumer;
+
+        return $consumer;
     }
 
-    private function scripts(): ScriptDirectory
+    private function openRound(): void
     {
-        return new ScriptDirectory($this->scriptPath(), new MonotonicClock());
+        ++$this->round;
+        $bus = $this->serviceWith(MessageBusInterface::class, $this->environment());
+        $requested = new RequestedRound(SampleRepository::BRANCH, $this->round, new ChangeSource($this->directory.'/sample', SampleRepository::BASE));
+        $id = $bus->dispatch(new StartReview(SampleProject::NAME, SampleProject::TASK, $requested))->last(HandledStamp::class)?->getResult();
+        $this->roundId = is_string($id) ? $id : throw new RuntimeException('The review start returned no round id.');
     }
 
-    private function scriptPath(): string
+    /**
+     * @param callable(): void $open
+     *
+     * @return list<ScriptedCall>
+     */
+    private function callsOfARound(callable $open): array
     {
-        return $this->directory.'/script';
+        $before = count($this->scripts()->calls());
+        $open();
+        $this->waitForTheJudge();
+
+        return array_slice($this->scripts()->calls(), $before);
+    }
+
+    /**
+     * @param list<ScriptedCall> $calls
+     */
+    private function mostAtOnce(array $calls): int
+    {
+        $most = 0;
+
+        foreach ($calls as $call) {
+            $running = array_filter($calls, static fn (ScriptedCall $other): bool => $other->startedAt <= $call->startedAt && $call->startedAt < ($other->endedAt ?? INF));
+            $most = max($most, count($running));
+        }
+
+        return $most;
+    }
+
+    private function consumer(): ConsumerProcess
+    {
+        return array_last($this->consumers) ?? throw new RuntimeException('No consumer was started.');
+    }
+
+    // Read from the container, so the journey holds one place fewer than the cap the reviewers are given.
+    private function accountCap(): int
+    {
+        $cap = $this->parameterWith(SymfonyAiVendorServices::ACCOUNT_PARALLEL_CALLS, $this->environment());
+
+        return is_int($cap) ? $cap : self::fail('the account cap is not a number');
+    }
+
+    // The semaphore VendorAccountLimit takes for the account, with its ceiling, so the places count against the reviewers' cap.
+    private function takeAccountPlaces(int $places): void
+    {
+        $cap = $this->accountCap();
+        $factory = $this->serviceWith(SemaphoreFactory::class, $this->environment());
+
+        for ($place = 0; $place < $places; ++$place) {
+            $semaphore = $factory->createSemaphore('vendor-account-'.Provider::Anthropic->value, $cap, ttlInSecond: 3600.0);
+            self::assertTrue($semaphore->acquire(), 'the journey could not take a place of the account');
+            $this->held[] = $semaphore;
+        }
     }
 
     private function database(): InstanceDatabase
@@ -432,15 +378,69 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     }
 
     /**
-     * @return array<string,string>
+     * @param callable(): bool $condition
      */
-    private function environment(): array
+    private function waitUntil(callable $condition, string $failure): void
     {
-        return ['ANTHROPIC_API_KEY' => self::PLACEHOLDER_KEY, 'INTAKT_CONFIG' => $this->configuration()];
+        $clock = new MonotonicClock();
+        $until = $clock->now()->modify(sprintf('+%d seconds', (int) self::WAIT_SECONDS));
+
+        while ($clock->now() < $until) {
+            if ($condition()) {
+                return;
+            }
+
+            $clock->sleep(0.05);
+        }
+
+        self::fail($failure);
     }
 
-    private function configuration(): string
+    private function waitForTheJudge(): void
     {
-        return $this->directory.'/intakt.yaml';
+        $this->waitUntil(fn (): bool => $this->round === $this->database()->ledgerRows('judge_done'), 'round '.$this->round.' was not judged');
+    }
+
+    private function openRoundWithQueuedReviewers(): void
+    {
+        $this->openRound();
+
+        // One message at a time, without the script, until two reviewers wait on the transport, so no reviewer runs before its case; a consumer at its limit may have left reviewers of an earlier round there.
+        for ($step = 0; $step < 8 && 2 > $this->database()->queued(ReviewWithReviewer::class); ++$step) {
+            $this->console(['messenger:consume', 'async', '--limit=1', '--time-limit=5'], [...$this->environment(), self::QUEUE_VARIABLE => self::SHARED_QUEUE]);
+        }
+
+        self::assertGreaterThanOrEqual(2, $this->database()->queued(ReviewWithReviewer::class));
+    }
+
+    /**
+     * @param list<string> $options
+     */
+    private function consumeToTheLimit(array $options): void
+    {
+        $consumer = $this->consume(['--limit=1', ...$options]);
+
+        self::assertNotNull($consumer->endedWithin(self::WAIT_SECONDS), 'the consumer did not stop at its limit');
+        self::assertSame(0, $consumer->exitCode());
+    }
+
+    /**
+     * @param list<ScriptedCall> $calls
+     */
+    private function killAsTheContainerStops(ConsumerProcess $consumer, array $calls): void
+    {
+        foreach ($calls as $call) {
+            self::assertTrue($consumer->killWorker($call->pid, $call->processStart), 'the worker of call '.$call->number.' was not killed');
+        }
+
+        $consumer->kill();
+    }
+
+    /**
+     * @param array<string,mixed> $data
+     */
+    private function event(string $name, array $data): string
+    {
+        return 'event: '.$name."\ndata: ".json_encode($data, JSON_THROW_ON_ERROR)."\n\n";
     }
 }

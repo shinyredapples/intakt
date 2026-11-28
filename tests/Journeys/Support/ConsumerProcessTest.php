@@ -246,7 +246,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testARealWorkerOfARealConsumerIsKilledAndTheConsumerEndsAfterIt(): void
     {
-        // A shell that starts one child and waits for it, as the parallel worker's shell does, and prints the child's PID.
+        // A shell that starts one child and waits for it, because the parallel worker's shell does so; it prints the child's PID for the test.
         $shell = new Process(['sh', '-c', 'sleep 30 & echo $!; wait']);
         $shell->start();
         $shell->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));

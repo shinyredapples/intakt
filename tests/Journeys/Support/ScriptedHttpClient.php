@@ -86,7 +86,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
      */
     private function isScripted(array $responses): bool
     {
-        return array_all($responses, fn($response) => $response instanceof MockResponse);
+        return array_all($responses, static fn (mixed $response): bool => $response instanceof MockResponse);
     }
 
     private function answer(): MockResponse

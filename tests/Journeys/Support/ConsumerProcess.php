@@ -34,19 +34,28 @@ final class ConsumerProcess
     ) {
     }
 
-    // Further options after the entrypoint's, so a journey can set a low message limit or a fetch size for one run.
     /**
      * @param array<string, string> $variables
-     * @param list<string>          $options
      */
-    public static function startedIn(string $projectDirectory, int $concurrency, array $variables, array $options = []): self
+    public static function startedIn(string $projectDirectory, int $concurrency, array $variables): self
     {
-        $process = new Process(self::command($concurrency, $options), $projectDirectory, $variables, null, null);
+        return self::startedWith($projectDirectory, self::command($concurrency), $variables);
+    }
+
+    // A command from command(), so a journey can add a low message limit or a fetch size after the entrypoint's options for one run.
+    /**
+     * @param list<string>          $command
+     * @param array<string, string> $variables
+     */
+    public static function startedWith(string $projectDirectory, array $command, array $variables): self
+    {
+        $process = new Process($command, $projectDirectory, $variables, null, null);
         $process->start();
 
         return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));
     }
 
+    // Further options after the entrypoint's, so a journey can set a low message limit or a fetch size for one run.
     /**
      * @param list<string> $options
      *
@@ -148,7 +157,7 @@ final class ConsumerProcess
         return false;
     }
 
-    // The consumer first, then each process on the way down to the worker's parent, read upward before anything is stopped; empty when the worker is not within reach of a running consumer.
+    // Read upward before anything is stopped, because killWorker() stops only the line this read found, the consumer first; empty when the worker is not within reach of a running consumer.
     /**
      * @return list<int>
      */
