@@ -65,6 +65,52 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Command "sandbox:other" of service "Intakt\Sandbox\Attributes\ProbeCommand" (Intakt\Sandbox\Attributes\ProbeCommand) is registered in config: its #[AsCommand] declares only "sandbox:probe", "sandbox:try"', $run->findingsOf('registration'));
     }
 
+    public function testARouteThatReusesAnAttributesNameAndPathForAnotherMethodFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Sandbox/Attributes/ShowBoardController.php', "<?php\nnamespace Intakt\\Sandbox\\Attributes;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nfinal class ShowBoardController\n{\n    #[Route('/board', name: 'sandbox_show_board')]\n    public function show(): void {}\n    public function other(): void {}\n}\n");
+        $sandbox->write('config/routes/board.yaml', "sandbox_show_board:\n    path: /board\n    controller: Intakt\\Sandbox\\Attributes\\ShowBoardController::other\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "sandbox_show_board" (/board) of Intakt\Sandbox\Attributes\ShowBoardController::other is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAnAttributeRouteWithAContainerParameterInItsPathPassesTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Sandbox/Attributes/ShowBoardController.php', "<?php\nnamespace Intakt\\Sandbox\\Attributes;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('%sandbox.board_path%', name: 'sandbox_show_board')]\nfinal class ShowBoardController\n{\n    public function __invoke(): void {}\n}\n");
+        $sandbox->write('config/services/path.yaml', "parameters:\n    sandbox.board_path: '/configured-board'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testACommandOfAServiceWithANumericIdTaggedInConfigFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Sandbox/Config/PlainCommand.php', self::PLAIN_COMMAND);
+        $sandbox->write('config/services/commands.yaml', "services:\n    '123':\n        class: Intakt\\Sandbox\\Config\\PlainCommand\n        tags: [{ name: console.command, command: 'sandbox:numeric' }]\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Command "sandbox:numeric" of service "123" (Intakt\Sandbox\Config\PlainCommand) is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConsoleThatFailsWhileItsAttributesAreReadNamesTheExitCodeAndTheFirstErrorLine(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nif (in_array('debug:router', \$argv, true) && ini_get('auto_prepend_file')) {\n    fwrite(STDERR, \"attribute boot failed\\n\");\n    exit(5);\n}\necho in_array('debug:router', \$argv, true) ? '{}' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:router exited with 5: attribute boot failed', $run->findingsOf('registration'));
+    }
+
     public function testRoutesAndCommandsRegisteredWithAttributesPassTheGate(): void
     {
         $run = $this->kernelSandbox()->check('--only=registration');

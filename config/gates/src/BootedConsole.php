@@ -19,8 +19,13 @@ final readonly class BootedConsole
         <?php
 
         register_shutdown_function(static function (): void {
-            $question = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
-            file_put_contents(%s, json_encode((%s)($question), JSON_THROW_ON_ERROR));
+            // Because an error thrown here would replace the console's own exit code and error line, it is only printed and leaves no answer.
+            try {
+                $question = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
+                file_put_contents(%s, json_encode((%s)($question), JSON_THROW_ON_ERROR));
+            } catch (Throwable $error) {
+                fwrite(STDERR, $error->getMessage()."\n");
+            }
         });
 
         PHP;
@@ -99,16 +104,44 @@ final readonly class BootedConsole
         return is_string($listed) ? $listed : $listed[0];
     }
 
+    /**
+     * @return array<string, mixed>|string
+     */
+    public function parameters(): array|string
+    {
+        $listing = $this->listing('debug:container', '--parameters');
+
+        if (!$listing->succeeded()) {
+            return 'debug:container exited with '.$listing->exitCode.': '.$listing->firstErrorLine();
+        }
+
+        $listed = $this->decoded($listing->output);
+
+        if (!is_array($listed)) {
+            return 'debug:container printed no parameter list in JSON, so the container parameters cannot be read';
+        }
+
+        $parameters = [];
+
+        foreach ($listed as $name => $value) {
+            $parameters[(string) $name] = $value;
+        }
+
+        return $parameters;
+    }
+
     // Because the reflection is the source of a closure, it runs inside the booted console, where it takes the question and returns the answer.
     /**
      * @param array<mixed> $question
+     *
+     * @return array<mixed>|string
      */
-    public function answer(string $reflection, array $question): mixed
+    public function answer(string $reflection, array $question): array|string
     {
         $scratch = ScratchDirectory::create('intakt-console-answer');
 
         if (!$scratch instanceof ScratchDirectory) {
-            return null;
+            return 'no temporary directory could be created for the question';
         }
 
         try {
@@ -120,7 +153,13 @@ final readonly class BootedConsole
             file_put_contents($hook, sprintf(self::ANSWER_AT_SHUTDOWN, var_export($asked, true), var_export($answer, true), $reflection));
             $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hook, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment);
 
-            return $booted->succeeded() && is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+            if (!$booted->succeeded()) {
+                return 'debug:router exited with '.$booted->exitCode.': '.$booted->firstErrorLine();
+            }
+
+            $answered = is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+
+            return is_array($answered) ? $answered : rtrim('the booted console wrote no answer in JSON: '.$booted->firstErrorLine(), ': ');
         } finally {
             $scratch->discard();
         }
@@ -141,12 +180,13 @@ final readonly class BootedConsole
 
         $routes = new RouteCollection();
 
+        // Because json_decode() turns a numeric name such as "123" into an integer key, every key is read back as the string it was.
         foreach ($listed as $name => $route) {
-            if (!is_string($name) || !is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null)) {
+            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null)) {
                 return null;
             }
 
-            $routes->add($name, new Route($route['path'], $route['defaults']));
+            $routes->add((string) $name, new Route($route['path'], $route['defaults']));
         }
 
         return $routes;
@@ -203,8 +243,8 @@ final readonly class BootedConsole
         $classes = [];
 
         foreach ($definitions as $id => $definition) {
-            if (is_string($id) && is_array($definition) && is_string($definition['class'] ?? null)) {
-                $classes[$id] = $definition['class'];
+            if (is_array($definition) && is_string($definition['class'] ?? null)) {
+                $classes[(string) $id] = $definition['class'];
             }
         }
 
@@ -225,8 +265,8 @@ final readonly class BootedConsole
         foreach ($aliases as $id => $alias) {
             $target = is_array($alias) ? ($alias['service'] ?? null) : null;
 
-            if (is_string($id) && is_string($target) && isset($classes[$target])) {
-                $aliased[$id] = $classes[$target];
+            if (is_string($target) && isset($classes[$target])) {
+                $aliased[(string) $id] = $classes[$target];
             }
         }
 

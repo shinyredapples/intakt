@@ -10,7 +10,7 @@ use Intakt\Gates\Routing\OwnControllers;
 
 final class RegistrationGate implements RunsTheChangesCode
 {
-    // Because Symfony's own attribute loader combines a class's #[Route] prefix with its methods' routes, it answers which names and paths the attributes declare; #[AsCommand] joins a name and its aliases with "|".
+    // Because Symfony's own attribute loader combines a class's #[Route] prefix with its methods' routes, it answers which names, paths and methods the attributes declare; #[AsCommand] joins a name and its aliases with "|".
     private const string READ_ATTRIBUTES = <<<'PHP'
         static function (array $question): array {
             $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader($question['environment']);
@@ -19,7 +19,8 @@ final class RegistrationGate implements RunsTheChangesCode
                 $routes[$class] = [];
                 if (class_exists($class) && !new ReflectionClass($class)->isAbstract()) {
                     foreach ($loader->load($class) as $name => $route) {
-                        $routes[$class][] = [$name, $route->getPath()];
+                        $controller = (string) $route->getDefault('_controller');
+                        $routes[$class][] = [$name, $route->getPath(), str_contains($controller, '::') ? explode('::', $controller, 2)[1] : '__invoke'];
                     }
                 }
             }
@@ -70,21 +71,32 @@ final class RegistrationGate implements RunsTheChangesCode
             return $tagged;
         }
 
+        $parameters = $console->parameters();
+
+        if (is_string($parameters)) {
+            return $parameters;
+        }
+
         $controllers = new OwnControllers($classOfService);
         $commands = new CommandsDeclaredByAttributes($tagged);
         $answer = $console->answer(self::READ_ATTRIBUTES, ['environment' => BootedConsole::ENVIRONMENT, 'controllers' => $controllers->classesIn($routes), 'commands' => $commands->ownClasses()]);
-        $declaredRoutes = is_array($answer) ? $this->declaredRoutesIn($answer['routes'] ?? null) : null;
-        $declaredCommands = is_array($answer) ? $this->declaredCommandsIn($answer['commands'] ?? null) : null;
+
+        if (is_string($answer)) {
+            return 'the attributes of the controllers and commands could not be read in the booted console: '.$answer;
+        }
+
+        $declaredRoutes = $this->declaredRoutesIn($answer['routes'] ?? null);
+        $declaredCommands = $this->declaredCommandsIn($answer['commands'] ?? null);
 
         if (null === $declaredRoutes || null === $declaredCommands) {
             return 'the attributes of the controllers and commands could not be read in the booted console, so their registration cannot be judged';
         }
 
-        return [...new RoutesDeclaredByAttributes($controllers, $declaredRoutes)->findingsIn($routes), ...$commands->findingsWith($declaredCommands)];
+        return [...new RoutesDeclaredByAttributes($controllers, $declaredRoutes, $parameters)->findingsIn($routes), ...$commands->findingsWith($declaredCommands)];
     }
 
     /**
-     * @return array<string, list<array{string, string}>>|null
+     * @return array<string, list<array{string, string, string}>>|null
      */
     private function declaredRoutesIn(mixed $answer): ?array
     {
@@ -108,7 +120,7 @@ final class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @return list<array{string, string}>|null
+     * @return list<array{string, string, string}>|null
      */
     private function namesAndPathsIn(mixed $routes): ?array
     {
@@ -119,11 +131,11 @@ final class RegistrationGate implements RunsTheChangesCode
         $namesAndPaths = [];
 
         foreach ($routes as $route) {
-            if (!is_array($route) || !is_string($route[0] ?? null) || !is_string($route[1] ?? null)) {
+            if (!is_array($route) || !is_string($route[0] ?? null) || !is_string($route[1] ?? null) || !is_string($route[2] ?? null)) {
                 return null;
             }
 
-            $namesAndPaths[] = [$route[0], $route[1]];
+            $namesAndPaths[] = [$route[0], $route[1], $route[2]];
         }
 
         return $namesAndPaths;

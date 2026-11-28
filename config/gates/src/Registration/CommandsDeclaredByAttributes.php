@@ -23,11 +23,11 @@ final readonly class CommandsDeclaredByAttributes
         $commands = [];
 
         foreach ($definitions as $id => $definition) {
-            $class = is_string($id) && is_array($definition) && is_string($definition['class'] ?? null) ? ltrim($definition['class'], '\\') : null;
+            $class = is_array($definition) && is_string($definition['class'] ?? null) ? ltrim($definition['class'], '\\') : null;
 
-            // Because PHP class names ignore case, a service of intakt\... is an application class too; vendor commands are never findings.
+            // Because PHP class names ignore case, a service of intakt\... is an application class too; vendor commands are never findings. A numeric service ID such as "123" comes back from json_decode() as an integer key.
             if (null !== $class && 0 === strncasecmp($class, OwnControllers::OWN_NAMESPACE, strlen(OwnControllers::OWN_NAMESPACE))) {
-                $commands[] = [$id, $class, $this->commandNamesOf($definition['tags'] ?? [])];
+                $commands[] = [(string) $id, $class, $this->commandNamesOf($definition['tags'] ?? [])];
             }
         }
 
