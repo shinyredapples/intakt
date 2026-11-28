@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Budget\Domain;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
@@ -17,6 +18,7 @@ use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -27,6 +29,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(AccountRoom::class)]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(AccountPick::class)]
 #[UsesClass(LeftOutAccount::class)]
 #[UsesClass(RankedAccounts::class)]
 #[UsesClass(Usage::class)]
@@ -38,6 +41,7 @@ final class MeasuredRoomRankingTest extends TestCase
     private MockClock $clock;
     private ReadingsInMemory $readings;
     private HoldsInMemory $holds;
+    private PicksInMemory $picks;
 
     public function testAnAccountAtItsWeeklyCeilingIsLeftOutWithTheWeeklyCause(): void
     {
@@ -189,7 +193,7 @@ final class MeasuredRoomRankingTest extends TestCase
     {
         $this->both('team', $this->usage(10.0, 5), $this->usage(20.0, 100));
 
-        $ranked = new MeasuredRoomRanking($this->holds, $this->guard())->rank([new Account(Provider::Anthropic, 'key'), new Account(Provider::ClaudeCode, 'team')]);
+        $ranked = $this->ranking()->rank([new Account(Provider::Anthropic, 'key'), new Account(Provider::ClaudeCode, 'team')]);
 
         self::assertSame(['claude_code.team', 'anthropic.key'], array_map(static fn (Account $account): string => $account->key(), $ranked->inOrder));
     }
@@ -215,11 +219,50 @@ final class MeasuredRoomRankingTest extends TestCase
         self::assertSame(['first'], $this->names($this->rank('first')));
     }
 
+    public function testRecordingARankingHandsItsBestAccountAndEveryLeftOutAccountToThePicks(): void
+    {
+        $this->both('first', $this->usage(10.0, 5), $this->usage(95.0, 60));
+        $this->both('second', $this->usage(10.0, 5), $this->usage(20.0, 60));
+        $ranked = $this->rank('first', 'second');
+
+        $this->ranking()->record($ranked);
+
+        self::assertEquals([new AccountPick(Provider::ClaudeCode, new Account(Provider::ClaudeCode, 'second'), $ranked->leftOut, $this->clock->now())], $this->picks->recorded);
+    }
+
+    public function testRecordingARankingWithEveryAccountLeftOutRecordsNoAccountPicked(): void
+    {
+        $this->both('first', $this->usage(95.0, 2), $this->usage(20.0, 60));
+        $ranked = $this->rank('first');
+
+        $this->ranking()->record($ranked);
+
+        self::assertNull($this->picks->recorded[0]->picked);
+        self::assertSame($ranked->leftOut, $this->picks->recorded[0]->leftOut);
+    }
+
+    public function testRankingAloneRecordsNoPick(): void
+    {
+        $this->both('first', $this->usage(10.0, 5), $this->usage(20.0, 60));
+
+        $this->rank('first');
+
+        self::assertSame([], $this->picks->recorded);
+    }
+
+    public function testRecordingARankingOfNoAccountRecordsNothing(): void
+    {
+        $this->ranking()->record(new RankedAccounts([], []));
+
+        self::assertSame([], $this->picks->recorded);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-03-02 10:00:00 UTC');
         $this->readings = new ReadingsInMemory($this->clock);
         $this->holds = new HoldsInMemory($this->clock);
+        $this->picks = new PicksInMemory();
     }
 
     private function usage(float $percent, int $resetsInHours): Usage
@@ -236,7 +279,12 @@ final class MeasuredRoomRankingTest extends TestCase
 
     private function rank(string ...$names): RankedAccounts
     {
-        return new MeasuredRoomRanking($this->holds, $this->guard())->rank(array_values(array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), $names)));
+        return $this->ranking()->rank(array_values(array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), $names)));
+    }
+
+    private function ranking(): MeasuredRoomRanking
+    {
+        return new MeasuredRoomRanking($this->holds, $this->guard(), $this->picks, $this->clock);
     }
 
     private function guard(): CeilingStartGuard
