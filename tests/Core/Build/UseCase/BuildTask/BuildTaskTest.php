@@ -1350,14 +1350,34 @@ final class BuildTaskTest extends TestCase
         self::assertFalse($end->hasStarted());
     }
 
-    public function testABuildThatGoesPastTheTaskStepStartedEvenWhenALaterStepFails(): void
+    public function testABuildWhoseMirrorCannotBeUpdatedBeforeAnyJobDidNotStart(): void
     {
         $ledger = new InMemoryLedger();
 
-        $end = new LaneBuildTask($this->taskOf($ledger, [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+        $end = new LaneBuildTask($this->taskOf($ledger, [Issues::task(7)]))->build($this->order(7, $this->mirrors.'-no-such-remote'));
 
-        self::assertTrue($end->hasStarted());
-        self::assertSame('mirror', $this->stepsIn($ledger)[1]['step'] ?? null);
+        self::assertFalse($end->hasStarted());
+        self::assertSame(['mirror', 'failed'], [$this->stepsIn($ledger)[1]['step'] ?? null, $this->stepsIn($ledger)[1]['outcome'] ?? null]);
+    }
+
+    public function testABuildWhoseJobRanAndFailedStartedButEndedUnpushedAndSaysWhy(): void
+    {
+        $this->runner = $this->committingRunner();
+        $this->parkedRows = ParkedTaskTable::unopenable($this->mirrors.'-missing');
+
+        $end = new LaneBuildTask($this->taskOf(new InMemoryLedger(), [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+
+        self::assertSame([true, false], [$end->hasStarted(), $end->wasPushed()]);
+        self::assertSame('Issue 7 of project "alpha" is still parked: the database did not remove its question', $end->unpushedBecause);
+    }
+
+    public function testABuildWhoseStepsAllPassEndedPushed(): void
+    {
+        $this->runner = $this->committingRunner();
+
+        $end = new LaneBuildTask($this->taskOf(new InMemoryLedger(), [Issues::task(7)]))->build($this->order(7, $this->remote->path));
+
+        self::assertTrue($end->wasPushed());
     }
 
     public function testABuildWhoseRemoteIsRefusedDidNotStartAndRecordsNothing(): void

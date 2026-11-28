@@ -10,9 +10,11 @@ use Intakt\Core\Build\Contract\TaskBuildOrder;
 use Intakt\Core\Build\Contract\TaskBuilds;
 use Override;
 
-// A run that fails at the task step, or whose remote is refused, never started, because no clone and no job was made for it (docs/design/05-architecture/06-budget-and-model-planner.md, a job that cannot start never idles a slot).
+// A run that fails at a step before its build job, or whose remote is refused, never started, because no job was launched for it (docs/design/05-architecture/06-budget-and-model-planner.md, a job that cannot start never idles a slot).
 final readonly class LaneBuildTask implements TaskBuilds
 {
+    private const string PARKED = 'its build job asked a question, so the task is parked until it is answered';
+
     public function __construct(private BuildTask $task)
     {
     }
@@ -29,6 +31,18 @@ final readonly class LaneBuildTask implements TaskBuilds
             return TaskBuildEnd::notStarted($refused->getMessage());
         }
 
-        return BuildStep::Task === $outcome->last && null !== $outcome->failure ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::started();
+        if (null !== $outcome->failure) {
+            return self::beforeTheBuildJob($outcome->last) ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::unpushed($outcome->failure);
+        }
+
+        return $outcome->parked() ? TaskBuildEnd::unpushed(self::PARKED) : TaskBuildEnd::pushed();
+    }
+
+    // Read from the order of the steps, so a step added before the build job counts without a second list.
+    private static function beforeTheBuildJob(BuildStep $step): bool
+    {
+        $steps = BuildStep::cases();
+
+        return array_search($step, $steps, true) < array_search(BuildStep::BuildJob, $steps, true);
     }
 }
