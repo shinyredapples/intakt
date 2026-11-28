@@ -226,7 +226,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     public function testTheUsageInTheSessionLogIsStoredInTheBuildJobLedgerRow(): void
     {
-        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::LOG, "PLANT-noise\n".'{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}}'."\nclaude exited with 0\n");
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, "PLANT-noise\n".'{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}}'."\n");
 
         (void) $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
