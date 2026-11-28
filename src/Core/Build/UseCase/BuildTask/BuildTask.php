@@ -301,10 +301,10 @@ final readonly class BuildTask
         $change = $this->changeOf($results);
         $pushed = $results[BuildStep::Push->value] ?? null;
 
-        // Always, because a run stops at its first failed step, so the pull request step runs only after a push that returned its branch; an assertion, not a branch, keeps the class under its complexity limit.
-        assert($pushed instanceof PushedBranch);
+        // Always, because a run stops at its first failed step, so the pull request step runs only after a push that returned its branch, which needs an accepted change; assertions, not branches, keep the class under its complexity limit.
+        assert($pushed instanceof PushedBranch && $change instanceof AcceptedChange);
 
-        return $change instanceof AcceptedChange ? $this->pullRequests->failureOf($request, $change, $pushed) : $change;
+        return $this->pullRequests->failureOf($request, $change, $pushed);
     }
 
     /**
