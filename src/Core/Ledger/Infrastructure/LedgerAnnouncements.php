@@ -134,15 +134,15 @@ final class LedgerAnnouncements implements ResetInterface
         $sql = 'SELECT id FROM ledger_event WHERE id IN ('.implode(', ', array_fill(0, count($ids), '?')).') ORDER BY position';
         $connection->createSavepoint(self::CHECK_SAVEPOINT);
 
+        // A refused release aborts a PostgreSQL transaction just as a failed read does, so both are undone the same way.
         try {
             $stored = $connection->executeQuery($sql, $ids, array_fill(0, count($ids), UuidType::NAME))->fetchFirstColumn();
+            $connection->releaseSavepoint(self::CHECK_SAVEPOINT);
         } catch (Exception $failure) {
             $this->undoTheCheck($connection);
 
             throw $failure;
         }
-
-        $connection->releaseSavepoint(self::CHECK_SAVEPOINT);
 
         return array_map(static fn (mixed $id): string => self::rfc4122Of($connection->convertToPHPValue($id, UuidType::NAME)), $stored);
     }
@@ -160,7 +160,7 @@ final class LedgerAnnouncements implements ResetInterface
         }
     }
 
-    // A logger that fails must not turn a stored row into a failed append or commit either, so its failure goes to PHP's own error log, the one place left.
+    // A logger that fails must not turn a stored row into a failed append or commit either, so its failure goes to PHP's own error log, the one place left; only its class is written there, because its message can carry text the logger would have redacted.
     /**
      * @param array<string, mixed> $context
      */
@@ -170,7 +170,7 @@ final class LedgerAnnouncements implements ResetInterface
             $this->logger->error($message, $context);
             // Boundary: the report of a failure that is already handled, which a failing logger must not undo.
         } catch (Throwable $failure) {
-            error_log("The ledger's logger failed ({$failure->getMessage()}) while reporting: {$message}");
+            error_log("The ledger's logger failed (".$failure::class.") while reporting: {$message}");
         }
     }
 

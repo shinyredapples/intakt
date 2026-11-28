@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Ledger;
 use Doctrine\Common\EventManager;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ConnectionException;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\DriverException;
@@ -43,6 +44,7 @@ use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Uid\Uuid;
+use Throwable;
 
 #[Group('persistence')]
 #[CoversClass(AnnouncedLedger::class)]
@@ -341,14 +343,88 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
         self::assertSame($this->storedIds(), $this->announcedIds());
         self::assertCount(1, $this->storedIds());
-        self::assertStringContainsString("The ledger's logger failed (logger failed) while reporting: A listener failed on the stored ledger event", $errorLog);
+        self::assertStringContainsString("The ledger's logger failed (RuntimeException) while reporting: A listener failed on the stored ledger event", $errorLog);
+    }
+
+    public function testTheErrorLogOfAFailingLoggerNamesItsExceptionClassAndNotItsMessage(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('text the logger would have redacted'));
+        $registry = $this->registry();
+        $ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock()), new LedgerAnnouncements($registry, $this->dispatcher, $logger), $registry, new MockClock());
+        $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
+
+        $errorLog = $this->phpErrorLogDuring(static function () use ($ledger): void {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+        });
+
+        self::assertStringContainsString(RuntimeException::class, $errorLog);
+        self::assertStringNotContainsString('text the logger would have redacted', $errorLog);
+    }
+
+    public function testARefusedReleaseOfTheCheckSavepointStoresTheWorkAndAnnouncesNothing(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseReleaseSavepoint());
+        $this->connection->executeStatement('CREATE TABLE other_work (id INTEGER)');
+
+        $this->connection->transactional(function (): void {
+            $this->connection->executeStatement('INSERT INTO other_work VALUES (1)');
+            $this->appendOne();
+        });
+
+        self::assertLoggedError('error', 'The ledger could not read which held events are stored, so none of the 1 is announced.');
+        self::assertSame([], $this->announced);
+        self::assertCount(1, $this->storedIds());
+        self::assertSame([1], $this->connection->fetchFirstColumn('SELECT id FROM other_work'));
+    }
+
+    public function testARefusedReleaseWhoseUndoFailsTooFailsTheCommitAndStoresNothing(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseReleaseSavepoint(), new RefuseRollbackToSavepoint());
+        $this->connection->beginTransaction();
+        $this->appendOne();
+        $thrown = null;
+
+        try {
+            $this->connection->commit();
+        } catch (RuntimeException $failure) {
+            $thrown = $failure;
+        }
+
+        self::assertInstanceOf(FailedCommitCheckMustBeUndone::class, $thrown);
+        self::assertFalse($this->connection->isTransactionActive());
+        self::assertSame([], $this->announced);
+        self::assertSame([], $this->storedIds());
+    }
+
+    public function testACheckThatCannotBeUndoneRunThroughTransactionalStoresAndAnnouncesNothingAndLeavesNoTransactionOpen(): void
+    {
+        $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseRollbackToSavepoint());
+        $this->connection->executeStatement('CREATE TABLE other_work (id INTEGER)');
+        $thrown = null;
+
+        try {
+            $this->connection->transactional(function (): void {
+                $this->connection->executeStatement('INSERT INTO other_work VALUES (1)');
+                $this->appendOne();
+                $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
+            });
+        } catch (RuntimeException|ConnectionException $failure) {
+            $thrown = $failure;
+        }
+
+        self::assertTrue($this->chainHolds($thrown, FailedCommitCheckMustBeUndone::class), 'the commit reported success although the database rolled the transaction back');
+        self::assertFalse($this->connection->isTransactionActive());
+        self::assertSame([], $this->announced);
+        self::assertSame([], $this->storedIds());
+        self::assertSame([], $this->connection->fetchFirstColumn('SELECT id FROM other_work'));
     }
 
     public function testALoggerThatFailsOnAFailedCheckLeavesTheCommitSucceeded(): void
     {
         $logger = self::createStub(LoggerInterface::class);
         $logger->method('error')->willThrowException(new RuntimeException('logger failed'));
-        $this->connectWith(new AnnounceAfterCommit($announcements = new LedgerAnnouncements($this->registry(), new EventDispatcher(), $logger)));
+        $this->connectWith(new AnnounceAfterCommit($announcements = new LedgerAnnouncements($this->registry(), $this->dispatcher, $logger)));
         $ledger = new AnnouncedLedger(new DoctrineLedger($this->registry(), new MockClock()), $announcements, $this->registry(), new MockClock());
 
         $errorLog = $this->phpErrorLogDuring(fn () => $this->connection->transactional(function () use ($ledger): void {
@@ -356,7 +432,7 @@ final class AnnouncedLedgerTest extends KernelTestCase
             $this->connection->executeStatement('ALTER TABLE ledger_event RENAME TO ledger_event_kept');
         }));
 
-        self::assertStringContainsString("The ledger's logger failed (logger failed) while reporting: The ledger could not read which held events are stored", $errorLog);
+        self::assertStringContainsString("The ledger's logger failed (RuntimeException) while reporting: The ledger could not read which held events are stored", $errorLog);
         self::assertSame([], $this->announced);
         self::assertCount(1, $this->connection->fetchFirstColumn('SELECT id FROM ledger_event_kept'));
     }
@@ -477,6 +553,20 @@ final class AnnouncedLedgerTest extends KernelTestCase
 
         self::assertCount(2, $this->storedIds());
         self::assertSame($this->storedIds(), $this->announcedIds());
+    }
+
+    /**
+     * @param class-string<Throwable> $class
+     */
+    private function chainHolds(?Throwable $thrown, string $class): bool
+    {
+        for ($link = $thrown; null !== $link; $link = $link->getPrevious()) {
+            if ($link instanceof $class) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function assertListenerFailureLoggedFor(string ...$ids): void
