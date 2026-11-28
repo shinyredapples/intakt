@@ -14,6 +14,7 @@ use Intakt\Core\Build\Contract\TaskBuildOrder;
 use Intakt\Core\Build\Contract\TaskBuilds;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneProject;
+use Intakt\Core\Lanes\Domain\PassedOverTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -49,6 +50,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(BuildSlot::class)]
 #[CoversClass(SlotTask::class)]
 #[CoversClass(LaneProject::class)]
+#[CoversClass(PassedOverTask::class)]
 #[UsesClass(SlotPlace::class)]
 #[UsesClass(SlotTransition::class)]
 #[UsesClass(BuildSlotStateMachine::class)]
@@ -74,6 +76,11 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     /** @var list<int> */
     private array $reworks = [];
+
+    /** @var list<int> */
+    private array $unpushed = [];
+
+    private bool $ignoresPassedOver = false;
 
     private LockFactory $locks;
 
@@ -169,15 +176,80 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([['number' => 1, 'place' => 'free', 'task' => null, 'branch' => null]], $this->slotRows());
     }
 
-    public function testAReworkIsPassedOverForTheNextTask(): void
+    public function testAReworkFirstInTheOrderEndsTheFillWithoutALaterTaskTakingItsPlace(): void
     {
         $this->reworks = [7];
         $logger = new BufferingLogger();
 
         $this->handlerLoggingTo($logger)(new FillBuildSlot(1, $this->lane()));
 
-        self::assertSame([8], array_column($this->built, 1));
-        self::assertStringContainsString('rework of pull request', $this->firstMessageOf($logger));
+        self::assertSame([], $this->built);
+        self::assertSame([['number' => 1, 'place' => 'free', 'task' => null, 'branch' => null]], $this->slotRows());
+        self::assertStringContainsString('a rework of pull request #{pull}, which the build lane does not build yet, so it takes no later task in its place', $this->firstMessageOf($logger));
+    }
+
+    public function testAStartedBuildThatEndedWithoutAPushIsNotBuiltAgainByTheSlotsNextFill(): void
+    {
+        $this->unpushed = [7];
+        $queued = [];
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$queued): Envelope {
+            $queued[] = $message;
+
+            return new Envelope($message);
+        });
+        $handler = $this->handlerOn($bus);
+
+        $handler(new FillBuildSlot(1, $this->lane()));
+        $next = array_shift($queued);
+        self::assertInstanceOf(FillBuildSlot::class, $next);
+        $handler($next);
+
+        self::assertSame([7, 8], array_column($this->built, 1));
+        self::assertSame([7], $this->slots()->passedOverIn('alpha'));
+    }
+
+    public function testAWorkSourceThatAnswersAPassedOverTaskAgainStartsNoBuildOfIt(): void
+    {
+        $this->unpushed = [7];
+        $this->ignoresPassedOver = true;
+        $queued = [];
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$queued): Envelope {
+            $queued[] = $message;
+
+            return new Envelope($message);
+        });
+        $handler = $this->handlerOn($bus);
+        $handler(new FillBuildSlot(1, $this->lane()));
+
+        for ($fills = 0; $fills < 3 && [] !== $queued; ++$fills) {
+            $next = array_shift($queued);
+            self::assertInstanceOf(FillBuildSlot::class, $next);
+            $handler($next);
+        }
+
+        self::assertSame([7], array_column($this->built, 1));
+        self::assertSame([], $queued);
+    }
+
+    // The queue hands the next fill to another worker at once, played here by running it inside the dispatch, so a fill queued while the lock is held would end at the lock.
+    public function testTheNextFillIsQueuedOnlyAfterTheSlotsLockIsReleased(): void
+    {
+        $handler = null;
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$handler): Envelope {
+            self::assertInstanceOf(FillBuildSlotHandler::class, $handler);
+            self::assertInstanceOf(FillBuildSlot::class, $message);
+            $handler($message);
+
+            return new Envelope($message);
+        });
+        $handler = $this->handlerOn($bus);
+
+        $handler(new FillBuildSlot(1, $this->lane()));
+
+        self::assertSame([7, 8, 9], array_column($this->built, 1));
     }
 
     // The row is left as a worker killed in the middle of the build leaves it; the fill names another remote, so only the row can name the one the build uses.
@@ -294,7 +366,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
                 $during();
             }
 
-            return $this->firstReadyBut($passedOver);
+            return $this->firstReadyBut($this->ignoresPassedOver ? [] : $passedOver);
         });
 
         return $source;
@@ -324,7 +396,18 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
                 $during();
             }
 
-            return in_array($order->task, $this->notStarting, true) ? TaskBuildEnd::notStarted('task '.$order->task.' cannot start') : TaskBuildEnd::started();
+            if (in_array($order->task, $this->notStarting, true)) {
+                return TaskBuildEnd::notStarted('task '.$order->task.' cannot start');
+            }
+
+            if (in_array($order->task, $this->unpushed, true)) {
+                return TaskBuildEnd::unpushed('task '.$order->task.' failed its check');
+            }
+
+            // A pushed task has its pull request, so the work source no longer offers it as a fresh build.
+            $this->ready = array_values(array_diff($this->ready, [$order->task]));
+
+            return TaskBuildEnd::pushed();
         });
 
         return $builds;

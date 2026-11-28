@@ -12,17 +12,21 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Uri\Rfc3986\Uri;
+use Uri\UriException;
 
 #[AsCommand(name: 'intakt:lanes:fill', description: 'Queue a fill of every build slot for a project: each free slot takes the next task in the work source\'s order that no other slot holds, and a slot that still holds a task resumes it')]
 final readonly class FillBuildSlotsCommand
 {
     public function __construct(
         private MessageBusInterface $commands,
+        private BuildSlots $buildSlots,
         #[Autowire(param: BuildServices::SLOTS)]
         private int $slots,
     ) {
     }
 
+    // The tasks passed over after a build without a push are forgotten first, because an operator who fills the lane anew asks for them to be tried again.
     public function __invoke(SymfonyStyle $io, #[MapInput] FillBuildSlotsInput $input): int
     {
         $refusal = $this->refusalOf($input);
@@ -31,6 +35,12 @@ final readonly class FillBuildSlotsCommand
             $io->error($refusal);
 
             return Command::FAILURE;
+        }
+
+        $forgotten = $this->buildSlots->forgetPassedOverIn($input->project);
+
+        if ($forgotten > 0) {
+            $io->writeln(sprintf('forgot %d passed-over task(s) of project %s, so the slots may build them again', $forgotten, $input->project));
         }
 
         foreach (range(1, $this->slots) as $slot) {
@@ -53,6 +63,22 @@ final readonly class FillBuildSlotsCommand
             }
         }
 
-        return null;
+        return self::mayHoldCredentials($input->remote) ? 'The --remote option must not carry credentials (user info, a query or a fragment): the fills are queued and the slots store the remote, so give the address alone and let git\'s credential helper supply the credentials when it fetches and pushes.' : null;
+    }
+
+    // Read as a URI, because a token hides in its user info, query or fragment; a remote without a host that holds an "@" is refused too, because an scp-like address such as "user:token@host:path" parses as a scheme and a path.
+    private static function mayHoldCredentials(string $remote): bool
+    {
+        try {
+            $uri = new Uri($remote);
+        } catch (UriException) {
+            return str_contains($remote, '@');
+        }
+
+        if (null === $uri->getHost()) {
+            return str_contains($remote, '@');
+        }
+
+        return null !== $uri->getUserInfo() || null !== $uri->getQuery() || null !== $uri->getFragment();
     }
 }

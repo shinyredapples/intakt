@@ -7,8 +7,10 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\Contract\TaskBuildEnd;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\PassedOverTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -79,6 +81,36 @@ final readonly class BuildSlots
         }
 
         return true;
+    }
+
+    // In the flush that frees the slot, so a worker killed in between never leaves the task free to be built again without its record.
+    public function finish(BuildSlot $slot, SlotTask $task, TaskBuildEnd $end): void
+    {
+        if (null !== $end->unpushedBecause && !$this->manager()->find(PassedOverTask::class, ['project' => $task->lane->project, 'task' => $task->number]) instanceof PassedOverTask) {
+            $this->manager()->persist(new PassedOverTask($task->lane->project, $task->number, $end->unpushedBecause));
+        }
+
+        $this->move($slot, SlotTransition::Finish);
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function passedOverIn(string $project): array
+    {
+        return array_values(array_map(static fn (PassedOverTask $passed): int => $passed->task, $this->manager()->getRepository(PassedOverTask::class)->findBy(['project' => $project])));
+    }
+
+    public function forgetPassedOverIn(string $project): int
+    {
+        $forgotten = $this->manager()->createQueryBuilder()
+            ->delete(PassedOverTask::class, 'passed')
+            ->where('passed.project = :project')
+            ->setParameter('project', $project)
+            ->getQuery()
+            ->execute();
+
+        return is_int($forgotten) ? $forgotten : 0;
     }
 
     public function move(BuildSlot $slot, SlotTransition $transition): void

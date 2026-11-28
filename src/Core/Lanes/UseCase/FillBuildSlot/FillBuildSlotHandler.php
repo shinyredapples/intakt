@@ -35,7 +35,7 @@ final readonly class FillBuildSlotHandler
     ) {
     }
 
-    // Taken without waiting, so a second fill of a slot whose worker is alive ends at once; a killed worker's lock ends with its process, so the next fill resumes the slot from its row.
+    // Taken without waiting, so a second fill of a slot whose worker is alive ends at once; a killed worker's lock ends with its process, so the next fill resumes the slot from its row. The next fill is queued only after the lock is released, because a worker that took it while the lock was held would end it at once and leave the slot idle.
     public function __invoke(FillBuildSlot $fill): void
     {
         $lock = $this->locks->createLock(self::LOCK_PREFIX.$fill->slot, ttl: null);
@@ -45,14 +45,18 @@ final readonly class FillBuildSlotHandler
         }
 
         try {
-            $this->fill($fill);
+            $builtOne = $this->fill($fill);
         } finally {
             $lock->release();
+        }
+
+        if ($builtOne) {
+            $this->commands->dispatch($fill);
         }
     }
 
     // A task whose build could not start is passed over for the rest of this fill, so the slot takes the next task instead of idling.
-    private function fill(FillBuildSlot $fill): void
+    private function fill(FillBuildSlot $fill): bool
     {
         $passedOver = [];
 
@@ -61,14 +65,25 @@ final readonly class FillBuildSlotHandler
             $end = $this->build($slot, $task);
 
             if ($end->hasStarted()) {
-                $this->slots->move($slot, SlotTransition::Finish);
-                $this->commands->dispatch($fill);
+                $this->finish($slot, $task, $end);
 
-                return;
+                return true;
             }
 
             $this->release($slot, $task, $end);
             $passedOver[] = $task->number;
+        }
+
+        return false;
+    }
+
+    // A started build that ended without a push is passed over by every later fill of the project, because the work source would offer it first again and the slot would spend the budget rebuilding it.
+    private function finish(BuildSlot $slot, SlotTask $task, TaskBuildEnd $end): void
+    {
+        $this->slots->finish($slot, $task, $end);
+
+        if (!$end->wasPushed()) {
+            $this->logger->notice('Build slot {slot} ended task #{task} of project {project} without a push, so the build lane passes it over until the next intakt:lanes:fill: {reason}', ['slot' => $slot->number, 'task' => $task->number, 'project' => $task->lane->project, 'reason' => $end->unpushedBecause]);
         }
     }
 
@@ -88,14 +103,14 @@ final readonly class FillBuildSlotHandler
      */
     private function claimNext(BuildSlot $slot, LaneProject $lane, array $passedOver): ?BuildSlot
     {
-        $skipped = [...$passedOver, ...$this->slots->tasksHeldIn($lane->project)];
+        $skipped = [...$passedOver, ...$this->slots->tasksHeldIn($lane->project), ...$this->slots->passedOverIn($lane->project)];
 
         while (($task = $this->work->nextWork($lane->project, WorkerState::Free, ...$skipped)->task) instanceof Task) {
-            $skipped[] = $task->number;
-
-            if ($this->isRework($slot, $lane, $task)) {
-                continue;
+            if ($this->breaksTheOrder($slot, $lane, $task, $skipped)) {
+                return null;
             }
+
+            $skipped[] = $task->number;
 
             if ($this->slots->take($slot, new SlotTask($lane, $task->number))) {
                 return $slot;
@@ -108,14 +123,23 @@ final readonly class FillBuildSlotHandler
         return null;
     }
 
-    // Passed over, because a rework builds on its pull request's branch with the review's findings, which a fresh build of the task would not.
-    private function isRework(BuildSlot $slot, LaneProject $lane, Task $task): bool
+    // A rework ends the fill instead of being passed over, because a rework builds on its pull request's branch with the review's findings, which a fresh build would not, and a later task must not take the place the order gives it. A task the slot asked to pass over is the work source breaking its contract, and building it would loop.
+    /**
+     * @param list<int> $skipped
+     */
+    private function breaksTheOrder(BuildSlot $slot, LaneProject $lane, Task $task, array $skipped): bool
     {
+        if (in_array($task->number, $skipped, true)) {
+            $this->logger->warning('Build slot {slot} stopped: the work source answered task #{task} of project {project}, which the slot asked it to pass over.', ['slot' => $slot->number, 'task' => $task->number, 'project' => $lane->project]);
+
+            return true;
+        }
+
         if (null === $task->reworkOf) {
             return false;
         }
 
-        $this->logger->notice('Build slot {slot} passed over task #{task} of project {project}: it is a rework of pull request #{pull}, which the build lane does not build yet.', ['slot' => $slot->number, 'task' => $task->number, 'project' => $lane->project, 'pull' => $task->reworkOf]);
+        $this->logger->notice('Build slot {slot} stopped: the next task of project {project} is #{task}, a rework of pull request #{pull}, which the build lane does not build yet, so it takes no later task in its place.', ['slot' => $slot->number, 'task' => $task->number, 'project' => $lane->project, 'pull' => $task->reworkOf]);
 
         return true;
     }

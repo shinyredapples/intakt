@@ -18,19 +18,37 @@ final class Version20261128100000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Create the build lane table of build slots with the task each one holds and its place';
+        return 'Create the build lane tables: the build slots with the task each one holds and its place, and the tasks passed over after a build that ended without a push';
     }
 
     public function up(Schema $schema): void
     {
-        foreach ($this->platform->getCreateTableSQL($this->buildSlot()) as $sql) {
-            $this->addSql($sql);
+        foreach ([$this->buildSlot(), $this->passedOverTask()] as $table) {
+            foreach ($this->platform->getCreateTableSQL($table) as $sql) {
+                $this->addSql($sql);
+            }
         }
     }
 
     public function down(Schema $schema): void
     {
+        $this->addSql($this->platform->getDropTableSQL('lanes_passed_over_task'));
         $this->addSql($this->platform->getDropTableSQL('lanes_build_slot'));
+    }
+
+    private function passedOverTask(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('lanes_passed_over_task')
+            ->setColumns(
+                Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
+                Column::editor()->setUnquotedName('reason')->setTypeName(Types::TEXT)->create(),
+            )
+            ->setPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),
+            )
+            ->create();
     }
 
     // A unique index over project and branch, because two slots must never hold one branch; free slots hold none, and every supported engine lets rows without a value share the index.
