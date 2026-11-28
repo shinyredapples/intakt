@@ -641,7 +641,7 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $result = $sandbox->gateResult(new IgnoredFilesGate());
 
         self::assertSame("\x81\x25", file_get_contents($sandbox->root.'/.gitignore'));
-        self::assertSame(["\"\\201%\": tracked, but .gitignore excludes it"], $this->fullFindingsOf($result));
+        self::assertSame(['"\\201%": tracked, but .gitignore excludes it'], $this->fullFindingsOf($result));
     }
 
     public function testACarriageReturnInsertedBeforeTheIbm037LineFeedOfAGitignoreFailsTheGate(): void
