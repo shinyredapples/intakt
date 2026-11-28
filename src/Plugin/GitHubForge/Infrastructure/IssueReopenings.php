@@ -34,12 +34,8 @@ final readonly class IssueReopenings
         $closed = false;
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             [$events, $hasNextPage] = $this->page($repositoryPath.'/issues/'.$number.'/events', $page);
-            foreach ($events as $event) {
-                if ($closed && self::REOPENED === $event['event']) {
-                    return true;
-                }
-
-                $closed = $closed || $this->isCloseFrom($event, $after);
+            if ($this->reopensIn($events, $after, $closed)) {
+                return true;
             }
 
             // Only the `Link` header ends the scan, because a page can come back short and still name a next one.
@@ -87,6 +83,25 @@ final readonly class IssueReopenings
         $created = is_array($event) ? ($event['created_at'] ?? null) : null;
 
         return is_string($kind) && is_string($created) ? ['event' => $kind, 'created_at' => $created] : throw new ForgeReadFailed('GitHub listed an event without its kind or time.');
+    }
+
+    // Carries whether a close was seen across pages, because the close and the reopening after it can be listed on different pages.
+    /**
+     * @param list<array{event: string, created_at: string}> $events
+     *
+     * @throws ForgeReadFailed
+     */
+    private function reopensIn(array $events, DateTimeImmutable $after, bool &$closed): bool
+    {
+        foreach ($events as $event) {
+            if ($closed && self::REOPENED === $event['event']) {
+                return true;
+            }
+
+            $closed = $closed || $this->isCloseFrom($event, $after);
+        }
+
+        return false;
     }
 
     /**
