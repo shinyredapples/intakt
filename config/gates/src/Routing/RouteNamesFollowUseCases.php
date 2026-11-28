@@ -117,17 +117,17 @@ final readonly class RouteNamesFollowUseCases
         return is_string($controller) ? ltrim(explode('::', $controller)[0], '\\') : null;
     }
 
+    // Because Symfony serves a controller named by its service ID from that service's class.
+    private function classOf(string $controller): string
+    {
+        return ltrim($this->classOfService[$controller] ?? $controller, '\\');
+    }
+
     private function functionOf(Route $route): ?string
     {
         $controller = $route->getDefault('_controller');
 
         return is_string($controller) && !str_contains($controller, '::') ? ltrim($controller, '\\') : null;
-    }
-
-    // Because Symfony serves a controller named by its service ID from that service's class.
-    private function classOf(string $controller): string
-    {
-        return ltrim($this->classOfService[$controller] ?? $controller, '\\');
     }
 
     private function useCaseFindingFor(string $name, string $class): ?string
