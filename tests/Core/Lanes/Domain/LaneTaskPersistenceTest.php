@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\Domain;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Intakt\Core\Lanes\Domain\LaneTask;
+use Intakt\Core\Lanes\Domain\LaneTaskState;
+use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
+use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Uid\Uuid;
+
+#[Group('persistence')]
+#[CoversClass(LaneTask::class)]
+#[UsesClass(LaneTaskState::class)]
+#[UsesClass(LaneTaskStateMachine::class)]
+#[UsesClass(LaneTaskMarkingStore::class)]
+final class LaneTaskPersistenceTest extends KernelTestCase
+{
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+    }
+
+    public function testATaskKeepsItsPlaceAfterItIsLoadedAgain(): void
+    {
+        $id = $this->storedTaskThatIsBuilding();
+
+        self::assertSame('building', $this->reloaded($id)->place());
+    }
+
+    public function testAReloadedTaskTakesTheNextTransitionFromItsStoredPlace(): void
+    {
+        $id = $this->storedTaskThatIsBuilding();
+        $task = $this->reloaded($id);
+
+        self::getContainer()->get('state_machine.lane_task')->apply($task, 'push');
+        $this->manager()->flush();
+
+        self::assertSame('pushed', $this->reloaded($id)->place());
+    }
+
+    public function testATaskIsStoredOncePerProjectAndIssue(): void
+    {
+        $this->storedTaskThatIsBuilding();
+        $this->manager()->persist(new LaneTask(Uuid::v7(), 'demo', 4166));
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $this->manager()->flush();
+    }
+
+    private function storedTaskThatIsBuilding(): Uuid
+    {
+        $task = new LaneTask(Uuid::v7(), 'demo', 4166);
+        self::getContainer()->get('state_machine.lane_task')->apply($task, 'start');
+        $this->manager()->persist($task);
+        $this->manager()->flush();
+        $this->manager()->clear();
+
+        return $task->id();
+    }
+
+    private function reloaded(Uuid $id): LaneTask
+    {
+        $this->manager()->clear();
+
+        return $this->manager()->find(LaneTask::class, $id) ?? self::fail('The task was not stored.');
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+}
