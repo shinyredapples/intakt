@@ -24,7 +24,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgedRounds;
 use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
@@ -58,7 +58,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[CoversClass(JudgedRounds::class)]
 #[CoversClass(StoredFindings::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
-#[CoversClass(StrictVerdictSubscriber::class)]
+#[CoversClass(StrictVerdictListener::class)]
 #[CoversClass(StrictVerdictConverter::class)]
 #[CoversClass(VerdictInText::class)]
 #[UsesClass(ReviewerAgent::class)]

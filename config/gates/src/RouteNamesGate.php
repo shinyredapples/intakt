@@ -85,7 +85,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService)->ownControllerClassesIn($routes);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [])->ownControllerClassesIn($routes);
         $reflectedClasses = $this->reflectedClassesOf($workspace, $controllers, $environment);
 
         if (null === $reflectedClasses) {
@@ -128,7 +128,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @param array<string, string|false> $environment
      *
-     * @return array<string, string>|string
+     * @return array<int|string, string>|string
      */
     private function classOfServiceIn(Workspace $workspace, string $console, array $environment): array|string
     {
@@ -145,73 +145,8 @@ final class RouteNamesGate implements RunsTheChangesCode
             }
         }
 
-        return $this->classOfServiceFrom(...array_map(static fn (ProcessResult $listed): string => $listed->output, $listings))
+        return RouteNamesFollowUseCases::classOfServiceFrom(...array_map(fn (ProcessResult $listed): mixed => $this->decoded($listed->output), $listings))
             ?? 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
-    }
-
-    /**
-     * @return array<string, string>|null
-     */
-    private function classOfServiceFrom(string ...$listings): ?array
-    {
-        $definitions = [];
-        $aliases = [];
-
-        foreach ($listings as $json) {
-            $listed = $this->decoded($json);
-
-            if (!is_array($listed) || !is_array($listed['definitions'] ?? null) || !is_array($listed['aliases'] ?? [])) {
-                return null;
-            }
-
-            $definitions += $listed['definitions'];
-            $aliases += $listed['aliases'] ?? [];
-        }
-
-        // Because a visible alias may point at a hidden definition and the other way round, both listings are joined before aliases are resolved.
-        $classes = $this->definedClasses($definitions);
-
-        return $classes + $this->aliasedClasses($aliases, $classes);
-    }
-
-    /**
-     * @param array<mixed> $definitions
-     *
-     * @return array<string, string>
-     */
-    private function definedClasses(array $definitions): array
-    {
-        $classes = [];
-
-        foreach ($definitions as $id => $definition) {
-            if (is_string($id) && is_array($definition) && is_string($definition['class'] ?? null)) {
-                $classes[$id] = $definition['class'];
-            }
-        }
-
-        return $classes;
-    }
-
-    /**
-     * @param array<mixed>          $aliases
-     * @param array<string, string> $classes
-     *
-     * @return array<string, string>
-     */
-    private function aliasedClasses(array $aliases, array $classes): array
-    {
-        $aliased = [];
-
-        // Because the compiled container points every alias straight at a definition, even one declared as an alias of an alias.
-        foreach ($aliases as $id => $alias) {
-            $target = is_array($alias) ? ($alias['service'] ?? null) : null;
-
-            if (is_string($id) && is_string($target) && isset($classes[$target])) {
-                $aliased[$id] = $classes[$target];
-            }
-        }
-
-        return $aliased;
     }
 
     /**

@@ -17,7 +17,7 @@ use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Kernel;
 use Intakt\Tests\Support\KernelTestCase;
@@ -41,7 +41,7 @@ use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 #[CoversClass(VerdictParser::class)]
 #[CoversClass(VerdictUnreadable::class)]
 #[CoversClass(Verdict::class)]
-#[CoversClass(StrictVerdictSubscriber::class)]
+#[CoversClass(StrictVerdictListener::class)]
 #[CoversClass(StrictVerdictConverter::class)]
 #[CoversClass(VerdictInText::class)]
 #[CoversClass(ReviewerAnswer::class)]
