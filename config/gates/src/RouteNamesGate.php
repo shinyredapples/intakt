@@ -27,10 +27,11 @@ final class RouteNamesGate implements RunsTheChangesCode
             }
             foreach ($classes as $class) {
                 if (class_exists($class, false)) {
-                    $declared[$class] = new ReflectionClass($class)->getName();
+                    $declared[] = [$class, new ReflectionClass($class)->getName()];
                 }
             }
-            file_put_contents(%s, json_encode($declared, JSON_FORCE_OBJECT | JSON_THROW_ON_ERROR));
+            // Because JSON object keys such as "123" decode as integers, the answer is a list of [used, declared] pairs, which keeps a numeric class alias a string.
+            file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -224,7 +225,7 @@ final class RouteNamesGate implements RunsTheChangesCode
      * @param list<string>                $controllers
      * @param array<string, string|false> $environment
      *
-     * @return array<string, string>|null
+     * @return array<array-key, string>|null
      */
     private function declaredClassesOf(Workspace $workspace, array $controllers, array $environment): ?array
     {
@@ -251,11 +252,27 @@ final class RouteNamesGate implements RunsTheChangesCode
             $scratch->discard();
         }
 
-        if (!is_array($declared)) {
-            return null;
-        }
+        return is_array($declared) ? $this->declaredClassOfUsedName($declared) : null;
+    }
+
+    /**
+     * @param array<mixed> $pairs
+     *
+     * @return array<array-key, string>|null
+     */
+    private function declaredClassOfUsedName(array $pairs): ?array
+    {
+        $declared = [];
 
         // Because a class the console did not report stays out of the map, the rule refuses its route instead of guessing its name.
-        return array_filter($declared, static fn (mixed $class, int|string $used): bool => is_string($class) && is_string($used), ARRAY_FILTER_USE_BOTH);
+        foreach ($pairs as $pair) {
+            if (!is_array($pair) || !array_is_list($pair) || 2 !== count($pair) || !is_string($pair[0]) || !is_string($pair[1])) {
+                return null;
+            }
+
+            $declared[$pair[0]] = $pair[1];
+        }
+
+        return $declared;
     }
 }

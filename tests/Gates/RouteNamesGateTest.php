@@ -209,6 +209,33 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('so it must be named "dashboard_route_casing"', $run->findingsOf('routes'));
     }
 
+    public function testARouteServedThroughANumericClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/CasedController.php', self::CASING_CONTROLLER."class_alias(FixtureController::class, '123');\n");
+        $routes = ['dashboard_route_alias' => ['path' => '/alias', 'defaults' => ['_controller' => '123::__invoke']]];
+        $sandbox->write('bin/console', $this->consoleListing('CasedController.php', $routes));
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_alias" is served by 123, a class alias of Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('so it must be named "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughAnIntaktAliasOfAClassDeclaredOutsideIntaktFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/OutsideController.php', "<?php\nnamespace Fixture\\Outside;\nfinal class FixtureController\n{\n    public function __invoke(): void\n    {\n    }\n}\nclass_alias(FixtureController::class, 'Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\FixtureController');\n");
+        $routes = ['dashboard_play_demo' => ['path' => '/demo', 'defaults' => ['_controller' => 'Intakt\Core\Dashboard\UseCase\PlayDemo\FixtureController::__invoke']]];
+        $sandbox->write('bin/console', $this->consoleListing('OutsideController.php', $routes));
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_play_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\FixtureController, a class alias of Fixture\Outside\FixtureController', $run->findingsOf('routes'));
+    }
+
     public function testAControllerSpelledInAnotherCaseBeforeItsDeclaredSpellingIsLoadedStillResolves(): void
     {
         $sandbox = $this->kernelSandbox();
@@ -302,6 +329,14 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('routes'));
+    }
+
+    /**
+     * @param array<string, array{path: string, defaults: array<string, string>}> $routes
+     */
+    private function consoleListing(string $controllerFile, array $routes): string
+    {
+        return "<?php\nrequire __DIR__.'/".$controllerFile."';\necho in_array('debug:router', \$argv, true) ? ".var_export(json_encode($routes, JSON_THROW_ON_ERROR), true)." : '{\"definitions\":{},\"aliases\":{}}';\n";
     }
 
     // Because a route name taken from the compiled container stays in a warmed cache, where one written in configureRoutes is read again on every listing.

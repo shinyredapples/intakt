@@ -91,12 +91,20 @@ final readonly class RouteNamesFollowUseCases
             return [sprintf('Route "%s" is served by %s, which is no declared class and no service of one: name the controller by a class that exists or by the ID of a service whose class does, so the route name can be checked against <module>_<use_case>.', $name, $used)];
         }
 
-        // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        if (0 !== strncasecmp($declared, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
+        // Because an Intakt name may alias a class declared elsewhere, only a route that neither names nor declares an Intakt class is another vendor's.
+        $declaredOwn = $this->isOwn($declared);
+
+        if (!$declaredOwn && !$this->isOwn($used)) {
             return [];
         }
 
-        return array_values(array_filter([$this->aliasFindingFor($name, $used, $declared), $this->findingFor($name, $declared)], is_string(...)));
+        return array_values(array_filter([$this->aliasFindingFor($name, $used, $declared), $declaredOwn ? $this->findingFor($name, $declared) : null], is_string(...)));
+    }
+
+    // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
+    private function isOwn(string $class): bool
+    {
+        return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
     }
 
     // Because a class_alias name may sit in another folder than the class it names, a name differing in more than letter case hides the use case.

@@ -206,6 +206,24 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         self::assertStringContainsString('a class alias of '.self::CASING_CONTROLLER, implode("\n", $rule->findingsIn($routes)));
     }
 
+    public function testARouteServedThroughAnIntaktAliasOfAClassDeclaredOutsideIntaktIsRejected(): void
+    {
+        $routes = $this->routes(['dashboard_play_demo' => 'Intakt\Core\Dashboard\UseCase\PlayDemo\FixtureController::__invoke']);
+        $rule = new RouteNamesFollowUseCases([], ['Intakt\Core\Dashboard\UseCase\PlayDemo\FixtureController' => 'Fixture\Outside\FixtureController']);
+
+        self::assertSame(
+            ['Route "dashboard_play_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\FixtureController, a class alias of Fixture\Outside\FixtureController: name the controller by the class it declares, so the route name follows the folder the class is declared in.'],
+            $rule->findingsIn($routes),
+        );
+    }
+
+    public function testAControllerNamedAndDeclaredOutsideIntaktUnderDifferentNamesIsIgnored(): void
+    {
+        $routes = $this->routes(['mcp_endpoint' => 'Mcp\Server\AliasController']);
+
+        self::assertSame([], new RouteNamesFollowUseCases([], ['Mcp\Server\AliasController' => 'Mcp\Server\Controller'])->findingsIn($routes));
+    }
+
     public function testARouteWhoseServiceIdResolvesToNoDeclaredClassIsRejected(): void
     {
         $routes = $this->routes(['dashboard_play_demo' => 'dashboard.missing::__invoke']);
@@ -284,7 +302,6 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         return $routes;
     }
 
-    // Because the booted console reports a class that exists under the name the route uses, these routes resolve to classes declared as written.
     /**
      * @param array<array-key, string> $classOfService
      *
