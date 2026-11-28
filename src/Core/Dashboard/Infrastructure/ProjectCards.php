@@ -53,7 +53,7 @@ final readonly class ProjectCards
 
         return array_map(fn (string $name): ProjectCard => $this->cardOf(
             $name,
-            array_values(array_filter($reviews, static fn (Review $review): bool => $review->project === $name)),
+            array_filter($reviews, static fn (Review $review): bool => $review->project === $name),
             array_values(array_filter($failing, static fn (FailingHead $head): bool => $head->project === $name)),
         ), $this->namesOf($reviews));
     }
@@ -66,11 +66,11 @@ final readonly class ProjectCards
         return array_merge(...array_map($board->cardsIn(...), BoardColumn::cases()));
     }
 
-    // Equal judging times keep the ledger's order of judgments this way, because the sort of the last decided changes keeps the order it is given on a tie and the judgment recorded last must never be the one cut off.
+    // Equal judging times keep the ledger's order of judgments this way, because the sort of the last decided changes keeps the order it is given on a tie and the judgment recorded last must never be the one cut off; keyed by the place on the board, because the working cards are listed in the board's order and a sort by start time would keep this order on a tie instead.
     /**
      * @param list<Review> $reviews
      *
-     * @return list<Review>
+     * @return array<int, Review>
      */
     private function judgedLastFirst(array $reviews, RecordedEvents $events): array
     {
@@ -87,20 +87,20 @@ final readonly class ProjectCards
             ++$place;
         }
 
-        usort($reviews, static fn (Review $one, Review $other): int => ($order[$other->lastJudgedRound()->round ?? ''] ?? -1) <=> ($order[$one->lastJudgedRound()->round ?? ''] ?? -1));
+        uasort($reviews, static fn (Review $one, Review $other): int => ($order[$other->lastJudgedRound()->round ?? ''] ?? -1) <=> ($order[$one->lastJudgedRound()->round ?? ''] ?? -1));
 
         return $reviews;
     }
 
     /**
-     * @param list<Review>      $reviews
-     * @param list<FailingHead> $failing
+     * @param array<int, Review> $reviews
+     * @param list<FailingHead>  $failing
      */
     private function cardOf(string $name, array $reviews, array $failing): ProjectCard
     {
         // A handed-over head waits on the Maintainer, not on the owner, and is no longer retried, so it neither fails the card nor counts in its amber link.
         $retrying = array_values(array_filter($failing, static fn (FailingHead $head): bool => !$head->handedOver));
-        $running = array_values(array_filter($reviews, static fn (Review $review): bool => $review->activeRound() instanceof ReviewedRound));
+        $running = array_filter($reviews, static fn (Review $review): bool => $review->activeRound() instanceof ReviewedRound);
 
         return new ProjectCard(
             $name,
@@ -111,28 +111,27 @@ final readonly class ProjectCards
             [] === $retrying ? null : $this->redactor->redact(array_first($retrying)->fault->cause),
             array_reduce($reviews, static fn (TokenFigures $sum, Review $review): TokenFigures => $sum->plus($review->tokens()), TokenFigures::none()),
             array_reduce($reviews, static fn (Cost $sum, Review $review): Cost => $sum->plus($review->cost()), Cost::none()),
-            array_map(WorkingCard::ofReview(...), $this->newestFirst(array_values(array_filter($running, static fn (Review $review): bool => BoardColumn::InReview === $review->column())))),
+            array_map(WorkingCard::ofReview(...), $this->inBoardOrder(array_filter($running, static fn (Review $review): bool => BoardColumn::InReview === $review->column()))),
             $this->recentOutcomes($reviews),
             $this->tierLines($name),
         );
     }
 
-    // In the board's order, because the working cards read like the board's and the reviews come here in the order of their judgments.
     /**
-     * @param list<Review> $reviews
+     * @param array<int, Review> $reviews
      *
      * @return list<Review>
      */
-    private function newestFirst(array $reviews): array
+    private function inBoardOrder(array $reviews): array
     {
-        usort($reviews, static fn (Review $one, Review $other): int => $other->latest()->startedAt <=> $one->latest()->startedAt);
+        ksort($reviews);
 
-        return $reviews;
+        return array_values($reviews);
     }
 
     // The newest first, because the board orders its cards so and the owner reads what ended last.
     /**
-     * @param list<Review> $reviews
+     * @param array<int, Review> $reviews
      *
      * @return list<ProjectOutcome>
      */
@@ -164,7 +163,7 @@ final readonly class ProjectCards
     }
 
     /**
-     * @param list<Review> $reviews
+     * @param array<int, Review> $reviews
      *
      * @return list<string>
      */

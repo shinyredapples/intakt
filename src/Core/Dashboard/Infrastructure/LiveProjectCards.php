@@ -53,6 +53,9 @@ final readonly class LiveProjectCards
                 if ($this->publishedAndUnchanged($lock)) {
                     return;
                 }
+
+                // Cleared after a send that went through, because the newer cards a yielding worker counts on get their own second try.
+                $retried = false;
                 // Boundary: a worker that yielded while this one held the lock counts on it to publish, so a failed read, render or send is tried once more before the failure is passed on.
             } catch (Throwable $failure) {
                 if ($retried) {

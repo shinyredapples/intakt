@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // One order for the project cards and the project filter, because the owner reads the same projects in both. The layout's script ports it (base.html.twig).
+#[Exclude]
 final class ProjectOrder
 {
     /**
