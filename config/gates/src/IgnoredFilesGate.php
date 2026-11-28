@@ -112,15 +112,13 @@ final readonly class IgnoredFilesGate implements Gate
 
         $hashes = $this->workingTreeBlobs($workspace, $paths);
         $encodings = $this->stagedWorkingTreeEncodings($workspace, $paths);
-        $identified = $this->stagedIdentPaths($workspace, $paths);
+        $identBlobs = array_intersect_key($blobs, array_flip($this->stagedIdentPaths($workspace, $paths)));
 
         return array_values(array_filter(
             $paths,
             fn (string $path): bool => (!isset($encodings[$path]) && $hashes[$path] === $blobs[$path])
                 || $this->sameRulesAfterCheckoutConversion(
-                    $this->stagedText($workspace, $blobs[$path])
-                        |> (fn (string $text): ?string => in_array($path, $identified, true) ? $this->identExpanded($text, $blobs[$path]) : $text)
-                        |> (fn (?string $text): ?string => null === $text ? null : $this->checkedOut($text, $encodings[$path] ?? null)),
+                    $this->stagedCheckout($this->stagedText($workspace, $blobs[$path]), $identBlobs[$path] ?? null, $encodings[$path] ?? null),
                     $this->workingTreeBytes($workspace, $path),
                 ),
         ));
@@ -182,14 +180,6 @@ final readonly class IgnoredFilesGate implements Gate
         return array_keys(array_filter(array_combine($records[1], $records[2]), static fn (string $value): bool => 'set' === $value));
     }
 
-    // Because git's ident checkout, before any charset conversion, writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null).
-    private function identExpanded(string $text, string $blob): ?string
-    {
-        $parts = explode('$Id$', $text);
-
-        return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
-    }
-
     private function stagedText(Workspace $workspace, string $blob): string
     {
         $result = $workspace->git(['cat-file', 'blob', $blob]);
@@ -199,6 +189,26 @@ final readonly class IgnoredFilesGate implements Gate
         }
 
         return $result->output;
+    }
+
+    // Because checkout expands the ident keyword before it converts the charset, the staged text goes through both in that order; null when either cannot be reproduced.
+    private function stagedCheckout(string $text, ?string $identBlob, ?string $encoding): ?string
+    {
+        $expanded = $this->identExpanded($text, $identBlob);
+
+        return null === $expanded ? null : $this->checkedOut($expanded, $encoding);
+    }
+
+    // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a null blob id means no ident attribute, so nothing is expanded.
+    private function identExpanded(string $text, ?string $blob): ?string
+    {
+        if (null === $blob) {
+            return $text;
+        }
+
+        $parts = explode('$Id$', $text);
+
+        return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
     // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
