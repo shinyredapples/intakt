@@ -45,9 +45,9 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
 
         self::assertSame('install-check', $workflow['jobs']['alarm']['needs'] ?? null);
         self::assertSame('always()', $workflow['jobs']['alarm']['if'] ?? null);
-        $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/upload-artifact@'));
+        $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => isset($step['uses']) && \is_string($step['uses']) && str_starts_with($step['uses'], 'actions/upload-artifact@'));
         self::assertCount(1, $uploads);
-        self::assertSame('always()', array_values($uploads)[0]['if'] ?? null);
+        self::assertSame('always()', array_first($uploads)['if'] ?? null);
     }
 
     public function testTheKeysAreOnlyOfferedInTheProjectsOwnRepository(): void
@@ -74,7 +74,7 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         $sandbox->write('bin/install-check', self::FAKE_INSTALL_CHECK);
 
         $result = $sandbox->runScript(
-            'chmod +x bin/install-check; '.($this->step('install-check', $name)['run'] ?? ''),
+            'chmod +x bin/install-check; '.$this->script('install-check', $name),
             ['GITHUB_SERVER_URL' => 'https://github.example', 'GITHUB_REPOSITORY' => 'someone/fork'],
         );
 
@@ -91,7 +91,7 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         $sandbox->write('tmp/install-check/2026-11-28T03-41-00/report.json', '{}');
 
         $result = $sandbox->runScript(
-            'chmod +x bin/docker bin/gh; PATH="$PWD/bin:$PATH"; '.($this->step('alarm', 'Report')['run'] ?? ''),
+            'chmod +x bin/docker bin/gh; PATH="$PWD/bin:$PATH"; '.$this->script('alarm', 'Report'),
             ['RUNNER_TEMP' => $sandbox->root.'/tmp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:abc', 'RUN_LINK' => 'https://github.example/runs/1'],
         );
 
@@ -120,5 +120,13 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         self::assertCount(1, $steps);
 
         return $steps[0];
+    }
+
+    private function script(string $job, string $name): string
+    {
+        $run = $this->step($job, $name)['run'] ?? null;
+        self::assertIsString($run);
+
+        return $run;
     }
 }
