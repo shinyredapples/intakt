@@ -116,7 +116,7 @@ final readonly class IgnoredFilesGate implements Gate
         return array_values(array_filter(
             $paths,
             fn (string $path): bool => (!isset($encodings[$path]) && $hashes[$path] === $blobs[$path])
-                || $this->sameRulesAfterCheckoutConversion($workspace, $blobs[$path], $this->workingTreeRules($workspace, $path, $encodings[$path] ?? null)),
+                || $this->sameRulesAfterCheckoutConversion($this->checkedOut($this->stagedText($workspace, $blobs[$path]), $encodings[$path] ?? null), $this->workingTreeBytes($workspace, $path)),
         ));
     }
 
@@ -157,20 +157,13 @@ final readonly class IgnoredFilesGate implements Gate
             |> (static fn (array $values): array => array_filter($values, static fn (string $value): bool => !in_array($value, ['unspecified', 'unset', 'set', ''], true) && 1 !== preg_match('/\Autf-?8\z/i', $value)));
     }
 
-    // Because a file git could not read, or one not valid in its charset, holds no rules CI would read.
-    private function workingTreeRules(Workspace $workspace, string $path, ?string $encoding): ?string
+    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; both sides are compared as the raw bytes git parses, cleaned as git's parser and ident read them.
+    private function sameRulesAfterCheckoutConversion(?string $checkedOut, ?string $workingTree): bool
     {
-        $text = file_get_contents($workspace->root.'/'.$path);
-
-        if (false === $text) {
-            return null;
-        }
-
-        return null === $encoding ? $text : $this->decoded($text, $encoding);
+        return null !== $checkedOut && null !== $workingTree && $this->cleaned($checkedOut) === $this->cleaned($workingTree);
     }
 
-    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; the working tree is decoded and both sides are cleaned as git cleans those conversions.
-    private function sameRulesAfterCheckoutConversion(Workspace $workspace, string $blob, ?string $workingTreeRules): bool
+    private function stagedText(Workspace $workspace, string $blob): string
     {
         $result = $workspace->git(['cat-file', 'blob', $blob]);
 
@@ -178,32 +171,39 @@ final readonly class IgnoredFilesGate implements Gate
             throw new ScopeFailure('git cat-file failed: '.$result->firstErrorLine());
         }
 
-        return null !== $workingTreeRules && $this->cleaned($workingTreeRules) === $this->cleaned($result->output);
+        return $result->output;
     }
 
-    // Because git stores the file as UTF-8 and checks it out in the named charset with iconv, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE; an unknown charset, an invalid byte, a missing mark or a decode that does not encode back to the same bytes leaves the file differing, since git reads the raw bytes as rules.
-    private function decoded(string $text, string $encoding): ?string
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
+    private function checkedOut(string $blob, ?string $encoding): ?string
     {
-        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
-
-        if (!str_starts_with($text, $mark)) {
-            return null;
+        if (null === $encoding || '' === $blob) {
+            return $blob;
         }
 
-        // Warnings silenced, because iconv reports an unknown charset or an invalid byte both as a warning and as false.
+        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
+
+        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
         set_error_handler(static fn (): bool => true);
 
         try {
-            $decoded = iconv($charset, 'UTF-8', substr($text, strlen($mark)));
-            $lossless = false !== $decoded && $mark.iconv('UTF-8', $charset, $decoded) === $text;
+            $encoded = iconv('UTF-8', $charset, $blob);
         } finally {
             restore_error_handler();
         }
 
-        return $lossless && false !== $decoded ? $decoded : null;
+        return false === $encoded ? null : $mark.$encoded;
     }
 
-    // Because git drops the carriage return before each line break of a .gitignore and its ident clean conversion collapses the `$Id: <object id> $` it wrote to `$Id$`, neither changes the rules; any other `$Id: ... $` text is a rule edit.
+    // Because a file git could not read holds no rules CI would read.
+    private function workingTreeBytes(Workspace $workspace, string $path): ?string
+    {
+        $bytes = file_get_contents($workspace->root.'/'.$path);
+
+        return false === $bytes ? null : $bytes;
+    }
+
+    // Because git's parser drops a CR byte only right before an LF byte (so a carriage return in a charset whose line end is other bytes, such as IBM037's 0D 25, stays part of the rule) and its ident clean conversion collapses the `$Id: <object id> $` it wrote to `$Id$`, neither changes the rules; any other `$Id: ... $` text is a rule edit.
     private function cleaned(string $rules): string
     {
         return str_replace("\r\n", "\n", $rules)

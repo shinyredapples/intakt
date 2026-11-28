@@ -634,6 +634,47 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
     }
 
+    public function testACleanIbm037CheckoutOfRulesWithoutALineBreakReportsTheTrackedPathTheyExclude(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesInIbm037ThatExcludeATrackedPath();
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("\x81\x25", file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame(["\"\\201%\": tracked, but .gitignore excludes it"], $this->fullFindingsOf($result));
+    }
+
+    public function testACarriageReturnInsertedBeforeTheIbm037LineFeedOfAGitignoreFailsTheGate(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesInIbm037ThatExcludeATrackedPath();
+        $sandbox->write('.gitignore', "\x81\x0D\x25");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnEmptyGitignoreCheckedOutUnderUtf16LittleEndianWithByteOrderMarkPasses(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesIn('UTF-16LE-BOM', '');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('', file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAByteOrderMarkAloneOverAnEmptyUtf16LittleEndianGitignoreCountsAsDiffering(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesIn('UTF-16LE-BOM', '');
+        $sandbox->write('.gitignore', "\xFF\xFE");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
     public function testAnUnstagedAttributesEditDoesNotChangeTheEncodingAnEncodedGitignoreIsReadIn(): void
     {
         $sandbox = $this->repositoryCheckingOutRulesInLatin1();
@@ -750,6 +791,22 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding={$encoding}\n");
         $sandbox->write('.gitignore', $rules);
         $sandbox->commitAll('chore: name the default encoding for the rules');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        return $sandbox;
+    }
+
+    private function repositoryCheckingOutRulesInIbm037ThatExcludeATrackedPath(): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore -text working-tree-encoding=IBM037\n");
+        $sandbox->write('.gitignore', "\x81\x25");
+        $sandbox->commitAll('chore: check out the rules in ibm037');
+        $sandbox->write("\x81\x25", "tracked\n");
+        $sandbox->git('add', '--force', '--', "\x81\x25");
+        $sandbox->git('commit', '--quiet', '--message', 'chore: track a path the ibm037 rules exclude');
         unlink($sandbox->root.'/.gitignore');
         $sandbox->git('checkout', '--', '.gitignore');
 
