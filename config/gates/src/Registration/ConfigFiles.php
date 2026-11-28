@@ -14,12 +14,18 @@ use Symfony\Component\Yaml\Yaml;
 
 final readonly class ConfigFiles
 {
-    // Because Symfony evaluates !php/const and !php/enum, which autoloads the named class from the checked tree and runs its file, each tag is read as the plain string it is written as; the gate needs no constant's value.
-    private const string CONSTANT_TAG = '#!php/(?:const|enum)[ \t]+[\w\\\\]+(?:::\w+)?(?:->\w+)?#';
+    // Because parsing without PARSE_CONSTANT still refuses a !php/const mapping key, each tag that starts a node (at a line start or after ":", "-", "?", "[", "{" or ",") is read as the plain string it is written as; tag text inside a quoted string starts no node and stays as it is.
+    private const string CONSTANT_TAG = '#(?:^|(?<=[:\-?\[{,]))([ \t]*)(!php/(?:const|enum)[ \t]+[\w\\\\]+(?:::\w+)?(?:->\w+)?)#m';
 
     public function read(Workspace $workspace, string $file): ConfigFile
     {
         $path = $workspace->root.'/'.$file;
+
+        // Because a link may point anywhere on the machine, a file that resolves outside the checkout is never read, so no diagnostic can show its contents.
+        if (!$this->isInside($workspace, $path)) {
+            return ConfigFile::unread($file, $file.': points outside the checkout, so the routes and commands it registers are not read; keep config files inside the repository');
+        }
+
         $contents = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
 
         if (false === $contents) {
@@ -44,11 +50,20 @@ final readonly class ConfigFiles
     private function readYaml(string $file, string $yaml): ConfigFile
     {
         try {
-            $parsed = Yaml::parse((string) preg_replace(self::CONSTANT_TAG, "'\$0'", $yaml), Yaml::PARSE_CUSTOM_TAGS);
+            $parsed = Yaml::parse((string) preg_replace(self::CONSTANT_TAG, "\$1'\$2'", $yaml), Yaml::PARSE_CUSTOM_TAGS);
         } catch (ParseException $exception) {
             return ConfigFile::unread($file, $file.': not valid YAML, so the routes and commands it registers cannot be read: '.$exception->getMessage());
         }
 
         return ConfigFile::ofYaml($file, is_array($parsed) ? $parsed : []);
+    }
+
+    // A file that does not resolve at all counts as inside, because reading it then reports it as not readable.
+    private function isInside(Workspace $workspace, string $path): bool
+    {
+        $resolved = realpath($path);
+        $root = realpath($workspace->root);
+
+        return false === $resolved || (false !== $root && str_starts_with($resolved, rtrim($root, '/').'/'));
     }
 }

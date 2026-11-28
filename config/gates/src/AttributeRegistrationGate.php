@@ -61,7 +61,7 @@ final readonly class AttributeRegistrationGate implements Gate
         }
 
         foreach ($routeFiles as $file => $config) {
-            $findings = null === $config->yaml ? $findings : [...$findings, ...$this->yaml->inRoutes($file, $config->yaml, $services)];
+            $findings = [...$findings, ...$this->routesIn($file, $config, $services)];
         }
 
         return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
@@ -123,6 +123,18 @@ final readonly class AttributeRegistrationGate implements Gate
             null !== $config->failure => [$config->failure],
             null !== $config->php => $this->php->in($config->path, $config->php, $services),
             null !== $config->yaml && $this->isServiceFile($config->path) => $this->yaml->inServices($config->path, $config->yaml),
+            default => [],
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function routesIn(string $file, ConfigFile $config, ServiceClasses $services): array
+    {
+        return match (true) {
+            null !== $config->yaml => $this->yaml->inRoutes($file, $config->yaml, $services),
+            null !== $config->php => $this->php->inRoutes($file, $config->php, $services),
             default => [],
         };
     }

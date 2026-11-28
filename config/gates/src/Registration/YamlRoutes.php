@@ -6,7 +6,7 @@ namespace Intakt\Gates\Registration;
 
 final readonly class YamlRoutes
 {
-    private const string ENVIRONMENT_PREFIX = 'when@';
+    public const string ENVIRONMENT_PREFIX = 'when@';
 
     public function __construct(private ApplicationClass $application)
     {
@@ -21,7 +21,7 @@ final readonly class YamlRoutes
     {
         $findings = [];
 
-        foreach ($this->routesOf($routes) as $name => $route) {
+        foreach ($this->routesOf($routes) as [$name, $route]) {
             $controller = $this->controllerOf($route);
 
             if (is_string($controller) && $this->application->isNamedBy($services->classOf($controller))) {
@@ -41,7 +41,7 @@ final readonly class YamlRoutes
     {
         $imports = [];
 
-        foreach ($this->routesOf($routes) as $route) {
+        foreach ($this->routesOf($routes) as [, $route]) {
             if (is_string($route['resource'] ?? null)) {
                 $imports[] = new RouteImport($route['resource'], $route['type'] ?? null);
             }
@@ -50,11 +50,11 @@ final readonly class YamlRoutes
         return $imports;
     }
 
-    // Because a when@<env> key holds the routes of one environment, its routes count like the others.
+    // Because a when@<env> key holds the routes of one environment, its routes count like the others; each keeps its own entry, so a same-named route of another environment hides none.
     /**
      * @param array<mixed> $routes
      *
-     * @return array<array-key, array<mixed>>
+     * @return list<array{array-key, array<mixed>}>
      */
     private function routesOf(array $routes): array
     {
@@ -65,7 +65,7 @@ final readonly class YamlRoutes
                 continue;
             }
 
-            $found = str_starts_with((string) $name, self::ENVIRONMENT_PREFIX) ? [...$found, ...$this->routesOf($route)] : [...$found, $name => $route];
+            $found = str_starts_with((string) $name, self::ENVIRONMENT_PREFIX) ? [...$found, ...$this->routesOf($route)] : [...$found, [$name, $route]];
         }
 
         return $found;

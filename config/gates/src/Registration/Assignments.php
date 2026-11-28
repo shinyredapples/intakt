@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Gates\Registration;
 
 use PhpParser\Node;
+use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\NodeFinder;
@@ -31,5 +32,12 @@ final readonly class Assignments
     public function lastBefore(string $variable, int $line): ?Assign
     {
         return array_last(array_filter($this->assignments, static fn (Assign $assign): bool => $assign->var instanceof Variable && $variable === $assign->var->name && $assign->getStartLine() <= $line));
+    }
+
+    public function variableHolding(Expr $value): ?string
+    {
+        $variable = array_find($this->assignments, static fn (Assign $assign): bool => $value === $assign->expr)?->var;
+
+        return $variable instanceof Variable && is_string($variable->name) ? $variable->name : null;
     }
 }

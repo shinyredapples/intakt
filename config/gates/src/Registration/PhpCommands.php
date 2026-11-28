@@ -15,7 +15,13 @@ use PhpParser\Node\Expr\Variable;
 final readonly class PhpCommands
 {
     // Because only these calls name the class of the service a chain configures: the argument's name and position.
-    private const array CLASS_ARGUMENTS = ['set' => ['class', 1], 'load' => ['namespace', 0], 'instanceof' => ['fqcn', 0]];
+    private const array CLASS_ARGUMENTS = ['set' => ['class', 1], 'load' => ['namespace', 0], 'instanceof' => ['fqcn', 0], 'class' => ['class', 0]];
+
+    // Because a tag on defaults() reaches the services the file defines, not one service of its own.
+    private const string DEFAULTS = 'defaults';
+
+    // Because defaults reach the services set(), load() and class() define, but no instanceof() condition.
+    private const array SERVICES_OF_DEFAULTS = ['set', 'load', 'class'];
 
     public function __construct(private ApplicationClass $application, private PhpNodes $nodes)
     {
@@ -34,11 +40,22 @@ final readonly class PhpCommands
 
     public function inCall(MethodCall|NullsafeMethodCall $call, Assignments $assignments): ?string
     {
-        if ('tag' !== $this->nodes->methodOf($call) || ApplicationClass::COMMAND_TAG !== $this->nodes->referenceIn($this->nodes->argument($call, 'name', 0))) {
-            return null;
-        }
+        $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
 
-        return $this->findingFor($this->serviceClassOf($call->var, $assignments));
+        return null === $naming || self::DEFAULTS === $this->nodes->methodOf($naming) ? null : $this->findingFor($this->classNamedBy($naming));
+    }
+
+    public function tagsTheDefaults(MethodCall|NullsafeMethodCall $call, Assignments $assignments): bool
+    {
+        $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
+
+        return null !== $naming && self::DEFAULTS === $this->nodes->methodOf($naming);
+    }
+
+    // Called only when the file tags its defaults, because each service it defines then carries the tag.
+    public function inServiceOfTaggedDefaults(MethodCall|NullsafeMethodCall $call): ?string
+    {
+        return in_array($this->nodes->methodOf($call), self::SERVICES_OF_DEFAULTS, true) ? $this->findingFor($this->classNamedBy($call)) : null;
     }
 
     // Because Symfony takes a tag as its name, as a map with a name key, or as a map keyed by its name.
@@ -50,13 +67,13 @@ final readonly class PhpCommands
             || ($tag->value instanceof Array_ && (ApplicationClass::COMMAND_TAG === $this->nodes->referenceIn($this->nodes->valueOf($tag->value, 'name')) || $this->nodes->valueOf($tag->value, ApplicationClass::COMMAND_TAG) instanceof Expr)));
     }
 
-    private function findingFor(?string $class): ?string
+    private function isCommandTag(MethodCall|NullsafeMethodCall $call): bool
     {
-        return $this->application->isNamedBy($class) ? sprintf('service registers %s as a console command in config; %s', $class, ApplicationClass::COMMAND_RULE) : null;
+        return 'tag' === $this->nodes->methodOf($call) && ApplicationClass::COMMAND_TAG === $this->nodes->referenceIn($this->nodes->argument($call, 'name', 0));
     }
 
     // Because a variable may hold the configurator, the chain is followed through its last assignment, each variable once.
-    private function serviceClassOf(Expr $chain, Assignments $assignments): ?string
+    private function namingCallOf(Expr $chain, Assignments $assignments): MethodCall|NullsafeMethodCall|null
     {
         $start = $this->namingCallOrRoot($chain);
         $followed = [];
@@ -67,25 +84,42 @@ final readonly class PhpCommands
             $start = $assigned instanceof Assign ? $this->namingCallOrRoot($assigned->expr) : null;
         }
 
-        return $start instanceof MethodCall || $start instanceof NullsafeMethodCall ? $this->classNamedBy($start) : null;
+        return $start instanceof MethodCall || $start instanceof NullsafeMethodCall ? $start : null;
     }
 
-    // Because the nearest set(), load() or instanceof() names the service the rest of the chain configures, the other calls' arguments do not count.
+    // Because the nearest set(), load(), instanceof(), class() or defaults() names what the rest of the chain configures, the other calls' arguments do not count.
     private function namingCallOrRoot(Expr $chain): Expr
     {
-        while (($chain instanceof MethodCall || $chain instanceof NullsafeMethodCall) && !isset(self::CLASS_ARGUMENTS[$this->nodes->methodOf($chain) ?? ''])) {
+        while (($chain instanceof MethodCall || $chain instanceof NullsafeMethodCall) && !$this->namesTheService($chain)) {
             $chain = $chain->var;
         }
 
         return $chain;
     }
 
+    private function namesTheService(MethodCall|NullsafeMethodCall $call): bool
+    {
+        $method = $this->nodes->methodOf($call) ?? '';
+
+        return isset(self::CLASS_ARGUMENTS[$method]) || self::DEFAULTS === $method;
+    }
+
     private function classNamedBy(MethodCall|NullsafeMethodCall $call): ?string
     {
         $method = $this->nodes->methodOf($call) ?? '';
+
+        if (!isset(self::CLASS_ARGUMENTS[$method])) {
+            return null;
+        }
+
         [$name, $position] = self::CLASS_ARGUMENTS[$method];
 
         // Because set('Foo') without a class defines the service of class Foo.
         return $this->nodes->referenceIn($this->nodes->argument($call, $name, $position) ?? ('set' === $method ? $this->nodes->argument($call, 'id', 0) : null));
+    }
+
+    private function findingFor(?string $class): ?string
+    {
+        return $this->application->isNamedBy($class) ? sprintf('service registers %s as a console command in config; %s', $class, ApplicationClass::COMMAND_RULE) : null;
     }
 }

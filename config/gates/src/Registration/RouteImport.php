@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Registration;
 
+use Symfony\Component\Finder\Glob;
+
 // Because Symfony resolves an imported resource against the folder of the file that imports it, the import keeps the resource as written until that file is known.
 final readonly class RouteImport
 {
@@ -38,7 +40,8 @@ final readonly class RouteImport
             return in_array($path, $repositoryFiles, true) ? [$path] : [];
         }
 
-        $pattern = $this->patternOf($path);
+        // Because Symfony's glob resource matches its files through Finder's glob converter, the same converter decides here.
+        $pattern = Glob::toRegex($path);
 
         return array_values(array_filter($repositoryFiles, static fn (string $file): bool => 1 === preg_match($pattern, $file)));
     }
@@ -61,15 +64,5 @@ final readonly class RouteImport
         }
 
         return implode('/', $parts);
-    }
-
-    // Because Symfony's glob resource matches * and ? inside one folder, ** across folders and {a,b} as alternatives, the pattern reads them the same way.
-    private function patternOf(string $glob): string
-    {
-        $pattern = preg_quote($glob, '#');
-        $pattern = strtr($pattern, ['\*\*/' => '(?:.*/)?', '\*\*' => '.*', '\*' => '[^/]*', '\?' => '[^/]', '\[' => '[', '\]' => ']']);
-        $pattern = (string) preg_replace_callback('#\\\\\{([^}]*)\\\\\}#', static fn (array $match): string => '(?:'.str_replace(',', '|', $match[1]).')', $pattern);
-
-        return '#\A'.$pattern.'\z#';
     }
 }

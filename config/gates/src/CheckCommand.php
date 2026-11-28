@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Intakt\Gates\Registration\ApplicationClass;
+use Intakt\Gates\Registration\CallableCalls;
 use Intakt\Gates\Registration\ConfigFiles;
 use Intakt\Gates\Registration\PhpCommands;
 use Intakt\Gates\Registration\PhpNodes;
@@ -194,7 +195,7 @@ final readonly class CheckCommand
             new SymfonyAiPinsGate(),
             new AttributeRegistrationGate(
                 new YamlRegistrations(new YamlRoutes(new ApplicationClass()), new YamlServices(new ApplicationClass())),
-                new PhpRegistrations(new PhpRoutes(new ApplicationClass(), new PhpNodes()), new PhpCommands(new ApplicationClass(), new PhpNodes()), new PhpServiceClasses(new PhpNodes())),
+                new PhpRegistrations(new PhpRoutes(new ApplicationClass(), new PhpNodes()), new PhpCommands(new ApplicationClass(), new PhpNodes()), new PhpServiceClasses(new PhpNodes()), new CallableCalls(new PhpNodes())),
                 new ConfigFiles(),
             ),
         ];

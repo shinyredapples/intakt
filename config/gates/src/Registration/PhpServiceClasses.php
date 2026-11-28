@@ -49,6 +49,11 @@ final readonly class PhpServiceClasses
     private function ofCall(MethodCall|NullsafeMethodCall $call): ServiceClasses
     {
         $method = $this->nodes->methodOf($call);
+
+        if ('class' === $method) {
+            return $this->ofClassCall($call);
+        }
+
         $id = in_array($method, ['set', 'alias'], true) ? $this->nodes->referenceIn($this->nodes->argument($call, 'id', 0)) : null;
 
         if (null === $id) {
@@ -58,6 +63,21 @@ final readonly class PhpServiceClasses
         $target = $this->nodes->referenceIn($this->nodes->argument($call, 'set' === $method ? 'class' : 'referencedId', 1));
 
         return 'set' === $method ? $this->ofService($id, $target, null) : $this->ofService($id, null, $target);
+    }
+
+    // Because ->class() gives the class of the service the nearest set() before it in the chain defines.
+    private function ofClassCall(MethodCall|NullsafeMethodCall $call): ServiceClasses
+    {
+        $set = $call->var;
+
+        while (($set instanceof MethodCall || $set instanceof NullsafeMethodCall) && 'set' !== $this->nodes->methodOf($set)) {
+            $set = $set->var;
+        }
+
+        $id = $set instanceof MethodCall || $set instanceof NullsafeMethodCall ? $this->nodes->referenceIn($this->nodes->argument($set, 'id', 0)) : null;
+        $class = $this->nodes->referenceIn($this->nodes->argument($call, 'class', 0));
+
+        return null === $id ? new ServiceClasses() : $this->ofService($id, $class, null);
     }
 
     private function ofService(string $id, ?string $class, ?string $alias): ServiceClasses

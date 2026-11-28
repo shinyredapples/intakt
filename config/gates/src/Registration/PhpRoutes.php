@@ -7,17 +7,18 @@ namespace Intakt\Gates\Registration;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
+use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\ClassMethod;
+use PhpParser\Node\Stmt\Namespace_;
+use PhpParser\Node\Stmt\Return_;
 use PhpParser\NodeFinder;
 
 final readonly class PhpRoutes
 {
-    // Because a route array is told apart from any other array holding a controller key by its path, or by the resource it imports.
-    private const array ROUTE_KEYS = ['path', 'resource'];
-
     // Because the kernel configures its container in the same file, only its configureRoutes() imports route files.
     private const string ROUTES_METHOD = 'configureroutes';
 
@@ -25,12 +26,29 @@ final readonly class PhpRoutes
     {
     }
 
-    public function inArray(Array_ $route, ServiceClasses $services): ?string
+    // Because Symfony reads an array as routes only when a route file returns it, a route is an entry of that array (or of its when@<env> entries), never an array elsewhere in the file.
+    /**
+     * @param array<Node> $statements
+     *
+     * @return list<Array_>
+     */
+    public function routeArraysIn(array $statements): array
     {
-        if (!array_any(self::ROUTE_KEYS, fn (string $key): bool => $this->nodes->valueOf($route, $key) instanceof Expr)) {
-            return null;
+        $routes = [];
+
+        foreach ($statements as $statement) {
+            $routes = match (true) {
+                $statement instanceof Namespace_ => [...$routes, ...$this->routeArraysIn($statement->stmts)],
+                $statement instanceof Return_ => [...$routes, ...$this->entriesOf($this->unwrapped($statement->expr))],
+                default => $routes,
+            };
         }
 
+        return $routes;
+    }
+
+    public function inArray(Array_ $route, ServiceClasses $services): ?string
+    {
         return $this->findingFor($this->nodes->valueOf($route, 'controller') ?? $this->defaultControllerIn($this->nodes->valueOf($route, 'defaults')), $services);
     }
 
@@ -71,6 +89,37 @@ final readonly class PhpRoutes
     public function kernelImportsIn(array $statements): array
     {
         return $this->importsIn(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof ClassMethod && self::ROUTES_METHOD === $node->name->toLowerString()));
+    }
+
+    // Because Routes::config() returns the array it is given.
+    private function unwrapped(?Expr $returned): ?Expr
+    {
+        if (!($returned instanceof StaticCall || $returned instanceof FuncCall) || $returned->isFirstClassCallable()) {
+            return $returned;
+        }
+
+        return array_first($returned->getArgs())?->value;
+    }
+
+    /**
+     * @return list<Array_>
+     */
+    private function entriesOf(?Expr $routes): array
+    {
+        if (!$routes instanceof Array_) {
+            return [];
+        }
+
+        $entries = [];
+
+        foreach ($routes->items as $item) {
+            if ($item->value instanceof Array_) {
+                $isEnvironment = $item->key instanceof String_ && str_starts_with($item->key->value, YamlRoutes::ENVIRONMENT_PREFIX);
+                $entries = $isEnvironment ? [...$entries, ...$this->entriesOf($item->value)] : [...$entries, $item->value];
+            }
+        }
+
+        return $entries;
     }
 
     private function defaultControllerIn(?Expr $defaults): ?Expr
