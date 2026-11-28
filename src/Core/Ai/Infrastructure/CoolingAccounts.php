@@ -11,7 +11,6 @@ use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The accounts of one provider that a call leaves out for a cooldown, apart from AccountFailoverPlatform because the ranking never sees them: startable() drops them before it ranks. Excluded from the container because AccountFailoverPlatform builds one per provider.
@@ -21,7 +20,6 @@ final readonly class CoolingAccounts
     public function __construct(
         private Provider $provider,
         private AccountRanking $ranking,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -31,7 +29,7 @@ final readonly class CoolingAccounts
      */
     public function rankedWith(RankedAccounts $ranked, array $waits): RankedAccounts
     {
-        $cooling = array_map(fn (string $name): Account => new Account($this->provider, $name), array_keys(array_filter($waits, static fn (int $wait): bool => 0 < $wait)));
+        $cooling = $this->coolingOf($waits);
 
         return [] === $cooling ? $ranked : new RankedAccounts($ranked->inOrder, [...$ranked->leftOut, ...$this->ranking->rank($cooling)->leftOut]);
     }
@@ -40,9 +38,8 @@ final readonly class CoolingAccounts
     /**
      * @param array<string, int> $waits
      */
-    public function pickOf(RankedAccounts $decision, array $waits): RankedAccounts
+    public function pickOf(RankedAccounts $decision, array $waits, DateTimeImmutable $readAt): RankedAccounts
     {
-        $now = $this->clock->now();
         $kept = [];
         $held = [];
         foreach ($decision->leftOut as $left) {
@@ -56,11 +53,23 @@ final readonly class CoolingAccounts
         $cooling = [];
         foreach ($waits as $name => $wait) {
             if (0 < $wait) {
-                $cooling[] = $this->holdWhileCooling(new Account($this->provider, $name), $now->modify(sprintf('+%d seconds', $wait)), $held[$name] ?? null);
+                $cooling[] = $this->holdWhileCooling(new Account($this->provider, $name), $readAt->modify(sprintf('+%d seconds', $wait)), $held[$name] ?? null);
             }
         }
 
         return new RankedAccounts($decision->inOrder, [...$kept, ...$cooling]);
+    }
+
+    /**
+     * @param array<string, int> $waits
+     *
+     * @return list<Account>
+     */
+    private function coolingOf(array $waits): array
+    {
+        $names = array_keys(array_filter($waits, static fn (int $wait): bool => 0 < $wait));
+
+        return array_map(fn (string $name): Account => new Account($this->provider, $name), $names);
     }
 
     // The hold that ends last names the cause, an unknown end counting as last, because the account starts again only once both have ended and the owner must see the one that sets the reset.

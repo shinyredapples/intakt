@@ -54,7 +54,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         private AccountRanking $ranking,
     ) {
         $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns);
-        $this->cooling = new CoolingAccounts($provider, $ranking, $clock);
+        $this->cooling = new CoolingAccounts($provider, $ranking);
     }
 
     #[Override]
@@ -63,9 +63,10 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $failures = new SendFailures();
         $routerProvider = $this->modelWaits->routerProviderOf($model);
         $waits = $this->waits($routerProvider);
+        $readAt = $this->clock->now();
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
         // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recording that hand-off is part 3 of #4016.
-        $this->ranking->record($this->cooling->pickOf($decision, $waits));
+        $this->recordPick($decision, $waits, $readAt);
         $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
         if ([] === $free) {
             throw $this->outOfAccounts($decision, $waits, $failures);
@@ -86,13 +87,14 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     public function secondsUntilFree(string|Model $model): int
     {
         $waits = $this->waits($this->modelWaits->routerProviderOf($model));
+        $readAt = $this->clock->now();
         $ranked = $this->startable($waits);
         if ([] !== $ranked->inOrder) {
             return 0;
         }
 
         $decision = $this->cooling->rankedWith($ranked, $waits);
-        $this->ranking->record($this->cooling->pickOf($decision, $waits));
+        $this->recordPick($decision, $waits, $readAt);
 
         return $this->secondsUntilStartable($decision, $waits);
     }
@@ -101,6 +103,19 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     public function getModelCatalog(): ModelCatalogInterface
     {
         return array_first($this->platforms)->getModelCatalog();
+    }
+
+    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. The cooldown ends count from the read of the waits, never from now, because a slow ranking would push a cooldown past a ceiling that really ends later.
+    /**
+     * @param array<string, int> $waits
+     */
+    private function recordPick(RankedAccounts $decision, array $waits, DateTimeImmutable $readAt): void
+    {
+        if ($this->isEveryKeyRejected(new SendFailures())) {
+            return;
+        }
+
+        $this->ranking->record($this->cooling->pickOf($decision, $waits, $readAt));
     }
 
     // Through ModelWaits, because tier selection must read the same values that decide which accounts are free and how long the call waits.
