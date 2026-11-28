@@ -15,10 +15,10 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {
-    // A text or a name in double quotes, back ticks, square brackets or single quotes, where a doubled quote stands for one: SQLite and PostgreSQL accept these.
+    // Every quote style SQLite and PostgreSQL accept, a doubled quote standing for one, because a comment mark or a keyword inside quotes is text, not SQL.
     private const string QUOTED = '"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|\'(?:[^\']|\'\')*\'';
 
-    // Every form of a name a caller may write for its own savepoint besides the ones DBAL sends for a nested transaction: a bare name (also non-ASCII) or a quoted one.
+    // Bare (also non-ASCII) or quoted, because a caller may write its own savepoint in any form besides the ones DBAL sends for a nested transaction.
     private const string NAME = '("(?:[^"]|"")+"|`(?:[^`]|``)+`|\[[^\]]+\]|\'(?:[^\']|\'\')+\'|[^\s;"`\'\[\]]+)';
     private const string CREATED = '/^\s*SAVEPOINT\s+'.self::NAME.'\s*;?\s*$/is';
     private const string RELEASED = '/^\s*RELEASE\s+(?:SAVEPOINT\s+)?'.self::NAME.'\s*;?\s*$/is';

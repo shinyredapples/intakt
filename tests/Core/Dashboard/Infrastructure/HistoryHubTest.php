@@ -89,7 +89,7 @@ final class HistoryHubTest extends TestCase
         self::assertTrue($this->updates->publish(new LiveEvent(DashboardTopics::HISTORY, $data, LiveHistoryRows::hubIdOf($recorded))));
     }
 
-    // Asked in the address with the protocol 1.0 name, as the History page's stream source and the connection controller ask.
+    // In the address with the protocol 1.0 name, because the History page's stream source and the connection controller ask that way, and the hub ignores lastEventID.
     private function dataOfTheFirstEventAfter(string $lastEventId): string
     {
         $response = $this->client->request('GET', $this->url, [
@@ -107,11 +107,6 @@ final class HistoryHubTest extends TestCase
         }
 
         self::fail('The hub replayed no row.');
-    }
-
-    private function token(string $action): string
-    {
-        return new LcobucciFactory(self::SECRET)->create([new Grant([$action], [DashboardTopics::HISTORY])], ['iss' => $this->issuer, 'sub' => 'test', 'client_id' => 'test', 'aud' => $this->url]);
     }
 
     private function startTheHub(): void
@@ -157,5 +152,10 @@ final class HistoryHubTest extends TestCase
         }
 
         self::fail('The hub did not start: '.$hub->getErrorOutput());
+    }
+
+    private function token(string $action): string
+    {
+        return new LcobucciFactory(self::SECRET)->create([new Grant([$action], [DashboardTopics::HISTORY])], ['iss' => $this->issuer, 'sub' => 'test', 'client_id' => 'test', 'aud' => $this->url]);
     }
 }
