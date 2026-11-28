@@ -77,7 +77,7 @@ final readonly class FillBuildSlotHandler
 
         if (!$laneTask instanceof LaneTask
             || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)
-            || !$this->slots->claim($command->slot, $laneTask->id(), $command->project, self::branchOf($task))) {
+            || !$this->slots->claim($command->slot, $laneTask->id(), $command->project, $this->branchOf($task))) {
             return false;
         }
 
@@ -88,7 +88,7 @@ final readonly class FillBuildSlotHandler
     }
 
     // Two tasks that rework one pull request share its branch, so the pull request names the branch when there is one.
-    private static function branchOf(Task $task): string
+    private function branchOf(Task $task): string
     {
         return null === $task->reworkOf ? 'issue/'.$task->number : 'pull-request/'.$task->reworkOf;
     }
