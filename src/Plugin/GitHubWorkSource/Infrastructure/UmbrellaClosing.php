@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskCloses;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
@@ -59,7 +60,7 @@ final readonly class UmbrellaClosing
             && array_all($split->parts, fn (int $part): bool => $this->parts->isFiledPartOf($project, $part, $split->key));
     }
 
-    // True once closed, false while a part is not closed here, else why it stayed open; a failed read or close is only logged, because the umbrella stays in the open listing and the next tick tries again.
+    // True once closed, false while a part is not closed here or the close is not this run's to make, else why it stayed open; a failed read or close is only logged, because the umbrella stays in the open listing and the next tick tries again.
     private function outcomeOfClosing(string $project, FinishedSplit $split): bool|string
     {
         $parts = implode(', ', array_map(static fn (int $part): string => '#'.$part, $split->parts));
@@ -70,11 +71,20 @@ final readonly class UmbrellaClosing
                 return false;
             }
 
-            $this->closes->closeAsCompleted($project, $split->umbrella, new KeyedComment(sprintf('All parts are closed (%s), so this umbrella is closed.', $parts), self::COMMENT_KEY));
+            $outcome = $this->closes->closeAsCompleted($project, $split->umbrella, new KeyedComment(sprintf('All parts are closed (%s), so this umbrella is closed.', $parts), self::COMMENT_KEY));
         } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited $failure) {
             $this->logger->warning('Umbrella #{number} of project {project} has no part open in the listing but was not closed, so the next tick tries again: {reason}', ['number' => $split->umbrella, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure->getMessage();
+        }
+
+        // Left alone and not reported as a fault, because a busy close is another run's, and a person with access reopened an umbrella that carries the close comment on purpose.
+        if (CloseOutcome::Reopened === $outcome) {
+            $this->logger->info('Umbrella #{number} of project {project} was reopened after its close, so it is left open.', ['number' => $split->umbrella, 'project' => $project]);
+        }
+
+        if (CloseOutcome::Closed !== $outcome) {
+            return false;
         }
 
         $this->logger->info('Umbrella #{number} of project {project} is closed: its parts {parts} are closed.', ['number' => $split->umbrella, 'project' => $project, 'parts' => $parts]);

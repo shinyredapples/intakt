@@ -13,6 +13,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
@@ -42,7 +43,7 @@ final class UmbrellaClosingTest extends TestCase
     /** @var list<int> */
     private array $filedParts = [201, 202];
 
-    // The split key the filed parts' markers name, as the current repository's records hold them.
+    // Settable, because a test makes the current repository's records name another split's key.
     private string $filedKey;
 
     public function testAnUmbrellaWhosePartsAreAllClosedIsClosedOnce(): void
@@ -57,7 +58,7 @@ final class UmbrellaClosingTest extends TestCase
 
     public function testASplitThatFinishedAfterTheListingWasReadDoesNotCloseItsUmbrella(): void
     {
-        // The listing was read before the parts were filed, so it shows neither of them, while GitHub answers both as open.
+        // Absent from the listing and open on GitHub, because the listing was read before the parts were filed.
         $this->finished('{"project":"alpha","task":"7","run":"r1","parts":[201,202]}');
         $this->closes->notClosedHere = [201, 202];
 
@@ -78,7 +79,7 @@ final class UmbrellaClosingTest extends TestCase
 
     public function testPartsAnotherSplitFiledUnderTheSameNumbersAfterARemapDoNotCloseAnUnrelatedIssue(): void
     {
-        // The new repository's split of #8 filed #201 and #202; the old record of #7 names the same numbers.
+        // Two records name #201 and #202, because the new repository's split of #8 filed them after the remap.
         $this->filedKey = SizingRecords::keyOf('alpha', 8);
         $this->finished('{"project":"alpha","task":"7","run":"r1","parts":[201,202]}');
         $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplit, '{"project":"alpha","task":"8","run":"r2","parts":[201,202]}', 'split-8'));
@@ -98,6 +99,30 @@ final class UmbrellaClosingTest extends TestCase
 
         self::assertSame([7 => 'GitHub answered 500 to a read of /repos/acme/widget/issues/201.'], $result->stayedOpen);
         self::assertSame([], $this->closes->closed);
+        self::assertSame(['warning'], array_column($this->logger->cleanLogs(), 0));
+    }
+
+    public function testAnUmbrellaReopenedAfterItsCloseIsLeftOpenAndLoggedOnce(): void
+    {
+        $this->finished('{"project":"alpha","task":"7","run":"r1","parts":[201,202]}');
+        $this->closes->leftAlone[7] = CloseOutcome::Reopened;
+
+        $result = $this->closeOver(7);
+
+        self::assertSame([[], []], [$result->closed, $result->stayedOpen]);
+        $logs = $this->logger->cleanLogs();
+        self::assertSame(['info'], array_column($logs, 0));
+        self::assertSame('Umbrella #{number} of project {project} was reopened after its close, so it is left open.', $logs[0][1] ?? null);
+    }
+
+    public function testAnUmbrellaAnotherRunIsClosingIsSkippedWithoutAFault(): void
+    {
+        $this->finished('{"project":"alpha","task":"7","run":"r1","parts":[201,202]}');
+        $this->closes->leftAlone[7] = CloseOutcome::Busy;
+
+        $result = $this->closeOver(7);
+
+        self::assertSame([[], [], []], [$result->closed, $result->stayedOpen, $this->logger->cleanLogs()]);
     }
 
     public function testAnUmbrellaStaysOpenWhileOneOfItsPartsIsOpen(): void
@@ -184,14 +209,14 @@ final class UmbrellaClosingTest extends TestCase
         $this->logger->cleanLogs();
     }
 
-    private function splitOf7(): FinishedSplit
-    {
-        return new FinishedSplit(7, SizingRecords::keyOf('alpha', 7), 201, 202);
-    }
-
     private function finished(string $payload): void
     {
         $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplit, $payload, 'split-7'));
+    }
+
+    private function splitOf7(): FinishedSplit
+    {
+        return new FinishedSplit(7, SizingRecords::keyOf('alpha', 7), 201, 202);
     }
 
     private function closeOver(int ...$open): ClosedUmbrellas

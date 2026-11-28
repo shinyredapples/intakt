@@ -8,10 +8,12 @@ use Intakt\Core\Build\Contract\FinishedSplit;
 use Intakt\Core\Build\Contract\FinishedSplits;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
+use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
@@ -79,6 +81,28 @@ final class CloseUmbrellasOnTheContainerTest extends KernelTestCase
         self::assertSame('All parts are closed (#201, #202), so this umbrella is closed.', $this->closes()->closed[0]['comment']->body);
     }
 
+    public function testAPartThatIsMissingFromTheListingButNotClosedHereKeepsTheUmbrellaOpen(): void
+    {
+        $kernel = $this->bootedWithASplitOf7Into201And202();
+        $this->closes()->notClosedHere = [202];
+        $this->lists(self::UMBRELLA);
+
+        $tester = $this->closed($kernel);
+
+        self::assertSame(["No umbrella has every part closed.\n", Command::SUCCESS, []], [$tester->getDisplay(), $tester->getStatusCode(), $this->closes()->closed]);
+    }
+
+    public function testAnUmbrellaReopenedAfterItsCloseIsLeftOpenWithoutAFault(): void
+    {
+        $kernel = $this->bootedWithASplitOf7Into201And202();
+        $this->closes()->leftAlone[7] = CloseOutcome::Reopened;
+        $this->lists(self::UMBRELLA);
+
+        $tester = $this->closed($kernel);
+
+        self::assertSame(["No umbrella has every part closed.\n", Command::SUCCESS, []], [$tester->getDisplay(), $tester->getStatusCode(), $this->closes()->closed]);
+    }
+
     public function testAShortListingClosesNothingAndFails(): void
     {
         $kernel = $this->bootedWithASplitOf7Into201And202();
@@ -139,17 +163,23 @@ final class CloseUmbrellasOnTheContainerTest extends KernelTestCase
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
-        $events = [
-            new LedgerEvent(LedgerEventKind::TaskSplitPlanned, '{"project":"alpha","task":"7","size":"split","run":"r1","parts":[],"labels":[]}', 'split-7'),
-            new LedgerEvent(LedgerEventKind::PartIssueCreated, '{"project":"alpha","repository":"/repos/acme/widget","issue":201,"marker":"<!-- intakt:part k 1 -->"}', 'part-1'),
-            new LedgerEvent(LedgerEventKind::PartIssueCreated, '{"project":"alpha","repository":"/repos/acme/widget","issue":202,"marker":"<!-- intakt:part k 2 -->"}', 'part-2'),
-            new LedgerEvent(LedgerEventKind::TaskSplit, '{"project":"alpha","task":"7","run":"r1","parts":[201,202]}', 'split-7'),
-        ];
+        $this->recordSplit($ledger, 7, 201, 202);
+
+        return $kernel;
+    }
+
+    private function recordSplit(Ledger $ledger, int $umbrella, int ...$parts): void
+    {
+        $key = SizingRecords::keyOf('alpha', $umbrella);
+        $events = [new LedgerEvent(LedgerEventKind::TaskSplitPlanned, sprintf('{"project":"alpha","task":"%d","size":"split","run":"r1","parts":[],"labels":[]}', $umbrella), 'split-'.$umbrella)];
+        foreach ($parts as $index => $part) {
+            $marker = sprintf('<!-- intakt:part %s %d -->', $key, $index + 1);
+            $events[] = new LedgerEvent(LedgerEventKind::PartIssueCreated, json_encode(['project' => 'alpha', 'repository' => '/repos/acme/widget', 'issue' => $part, 'marker' => $marker], JSON_THROW_ON_ERROR), $key.'-part-'.$part);
+        }
+        $events[] = new LedgerEvent(LedgerEventKind::TaskSplit, json_encode(['project' => 'alpha', 'task' => (string) $umbrella, 'run' => 'r1', 'parts' => $parts], JSON_THROW_ON_ERROR), 'split-'.$umbrella);
         foreach ($events as $event) {
             self::assertTrue($ledger->append($event)->succeeded());
         }
-
-        return $kernel;
     }
 
     private function part(int $number): string

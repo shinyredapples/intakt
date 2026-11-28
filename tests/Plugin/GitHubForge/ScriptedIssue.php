@@ -61,7 +61,7 @@ final class ScriptedIssue
     // The state GitHub answers a change with, when it is not the state it keeps.
     public ?string $answeredState = null;
 
-    // What GitHub answers a read of one issue with, by number; an issue not named here is answered as closed in acme/widget.
+    // By number, because a test makes one part open or transferred while every other is answered as closed in acme/widget.
     /** @var array<int, string> */
     public array $issueAnswers = [];
 
@@ -112,7 +112,7 @@ final class ScriptedIssue
     {
         [$calls, $tokens] = $this->calls();
 
-        // One lock store for every close of this issue, as one host's runs share theirs.
+        // Shared by every close of this issue, because the runs of one host share their lock store.
         $this->locks ??= new LockFactory(new InMemoryStore());
 
         return new GitHubTaskCloses(new GitHubTaskComments($this->comments()), new PartIssueCalls($calls, $tokens, new NextLinks()), $this->repositories(), $this->locks);
@@ -153,21 +153,8 @@ final class ScriptedIssue
             return $this->changed($options);
         }
 
-        if ('GET' === $method && 1 === preg_match('#/issues/(\d+)$#', (string) parse_url($url, PHP_URL_PATH), $issue)) {
-            return new MockResponse($this->issueAnswers[(int) $issue[1]] ?? json_encode(['number' => (int) $issue[1], 'state' => 'closed', 'repository_url' => 'https://api.github.com/repos/acme/widget'], JSON_THROW_ON_ERROR), ['http_code' => 200]);
-        }
-
         if ('GET' === $method) {
-            $overlapping = $this->whileCommentsAreRead;
-            $this->whileCommentsAreRead = null;
-            if ($overlapping instanceof Closure) {
-                $overlapping();
-            }
-
-            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-            $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
-
-            return new MockResponse(json_encode(array_slice($this->comments, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
+            return $this->read($url);
         }
 
         $body = $options['body'] ?? '';
@@ -180,6 +167,24 @@ final class ScriptedIssue
         }
 
         return new MockResponse(json_encode($stored, JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    private function read(string $url): ResponseInterface
+    {
+        if (1 === preg_match('#/issues/(\d+)$#', (string) parse_url($url, PHP_URL_PATH), $issue)) {
+            return new MockResponse($this->issueAnswers[(int) $issue[1]] ?? json_encode(['number' => (int) $issue[1], 'state' => 'closed', 'repository_url' => 'https://api.github.com/repos/acme/widget'], JSON_THROW_ON_ERROR), ['http_code' => 200]);
+        }
+
+        $overlapping = $this->whileCommentsAreRead;
+        $this->whileCommentsAreRead = null;
+        if ($overlapping instanceof Closure) {
+            $overlapping();
+        }
+
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
+
+        return new MockResponse(json_encode(array_slice($this->comments, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
     /**

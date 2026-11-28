@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
@@ -87,16 +88,32 @@ final class GitHubTaskClosesTest extends TestCase
         $issue = new ScriptedIssue();
         $overlapping = null;
         $issue->whileCommentsAreRead = function () use ($issue, &$overlapping): void {
-            try {
-                $this->close($issue);
-            } catch (ForgeWriteFailed $busy) {
-                $overlapping = $busy->getMessage();
-            }
+            $overlapping = $this->close($issue);
         };
 
-        $this->close($issue);
+        $first = $this->close($issue);
 
-        self::assertSame([[self::STORED], 'Another run is closing #7.'], [$issue->posted(), $overlapping]);
+        self::assertSame([[self::STORED], CloseOutcome::Closed, CloseOutcome::Busy], [$issue->posted(), $first, $overlapping]);
+    }
+
+    public function testAnUmbrellaAPersonReopenedAfterItsCloseIsLeftOpen(): void
+    {
+        $issue = new ScriptedIssue();
+        $this->close($issue);
+        $issue->issueAnswers[ScriptedIssue::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
+
+        $outcome = $this->close($issue);
+
+        self::assertSame([CloseOutcome::Reopened, [self::STORED], 1], [$outcome, $issue->posted(), count($issue->changes)]);
+    }
+
+    public function testAReopenedIssueWithoutTheCloseCommentIsClosed(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->issueAnswers[ScriptedIssue::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
+
+        self::assertSame(CloseOutcome::Closed, $this->close($issue));
+        self::assertSame([self::STORED], $issue->posted());
     }
 
     public function testAClosedIssueOfTheProjectsRepositoryIsClosedHere(): void
@@ -118,7 +135,7 @@ final class GitHubTaskClosesTest extends TestCase
     public function testAnIssueTransferredToAnotherRepositoryIsNotClosedHereThoughItIsClosedThere(): void
     {
         $issue = new ScriptedIssue();
-        // GitHub follows a transferred issue to where it lives now, under that repository's number.
+        // Answered from elsewhere, because GitHub follows a transferred issue to where it lives now, under that repository's number.
         $issue->issueAnswers[201] = '{"number":201,"state":"closed","repository_url":"https://api.github.com/repos/acme/gadget"}';
         $issue->issueAnswers[202] = '{"number":5,"state":"closed","repository_url":"https://api.github.com/repos/acme/widget"}';
 
@@ -165,8 +182,8 @@ final class GitHubTaskClosesTest extends TestCase
         $issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201);
     }
 
-    private function close(ScriptedIssue $issue): void
+    private function close(ScriptedIssue $issue): CloseOutcome
     {
-        $issue->closes()->closeAsCompleted(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, new KeyedComment(self::TEXT, 'umbrella-closed'));
+        return $issue->closes()->closeAsCompleted(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, new KeyedComment(self::TEXT, 'umbrella-closed'));
     }
 }

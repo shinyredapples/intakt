@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\GitHubWorkSource;
 
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskCloses;
 
@@ -24,13 +25,23 @@ final class RecordedTaskCloses implements TaskCloses
 
     public ?ForgeReadFailed $unreadable = null;
 
-    public function closeAsCompleted(string $project, int $number, KeyedComment $comment): void
+    // By number, because a test makes another run hold one umbrella's close or a person reopen it after its close.
+    /** @var array<int, CloseOutcome> */
+    public array $leftAlone = [];
+
+    public function closeAsCompleted(string $project, int $number, KeyedComment $comment): CloseOutcome
     {
         if ($this->refusal instanceof ForgeWriteFailed) {
             throw $this->refusal;
         }
 
+        if (isset($this->leftAlone[$number])) {
+            return $this->leftAlone[$number];
+        }
+
         $this->closed[] = ['project' => $project, 'number' => $number, 'comment' => $comment];
+
+        return CloseOutcome::Closed;
     }
 
     public function isClosedHere(string $project, int $number): bool
