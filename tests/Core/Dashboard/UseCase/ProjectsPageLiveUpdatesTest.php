@@ -308,6 +308,50 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame([], $log->cleanLogs());
     }
 
+    // The second send changes the cards while another worker yields to the holder, so the third send carries cards that other worker counts on reaching the page.
+    public function testNewerCardsAreSentOnceMoreAfterAnEarlierRefusalWasRecovered(): void
+    {
+        $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
+        $log = new BufferingLogger();
+        $other = $this->cardsOfAnotherWorker(new PublishedLiveEvents(), new NullLogger());
+        $hub = new class(function (int $send) use ($other): void {
+            if (2 === $send) {
+                $this->ledger->startRound('round-2', 'beta');
+                $other->publishLatest();
+            }
+        }) implements LiveUpdates {
+            /** @var list<LiveEvent> */
+            public array $taken = [];
+
+            private int $sends = 0;
+
+            public function __construct(private readonly Closure $onSend)
+            {
+            }
+
+            #[Override]
+            public function publish(LiveEvent $event): bool
+            {
+                if (in_array(++$this->sends, [1, 3], true)) {
+                    return false;
+                }
+
+                $this->taken[] = $event;
+                ($this->onSend)($this->sends);
+
+                return true;
+            }
+        };
+
+        $this->cardsOfAnotherWorker($hub, $log)->publishLatest();
+
+        self::assertSame(
+            [['alpha'], ['alpha', 'beta']],
+            array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $hub->taken),
+        );
+        self::assertSame([], $log->cleanLogs());
+    }
+
     public function testCardsTheHubRefusedTwiceAreLoggedAsNotPublished(): void
     {
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
