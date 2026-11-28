@@ -140,6 +140,24 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", $rule->findingsIn($routes)));
     }
 
+    public function testAControllerGivenAsANumericServiceIdWithItsMethodIsRejectedWithTheNameOfItsServiceClass(): void
+    {
+        $routes = $this->routes(['dashboard_show_demo' => '123::__invoke']);
+        $listing = json_decode('{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}', true, 512, JSON_THROW_ON_ERROR);
+        $rule = new RouteNamesFollowUseCases(RouteNamesFollowUseCases::classOfServiceFrom($listing) ?? [], []);
+
+        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", $rule->findingsIn($routes)));
+    }
+
+    public function testAControllerGivenAsANumericAliasOfANumericServiceIdIsRejectedWithTheNameOfItsServiceClass(): void
+    {
+        $routes = $this->routes(['dashboard_show_demo' => ['456', '__invoke']]);
+        $listing = json_decode('{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{"456":{"service":"123","public":true}}}', true, 512, JSON_THROW_ON_ERROR);
+        $rule = new RouteNamesFollowUseCases(RouteNamesFollowUseCases::classOfServiceFrom($listing) ?? [], []);
+
+        self::assertStringContainsString('must be named "dashboard_play_demo"', implode("\n", $rule->findingsIn($routes)));
+    }
+
     public function testAControllerWrittenInLowerCaseIsRejectedWithTheNameOfItsDeclaredClass(): void
     {
         $routes = $this->routes(['dashboard_wrong' => strtolower(PlayDemoController::class).'::__invoke']);
