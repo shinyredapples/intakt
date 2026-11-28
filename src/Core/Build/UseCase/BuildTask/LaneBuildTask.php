@@ -32,14 +32,14 @@ final readonly class LaneBuildTask implements TaskBuilds
         }
 
         if (null !== $outcome->failure) {
-            return self::beforeTheBuildJob($outcome->last) ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::unpushed($outcome->failure);
+            return $this->beforeTheBuildJob($outcome->last) ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::unpushed($outcome->failure);
         }
 
         return $outcome->parked() ? TaskBuildEnd::unpushed(self::PARKED) : TaskBuildEnd::pushed();
     }
 
     // Read from the order of the steps, so a step added before the build job counts without a second list.
-    private static function beforeTheBuildJob(BuildStep $step): bool
+    private function beforeTheBuildJob(BuildStep $step): bool
     {
         $steps = BuildStep::cases();
 

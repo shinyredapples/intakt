@@ -63,11 +63,11 @@ final readonly class FillBuildSlotsCommand
             }
         }
 
-        return self::mayHoldCredentials($input->remote) ? 'The --remote option must not carry credentials (user info, a query or a fragment): the fills are queued and the slots store the remote, so give the address alone and let git\'s credential helper supply the credentials when it fetches and pushes.' : null;
+        return $this->mayHoldCredentials($input->remote) ? 'The --remote option must not carry credentials (user info, a query or a fragment): the fills are queued and the slots store the remote, so give the address alone and let git\'s credential helper supply the credentials when it fetches and pushes.' : null;
     }
 
     // Read as a URI, because a token hides in its user info, query or fragment; a remote without a host that holds an "@" is refused too, because an scp-like address such as "user:token@host:path" parses as a scheme and a path.
-    private static function mayHoldCredentials(string $remote): bool
+    private function mayHoldCredentials(string $remote): bool
     {
         try {
             $uri = new Uri($remote);

@@ -10,17 +10,17 @@ use Doctrine\ORM\Mapping as ORM;
 // A task whose build started and ended without a push, kept so that no slot builds it again until an operator fills the lane anew; the work source cannot tell it apart from a task never built, because nothing on the forge changed.
 #[ORM\Entity]
 #[ORM\Table(name: 'lanes_passed_over_task')]
-final class PassedOverTask
+final readonly class PassedOverTask
 {
     public function __construct(
         #[ORM\Id]
         #[ORM\Column]
-        public readonly string $project,
+        public string $project,
         #[ORM\Id]
         #[ORM\Column]
-        public readonly int $task,
+        public int $task,
         #[ORM\Column(type: Types::TEXT)]
-        public readonly string $reason,
+        public string $reason,
     ) {
     }
 }
