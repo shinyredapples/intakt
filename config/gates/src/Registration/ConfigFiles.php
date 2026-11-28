@@ -14,8 +14,8 @@ use Symfony\Component\Yaml\Yaml;
 
 final readonly class ConfigFiles
 {
-    // Because parsing without PARSE_CONSTANT still refuses a !php/const mapping key, each tag that starts a node (at a line start or after ":", "-", "?", "[", "{" or ",") is read as the plain string it is written as; tag text inside a quoted string starts no node and stays as it is.
-    private const string CONSTANT_TAG = '#(?:^|(?<=[:\-?\[{,]))([ \t]*)(!php/(?:const|enum)[ \t]+[\w\\\\]+(?:::\w+)?(?:->\w+)?)#m';
+    // Because parsing without PARSE_CONSTANT still refuses a !php/const mapping key, each tag that starts a node (at a line start, after "[", "{" or ",", or after ":", "-" or "?" and a blank) is read as the plain string it is written as. A quoted scalar that starts a node is matched whole and kept, so tag text inside it, also after a ":" or ",", stays text.
+    private const string NODE_START = '#(?:^|(?<=[\[{,])|(?<=[:\-?])(?=[ \t]))([ \t]*)(\'(?:[^\']|\'\')*\'|"(?:[^"\\\\]|\\\\.)*"|!php/(?:const|enum)[ \t]+[\w\\\\]+(?:::\w+)?(?:->\w+)?)#m';
 
     public function read(Workspace $workspace, string $file): ConfigFile
     {
@@ -59,11 +59,16 @@ final readonly class ConfigFiles
     private function readYaml(string $file, string $yaml): ConfigFile
     {
         try {
-            $parsed = Yaml::parse((string) preg_replace(self::CONSTANT_TAG, "\$1'\$2'", $yaml), Yaml::PARSE_CUSTOM_TAGS);
+            $parsed = Yaml::parse($this->withConstantTagsAsText($yaml), Yaml::PARSE_CUSTOM_TAGS);
         } catch (ParseException $exception) {
             return ConfigFile::unread($file, $file.': not valid YAML, so the routes and commands it registers cannot be read: '.$exception->getMessage());
         }
 
         return ConfigFile::ofYaml($file, is_array($parsed) ? $parsed : []);
+    }
+
+    private function withConstantTagsAsText(string $yaml): string
+    {
+        return (string) preg_replace_callback(self::NODE_START, static fn (array $node): string => str_starts_with($node[2], '!') ? $node[1]."'".$node[2]."'" : $node[0], $yaml);
     }
 }

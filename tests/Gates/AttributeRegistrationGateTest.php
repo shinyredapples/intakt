@@ -12,11 +12,12 @@ use Intakt\Gates\Registration\CallableCalls;
 use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\ConfigFiles;
 use Intakt\Gates\Registration\PhpCommands;
+use Intakt\Gates\Registration\PhpImports;
 use Intakt\Gates\Registration\PhpNodes;
 use Intakt\Gates\Registration\PhpRegistrations;
 use Intakt\Gates\Registration\PhpRoutes;
 use Intakt\Gates\Registration\PhpServiceClasses;
-use Intakt\Gates\Registration\RouteImport;
+use Intakt\Gates\Registration\ConfigImport;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 use Intakt\Gates\Registration\YamlRoutes;
@@ -30,7 +31,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(YamlRegistrations::class)]
 #[CoversClass(PhpRegistrations::class)]
 #[CoversClass(ServiceClasses::class)]
-#[CoversClass(RouteImport::class)]
+#[CoversClass(ConfigImport::class)]
 #[CoversClass(ConfigFile::class)]
 #[CoversClass(ConfigFiles::class)]
 #[CoversClass(YamlRoutes::class)]
@@ -41,6 +42,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(PhpServiceClasses::class)]
 #[CoversClass(Assignments::class)]
 #[CoversClass(CallableCalls::class)]
+#[CoversClass(PhpImports::class)]
 final class AttributeRegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = PlayDemoController::class;
@@ -79,7 +81,13 @@ final class AttributeRegistrationGateTest extends SandboxTestCase
         yield 'PHP route configuring its controller through a first-class callable it calls' => ['config/routes/demo.php', "<?php\nuse ".self::CONTROLLER.";\nreturn static function (\$routes): void {\n    \$configureController = \$routes->add('demo', '/demo')->controller(...);\n    \$configureController(PlayDemoController::class);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
         yield 'PHP route handing its controller callable to other code' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    array_map(\$routes->add('demo', '/demo')->controller(...), ['Vendor\\Demo']);\n};\n", 'config/routes/demo.php:3: hands ->controller(...) on as a callable, so the gate cannot read what it registers; call ->controller() directly'];
         yield 'PHP array route of one environment returned through Routes::config()' => ['config/routes/demo.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\Routes;\nreturn Routes::config(['when@dev' => ['demo' => ['path' => '/demo', 'controller' => '".self::CONTROLLER."']]]);\n", 'config/routes/demo.php:3: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
-        yield 'kernel configuring a route' => ['src/Kernel.php', "<?php\nnamespace Intakt;\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController;\nfinal class Kernel\n{\n    protected function configureRoutes(\$routes): void\n    {\n        \$routes->add('demo', '/demo')->controller(PlayDemoController::class);\n    }\n}\n", 'src/Kernel.php:8: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP service reassigned through a fluent call before its tag' => ['config/services.php', "<?php\nuse ".self::COMMAND.";\nreturn static function (\$container): void {\n    \$command = \$container->services()->set(ListProjectsCommand::class);\n    \$command = \$command->autowire();\n    \$command->tag('console.command', ['command' => 'intakt:list']);\n};\n", 'config/services.php:6: service registers '.self::COMMAND.' as a console command in config; '.self::COMMAND_RULE];
+        yield 'PHP service whose class is held in a variable' => ['config/services.php', "<?php\nreturn static function (\$services): void {\n    \$class = '".self::COMMAND."';\n    \$services->set(\$class)->tag('console.command');\n};\n", 'config/services.php:4: service registers '.self::COMMAND.' as a console command'];
+        yield 'PHP route naming its controller through a local variable' => ['config/routes/demo.php', "<?php\nuse ".self::CONTROLLER.";\nreturn static function (\$routes): void {\n    \$controller = PlayDemoController::class;\n    \$routes->add('demo', '/demo')->controller(\$controller);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP route naming its default controller through local variables' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$controller = '".self::CONTROLLER."';\n    \$defaults = ['_controller' => \$controller];\n    \$routes->add('demo', '/demo')->defaults(\$defaults);\n};\n", 'config/routes/demo.php:5: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP route handing its controller callable to a local closure that calls it' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$configure = static fn (callable \$controller) => \$controller('".self::CONTROLLER."');\n    \$configure(\$routes->add('demo', '/demo')->controller(...));\n};\n", 'config/routes/demo.php:3: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
+        yield 'PHP route handing its controller callable to a local closure that hands it on' => ['config/routes/demo.php', "<?php\nreturn static function (\$routes): void {\n    \$configure = static fn (callable \$controller) => array_map(\$controller, ['Vendor\\Demo']);\n    \$configure(\$routes->add('demo', '/demo')->controller(...));\n};\n", 'config/routes/demo.php:4: hands ->controller(...) on as a callable'];
+        yield 'kernel configuring a route' =>['src/Kernel.php', "<?php\nnamespace Intakt;\nuse Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController;\nfinal class Kernel\n{\n    protected function configureRoutes(\$routes): void\n    {\n        \$routes->add('demo', '/demo')->controller(PlayDemoController::class);\n    }\n}\n", 'src/Kernel.php:8: route registers '.self::CONTROLLER.' '.self::ROUTE_RULE];
     }
 
     #[DataProvider('registrationsInConfig')]
@@ -112,6 +120,11 @@ final class AttributeRegistrationGateTest extends SandboxTestCase
         yield 'a route configuring its controller through a first-class callable' => ['config/routes/vendor.php', "<?php\nuse Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController;\nreturn static function (\$routes): void {\n    \$configureController = \$routes->add('redirect', '/old')->controller(...);\n    \$configureController(RedirectController::class);\n};\n"];
         yield 'constant tags naming classes that do not exist' => ['config/services.yaml', "parameters:\n    !php/const Intakt\\Missing\\Services::ID: 1\n    limit: !php/const Intakt\\Missing\\Services::LIMIT\n    modes: [!php/enum Intakt\\Missing\\Mode::Fast, !php/enum Intakt\\Missing\\Mode::Slow->value]\nservices:\n    vendor.tool: { class: Vendor\\Tool\\Tool, arguments: [!php/const PHP_EOL] }\n"];
         yield 'constant tag text inside quoted strings' => ['config/services.yaml', "parameters:\n    example: '!php/const Intakt\\Demo::ID'\n    note: 'see !php/const Foo::BAR here'\n    quoted: \"!php/enum Intakt\\\\Mode::Fast\"\n"];
+        yield 'constant tag text after a colon or a comma inside quoted strings' => ['config/services.yaml', "parameters:\n    example: 'Use: !php/const PHP_EOL'\n    note: 'a, !php/const Foo::BAR'\n    double: \"x: !php/enum Intakt\\\\Mode::Fast\"\n    list: ['a, !php/const Foo::BAR', \"b: !php/const PHP_EOL\"]\n    !php/const Intakt\\Missing\\Services::ID: 'it''s: !php/const PHP_EOL'\n"];
+        yield 'PHP defaults tagging commands only after the application services' => ['config/services.php', "<?php\nuse ".self::CONTROLLER.";\nuse Symfony\\Component\\Messenger\\Command\\ConsumeMessagesCommand;\nreturn static function (\$container): void {\n    \$services = \$container->services();\n    \$services->set(PlayDemoController::class);\n    \$services->defaults()->tag('console.command');\n    \$services->set(ConsumeMessagesCommand::class);\n};\n"];
+        yield 'PHP defaults tagging commands replaced before an application service' => ['config/services.php', "<?php\nreturn static function (\$services): void {\n    \$services->defaults()->tag('console.command');\n    \$services->set('Vendor\\Tool\\ToolCommand');\n    \$services->defaults()->autowire();\n    \$services->set('".self::COMMAND."');\n};\n"];
+        yield 'a route handing its controller callable to a local closure that calls it with a vendor controller' => ['config/routes/vendor.php', "<?php\nreturn static function (\$routes): void {\n    \$configure = static fn (callable \$controller) => \$controller('Vendor\\Demo');\n    \$configure(\$routes->add('demo', '/demo')->controller(...));\n};\n"];
+        yield 'a route handing its controller callable through a variable to a local closure' => ['config/routes/vendor.php', "<?php\nreturn static function (\$routes): void {\n    \$configureController = \$routes->add('demo', '/demo')->controller(...);\n    (static function (callable \$controller): void { \$controller('Vendor\\Demo'); })(\$configureController);\n};\n"];
         yield 'a parameter holding path and controller keys' => ['config/services.php', "<?php\nreturn static function (\$container): void {\n    \$container->parameters()->set('demo.metadata', ['path' => '/demo', 'controller' => '".self::CONTROLLER."']);\n};\n"];
         yield 'a returned array in a route file that holds no route' => ['config/routes/demo.php', "<?php\n\$metadata = ['demo' => ['path' => '/demo', 'controller' => '".self::CONTROLLER."']];\nreturn [];\n"];
         yield 'the gates own configuration' => ['config/gates/routes.yaml', "demo:\n    path: /demo\n    controller: ".self::CONTROLLER."\n"];
@@ -195,6 +208,80 @@ final class AttributeRegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function commandsInImportedServiceFiles(): iterable
+    {
+        $commands = "services:\n    ".self::COMMAND.":\n        tags: [console.command]\n";
+        $finding = 'app/commands.yaml: service "'.self::COMMAND.'" registers '.self::COMMAND.' as a console command in config; '.self::COMMAND_RULE;
+
+        yield 'YAML service file outside config imported by a resource map' => [['config/services.yaml' => "imports:\n    - { resource: ../app/commands.yaml }\n", 'app/commands.yaml' => $commands], $finding];
+        yield 'YAML service file imported by a string of one environment' => [['config/services.yaml' => "when@prod:\n    imports:\n        - ../app/commands.yaml\n", 'app/commands.yaml' => $commands], $finding];
+        yield 'YAML service file imported by a PHP service file' => [['config/services.php' => "<?php\nreturn static function (\$container): void {\n    \$container->import('../app/commands.yaml');\n};\n", 'app/commands.yaml' => $commands], $finding];
+        yield 'YAML service file imported by the kernel' => [['src/Kernel.php' => "<?php\nnamespace Intakt;\nfinal class Kernel\n{\n    protected function configureContainer(\$container): void\n    {\n        \$container->import('../app/commands.yaml');\n    }\n}\n", 'app/commands.yaml' => $commands], $finding];
+        yield 'PHP service file imported through a glob by an imported service file' => [['config/services.yaml' => "imports:\n    - { resource: '../app/*.yaml' }\n", 'app/more.yaml' => "imports:\n    - more/commands.php\n", 'app/more/commands.php' => "<?php\nreturn static function (\$services): void {\n    \$services->set('".self::COMMAND."')->tag('console.command');\n};\n"], 'app/more/commands.php:3: service registers '.self::COMMAND.' as a console command'];
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    #[DataProvider('commandsInImportedServiceFiles')]
+    public function testACommandInAServiceFileThatConfigImportsFailsTheGate(array $files, string $finding): void
+    {
+        $sandbox = $this->emptySandbox();
+
+        foreach ($files as $file => $contents) {
+            $sandbox->write($file, $contents);
+        }
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString($finding, $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function serviceFilesRegisteringNoApplicationCommand(): iterable
+    {
+        $commands = "services:\n    ".self::COMMAND.":\n        tags: [console.command]\n";
+
+        yield 'a service file nothing imports' => [['config/services.yaml' => "services: ~\n", 'app/commands.yaml' => $commands]];
+        yield 'a service import climbing out of the repository' => [['config/services.yaml' => "imports:\n    - ../../../app/commands.yaml\n", 'app/commands.yaml' => $commands]];
+        yield 'a vendor command in an imported service file' => [['config/services.yaml' => "imports:\n    - ../app/commands.yaml\n", 'app/commands.yaml' => "services:\n    vendor.command:\n        class: Vendor\\Tool\\ToolCommand\n        tags: [console.command]\n"]];
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    #[DataProvider('serviceFilesRegisteringNoApplicationCommand')]
+    public function testAServiceFileThatRegistersNoApplicationCommandForTheConfigPassesTheGate(array $files): void
+    {
+        $sandbox = $this->emptySandbox();
+
+        foreach ($files as $file => $contents) {
+            $sandbox->write($file, $contents);
+        }
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAnImportedServiceFileThatIsNoValidYamlFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/services.yaml', "imports:\n    - ../app/commands.yaml\n");
+        $sandbox->write('app/commands.yaml', "services: [unclosed\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('app/commands.yaml: not valid YAML, so the routes and commands it registers cannot be read', $run->findingsOf('registration'));
     }
 
     public function testAnImportedRouteFileThatIsNoValidYamlFailsTheGate(): void

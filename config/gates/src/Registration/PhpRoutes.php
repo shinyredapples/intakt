@@ -12,16 +12,11 @@ use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Scalar\String_;
-use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Return_;
-use PhpParser\NodeFinder;
 
 final readonly class PhpRoutes
 {
-    // Because the kernel configures its container in the same file, only its configureRoutes() imports route files.
-    private const string ROUTES_METHOD = 'configureroutes';
-
     public function __construct(private ApplicationClass $application, private PhpNodes $nodes)
     {
     }
@@ -47,48 +42,21 @@ final readonly class PhpRoutes
         return $routes;
     }
 
-    public function inArray(Array_ $route, ServiceClasses $services): ?string
+    public function inArray(Array_ $route, ServiceClasses $services, Assignments $assignments): ?string
     {
-        return $this->findingFor($this->nodes->valueOf($route, 'controller') ?? $this->defaultControllerIn($this->nodes->valueOf($route, 'defaults')), $services);
+        $controller = $this->nodes->valueOf($route, 'controller') ?? $this->defaultControllerIn($this->nodes->valueOf($route, 'defaults'), $assignments);
+
+        return $this->findingFor($controller, $services, $assignments);
     }
 
-    public function inCall(MethodCall|NullsafeMethodCall $call, ServiceClasses $services): ?string
+    // Because a config file may keep the controller or the defaults in a variable first, each argument is read through its assignment.
+    public function inCall(MethodCall|NullsafeMethodCall $call, ServiceClasses $services, Assignments $assignments): ?string
     {
         return match ($this->nodes->methodOf($call)) {
-            'controller' => $this->findingFor($this->nodes->argument($call, 'controller', 0), $services),
-            'defaults' => $this->findingFor($this->defaultControllerIn($this->nodes->argument($call, 'defaults', 0)), $services),
+            'controller' => $this->findingFor($this->nodes->argument($call, 'controller', 0), $services, $assignments),
+            'defaults' => $this->findingFor($this->defaultControllerIn($this->nodes->argument($call, 'defaults', 0), $assignments), $services, $assignments),
             default => null,
         };
-    }
-
-    /**
-     * @param array<Node> $statements
-     *
-     * @return list<RouteImport>
-     */
-    public function importsIn(array $statements): array
-    {
-        $imports = [];
-
-        foreach (new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof MethodCall || $node instanceof NullsafeMethodCall) as $call) {
-            $import = $call instanceof MethodCall || $call instanceof NullsafeMethodCall ? $this->importOf($call) : null;
-
-            if ($import instanceof RouteImport) {
-                $imports[] = $import;
-            }
-        }
-
-        return $imports;
-    }
-
-    /**
-     * @param array<Node> $statements
-     *
-     * @return list<RouteImport>
-     */
-    public function kernelImportsIn(array $statements): array
-    {
-        return $this->importsIn(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof ClassMethod && self::ROUTES_METHOD === $node->name->toLowerString()));
     }
 
     // Because Routes::config() returns the array it is given.
@@ -122,33 +90,22 @@ final readonly class PhpRoutes
         return $entries;
     }
 
-    private function defaultControllerIn(?Expr $defaults): ?Expr
+    private function defaultControllerIn(?Expr $defaults, Assignments $assignments): ?Expr
     {
+        $defaults = $assignments->valueOf($defaults);
+
         return $defaults instanceof Array_ ? $this->nodes->valueOf($defaults, '_controller') : null;
     }
 
-    private function findingFor(?Expr $controller, ServiceClasses $services): ?string
+    private function findingFor(?Expr $controller, ServiceClasses $services, Assignments $assignments): ?string
     {
-        $reference = $this->nodes->referenceIn($controller);
+        $controller = $assignments->valueOf($controller);
+        $reference = $this->nodes->referenceIn($controller instanceof Array_ ? $assignments->valueOf(array_first($controller->items)?->value) : $controller);
 
         if (null === $reference || !$this->application->isNamedBy($services->classOf($reference))) {
             return null;
         }
 
         return sprintf('route registers %s in config; %s', $services->describe($reference), ApplicationClass::ROUTE_RULE);
-    }
-
-    private function importOf(MethodCall|NullsafeMethodCall $call): ?RouteImport
-    {
-        $resource = 'import' === $this->nodes->methodOf($call) ? $this->nodes->argument($call, 'resource', 0) : null;
-
-        if (!$resource instanceof String_) {
-            return null;
-        }
-
-        $type = $this->nodes->argument($call, 'type', 1);
-
-        // Because a type the file computes names no file type, such an import is not followed.
-        return new RouteImport($resource->value, $type instanceof String_ ? $type->value : $type);
     }
 }

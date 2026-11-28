@@ -23,11 +23,21 @@ final readonly class YamlRegistrations
     /**
      * @param array<mixed> $routes
      *
-     * @return list<RouteImport>
+     * @return list<ConfigImport>
      */
-    public function importsIn(array $routes): array
+    public function routeImportsIn(array $routes): array
     {
         return $this->routes->importsIn($routes);
+    }
+
+    /**
+     * @param array<mixed> $configuration
+     *
+     * @return list<ConfigImport>
+     */
+    public function serviceImportsIn(array $configuration): array
+    {
+        return $this->services->importsIn($configuration);
     }
 
     /**

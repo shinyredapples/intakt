@@ -46,7 +46,29 @@ final readonly class YamlServices
         return $classes;
     }
 
-    // Because a when@<env> key holds the services of one environment, its services count like the others.
+    // Because Symfony takes an import as a resource string or as a map with a resource and a type, at the top or under when@<env>.
+    /**
+     * @param array<mixed> $configuration
+     *
+     * @return list<ConfigImport>
+     */
+    public function importsIn(array $configuration): array
+    {
+        $imports = [];
+
+        foreach ($this->sectionsOf($configuration, 'imports') as $section) {
+            foreach ($section as $import) {
+                $resource = is_array($import) ? $import['resource'] ?? null : $import;
+
+                if (is_string($resource)) {
+                    $imports[] = new ConfigImport($resource, is_array($import) ? $import['type'] ?? null : null);
+                }
+            }
+        }
+
+        return $imports;
+    }
+
     /**
      * @param array<mixed> $configuration
      *
@@ -54,15 +76,26 @@ final readonly class YamlServices
      */
     private function serviceMapsOf(array $configuration): array
     {
-        $maps = is_array($configuration['services'] ?? null) ? [$configuration['services']] : [];
+        return $this->sectionsOf($configuration, 'services');
+    }
+
+    // Because a when@<env> key holds the configuration of one environment, its sections count like the others.
+    /**
+     * @param array<mixed> $configuration
+     *
+     * @return list<array<mixed>>
+     */
+    private function sectionsOf(array $configuration, string $section): array
+    {
+        $sections = is_array($configuration[$section] ?? null) ? [$configuration[$section]] : [];
 
         foreach ($configuration as $key => $environment) {
             if (str_starts_with((string) $key, self::ENVIRONMENT_PREFIX) && is_array($environment)) {
-                $maps = [...$maps, ...$this->serviceMapsOf($environment)];
+                $sections = [...$sections, ...$this->sectionsOf($environment, $section)];
             }
         }
 
-        return $maps;
+        return $sections;
     }
 
     /**

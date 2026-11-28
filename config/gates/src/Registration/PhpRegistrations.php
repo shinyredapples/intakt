@@ -13,7 +13,7 @@ use PhpParser\NodeFinder;
 
 final readonly class PhpRegistrations
 {
-    public function __construct(private PhpRoutes $routes, private PhpCommands $commands, private PhpServiceClasses $serviceClasses, private CallableCalls $callables)
+    public function __construct(private PhpRoutes $routes, private PhpCommands $commands, private PhpServiceClasses $serviceClasses, private CallableCalls $callables, private PhpImports $imports)
     {
     }
 
@@ -37,10 +37,11 @@ final readonly class PhpRegistrations
      */
     public function inRoutes(string $file, array $statements, ServiceClasses $services): array
     {
+        $assignments = Assignments::in($statements);
         $findings = [];
 
         foreach ($this->routes->routeArraysIn($statements) as $route) {
-            $finding = $this->routes->inArray($route, $services);
+            $finding = $this->routes->inArray($route, $services, $assignments);
             $findings = null === $finding ? $findings : [...$findings, sprintf('%s:%d: %s', $file, $route->getStartLine(), $finding)];
         }
 
@@ -58,21 +59,31 @@ final readonly class PhpRegistrations
     /**
      * @param array<Node> $statements
      *
-     * @return list<RouteImport>
+     * @return list<ConfigImport>
      */
     public function importsIn(array $statements): array
     {
-        return $this->routes->importsIn($statements);
+        return $this->imports->in($statements);
     }
 
     /**
      * @param array<Node> $statements
      *
-     * @return list<RouteImport>
+     * @return list<ConfigImport>
      */
-    public function kernelImportsIn(array $statements): array
+    public function kernelRouteImportsIn(array $statements): array
     {
-        return $this->routes->kernelImportsIn($statements);
+        return $this->imports->inKernelMethod($statements, PhpImports::ROUTES_METHOD);
+    }
+
+    /**
+     * @param array<Node> $statements
+     *
+     * @return list<ConfigImport>
+     */
+    public function kernelServiceImportsIn(array $statements): array
+    {
+        return $this->imports->inKernelMethod($statements, PhpImports::CONTAINER_METHOD);
     }
 
     /**
@@ -84,11 +95,12 @@ final readonly class PhpRegistrations
     {
         $assignments = Assignments::in($statements);
         $calls = [...$this->callsIn($statements), ...$this->callables->callsIn($statements, $assignments)];
-        $defaultsTagged = array_any($calls, fn (MethodCall|NullsafeMethodCall $call): bool => $this->commands->tagsTheDefaults($call, $assignments));
+        $defaults = $this->commands->defaultsIn($calls);
+        $taggedDefaults = $this->commands->taggedDefaultsIn($calls, $assignments);
         $findings = [];
 
         foreach ($calls as $call) {
-            $finding = $this->routes->inCall($call, $services) ?? $this->commands->inCall($call, $assignments) ?? ($defaultsTagged ? $this->commands->inServiceOfTaggedDefaults($call) : null);
+            $finding = $this->routes->inCall($call, $services, $assignments) ?? $this->commands->inCall($call, $assignments) ?? $this->commands->inServiceOfTaggedDefaults($call, $defaults, $taggedDefaults, $assignments);
             $findings = null === $finding ? $findings : [...$findings, sprintf('%s:%d: %s', $file, $call->getStartLine(), $finding)];
         }
 

@@ -7,7 +7,6 @@ namespace Intakt\Gates\Registration;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
-use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\Variable;
@@ -42,20 +41,56 @@ final readonly class PhpCommands
     {
         $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
 
-        return null === $naming || self::DEFAULTS === $this->nodes->methodOf($naming) ? null : $this->findingFor($this->classNamedBy($naming));
+        return null === $naming || self::DEFAULTS === $this->nodes->methodOf($naming) ? null : $this->findingFor($this->classNamedBy($naming, $assignments));
     }
 
-    public function tagsTheDefaults(MethodCall|NullsafeMethodCall $call, Assignments $assignments): bool
+    // Because Symfony gives each service the defaults() last called before it, a defaults() call starts the defaults of the services after it; one with arguments configures a route.
+    /**
+     * @param list<MethodCall|NullsafeMethodCall> $calls
+     *
+     * @return list<MethodCall|NullsafeMethodCall>
+     */
+    public function defaultsIn(array $calls): array
     {
-        $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
+        $defaults = array_values(array_filter($calls, fn (MethodCall|NullsafeMethodCall $call): bool => self::DEFAULTS === $this->nodes->methodOf($call) && [] === $call->args));
+        usort($defaults, static fn (MethodCall|NullsafeMethodCall $one, MethodCall|NullsafeMethodCall $other): int => $one->name->getStartFilePos() <=> $other->name->getStartFilePos());
 
-        return null !== $naming && self::DEFAULTS === $this->nodes->methodOf($naming);
+        return $defaults;
     }
 
-    // Called only when the file tags its defaults, because each service it defines then carries the tag.
-    public function inServiceOfTaggedDefaults(MethodCall|NullsafeMethodCall $call): ?string
+    /**
+     * @param list<MethodCall|NullsafeMethodCall> $calls
+     *
+     * @return list<MethodCall|NullsafeMethodCall>
+     */
+    public function taggedDefaultsIn(array $calls, Assignments $assignments): array
     {
-        return in_array($this->nodes->methodOf($call), self::SERVICES_OF_DEFAULTS, true) ? $this->findingFor($this->classNamedBy($call)) : null;
+        $tagged = [];
+
+        foreach ($calls as $call) {
+            $naming = $this->isCommandTag($call) ? $this->namingCallOf($call->var, $assignments) : null;
+
+            if (null !== $naming && self::DEFAULTS === $this->nodes->methodOf($naming)) {
+                $tagged[] = $naming;
+            }
+        }
+
+        return $tagged;
+    }
+
+    /**
+     * @param list<MethodCall|NullsafeMethodCall> $defaults
+     * @param list<MethodCall|NullsafeMethodCall> $taggedDefaults
+     */
+    public function inServiceOfTaggedDefaults(MethodCall|NullsafeMethodCall $call, array $defaults, array $taggedDefaults, Assignments $assignments): ?string
+    {
+        if (!in_array($this->nodes->methodOf($call), self::SERVICES_OF_DEFAULTS, true)) {
+            return null;
+        }
+
+        $governing = array_last(array_filter($defaults, static fn (MethodCall|NullsafeMethodCall $default): bool => $default->name->getStartFilePos() < $call->name->getStartFilePos()));
+
+        return null !== $governing && in_array($governing, $taggedDefaults, true) ? $this->findingFor($this->classNamedBy($call, $assignments)) : null;
     }
 
     // Because Symfony takes a tag as its name, as a map with a name key, or as a map keyed by its name.
@@ -72,16 +107,14 @@ final readonly class PhpCommands
         return 'tag' === $this->nodes->methodOf($call) && ApplicationClass::COMMAND_TAG === $this->nodes->referenceIn($this->nodes->argument($call, 'name', 0));
     }
 
-    // Because a variable may hold the configurator, the chain is followed through its last assignment, each variable once.
+    // Because a variable may hold the configurator, also when it is assigned from itself ($command = $command->autowire()), the chain is followed through the assignment that ends before each use.
     private function namingCallOf(Expr $chain, Assignments $assignments): MethodCall|NullsafeMethodCall|null
     {
         $start = $this->namingCallOrRoot($chain);
-        $followed = [];
 
-        while ($start instanceof Variable && is_string($start->name) && !isset($followed[$start->name])) {
-            $followed[$start->name] = true;
-            $assigned = $assignments->lastBefore($start->name, $start->getStartLine());
-            $start = $assigned instanceof Assign ? $this->namingCallOrRoot($assigned->expr) : null;
+        while ($start instanceof Variable && is_string($start->name)) {
+            $assigned = $assignments->lastBefore($start->name, $start);
+            $start = null === $assigned ? null : $this->namingCallOrRoot($assigned->expr);
         }
 
         return $start instanceof MethodCall || $start instanceof NullsafeMethodCall ? $start : null;
@@ -104,7 +137,7 @@ final readonly class PhpCommands
         return isset(self::CLASS_ARGUMENTS[$method]) || self::DEFAULTS === $method;
     }
 
-    private function classNamedBy(MethodCall|NullsafeMethodCall $call): ?string
+    private function classNamedBy(MethodCall|NullsafeMethodCall $call, Assignments $assignments): ?string
     {
         $method = $this->nodes->methodOf($call) ?? '';
 
@@ -115,7 +148,7 @@ final readonly class PhpCommands
         [$name, $position] = self::CLASS_ARGUMENTS[$method];
 
         // Because set('Foo') without a class defines the service of class Foo.
-        return $this->nodes->referenceIn($this->nodes->argument($call, $name, $position) ?? ('set' === $method ? $this->nodes->argument($call, 'id', 0) : null));
+        return $this->nodes->referenceIn($assignments->valueOf($this->nodes->argument($call, $name, $position) ?? ('set' === $method ? $this->nodes->argument($call, 'id', 0) : null)));
     }
 
     private function findingFor(?string $class): ?string

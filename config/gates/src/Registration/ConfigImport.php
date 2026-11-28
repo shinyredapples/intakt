@@ -7,9 +7,9 @@ namespace Intakt\Gates\Registration;
 use Symfony\Component\Finder\Glob;
 
 // Because Symfony resolves an imported resource against the folder of the file that imports it, the import keeps the resource as written until that file is known.
-final readonly class RouteImport
+final readonly class ConfigImport
 {
-    // Because only these load another route file; an attribute, directory, service or custom import reads classes or bundles, not config.
+    // Because only these load another config file; an attribute, directory, service or custom import reads classes or bundles, not config.
     private const array FILE_TYPES = [null, 'yaml', 'php', 'glob'];
 
     private const array GLOB_CHARACTERS = ['*', '?', '[', '{'];

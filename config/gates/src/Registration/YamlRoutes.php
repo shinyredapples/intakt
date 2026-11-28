@@ -35,7 +35,7 @@ final readonly class YamlRoutes
     /**
      * @param array<mixed> $routes
      *
-     * @return list<RouteImport>
+     * @return list<ConfigImport>
      */
     public function importsIn(array $routes): array
     {
@@ -43,7 +43,7 @@ final readonly class YamlRoutes
 
         foreach ($this->routesOf($routes) as [, $route]) {
             if (is_string($route['resource'] ?? null)) {
-                $imports[] = new RouteImport($route['resource'], $route['type'] ?? null);
+                $imports[] = new ConfigImport($route['resource'], $route['type'] ?? null);
             }
         }
 

@@ -7,7 +7,7 @@ namespace Intakt\Gates;
 use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\ConfigFiles;
 use Intakt\Gates\Registration\PhpRegistrations;
-use Intakt\Gates\Registration\RouteImport;
+use Intakt\Gates\Registration\ConfigImport;
 use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 
@@ -51,13 +51,15 @@ final readonly class AttributeRegistrationGate implements Gate
             $read[$file] = $this->files->read($workspace, $file);
         }
 
-        $services = array_reduce($read, $this->withServiceClassesOf(...), new ServiceClasses());
-        $routeFiles = $this->routeFiles($workspace, $repositoryFiles, $read);
+        $starts = array_keys($read);
+        $serviceFiles = $this->walk($workspace, $repositoryFiles, $read, array_values(array_filter($starts, $this->isServiceFile(...))), $this->serviceImportsOf(...));
+        $routeFiles = $this->walk($workspace, $repositoryFiles, $read, array_values(array_filter($starts, fn (string $file): bool => self::KERNEL === $file || $this->isRouteFile($file))), $this->routeImportsOf(...));
+        $services = array_reduce([...$read, ...$serviceFiles], $this->withServiceClassesOf(...), new ServiceClasses());
         $findings = [];
 
-        // Because a route file reached only through an import is not among the config files, its failure and its PHP are judged with them here.
-        foreach ([...$read, ...array_diff_key($routeFiles, $read)] as $config) {
-            $findings = [...$findings, ...$this->findingsIn($config, $services)];
+        // Because a file reached only through an import is not among the config files, its failure and its PHP are judged with them here.
+        foreach ([...$read, ...$serviceFiles, ...$routeFiles] as $config) {
+            $findings = [...$findings, ...$this->findingsIn($config, $services, isset($serviceFiles[$config->path]))];
         }
 
         foreach ($routeFiles as $file => $config) {
@@ -90,39 +92,77 @@ final readonly class AttributeRegistrationGate implements Gate
         };
     }
 
-    // Because Symfony loads every file a route file imports as routes, wherever in the repository it sits, the walk follows each import once.
+    private function isServiceFile(string $path): bool
+    {
+        return $this->isConfiguration($path) && !$this->isRouteFile($path);
+    }
+
+    private function isRouteFile(string $path): bool
+    {
+        return in_array($path, self::ROUTE_FILES, true) || str_starts_with($path, self::ROUTE_FOLDER);
+    }
+
+    // Because Symfony loads every file a service file imports as services, and every file a route file imports as routes, wherever in the repository it sits, the walk follows each import once.
     /**
-     * @param list<string>              $repositoryFiles
-     * @param array<string, ConfigFile> $read
+     * @param list<string>                                 $repositoryFiles
+     * @param array<string, ConfigFile>                    $read
+     * @param list<string>                                 $starts
+     * @param callable(ConfigFile): list<ConfigImport> $importsOf
      *
      * @return array<string, ConfigFile>
      */
-    private function routeFiles(Workspace $workspace, array $repositoryFiles, array $read): array
+    private function walk(Workspace $workspace, array $repositoryFiles, array $read, array $starts, callable $importsOf): array
     {
-        $queue = array_values(array_filter(array_keys($read), fn (string $file): bool => self::KERNEL === $file || $this->isRouteFile($file)));
-        $routeFiles = [];
+        $queue = $starts;
+        $walked = [];
 
         while ([] !== $queue) {
             $file = array_shift($queue);
 
-            if (!isset($routeFiles[$file])) {
-                $routeFiles[$file] = $read[$file] ?? $this->files->read($workspace, $file);
-                $queue = [...$queue, ...$this->importedBy($routeFiles[$file], $repositoryFiles)];
+            if (!isset($walked[$file])) {
+                $walked[$file] = $read[$file] ?? $this->files->read($workspace, $file);
+                $queue = [...$queue, ...$this->importedBy($walked[$file], $importsOf($walked[$file]), $repositoryFiles)];
             }
         }
 
-        return $routeFiles;
+        return $walked;
+    }
+
+    /**
+     * @return list<ConfigImport>
+     */
+    private function serviceImportsOf(ConfigFile $config): array
+    {
+        return match (true) {
+            null !== $config->yaml => $this->yaml->serviceImportsIn($config->yaml),
+            null !== $config->php && self::KERNEL === $config->path => $this->php->kernelServiceImportsIn($config->php),
+            null !== $config->php => $this->php->importsIn($config->php),
+            default => [],
+        };
+    }
+
+    /**
+     * @return list<ConfigImport>
+     */
+    private function routeImportsOf(ConfigFile $config): array
+    {
+        return match (true) {
+            null !== $config->yaml => $this->yaml->routeImportsIn($config->yaml),
+            null !== $config->php && self::KERNEL === $config->path => $this->php->kernelRouteImportsIn($config->php),
+            null !== $config->php => $this->php->importsIn($config->php),
+            default => [],
+        };
     }
 
     /**
      * @return list<string>
      */
-    private function findingsIn(ConfigFile $config, ServiceClasses $services): array
+    private function findingsIn(ConfigFile $config, ServiceClasses $services, bool $isServiceFile): array
     {
         return match (true) {
             null !== $config->failure => [$config->failure],
             null !== $config->php => $this->php->in($config->path, $config->php, $services),
-            null !== $config->yaml && $this->isServiceFile($config->path) => $this->yaml->inServices($config->path, $config->yaml),
+            null !== $config->yaml && $isServiceFile => $this->yaml->inServices($config->path, $config->yaml),
             default => [],
         };
     }
@@ -139,32 +179,16 @@ final readonly class AttributeRegistrationGate implements Gate
         };
     }
 
-    private function isRouteFile(string $path): bool
-    {
-        return in_array($path, self::ROUTE_FILES, true) || str_starts_with($path, self::ROUTE_FOLDER);
-    }
-
     /**
-     * @param list<string> $repositoryFiles
+     * @param list<ConfigImport> $imports
+     * @param list<string>       $repositoryFiles
      *
      * @return list<string>
      */
-    private function importedBy(ConfigFile $config, array $repositoryFiles): array
+    private function importedBy(ConfigFile $config, array $imports, array $repositoryFiles): array
     {
-        $imports = match (true) {
-            null !== $config->yaml => $this->yaml->importsIn($config->yaml),
-            null !== $config->php && self::KERNEL === $config->path => $this->php->kernelImportsIn($config->php),
-            null !== $config->php => $this->php->importsIn($config->php),
-            default => [],
-        };
-
-        $files = array_merge([], ...array_map(static fn (RouteImport $import): array => $import->filesFrom($config->path, $repositoryFiles), $imports));
+        $files = array_merge([], ...array_map(static fn (ConfigImport $import): array => $import->filesFrom($config->path, $repositoryFiles), $imports));
 
         return array_values(array_filter($files, $this->isConfigFormat(...)));
-    }
-
-    private function isServiceFile(string $path): bool
-    {
-        return $this->isConfiguration($path) && !$this->isRouteFile($path);
     }
 }
