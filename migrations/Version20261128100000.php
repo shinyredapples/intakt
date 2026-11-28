@@ -36,21 +36,6 @@ final class Version20261128100000 extends AbstractMigration
         $this->addSql($this->platform->getDropTableSQL('lanes_build_slot'));
     }
 
-    private function passedOverTask(): Table
-    {
-        return Table::editor()
-            ->setUnquotedName('lanes_passed_over_task')
-            ->setColumns(
-                Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
-                Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
-                Column::editor()->setUnquotedName('reason')->setTypeName(Types::TEXT)->create(),
-            )
-            ->setPrimaryKeyConstraint(
-                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),
-            )
-            ->create();
-    }
-
     // A unique index over project and branch, because two slots must never hold one branch; free slots hold none, and every supported engine lets rows without a value share the index.
     private function buildSlot(): Table
     {
@@ -70,6 +55,21 @@ final class Version20261128100000 extends AbstractMigration
             )
             ->setIndexes(
                 Index::editor()->setUnquotedName('lanes_build_slot_branch')->setType(IndexType::UNIQUE)->setUnquotedColumnNames('project', 'branch')->create(),
+            )
+            ->create();
+    }
+
+    private function passedOverTask(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('lanes_passed_over_task')
+            ->setColumns(
+                Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
+                Column::editor()->setUnquotedName('reason')->setTypeName(Types::TEXT)->create(),
+            )
+            ->setPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),
             )
             ->create();
     }

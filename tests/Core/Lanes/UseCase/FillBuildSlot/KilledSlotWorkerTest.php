@@ -127,8 +127,53 @@ final class KilledSlotWorkerTest extends KernelTestCase
         $two = $slots->numbered(2);
         self::assertTrue($slots->take($two, new SlotTask($this->lane(), 8)));
         $slots->move($two, SlotTransition::Start);
-        // Kept for the rest of the test by the lock factory's store, as the live worker of slot 2 holds it.
-        self::assertTrue($this->locks()->createLock('lanes-build-slot-2', ttl: null, autoRelease: false)->acquire());
+        // Not released when the lock object goes, because slot 2's worker is alive for the whole test and the forked consumer must find the lock held.
+        self::assertTrue($this->locks()->createLock(
+            'lanes-build-slot-2',
+            ttl: null,
+            autoRelease: false,
+        )->acquire());
+    }
+
+    private function registry(): ManagerRegistry
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+
+        return $registry;
+    }
+
+    private function slotsOn(ManagerRegistry $registry): BuildSlots
+    {
+        return new BuildSlots($registry, $this->machine());
+    }
+
+    private function machine(): WorkflowInterface
+    {
+        $machine = self::getContainer()->get('state_machine.build_slot');
+        self::assertInstanceOf(WorkflowInterface::class, $machine);
+
+        return $machine;
+    }
+
+    private function locks(): LockFactory
+    {
+        return $this->locks ??= new LockFactory(new FlockStore($this->folder.'/locks'));
+    }
+
+    private function connection(): DatabaseConnection
+    {
+        return $this->manager()->getConnection();
+    }
+
+    private function queueOn(DatabaseConnection $connection): DoctrineTransport
+    {
+        return new DoctrineTransport(new Connection(['queue_name' => self::QUEUE, 'redeliver_timeout' => self::REDELIVER_TIMEOUT, 'auto_setup' => false], $connection), new PhpSerializer());
+    }
+
+    private function lane(): LaneProject
+    {
+        return new LaneProject('alpha', 'https://example.test/alpha.git', 'intakt-job/alpha:build');
     }
 
     // A forked process on a connection of its own, as BootResultsTest's killed worker, because the parent's connection must stay usable after the child dies.
@@ -166,6 +211,40 @@ final class KilledSlotWorkerTest extends KernelTestCase
         return pcntl_wifsignaled($status) ? (int) pcntl_wtermsig($status) : 0;
     }
 
+    private function workSourceOf(int $task): WorkSource
+    {
+        $work = self::createStub(WorkSource::class);
+        $work->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, int ...$passedOver): WorkPick => in_array($task, $passedOver, true) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($task, 'Task '.$task, null)));
+
+        return $work;
+    }
+
+    /**
+     * @return list<array{int, string, ?int}>
+     */
+    private function slotRows(): array
+    {
+        $this->manager()->clear();
+
+        return array_map(static function (array $row): array {
+            self::assertIsNumeric($row['number']);
+            self::assertIsString($row['place']);
+
+            return [(int) $row['number'], $row['place'], is_numeric($row['task']) ? (int) $row['task'] : null];
+        }, $this->connection()->fetchAllAssociative('SELECT number, place, task FROM lanes_build_slot ORDER BY number'));
+    }
+
+    // Moved back past the timeout instead of waiting an hour and a half, as the queue's clock would see it then.
+    private function letTheRedeliverTimeoutPass(): void
+    {
+        $delivered = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]);
+        self::assertIsString($delivered, 'The killed consumer took the message.');
+        $taken = DateTimeImmutable::createFromFormat('Y-m-d H:i:s', $delivered, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $taken);
+        $past = $taken->sub(new DateInterval('PT'.(self::REDELIVER_TIMEOUT + 1).'S'));
+        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE queue_name = ?', [$past->format('Y-m-d H:i:s'), self::QUEUE]);
+    }
+
     /**
      * @param list<int>    $resumed
      * @param list<object> $continued
@@ -190,14 +269,6 @@ final class KilledSlotWorkerTest extends KernelTestCase
         return new FillBuildSlotHandler($this->slotsOn($this->registry()), $work, new SlotBuilds($builds, new Filesystem(), $this->folder.'/clones'), $bus, $this->locks(), new NullLogger());
     }
 
-    private function workSourceOf(int $task): WorkSource
-    {
-        $work = self::createStub(WorkSource::class);
-        $work->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, int ...$passedOver): WorkPick => in_array($task, $passedOver, true) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked(new Task($task, 'Task '.$task, null)));
-
-        return $work;
-    }
-
     // Stopped after one message, or after ten seconds when none comes, so a missing message fails the test instead of hanging it.
     private function consumeOne(DoctrineTransport $queue, FillBuildSlotHandler $handler): void
     {
@@ -205,20 +276,6 @@ final class KilledSlotWorkerTest extends KernelTestCase
         $events->addSubscriber(new StopWorkerOnMessageLimitListener(1));
         $bus = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([FillBuildSlot::class => [$handler]]))]);
         new Worker([self::QUEUE => $queue], $bus, $events)->run(['sleep' => 100_000, 'time_limit' => 10]);
-    }
-
-    // Moved back past the timeout instead of waiting an hour and a half, as the queue's clock would see it then.
-    private function letTheRedeliverTimeoutPass(): void
-    {
-        $delivered = $this->connection()->fetchOne('SELECT delivered_at FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]);
-        self::assertIsString($delivered, 'The killed consumer took the message.');
-        $past = new DateTimeImmutable($delivered, new DateTimeZone('UTC'))->sub(new DateInterval('PT'.(self::REDELIVER_TIMEOUT + 1).'S'));
-        $this->connection()->executeStatement('UPDATE messenger_messages SET delivered_at = ? WHERE queue_name = ?', [$past->format('Y-m-d H:i:s'), self::QUEUE]);
-    }
-
-    private function queueOn(DatabaseConnection $connection): DoctrineTransport
-    {
-        return new DoctrineTransport(new Connection(['queue_name' => self::QUEUE, 'redeliver_timeout' => self::REDELIVER_TIMEOUT, 'auto_setup' => false], $connection), new PhpSerializer());
     }
 
     private function messagesIn(string $queue): int
@@ -229,62 +286,11 @@ final class KilledSlotWorkerTest extends KernelTestCase
         return (int) $count;
     }
 
-    /**
-     * @return list<array{int, string, ?int}>
-     */
-    private function slotRows(): array
-    {
-        $this->manager()->clear();
-
-        return array_map(static function (array $row): array {
-            self::assertIsNumeric($row['number']);
-            self::assertIsString($row['place']);
-
-            return [(int) $row['number'], $row['place'], is_numeric($row['task']) ? (int) $row['task'] : null];
-        }, $this->connection()->fetchAllAssociative('SELECT number, place, task FROM lanes_build_slot ORDER BY number'));
-    }
-
-    private function lane(): LaneProject
-    {
-        return new LaneProject('alpha', 'https://example.test/alpha.git', 'intakt-job/alpha:build');
-    }
-
-    private function locks(): LockFactory
-    {
-        return $this->locks ??= new LockFactory(new FlockStore($this->folder.'/locks'));
-    }
-
-    private function slotsOn(ManagerRegistry $registry): BuildSlots
-    {
-        return new BuildSlots($registry, $this->machine());
-    }
-
-    private function machine(): WorkflowInterface
-    {
-        $machine = self::getContainer()->get('state_machine.build_slot');
-        self::assertInstanceOf(WorkflowInterface::class, $machine);
-
-        return $machine;
-    }
-
-    private function connection(): DatabaseConnection
-    {
-        return $this->manager()->getConnection();
-    }
-
     private function manager(): EntityManagerInterface
     {
         $manager = $this->registry()->getManager();
         self::assertInstanceOf(EntityManagerInterface::class, $manager);
 
         return $manager;
-    }
-
-    private function registry(): ManagerRegistry
-    {
-        $registry = self::getContainer()->get('doctrine');
-        self::assertInstanceOf(ManagerRegistry::class, $registry);
-
-        return $registry;
     }
 }

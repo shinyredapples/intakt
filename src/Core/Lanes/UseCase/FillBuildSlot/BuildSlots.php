@@ -98,7 +98,7 @@ final readonly class BuildSlots
      */
     public function passedOverIn(string $project): array
     {
-        return array_values(array_map(static fn (PassedOverTask $passed): int => $passed->task, $this->manager()->getRepository(PassedOverTask::class)->findBy(['project' => $project])));
+        return array_map(static fn (PassedOverTask $passed): int => $passed->task, $this->manager()->getRepository(PassedOverTask::class)->findBy(['project' => $project]));
     }
 
     public function forgetPassedOverIn(string $project): int
