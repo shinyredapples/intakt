@@ -34,6 +34,7 @@ final readonly class BuildRun
             'outcome' => $ended->outcome->value,
             'failure' => $ended->failure,
             'stop_cause' => $ended->stopCause?->value,
+            'usage' => $ended->usage?->payload(),
             // Only on the push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.
             ...(BuildStep::Push === $ended->step ? ['next' => BuildStep::PullRequest->value] : []),
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);

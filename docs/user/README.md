@@ -21,7 +21,7 @@ You will meet these characters on the dashboard. Each one stands where its job h
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/judge-dark.webp"><img src="../../assets/images/characters/judge-light.webp" alt="An owl with a gavel" width="48" height="48"></picture> **The owl, judge.** Weighs every finding and makes one list of what to fix.
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/developer-dark.webp"><img src="../../assets/images/characters/developer-light.webp" alt="A beaver with a wrench" width="48" height="48"></picture> **The beaver, developer.** Stands on the Fix step, while you or your agent fix the list.
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/maintainer-dark.webp"><img src="../../assets/images/characters/maintainer-light.webp" alt="A tortoise with a toolbox" width="48" height="48"></picture> **The tortoise, maintainer.** Waits at Merge once a pass approves.
-- <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/technical_writer-dark.webp"><img src="../../assets/images/characters/technical_writer-light.webp" alt="A heron with a notebook under its wing" width="48" height="48"></picture> **The heron, technical writer.** A new member of the cast, after the tortoise in the README's team picture. Its review of the docs people read is still planned, so you will not meet it on the dashboard yet.
+- <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/technical_writer-dark.webp"><img src="../../assets/images/characters/technical_writer-light.webp" alt="A heron with a notebook under its wing" width="48" height="48"></picture> **The heron, technical writer.** A new member of the cast, after the tortoise in the README's team picture. It reviews the docs people read when a change touches them. It is off until your project adds a `technical_writer` section to its review settings, and the dashboard has no view of it yet.
 
 ## The chapters
 
@@ -37,12 +37,13 @@ You will meet these characters on the dashboard. Each one stands where its job h
 
 ## When a task is too big
 
-You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build.
+You run `intakt:build:size` on a task, and the answer is `split`: the task is too big for one build. With a single AI account, a task estimated at 400 changed lines or more is split too, because rework on a large change costs the most.
 
 1. Intakt records its plan first. Then it files two to four new issues, the parts. Each part has the task's labels and waits for the parts it builds on.
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
 3. If the command stops halfway, run it again. It finishes from the plan and files no part twice.
 4. A task is split only once, and a part is never split again ([details](../reference/user-manual.md#sizing-a-new-task)).
+5. Once the last part is closed, the umbrella closes too, with a comment naming the parts. Until Intakt picks tasks on its own, `intakt:umbrellas:close <project>` does this step ([details](../reference/user-manual.md#closing-finished-umbrellas)).
 
 ## Which tier a build runs on
 
@@ -65,6 +66,8 @@ The helper-order check of `bin/check` does not recognize a call from a property 
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
 The `phpstan` check of `bin/check` wants test methods named as sentences: `test` followed by at least three camel-case words, such as `testTheFormIsSent()`. A data provider is exempt only when every concrete test class that runs it names it as a provider; a class that inherits it without naming it runs it as a plain test, so it is reported (renaming it without the `test` prefix avoids that) ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
+
+The `routes` check of `bin/check` wants every route named `<module>_<use_case>` after its controller's module and the `UseCase/<Name>/` folder directly inside that module, in snake case, so `ShowReviewRecordController` in the Dashboard module is `dashboard_show_review_record`; a finding names the route and its controller. Only a wrong name gets the name it should have. The check reads each controller class in the letter case it is declared with, so a class written in another case is judged by its declared name; only a class it cannot find in any spelling gets a finding that asks you to fix the spelling, and a controller outside a use case folder one that asks you to move it into the folder. Routes of other vendors' controllers are skipped ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
 A reviewer's role prompt must come from the owner's panel configuration or the sample project's fixed roles, so the `phpstan` gate of `bin/check` limits where the objects that carry it are built: `new ReviewerRole` only in `ConfiguredPanels` and `SampleProject`, `new RoundReviewer` only in `ReviewRound` (`intakt.reviewerRole`), and `new ReviewerConversation` only in `ReviewWithReviewerHandler` and `SymfonyAiVendor` (`intakt.reviewerConversation`). A class string typed with an interface or parent class of one of these objects, such as `class-string<HasPlace>`, counts as naming that object; one typed with several (`class-string<HasPlace&Countable>`) counts only when the object has every one of them. Code under `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
