@@ -37,9 +37,20 @@ final readonly class GitHubTaskComments implements TaskComments
      */
     public function holds(string $project, int $number, string $key): bool
     {
+        return null !== $this->postedAt($project, $number, $key);
+    }
+
+    // The first of them, because GitHub lists comments oldest first, and what happened after the first one happened after Intakt said it.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     */
+    public function postedAt(string $project, int $number, string $key): ?string
+    {
         $marker = $this->markerOf($key);
 
-        return array_any($this->comments->of(new TaskIssue($project, $number)), static fn (IssueComment $held): bool => $held->byThisApp && str_contains($held->body, $marker));
+        return array_find($this->comments->of(new TaskIssue($project, $number)), static fn (IssueComment $held): bool => $held->byThisApp && str_contains($held->body, $marker))?->postedAt;
     }
 
     // An HTML comment, because GitHub keeps it in the stored text and shows none of it to the reader.

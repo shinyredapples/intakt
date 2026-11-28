@@ -11,8 +11,10 @@ use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskCloses;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\IssueReopenings;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,6 +25,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(GitHubTaskComments::class)]
 #[UsesClass(GitHubIssueComments::class)]
 #[UsesClass(PartIssueCalls::class)]
+#[UsesClass(IssueReopenings::class)]
+#[UsesClass(GitHubMoments::class)]
 #[UsesClass(IssueComment::class)]
 #[UsesClass(KeyedComment::class)]
 #[UsesClass(TaskIssue::class)]
@@ -30,6 +34,9 @@ final class GitHubTaskClosesTest extends TestCase
 {
     private const string TEXT = 'All parts are closed (#201, #202), so this umbrella is closed.';
     private const string STORED = self::TEXT."\n\n<!-- intakt:once umbrella-closed -->";
+    // The moment `ScriptedIssue` stamps on every comment.
+    private const string COMMENTED = '2026-11-25T10:00:00Z';
+    private const string AFTER_THE_COMMENT = '2026-11-25T10:00:01Z';
 
     public function testClosingAnUmbrellaPostsOneKeyedCommentThenClosesItAsCompleted(): void
     {
@@ -100,17 +107,80 @@ final class GitHubTaskClosesTest extends TestCase
     {
         $issue = new ScriptedIssue();
         $this->close($issue);
-        $issue->issueAnswers[ScriptedIssue::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
+        $issue->reopenedAt(self::AFTER_THE_COMMENT);
 
         $outcome = $this->close($issue);
 
         self::assertSame([CloseOutcome::Reopened, [self::STORED], 1], [$outcome, $issue->posted(), count($issue->changes)]);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function reopeningsNoLaterThanTheComment(): iterable
+    {
+        yield 'an hour before the comment' => ['2026-11-25T09:00:00Z'];
+        yield 'in the second of the comment' => [self::COMMENTED];
+    }
+
+    #[DataProvider('reopeningsNoLaterThanTheComment')]
+    public function testARefusedCloseOfAnIssueAPersonReopenedEarlierIsRetriedOnTheNextRun(string $reopened): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->reopenedAt($reopened);
+        $issue->closeRefusal = 503;
+        try {
+            $this->close($issue);
+            self::fail('A close answered with 503 was reported as done.');
+        } catch (ForgeWriteFailed) {
+            self::assertSame([[self::STORED], []], [$issue->posted(), $issue->changes]);
+        }
+
+        $issue->closeRefusal = null;
+        $retried = $this->close($issue);
+
+        self::assertSame([CloseOutcome::Closed, [self::STORED], 1], [$retried, $issue->posted(), count($issue->changes)]);
+    }
+
+    public function testAnIssueReopenedBeforeAndAgainAfterTheCommentIsLeftOpen(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->reopenedAt('2026-11-25T09:00:00Z');
+        $this->close($issue);
+        $issue->reopenedAt(self::AFTER_THE_COMMENT);
+
+        self::assertSame(CloseOutcome::Reopened, $this->close($issue));
+    }
+
+    public function testAReopenedIssueWhoseEventsCannotBeReadIsNeitherClosedNorCalledReopened(): void
+    {
+        $issue = new ScriptedIssue();
+        $this->close($issue);
+        $issue->reopenedAt(self::AFTER_THE_COMMENT);
+        $issue->events = [['event' => 'reopened']];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub listed an event without its kind or time.'));
+        try {
+            $this->close($issue);
+        } finally {
+            self::assertCount(1, $issue->changes);
+        }
+    }
+
+    public function testAPartGitHubAnswersWithARedirectIsNotReadWhereTheRedirectLeads(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->movedAway = [201];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub answered 301 to a read of /repos/acme/widget/issues/201.'));
+
+        $issue->closes()->isClosedHere(ScriptedIssue::PROJECT, 201);
+    }
+
     public function testAReopenedIssueWithoutTheCloseCommentIsClosed(): void
     {
         $issue = new ScriptedIssue();
-        $issue->issueAnswers[ScriptedIssue::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
+        $issue->reopenedAt(self::AFTER_THE_COMMENT);
 
         self::assertSame(CloseOutcome::Closed, $this->close($issue));
         self::assertSame([self::STORED], $issue->posted());

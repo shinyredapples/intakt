@@ -35,7 +35,28 @@ final readonly class PartIssueCalls
      */
     public function read(string $path, array $query): IssueRead
     {
-        $options = ['auth_bearer' => $this->bearer(), 'query' => $query, 'headers' => ['Accept' => 'application/vnd.github+json']];
+        return $this->answered($path, ['query' => $query]);
+    }
+
+    // Follows no redirect, because GitHub answers an issue moved to another repository with a redirect to it, and what answers there is not the issue asked for.
+    /**
+     * @param array<string, int|string> $query
+     *
+     * @throws ForgeReadFailed
+     */
+    public function readInPlace(string $path, array $query): IssueRead
+    {
+        return $this->answered($path, ['query' => $query, 'max_redirects' => 0]);
+    }
+
+    /**
+     * @param array<string, mixed> $asked
+     *
+     * @throws ForgeReadFailed
+     */
+    private function answered(string $path, array $asked): IssueRead
+    {
+        $options = ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], ...$asked];
 
         try {
             $response = $this->calls->asInstallation('GET', $path, $options);

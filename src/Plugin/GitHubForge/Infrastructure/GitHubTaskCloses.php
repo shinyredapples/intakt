@@ -23,6 +23,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private LockFactory $locks,
+        private IssueReopenings $reopenings,
     ) {
     }
 
@@ -48,7 +49,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
         return CloseOutcome::Closed;
     }
 
-    // False for an answer about another issue or another repository, because GitHub follows a transferred issue to where it lives now, and a part moved away is not closed here.
+    // False for an answer about another issue or another repository too, though the read follows no redirect, because a part moved away is not closed here however GitHub answers for it.
     #[Override]
     public function isClosedHere(string $project, int $number): bool
     {
@@ -59,7 +60,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
         return $number === ($issue['number'] ?? null) && is_string($repository) && str_ends_with(strtolower($repository), strtolower($path)) && 'closed' === ($issue['state'] ?? null);
     }
 
-    // Both the comment and GitHub's reason, because the comment alone also stays after a close GitHub refused, which the next tick must retry; an open issue whose reason is "reopened" was closed and opened again by a person.
+    // Only a reopening later than the comment, because the comment also stays after a close GitHub refused, beside the reason of a reopening from before it, and the next tick must finish that close.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
@@ -67,9 +68,15 @@ final readonly class GitHubTaskCloses implements TaskCloses
      */
     private function wasReopenedAfter(string $project, int $number, KeyedComment $comment): bool
     {
-        $issue = $this->issueAt($this->repositories->addressOf($project)->path(), $number);
+        $path = $this->repositories->addressOf($project)->path();
+        $issue = $this->issueAt($path, $number);
+        if ('open' !== ($issue['state'] ?? null) || 'reopened' !== ($issue['state_reason'] ?? null)) {
+            return false;
+        }
 
-        return 'open' === ($issue['state'] ?? null) && 'reopened' === ($issue['state_reason'] ?? null) && $this->comments->holds($project, $number, $comment->key);
+        $saidClosedAt = $this->comments->postedAt($project, $number, $comment->key);
+
+        return null !== $saidClosedAt && $this->reopenings->hasOneAfter($path, $number, $saidClosedAt);
     }
 
     /**
@@ -80,7 +87,7 @@ final readonly class GitHubTaskCloses implements TaskCloses
      */
     private function issueAt(string $path, int $number): array
     {
-        $answer = $this->calls->read($path.'/issues/'.$number, [])->body;
+        $answer = $this->calls->readInPlace($path.'/issues/'.$number, [])->body;
 
         try {
             $issue = json_decode($answer, true, flags: JSON_THROW_ON_ERROR);

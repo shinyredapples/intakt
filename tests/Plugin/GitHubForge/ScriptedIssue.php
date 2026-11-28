@@ -11,12 +11,14 @@ use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskCloses;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\IssueReopenings;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -65,6 +67,17 @@ final class ScriptedIssue
     /** @var array<int, string> */
     public array $issueAnswers = [];
 
+    // What GitHub lists as the issue's events, oldest first.
+    /** @var list<array<mixed>> */
+    public array $events = [];
+
+    // Answered instead of the events, for an answer that is no listing.
+    public ?string $eventsAnswer = null;
+
+    // Numbers GitHub answers with a redirect, and with the closed issue it leads to for a request that follows redirects.
+    /** @var list<int> */
+    public array $movedAway = [];
+
     // Run once, when the comments are first read, so a test can start an overlapping close at the moment between the read and the post.
     public ?Closure $whileCommentsAreRead = null;
 
@@ -91,6 +104,13 @@ final class ScriptedIssue
         $this->comments[] = ['body' => $body, 'user' => ['login' => 'owner', 'type' => 'User'], 'created_at' => self::MOMENT, 'updated_at' => '2026-11-25T10:05:00Z', 'performed_via_github_app' => null];
     }
 
+    // Open with the reason GitHub gives an issue a person opened again, and the event that says when.
+    public function reopenedAt(string $moment): void
+    {
+        $this->issueAnswers[self::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
+        $this->events[] = ['event' => 'reopened', 'created_at' => $moment];
+    }
+
     /**
      * @return list<string>
      */
@@ -115,7 +135,16 @@ final class ScriptedIssue
         // Shared by every close of this issue, because the runs of one host share their lock store.
         $this->locks ??= new LockFactory(new InMemoryStore());
 
-        return new GitHubTaskCloses(new GitHubTaskComments($this->comments()), new PartIssueCalls($calls, $tokens, new NextLinks()), $this->repositories(), $this->locks);
+        $partCalls = new PartIssueCalls($calls, $tokens, new NextLinks());
+
+        return new GitHubTaskCloses(new GitHubTaskComments($this->comments()), $partCalls, $this->repositories(), $this->locks, new IssueReopenings($partCalls, new GitHubMoments()));
+    }
+
+    public function reopenings(): IssueReopenings
+    {
+        [$calls, $tokens] = $this->calls();
+
+        return new IssueReopenings(new PartIssueCalls($calls, $tokens, new NextLinks()), new GitHubMoments());
     }
 
     /**
@@ -154,7 +183,7 @@ final class ScriptedIssue
         }
 
         if ('GET' === $method) {
-            return $this->read($url);
+            return $this->read($url, 0 === ($options['max_redirects'] ?? null));
         }
 
         $body = $options['body'] ?? '';
@@ -185,9 +214,20 @@ final class ScriptedIssue
         return new MockResponse(json_encode(['number' => self::NUMBER, 'state' => $this->answeredState ?? $this->state], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
 
-    private function read(string $url): ResponseInterface
+    private function read(string $url, bool $inPlace): ResponseInterface
     {
-        if (1 === preg_match('#/issues/(\d+)$#', (string) parse_url($url, PHP_URL_PATH), $issue)) {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        if (str_ends_with($path, '/events')) {
+            return new MockResponse($this->eventsAnswer ?? json_encode(array_slice($this->events, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
+        }
+
+        if (1 === preg_match('#/issues/(\d+)$#', $path, $issue)) {
+            if ($inPlace && in_array((int) $issue[1], $this->movedAway, true)) {
+                return new MockResponse('', ['http_code' => 301, 'response_headers' => ['Location' => 'https://api.github.com/repositories/99/issues/'.$issue[1]]]);
+            }
+
             return new MockResponse($this->issueAnswers[(int) $issue[1]] ?? json_encode(['number' => (int) $issue[1], 'state' => 'closed', 'repository_url' => 'https://api.github.com/repos/acme/widget'], JSON_THROW_ON_ERROR), ['http_code' => 200]);
         }
 
@@ -196,9 +236,6 @@ final class ScriptedIssue
         if ($overlapping instanceof Closure) {
             $overlapping();
         }
-
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-        $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
 
         return new MockResponse(json_encode(array_slice($this->comments, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
