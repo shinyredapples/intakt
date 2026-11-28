@@ -9,7 +9,7 @@ use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// DBAL calls the driver's commit and rollback only for the outermost transaction; a nested one reaches the driver as savepoint statements, which are never read here.
+// Only commit and rollback are watched, because DBAL calls them at the driver only for the outermost transaction; savepoint statements are left to the database, whose rows the commit check reads.
 #[Exclude]
 final class AnnouncingConnection extends AbstractConnectionMiddleware
 {

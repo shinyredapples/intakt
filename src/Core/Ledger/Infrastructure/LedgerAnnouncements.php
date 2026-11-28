@@ -38,9 +38,8 @@ final class LedgerAnnouncements implements ResetInterface
         $this->held[$appended->recorded->id->toRfc4122()] = $appended;
     }
 
+    // Called inside the transaction right before the driver commit, because the rows then reflect every savepoint rollback however it was written.
     /**
-     * Called inside the transaction right before the driver commit, because the rows then reflect every savepoint rollback however it was written.
-     *
      * @return list<LedgerEventAppended>
      */
     public function storedOfHeld(): array

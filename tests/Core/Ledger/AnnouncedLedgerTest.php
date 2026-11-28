@@ -287,6 +287,36 @@ final class AnnouncedLedgerTest extends KernelTestCase
         $this->ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock('2026-11-28 12:00:00')), $announcements, new MockClock());
     }
 
+    private function appendOne(): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function storedIds(): array
+    {
+        $stored = $this->connection->fetchFirstColumn('SELECT id FROM ledger_event ORDER BY position');
+
+        return array_map(fn (mixed $id): string => $this->rfc4122Of($this->connection->convertToPHPValue($id, UuidType::NAME)), $stored);
+    }
+
+    private function rfc4122Of(mixed $id): string
+    {
+        self::assertInstanceOf(Uuid::class, $id);
+
+        return $id->toRfc4122();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function announcedIds(): array
+    {
+        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), $this->announced);
+    }
+
     private function assertRolledBackToAnnouncesWhatIsStored(string $savepoint, string $rollback): void
     {
         $this->connection->transactional(function () use ($savepoint, $rollback): void {
@@ -315,28 +345,5 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertInstanceOf(LoggerInterface::class, $logger);
 
         return new LedgerAnnouncements($registry, $dispatcher, $logger);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function storedIds(): array
-    {
-        $stored = $this->connection->fetchFirstColumn('SELECT id FROM ledger_event ORDER BY position');
-
-        return array_map(fn (mixed $id): string => $this->connection->convertToPHPValue($id, UuidType::NAME)->toRfc4122(), $stored);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function announcedIds(): array
-    {
-        return array_map(static fn (RecordedEvent $recorded): string => $recorded->id->toRfc4122(), $this->announced);
-    }
-
-    private function appendOne(): void
-    {
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
     }
 }
