@@ -158,8 +158,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                // The build job step answers a failure's text only for a job that was never launched.
-                return new BuildTaskOutcome($step, $ended->failure, $task, BuildStep::BuildJob === $step && is_string($result));
+                return new BuildTaskOutcome($step, $ended->failure, $task, $ended->jobNotLaunched);
             }
         }
 
@@ -188,8 +187,8 @@ final readonly class BuildTask
         return null;
     }
 
-    // The outcome of a job that built, for the hand-back check, or of one that asked an accepted question, for the parking; otherwise the failed step, with the job's stop cause once a job ran, or, only for a job that was refused before it was launched, the failure's text.
-    private function runBuildJob(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJobOutcome|BuildQuestion|EndedStep|string
+    // The outcome of a job that built, for the hand-back check, or of one that asked an accepted question, for the parking; otherwise the failed step, with the job's stop cause once a job ran.
+    private function runBuildJob(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJobOutcome|BuildQuestion|EndedStep
     {
         $incomplete = $this->incompleteBugQuestion($task);
 
@@ -199,11 +198,8 @@ final readonly class BuildTask
 
         try {
             $outcome = $this->builds->run($this->jobOf($request, $task));
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused $failure) {
-            return $failure->getMessage();
-        } catch (IOException $failure) {
-            // An ended step and not the failure's text, which stands for a job that was never launched: the removal of the prompt file can fail after the job ran.
-            return EndedStep::of(BuildStep::BuildJob, $failure->getMessage());
+        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
+            return EndedStep::ofBuildJobThatThrew($failure);
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
         }

@@ -212,7 +212,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([7, 8], $this->slots()->pushedIn('alpha'));
     }
 
-    // The other slot builds and pushes task 7 between this slot's read of the lane's tasks and the work source's answer, which already names 7 as a rework.
+    // The other slot's build and push of task 7 is forced between this slot's read of the lane's tasks and the work source's answer, because only then does the answer name 7 as a rework this slot did not ask to pass over.
     public function testAReworkOfAPullRequestAnotherSlotOpenedDuringTheIntakeReadIsPassedOverInsteadOfEndingTheFill(): void
     {
         $this->duringFirstPick = fn () => $this->handler()(new FillBuildSlot(1, $this->lane()));
@@ -448,7 +448,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function firstReadyBut(array $passedOver): WorkPick
     {
-        // As the work source orders them: a task with an open pull request is a rework and goes first.
+        // Reworks first, because the work source puts a task with an open pull request before every fresh one.
         $order = [...array_intersect($this->ready, $this->reworks), ...array_diff($this->ready, $this->reworks)];
 
         foreach (array_diff($order, $passedOver) as $number) {

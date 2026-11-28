@@ -6,7 +6,9 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
+#[Exclude]
 final readonly class BuildTaskOutcome
 {
     // $last is the step that failed, the build job of a parked task, or the final step when every step passed, because the run stops at the first failure or question; $jobNotLaunched says that the build job step failed before any job was launched (no routing, a tier that cannot be resolved, a clone that is no folder, a job the runner refused), which the step alone cannot tell.

@@ -84,6 +84,6 @@ final readonly class FillBuildSlotsCommand
 
     private function holdsAMarkOfCredentials(string $remote): bool
     {
-        return strpbrk($remote, '@?#') !== false;
+        return false !== strpbrk($remote, '@?#');
     }
 }

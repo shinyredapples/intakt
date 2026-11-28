@@ -116,7 +116,7 @@ final readonly class FillBuildSlotHandler
         return null;
     }
 
-    // The tasks a slot holds, pushed, or ended without a push: the lane's own, which no slot takes.
+    // The held and the settled tasks together, because both are the lane's own: no slot takes one, and a pull request of one is no rework to stop at.
     /**
      * @return list<int>
      */

@@ -106,7 +106,7 @@ final readonly class BuildSlots
         $this->move($slot, SlotTransition::Finish);
     }
 
-    // The tasks no slot may take: those whose build ended without a push, until the lane is filled anew, and those a slot pushed.
+    // One list for the fill's pass-over and the claim's check, because both must agree on the tasks no slot may take: those whose build ended without a push, until the lane is filled anew, and those a slot pushed.
     /**
      * @return list<int>
      */
