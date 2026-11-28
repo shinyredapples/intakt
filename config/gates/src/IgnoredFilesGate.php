@@ -111,14 +111,14 @@ final readonly class IgnoredFilesGate implements Gate
         }
 
         $hashes = $this->workingTreeBlobs($workspace, $paths);
-        $encodings = $this->stagedWorkingTreeEncodings($workspace, $paths);
-        $identBlobs = array_intersect_key($blobs, array_flip($this->stagedIdentPaths($workspace, $paths)));
+        $attributes = $this->stagedAttributes($workspace, $paths);
 
+        // Because the raw hash says only that the working tree holds the clean blob, which is what CI reads only when checkout converts nothing that changes the rules: no charset and no ident expansion.
         return array_values(array_filter(
             $paths,
-            fn (string $path): bool => (!isset($encodings[$path]) && $hashes[$path] === $blobs[$path])
+            fn (string $path): bool => (null === $this->convertingEncoding($attributes[$path]) && 'set' !== $attributes[$path]['ident'] && $hashes[$path] === $blobs[$path])
                 || $this->sameRulesAfterCheckoutConversion(
-                    $this->stagedCheckout($this->stagedText($workspace, $blobs[$path]), $identBlobs[$path] ?? null, $encodings[$path] ?? null),
+                    $this->stagedCheckout($this->stagedText($workspace, $blobs[$path]), $blobs[$path], $attributes[$path]),
                     $this->workingTreeBytes($workspace, $path),
                 ),
         ));
@@ -143,41 +143,39 @@ final readonly class IgnoredFilesGate implements Gate
     /**
      * @param list<string> $paths
      *
-     * @return array<string, string>
+     * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string}>
      */
-    private function stagedWorkingTreeEncodings(Workspace $workspace, array $paths): array
+    private function stagedAttributes(Workspace $workspace, array $paths): array
     {
         // Because check-attr only reports and runs no filter, and --cached reads the staged attributes (those CI checks out with) past the hardened empty attribute source; \G, so each record starts where the last ended, since a path holds no NUL.
-        $result = $workspace->git(['check-attr', '--cached', '-z', 'working-tree-encoding', '--', ...$paths]);
+        $names = ['working-tree-encoding', 'ident', 'text', 'eol'];
+        $result = $workspace->git(['check-attr', '--cached', '-z', ...$names, '--', ...$paths]);
 
         if (!$result->succeeded()) {
             throw new ScopeFailure('git check-attr failed: '.$result->firstErrorLine());
         }
 
-        preg_match_all('/\G([^\0]*)\0working-tree-encoding\0([^\0]*)\0/', $result->output, $records);
+        preg_match_all('/\G([^\0]*)\0([^\0]*)\0([^\0]*)\0/', $result->output, $records, PREG_SET_ORDER);
 
-        // Because git converts nothing for an empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are.
-        return array_combine($records[1], $records[2])
-            |> (static fn (array $values): array => array_filter($values, static fn (string $value): bool => !in_array($value, ['unspecified', 'unset', 'set', ''], true) && 1 !== preg_match('/\Autf-?8\z/i', $value)));
+        $attributes = array_fill_keys($paths, array_fill_keys($names, 'unspecified'));
+        foreach ($records as [, $path, $name, $value]) {
+            if (isset($attributes[$path]) && in_array($name, $names, true)) {
+                $attributes[$path][$name] = $value;
+            }
+        }
+
+        return $attributes;
     }
 
     /**
-     * @param list<string> $paths
-     *
-     * @return list<string>
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
      */
-    private function stagedIdentPaths(Workspace $workspace, array $paths): array
+    private function convertingEncoding(array $attributes): ?string
     {
-        // Because only the staged ident attribute (the one CI checks out with) makes git write the keyword expanded; without it a `$Id: ... $` text is a literal rule.
-        $result = $workspace->git(['check-attr', '--cached', '-z', 'ident', '--', ...$paths]);
+        // Because git converts nothing for an empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are.
+        $value = $attributes['working-tree-encoding'];
 
-        if (!$result->succeeded()) {
-            throw new ScopeFailure('git check-attr failed: '.$result->firstErrorLine());
-        }
-
-        preg_match_all('/\G([^\0]*)\0ident\0([^\0]*)\0/', $result->output, $records);
-
-        return array_keys(array_filter(array_combine($records[1], $records[2]), static fn (string $value): bool => 'set' === $value));
+        return in_array($value, ['unspecified', 'unset', 'set', ''], true) || 1 === preg_match('/\Autf-?8\z/i', $value) ? null : $value;
     }
 
     private function stagedText(Workspace $workspace, string $blob): string
@@ -191,24 +189,44 @@ final readonly class IgnoredFilesGate implements Gate
         return $result->output;
     }
 
-    // Because checkout expands the ident keyword before it converts the charset, the staged text goes through both in that order; null when either cannot be reproduced.
-    private function stagedCheckout(string $text, ?string $identBlob, ?string $encoding): ?string
+    /**
+     * Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced.
+     *
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     */
+    private function stagedCheckout(string $text, string $blob, array $attributes): ?string
     {
-        $expanded = $this->identExpanded($text, $identBlob);
+        $encoding = $this->convertingEncoding($attributes);
+        $expanded = 'set' === $attributes['ident'] ? $this->identExpanded($text, $blob) : $text;
+        $lineEnded = null === $expanded || null === $encoding ? $expanded : $this->lineEnded($expanded, $attributes);
 
-        return null === $expanded ? null : $this->checkedOut($expanded, $encoding);
+        return null === $lineEnded ? null : $this->checkedOut($lineEnded, $encoding);
     }
 
-    // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a null blob id means no ident attribute, so nothing is expanded.
-    private function identExpanded(string $text, ?string $blob): ?string
+    // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a text without `$Id` is left as it is, as git leaves it.
+    private function identExpanded(string $text, string $blob): ?string
     {
-        if (null === $blob) {
+        if (!str_contains($text, '$Id')) {
             return $text;
         }
 
         $parts = explode('$Id$', $text);
 
         return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
+    }
+
+    /**
+     * Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `-text`; `text=auto` with `eol=crlf` decides by content, which this gate does not reproduce (null); otherwise the defaults leave LF as it is.
+     *
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     */
+    private function lineEnded(string $text, array $attributes): ?string
+    {
+        if ('unset' === $attributes['text'] || 'crlf' !== $attributes['eol']) {
+            return $text;
+        }
+
+        return 'auto' === $attributes['text'] ? null : preg_replace('/(?<!\r)\n/', "\r\n", $text);
     }
 
     // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
