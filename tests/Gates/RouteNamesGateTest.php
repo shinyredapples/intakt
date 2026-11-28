@@ -202,6 +202,16 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteServedByADeclaredFunctionPassesEvenWhenAClassAutoloaderRefusesItsName(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfunction route_health() {}\nspl_autoload_register(static function (string \$name): void { if ('route_health' === \$name) { throw new RuntimeException('no class load expected'); } });\necho in_array('debug:router', \$argv, true) ? '{\"health\":{\"path\":\"/health\",\"defaults\":{\"_controller\":\"route_health\"}}}' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->passed('routes'), $run->output());
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

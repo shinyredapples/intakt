@@ -15,17 +15,25 @@ final class RouteNamesGate implements RunsTheChangesCode
     private const string ENVIRONMENT = 'prod';
 
     // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one.
+    // Because Symfony serves a declared function without loading a class of its name, a class autoloader that throws for that name does not stop the function from counting.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
         register_shutdown_function(static function (): void {
             $declared = ['classes' => [], 'functions' => []];
             foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $name) {
-                if (class_exists($name)) {
-                    $declared['classes'][] = new ReflectionClass($name)->getName();
-                }
-                if (function_exists($name)) {
+                $isFunction = function_exists($name);
+                if ($isFunction) {
                     $declared['functions'][] = new ReflectionFunction($name)->getName();
+                }
+                try {
+                    if (class_exists($name)) {
+                        $declared['classes'][] = new ReflectionClass($name)->getName();
+                    }
+                } catch (Throwable $refused) {
+                    if (!$isFunction) {
+                        throw $refused;
+                    }
                 }
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));

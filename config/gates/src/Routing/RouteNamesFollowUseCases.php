@@ -113,21 +113,26 @@ final readonly class RouteNamesFollowUseCases
             $controller = $controller[0];
         }
 
-        // Because a route file may write the class with a leading backslash, which names the same class.
-        return is_string($controller) ? ltrim(explode('::', $controller)[0], '\\') : null;
+        return is_string($controller) ? $this->withoutLeadingBackslash(explode('::', $controller)[0]) : null;
     }
 
     // Because Symfony serves a controller named by its service ID from that service's class.
     private function classOf(string $controller): string
     {
-        return ltrim($this->classOfService[$controller] ?? $controller, '\\');
+        return isset($this->classOfService[$controller]) ? $this->withoutLeadingBackslash($this->classOfService[$controller]) : $controller;
     }
 
     private function functionOf(Route $route): ?string
     {
         $controller = $route->getDefault('_controller');
 
-        return is_string($controller) && !str_contains($controller, '::') ? ltrim($controller, '\\') : null;
+        return is_string($controller) && !str_contains($controller, '::') ? $this->withoutLeadingBackslash($controller) : null;
+    }
+
+    // Because PHP drops one leading backslash from a class or function name, while a second one names nothing Symfony can serve.
+    private function withoutLeadingBackslash(string $name): string
+    {
+        return str_starts_with($name, '\\') ? substr($name, 1) : $name;
     }
 
     private function useCaseFindingFor(string $name, string $class): ?string
