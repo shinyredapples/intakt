@@ -19,7 +19,7 @@ final class ListenersUseAttributesTest extends SandboxTestCase
 {
     private const string FINDING_START = 'listeners use Symfony\'s attributes';
 
-    private const string FINDING ='declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface';
+    private const string FINDING = 'declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface';
 
     public function testAClassImplementingEventSubscriberInterfaceFailsTheArchitectureGate(): void
     {
