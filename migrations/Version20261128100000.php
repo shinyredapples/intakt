@@ -18,12 +18,12 @@ final class Version20261128100000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Create the build lane tables: the build slots with the task each one holds and its place, and the tasks passed over after a build that ended without a push';
+        return 'Create the build lane tables: the build slots with the task each one holds and its place, the tasks passed over after a build that ended without a push, and the tasks a slot pushed';
     }
 
     public function up(Schema $schema): void
     {
-        foreach ([$this->buildSlot(), $this->passedOverTask()] as $table) {
+        foreach ([$this->buildSlot(), $this->passedOverTask(), $this->pushedTask()] as $table) {
             foreach ($this->platform->getCreateTableSQL($table) as $sql) {
                 $this->addSql($sql);
             }
@@ -32,6 +32,7 @@ final class Version20261128100000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
+        $this->addSql($this->platform->getDropTableSQL('lanes_pushed_task'));
         $this->addSql($this->platform->getDropTableSQL('lanes_passed_over_task'));
         $this->addSql($this->platform->getDropTableSQL('lanes_build_slot'));
     }
@@ -67,6 +68,20 @@ final class Version20261128100000 extends AbstractMigration
                 Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
                 Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
                 Column::editor()->setUnquotedName('reason')->setTypeName(Types::TEXT)->create(),
+            )
+            ->setPrimaryKeyConstraint(
+                PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),
+            )
+            ->create();
+    }
+
+    private function pushedTask(): Table
+    {
+        return Table::editor()
+            ->setUnquotedName('lanes_pushed_task')
+            ->setColumns(
+                Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->create(),
+                Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),

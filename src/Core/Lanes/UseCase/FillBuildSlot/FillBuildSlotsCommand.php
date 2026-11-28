@@ -63,22 +63,27 @@ final readonly class FillBuildSlotsCommand
             }
         }
 
-        return $this->mayHoldCredentials($input->remote) ? 'The --remote option must not carry credentials (user info, a query or a fragment): the fills are queued and the slots store the remote, so give the address alone and let git\'s credential helper supply the credentials when it fetches and pushes.' : null;
+        return $this->mayHoldCredentials($input->remote) ? 'The --remote option must not carry credentials (user info, a query or a fragment, or a URL that cannot be read): the fills are queued and the slots store the remote, so give the address alone and let git\'s credential helper supply the credentials when it fetches and pushes.' : null;
     }
 
-    // Read as a URI, because a token hides in its user info, query or fragment; a remote without a host that holds an "@" is refused too, because an scp-like address such as "user:token@host:path" parses as a scheme and a path.
+    // Read as a URI, because a token hides in its user info, query or fragment. A remote without a host is refused by its marks alone, because an scp-like address such as "user:token@host:path" parses as a scheme and a path; one that cannot be read as a URI is refused as soon as it could be a URL, because nothing then says where its token would be, so only a plain local path passes unread.
     private function mayHoldCredentials(string $remote): bool
     {
         try {
             $uri = new Uri($remote);
         } catch (UriException) {
-            return str_contains($remote, '@');
+            return str_contains($remote, '://') || $this->holdsAMarkOfCredentials($remote);
         }
 
         if (null === $uri->getHost()) {
-            return str_contains($remote, '@');
+            return $this->holdsAMarkOfCredentials($remote);
         }
 
         return null !== $uri->getUserInfo() || null !== $uri->getQuery() || null !== $uri->getFragment();
+    }
+
+    private function holdsAMarkOfCredentials(string $remote): bool
+    {
+        return strpbrk($remote, '@?#') !== false;
     }
 }

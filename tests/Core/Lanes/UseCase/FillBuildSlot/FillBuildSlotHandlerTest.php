@@ -15,6 +15,7 @@ use Intakt\Core\Build\Contract\TaskBuilds;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneProject;
 use Intakt\Core\Lanes\Domain\PassedOverTask;
+use Intakt\Core\Lanes\Domain\PushedTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -51,6 +52,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(SlotTask::class)]
 #[CoversClass(LaneProject::class)]
 #[CoversClass(PassedOverTask::class)]
+#[CoversClass(PushedTask::class)]
 #[UsesClass(SlotPlace::class)]
 #[UsesClass(SlotTransition::class)]
 #[UsesClass(BuildSlotStateMachine::class)]
@@ -81,6 +83,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private array $unpushed = [];
 
     private bool $ignoresPassedOver = false;
+
+    private bool $staleReworks = false;
 
     private LockFactory $locks;
 
@@ -186,6 +190,73 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->built);
         self::assertSame([['number' => 1, 'place' => 'free', 'task' => null, 'branch' => null]], $this->slotRows());
         self::assertStringContainsString('a rework of pull request #{pull}, which the build lane does not build yet, so it takes no later task in its place', $this->firstMessageOf($logger));
+    }
+
+    public function testAPushedTaskWhosePullRequestPutsItFirstAsAReworkDoesNotStopTheLane(): void
+    {
+        $queued = [];
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use (&$queued): Envelope {
+            $queued[] = $message;
+
+            return new Envelope($message);
+        });
+        $handler = $this->handlerOn($bus);
+
+        $handler(new FillBuildSlot(1, $this->lane()));
+        $next = array_shift($queued);
+        self::assertInstanceOf(FillBuildSlot::class, $next);
+        $handler($next);
+
+        self::assertSame([7, 8], array_column($this->built, 1));
+        self::assertSame([7, 8], $this->slots()->pushedIn('alpha'));
+    }
+
+    // The other slot builds and pushes task 7 between this slot's read of the lane's tasks and the work source's answer, which already names 7 as a rework.
+    public function testAReworkOfAPullRequestAnotherSlotOpenedDuringTheIntakeReadIsPassedOverInsteadOfEndingTheFill(): void
+    {
+        $this->duringFirstPick = fn () => $this->handler()(new FillBuildSlot(1, $this->lane()));
+
+        $this->handler()(new FillBuildSlot(2, $this->lane()));
+
+        self::assertSame([[1, 7], [2, 8]], array_map(static fn (array $built): array => [$built[0], $built[1]], $this->built));
+    }
+
+    // The other slot's whole build of task 7 is forced between this slot's read of the passed-over tasks and the work source's answer, which still names 7, so only the check inside the claim can refuse it.
+    public function testASlotCannotClaimATaskPassedOverDuringItsIntakeRead(): void
+    {
+        $this->unpushed = [7, 8];
+        $this->duringFirstPick = fn () => $this->handler()(new FillBuildSlot(1, $this->lane()));
+
+        $this->handler()(new FillBuildSlot(2, $this->lane()));
+
+        self::assertSame([[1, 7], [2, 8]], array_map(static fn (array $built): array => [$built[0], $built[1]], $this->built));
+        self::assertSame([
+            ['number' => 1, 'place' => 'free', 'task' => null, 'branch' => null],
+            ['number' => 2, 'place' => 'free', 'task' => null, 'branch' => null],
+        ], $this->slotRows());
+    }
+
+    // The work source's answer is older than the push, so it still names task 7 as a fresh task.
+    public function testASlotCannotClaimATaskAnotherSlotPushedDuringItsIntakeRead(): void
+    {
+        $this->staleReworks = true;
+        $this->duringFirstPick = fn () => $this->handler()(new FillBuildSlot(1, $this->lane()));
+
+        $this->handler()(new FillBuildSlot(2, $this->lane()));
+
+        self::assertSame([[1, 7], [2, 8]], array_map(static fn (array $built): array => [$built[0], $built[1]], $this->built));
+    }
+
+    public function testAClaimOfASettledTaskIsRefusedAndLeavesTheSlotFreeWhileAnotherTaskIsClaimed(): void
+    {
+        $this->seed(1, 7, SlotTransition::Start);
+        $this->slots()->finish($this->slots()->numbered(1), new SlotTask($this->lane(), 7), TaskBuildEnd::unpushed('its check failed'));
+
+        self::assertFalse($this->slots()->take($this->slots()->numbered(2), new SlotTask($this->lane(), 7)));
+        self::assertSame(['number' => 2, 'place' => 'free', 'task' => null, 'branch' => null], $this->slotRows()[1]);
+        self::assertTrue($this->slots()->take($this->slots()->numbered(2), new SlotTask($this->lane(), 8)));
+        self::assertSame(['number' => 2, 'place' => 'taken', 'task' => 8, 'branch' => 'intakt/8'], $this->slotRows()[1]);
     }
 
     public function testAStartedBuildThatEndedWithoutAPushIsNotBuiltAgainByTheSlotsNextFill(): void
@@ -377,7 +448,10 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function firstReadyBut(array $passedOver): WorkPick
     {
-        foreach (array_diff($this->ready, $passedOver) as $number) {
+        // As the work source orders them: a task with an open pull request is a rework and goes first.
+        $order = [...array_intersect($this->ready, $this->reworks), ...array_diff($this->ready, $this->reworks)];
+
+        foreach (array_diff($order, $passedOver) as $number) {
             return WorkPick::picked(new Task($number, 'Task '.$number, in_array($number, $this->reworks, true) ? 100 + $number : null));
         }
 
@@ -404,8 +478,10 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
                 return TaskBuildEnd::unpushed('task '.$order->task.' failed its check');
             }
 
-            // A pushed task has its pull request, so the work source no longer offers it as a fresh build.
-            $this->ready = array_values(array_diff($this->ready, [$order->task]));
+            // A pushed task has its open pull request, so the work source offers it again, first and as a rework.
+            if (!$this->staleReworks) {
+                $this->reworks[] = $order->task;
+            }
 
             return TaskBuildEnd::pushed();
         });

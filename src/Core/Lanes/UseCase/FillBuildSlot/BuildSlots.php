@@ -11,6 +11,7 @@ use Intakt\Core\Build\Contract\TaskBuildEnd;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\PassedOverTask;
+use Intakt\Core\Lanes\Domain\PushedTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -65,20 +66,30 @@ final readonly class BuildSlots
         return array_values(array_map(static fn (mixed $task): int => is_numeric($task) ? (int) $task : throw new LogicException('A build slot holds a task that is no number.'), $tasks));
     }
 
-    // False when the database refused the claim because another slot holds the task's branch; the refused flush closed the manager, so it is reset and the slot must be read again.
+    // False when the database refused the claim because another slot holds the task's branch, or when the task is settled. The settled tasks are read after the claim's write and inside its transaction: the branch's unique key lets the write through only once the slot that held the task has committed the flush that frees it, and that flush stores the task's record, so the read cannot miss a record written while this slot was reading the intake. A refused claim is rolled back and the manager reset, so the slot must be read again.
     #[NoDiscard('a refused claim leaves the slot free and must be read again')]
     public function take(BuildSlot $slot, SlotTask $task): bool
     {
         $slot->hold($task);
         $this->machine->apply($slot, SlotTransition::Take->value);
+        $connection = $this->manager()->getConnection();
+        $connection->beginTransaction();
 
         try {
             $this->manager()->flush();
+            $refused = in_array($task->number, $this->settledIn($task->lane->project), true);
         } catch (UniqueConstraintViolationException) {
+            $refused = true;
+        }
+
+        if ($refused) {
+            $connection->rollBack();
             $this->doctrine->resetManager();
 
             return false;
         }
+
+        $connection->commit();
 
         return true;
     }
@@ -86,11 +97,22 @@ final readonly class BuildSlots
     // In the flush that frees the slot, so a worker killed in between never leaves the task free to be built again without its record.
     public function finish(BuildSlot $slot, SlotTask $task, TaskBuildEnd $end): void
     {
-        if (null !== $end->unpushedBecause && !$this->manager()->find(PassedOverTask::class, ['project' => $task->lane->project, 'task' => $task->number]) instanceof PassedOverTask) {
-            $this->manager()->persist(new PassedOverTask($task->lane->project, $task->number, $end->unpushedBecause));
+        $record = null === $end->unpushedBecause ? new PushedTask($task->lane->project, $task->number) : new PassedOverTask($task->lane->project, $task->number, $end->unpushedBecause);
+
+        if (null === $this->manager()->find($record::class, ['project' => $record->project, 'task' => $record->task])) {
+            $this->manager()->persist($record);
         }
 
         $this->move($slot, SlotTransition::Finish);
+    }
+
+    // The tasks no slot may take: those whose build ended without a push, until the lane is filled anew, and those a slot pushed.
+    /**
+     * @return list<int>
+     */
+    public function settledIn(string $project): array
+    {
+        return [...$this->passedOverIn($project), ...$this->pushedIn($project)];
     }
 
     /**
@@ -99,6 +121,14 @@ final readonly class BuildSlots
     public function passedOverIn(string $project): array
     {
         return array_map(static fn (PassedOverTask $passed): int => $passed->task, $this->manager()->getRepository(PassedOverTask::class)->findBy(['project' => $project]));
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function pushedIn(string $project): array
+    {
+        return array_map(static fn (PushedTask $pushed): int => $pushed->task, $this->manager()->getRepository(PushedTask::class)->findBy(['project' => $project]));
     }
 
     public function forgetPassedOverIn(string $project): int

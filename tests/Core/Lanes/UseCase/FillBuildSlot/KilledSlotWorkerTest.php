@@ -19,6 +19,7 @@ use Intakt\Core\Build\Contract\TaskBuilds;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneProject;
 use Intakt\Core\Lanes\Domain\PassedOverTask;
+use Intakt\Core\Lanes\Domain\PushedTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -64,6 +65,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(SlotBuilds::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(PassedOverTask::class)]
+#[UsesClass(PushedTask::class)]
 #[UsesClass(SlotTask::class)]
 #[UsesClass(LaneProject::class)]
 #[UsesClass(SlotPlace::class)]

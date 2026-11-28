@@ -93,26 +93,36 @@ final readonly class FillBuildSlotHandler
      */
     private function claimNext(BuildSlot $slot, LaneProject $lane, array $passedOver): ?BuildSlot
     {
-        $skipped = [...$passedOver, ...$this->slots->tasksHeldIn($lane->project), ...$this->slots->passedOverIn($lane->project)];
+        $skipped = [...$passedOver, ...$this->tasksOfTheLane($lane)];
 
         while (($task = $this->work->nextWork($lane->project, WorkerState::Free, ...$skipped)->task) instanceof Task) {
             $candidate = new SlotTask($lane, $task->number);
 
-            if ($this->wasPassedOver($slot, $candidate, $skipped) || $this->isRework($slot, $lane, $task)) {
+            if ($this->wasPassedOver($slot, $candidate, $skipped) || $this->isReworkOfAnothersPullRequest($slot, $lane, $task)) {
                 return null;
             }
 
             $skipped[] = $task->number;
 
-            if ($this->slots->take($slot, $candidate)) {
+            // A rework that reaches this line is the lane's own, so it is passed over, never claimed.
+            if (null === $task->reworkOf && $this->slots->take($slot, $candidate)) {
                 return $slot;
             }
 
-            // Refused by the branch's unique key, because another slot claimed the task after the held tasks were read.
+            // Refused because another slot claimed the task, or built it to its end, after the lane's tasks were read.
             $slot = $this->slots->numbered($slot->number);
         }
 
         return null;
+    }
+
+    // The tasks a slot holds, pushed, or ended without a push: the lane's own, which no slot takes.
+    /**
+     * @return list<int>
+     */
+    private function tasksOfTheLane(LaneProject $lane): array
+    {
+        return [...$this->slots->tasksHeldIn($lane->project), ...$this->slots->settledIn($lane->project)];
     }
 
     // Ends the fill, because a task the slot asked to pass over is the work source breaking its contract, and building it would loop.
@@ -130,10 +140,10 @@ final readonly class FillBuildSlotHandler
         return true;
     }
 
-    // Ends the fill instead of being passed over, because a rework builds on its pull request's branch with the review's findings, which a fresh build would not, and a later task must not take the place the order gives it.
-    private function isRework(BuildSlot $slot, LaneProject $lane, Task $task): bool
+    // Ends the fill instead of being passed over, because a rework builds on its pull request's branch with the review's findings, which a fresh build would not, and a later task must not take the place the order gives it. Not so for a pull request the lane's own build opened: it only waits for review, so the lane goes on past it. The lane's tasks are read again here, because the work source may have seen a pull request that a slot opened after this fill read them.
+    private function isReworkOfAnothersPullRequest(BuildSlot $slot, LaneProject $lane, Task $task): bool
     {
-        if (null === $task->reworkOf) {
+        if (null === $task->reworkOf || in_array($task->number, $this->tasksOfTheLane($lane), true)) {
             return false;
         }
 
@@ -151,7 +161,7 @@ final readonly class FillBuildSlotHandler
         return $this->builds->endOf($slot, $task);
     }
 
-    // A started build that ended without a push is passed over by every later fill of the project, because the work source would offer it first again and the slot would spend the budget rebuilding it.
+    // A started build that ended without a push is passed over by every later fill of the project, because the work source would offer it first again and the slot would spend the budget rebuilding it; a pushed one is passed over too, because its open pull request puts it first in the order as a rework.
     private function finish(BuildSlot $slot, SlotTask $task, TaskBuildEnd $end): void
     {
         $this->slots->finish($slot, $task, $end);

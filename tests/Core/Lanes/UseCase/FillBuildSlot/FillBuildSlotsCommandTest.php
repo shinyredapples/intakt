@@ -11,6 +11,7 @@ use Intakt\Core\Build\Contract\TaskBuildEnd;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneProject;
 use Intakt\Core\Lanes\Domain\PassedOverTask;
+use Intakt\Core\Lanes\Domain\PushedTask;
 use Intakt\Core\Lanes\Domain\SlotPlace;
 use Intakt\Core\Lanes\Domain\SlotTask;
 use Intakt\Core\Lanes\Domain\SlotTransition;
@@ -38,6 +39,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[UsesClass(BuildSlots::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(PassedOverTask::class)]
+#[UsesClass(PushedTask::class)]
 #[UsesClass(SlotPlace::class)]
 #[UsesClass(SlotTask::class)]
 #[UsesClass(SlotTransition::class)]
@@ -99,6 +101,16 @@ final class FillBuildSlotsCommandTest extends KernelTestCase
     #[TestWith(['user:placeholder-secret@example.test:alpha.git'])]
     #[TestWith(['git@example.test:alpha.git'])]
     #[TestWith(['/repos/alpha with space@x.git'])]
+    #[TestWith(['https://example.test/alpha.git?access=placeholder-secret%xx'])]
+    #[TestWith(['https://example.test/alpha.git#placeholder-secret%xx'])]
+    #[TestWith(['https://example.test/alpha.git?access=placeholder secret'])]
+    #[TestWith(['https://example.test/al pha.git?access=placeholder-secret'])]
+    #[TestWith(['https://example.test/alpha.git?a=[placeholder-secret]'])]
+    #[TestWith(['https://example.test/al pha.git'])]
+    #[TestWith(['/repos/alpha with space.git?access=placeholder-secret'])]
+    #[TestWith(['/repos/alpha with space.git#placeholder-secret'])]
+    #[TestWith(['/repos/alpha.git?access=placeholder-secret'])]
+    #[TestWith(['/repos/alpha.git#placeholder-secret'])]
     public function testARemoteThatMayCarryCredentialsIsRefusedQueuesNothingAndIsNotShown(string $remote): void
     {
         $tester = $this->tester(2, ['project' => 'alpha', '--remote' => $remote, '--image' => 'intakt-job/alpha:build']);
@@ -131,6 +143,21 @@ final class FillBuildSlotsCommandTest extends KernelTestCase
         self::assertStringStartsWith("forgot 1 passed-over task(s) of project alpha, so the slots may build them again\n", $tester->getDisplay());
         self::assertSame([], $this->slots()->passedOverIn('alpha'));
         self::assertSame([8], $this->slots()->passedOverIn('beta'));
+    }
+
+    public function testAFillKeepsTheTasksASlotPushedSoNoSlotBuildsThemAgain(): void
+    {
+        $lane = new LaneProject('alpha', 'https://example.test/alpha.git', 'intakt-job/alpha:build');
+        $slots = $this->slots();
+        $slot = $slots->numbered(1);
+        self::assertTrue($slots->take($slot, new SlotTask($lane, 7)));
+        $slots->move($slot, SlotTransition::Start);
+        $slots->finish($slot, new SlotTask($lane, 7), TaskBuildEnd::pushed());
+
+        $tester = $this->tester(1, ['project' => 'alpha', '--remote' => 'https://example.test/alpha.git', '--image' => 'intakt-job/alpha:build']);
+
+        self::assertSame("queued a fill of build slot 1\n", $tester->getDisplay());
+        self::assertSame([7], $this->slots()->pushedIn('alpha'));
     }
 
     public function testARefusedFillForgetsNoPassedOverTask(): void
