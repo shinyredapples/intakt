@@ -47,7 +47,7 @@ final readonly class ModelWaits
         return $this->withEnds($routerProvider)->waits;
     }
 
-    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's.
+    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's. An account with no hold keeps the time of its own read, which no caller uses.
     public function withEnds(?string $routerProvider): AccountWaits
     {
         $waits = [];
@@ -60,8 +60,12 @@ final readonly class ModelWaits
             $waits[$name] = $own;
             if (null !== $routerProvider) {
                 $pinned = $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider));
-                $ends[$name] = max($ends[$name], $this->endOf($pinned));
                 $waits[$name] = max($own, $pinned);
+                // A lookup that returns 0 is no hold and gives no end: a free pin read late must not replace the account's own cooldown end, nor a free account's read time a pin's.
+                if (0 < $pinned) {
+                    $pinnedEnd = $this->endOf($pinned);
+                    $ends[$name] = 0 < $own ? max($ends[$name], $pinnedEnd) : $pinnedEnd;
+                }
             }
         }
 

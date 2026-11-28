@@ -26,7 +26,7 @@ use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(CoolingAccounts::class)]
-#[UsesClass(ModelWaits::class)]
+#[CoversClass(ModelWaits::class)]
 #[UsesClass(AccountWaits::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(RankedAccounts::class)]
@@ -109,5 +109,61 @@ final class CooldownReadTimeTest extends TestCase
         self::assertSame(20, $platform->secondsUntilFree('owner/model:router'));
         self::assertSame(LeftOutCause::CoolingDown, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:25+00:00'), $ranking->recorded->leftOut[0]->resetsAt);
+    }
+
+    public function testAFreePinReadLateDoesNotReplaceTheAccountsOwnCooldownEnd(): void
+    {
+        $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
+        $ownEnd = $clock->now()->modify('+2 seconds');
+        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor(2), $this->pinReadSlowly($clock, 5, 0), $clock);
+
+        $read = $waits->withEnds('router');
+
+        self::assertSame(2, $read->waits['first']);
+        self::assertEquals($ownEnd, $read->ends['first']);
+    }
+
+    public function testAFreePinReadLateDoesNotHideACeilingThatOutlastsTheCooldown(): void
+    {
+        $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
+        $ceiling = $clock->now()->modify('+3 seconds');
+        $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor(2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking);
+
+        $platform->secondsUntilFree('owner/model:router');
+
+        self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
+        self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
+    }
+
+    public function testAFreeAccountUnderACoolingPinEndsWhenThePinDoes(): void
+    {
+        $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
+        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor(0), $this->pinReadSlowly($clock, 5, 20), $clock);
+
+        $read = $waits->withEnds('router');
+
+        self::assertSame(20, $read->waits['first']);
+        self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:25+00:00'), $read->ends['first']);
+    }
+
+    private function coolingFor(int $seconds): AccountCooldowns
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturn($seconds);
+
+        return $cooldowns;
+    }
+
+    private function pinReadSlowly(MockClock $clock, int $lookupSeconds, int $wait): PinnedProviderCooldowns
+    {
+        $pins = self::createStub(PinnedProviderCooldowns::class);
+        $pins->method('secondsUntilFree')->willReturnCallback(static function () use ($clock, $lookupSeconds, $wait): int {
+            $clock->sleep($lookupSeconds);
+
+            return $wait;
+        });
+
+        return $pins;
     }
 }
