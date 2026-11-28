@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController;
 use Intakt\Gates\AttributeRegistrationGate;
 use Intakt\Gates\Registration\ApplicationClass;
 use Intakt\Gates\Registration\PhpRegistrations;
@@ -18,7 +19,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(PhpRegistrations::class)]
 final class AttributeRegistrationGateTest extends SandboxTestCase
 {
-    private const string CONTROLLER = 'Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController';
+    private const string CONTROLLER = PlayDemoController::class;
     private const string COMMAND = 'Intakt\Core\Ai\UseCase\ListProjects\ListProjectsCommand';
     private const string ROUTE_RULE = 'in config; declare the route with #[Route] on the controller instead (rule: routes use Symfony\'s attributes)';
     private const string COMMAND_RULE = 'declare the command with #[AsCommand] on its class instead (rule: commands use Symfony\'s attributes)';

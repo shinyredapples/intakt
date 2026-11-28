@@ -114,7 +114,7 @@ final readonly class PhpRegistrations
         $tags = $this->valueOf($definition, 'tags');
 
         return $tags instanceof Array_ && array_any($tags->items, fn (ArrayItem $tag): bool => ApplicationClass::COMMAND_TAG === $this->referenceIn($tag->value)
-            || ($tag->value instanceof Array_ && (ApplicationClass::COMMAND_TAG === $this->referenceIn($this->valueOf($tag->value, 'name')) || null !== $this->valueOf($tag->value, ApplicationClass::COMMAND_TAG))));
+            || ($tag->value instanceof Array_ && (ApplicationClass::COMMAND_TAG === $this->referenceIn($this->valueOf($tag->value, 'name')) || $this->valueOf($tag->value, ApplicationClass::COMMAND_TAG) instanceof Expr)));
     }
 
     private function valueOf(Array_ $array, string $key): ?Expr
