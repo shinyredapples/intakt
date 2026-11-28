@@ -221,7 +221,7 @@ final readonly class YamlRegistrations
 
         $class = $definition['class'] ?? $id;
 
-        if (!is_string($class) || !$this->application->isNamedBy($class) || !($byDefault || $this->tagsACommand($definition))) {
+        if (!is_string($class) || !$this->application->isNamedBy($class) || !$byDefault && !$this->tagsACommand($definition)) {
             return [];
         }
 

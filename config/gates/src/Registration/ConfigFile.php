@@ -11,7 +11,7 @@ final readonly class ConfigFile
 {
     /**
      * @param array<mixed>|null $yaml
-     * @param array<Node>|null $php
+     * @param array<Node>|null  $php
      */
     private function __construct(public string $path, public ?array $yaml, public ?array $php, public ?string $failure)
     {

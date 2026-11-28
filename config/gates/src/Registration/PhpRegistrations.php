@@ -126,7 +126,7 @@ final readonly class PhpRegistrations
         foreach ($finder->find($scopes, static fn (Node $node): bool => ($node instanceof MethodCall || $node instanceof NullsafeMethodCall) && !$node->isFirstClassCallable()) as $call) {
             $resource = $call instanceof MethodCall || $call instanceof NullsafeMethodCall ? $this->importedResource($call) : null;
 
-            if (null !== $resource) {
+            if ($resource instanceof RouteImport) {
                 $imports[] = $resource;
             }
         }
