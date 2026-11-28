@@ -19,7 +19,7 @@ final class PackageName
         return 1 === preg_match(self::PACKAGE, $name);
     }
 
-    // A requirement, and the stability flag Composer derives from it, may name the platform as well.
+    // Also a platform name, because a project may require PHP or an extension, and Composer derives a stability flag from each requirement.
     public static function isRequirable(string $name): bool
     {
         return self::isPackage($name) || 1 === preg_match(self::PLATFORM, $name);
