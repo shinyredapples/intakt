@@ -109,7 +109,7 @@ final readonly class TraitAliasCollector implements Collector
         $line = $trait->getNativeReflection()->getStartLine();
         $declaration = null === $file ? null : new NodeFinder()->findFirst(
             $this->parser->parseFile($file),
-            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && null !== $node->namespacedName && self::names($node->namespacedName->toString(), $trait),
+            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && $node->namespacedName instanceof Name && self::names($node->namespacedName->toString(), $trait),
         );
         $uses = $declaration instanceof Trait_ ? $declaration->getTraitUses() : [];
 
