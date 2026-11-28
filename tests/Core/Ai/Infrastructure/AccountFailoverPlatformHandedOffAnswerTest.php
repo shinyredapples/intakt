@@ -44,9 +44,12 @@ use RuntimeException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Result\DeferredResult;
+use Symfony\AI\Platform\Result\Stream\Delta\DeltaInterface;
 use Symfony\AI\Platform\Result\Stream\Delta\MetadataDelta;
 use Symfony\AI\Platform\Result\Stream\Delta\TextDelta;
+use Symfony\AI\Platform\Result\Stream\ListenerInterface;
 use Symfony\AI\Platform\Result\StreamResult;
+use Symfony\AI\Platform\StructuredOutput\Streaming\PartialObjectStreamListener;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\ClockInterface;
@@ -54,6 +57,9 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
+use Symfony\Component\Serializer\Serializer;
 use Throwable;
 
 #[CoversClass(AccountFailoverPlatform::class)]
@@ -175,6 +181,38 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
 
         self::assertSame('one two', $this->textOf($answer));
         self::assertSame([], $this->picks->handOffs);
+    }
+
+    // Through Symfony AI's own listener, because the agent looks the streamed object up on the listeners of the stream it is given.
+    public function testTheObjectAStreamBuildsIsFoundOnThePassedOnStreamAndBuiltFromEachDeltaOnce(): void
+    {
+        $object = new PartialObjectStreamListener(new Serializer([new ObjectNormalizer()], [new JsonEncoder()]), StreamedNote::class);
+        $deltas = static function (): Generator {
+            yield new TextDelta('{"text":"on');
+            yield new TextDelta('ce"}');
+        };
+        $platform = $this->platform([Account::DEFAULT => $this->streaming($deltas, $object), 'team' => MockPlatformFactory::createPlatform('from team')]);
+        $stream = $platform->invoke('big', 'Review.', ['stream' => true])->getResult();
+        self::assertInstanceOf(StreamResult::class, $stream);
+
+        $passedOn = array_values(array_filter([...$stream->getContent()], static fn (DeltaInterface $delta): bool => $delta instanceof TextDelta));
+
+        self::assertContains($object, $stream->getListeners());
+        self::assertEquals(new StreamedNote('once'), $object->getFinalObjectResult()?->getContent());
+        self::assertCount(2, $passedOn);
+    }
+
+    public function testAListenerACallerAddsToThePassedOnStreamSeesEachDeltaAsItWasWritten(): void
+    {
+        $seen = new SeenDeltas();
+        $platform = $this->platform([Account::DEFAULT => $this->streaming(static fn (): Generator => yield new TextDelta('as written')), 'team' => MockPlatformFactory::createPlatform('from team')]);
+        $stream = $platform->invoke('big', 'Review.', ['stream' => true])->getResult();
+        self::assertInstanceOf(StreamResult::class, $stream);
+        $stream->addListener($seen);
+
+        [...$stream->getContent()];
+
+        self::assertEquals([new TextDelta('as written')], $seen->deltas);
     }
 
     public function testAStreamReadTwiceThroughItsConverterIsStartedOnlyOnce(): void
@@ -321,12 +359,12 @@ final class AccountFailoverPlatformHandedOffAnswerTest extends TestCase
     /**
      * @param Closure(): Generator $deltas
      */
-    private function streaming(Closure $deltas): PlatformInterface
+    private function streaming(Closure $deltas, ListenerInterface ...$listeners): PlatformInterface
     {
         $platform = self::createStub(PlatformInterface::class);
-        $platform->method('invoke')->willReturnCallback(static function () use ($deltas): DeferredResult {
+        $platform->method('invoke')->willReturnCallback(static function () use ($deltas, $listeners): DeferredResult {
             $answer = MockPlatformFactory::createPlatform('never read')->invoke('big', 'Review.');
-            $answer->onConvert(static fn (): StreamResult => new StreamResult($deltas()));
+            $answer->onConvert(static fn (): StreamResult => new StreamResult($deltas(), array_values($listeners)));
 
             return $answer;
         });

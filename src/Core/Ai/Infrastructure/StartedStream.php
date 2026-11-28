@@ -14,6 +14,7 @@ use Symfony\AI\Platform\Result\Stream\Delta\DeltaInterface;
 use Symfony\AI\Platform\Result\Stream\DeltaEvent;
 use Symfony\AI\Platform\Result\Stream\ErrorEvent;
 use Symfony\AI\Platform\Result\StreamResult;
+use Symfony\AI\Platform\StructuredOutput\Streaming\PartialObjectStreamListener;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Throwable;
 
@@ -21,6 +22,8 @@ use Throwable;
 #[Exclude]
 final class StartedStream extends AbstractStreamListener
 {
+    private ?DeltaInterface $hidden = null;
+
     public function __construct(private readonly StreamResult $answer)
     {
     }
@@ -44,11 +47,19 @@ final class StartedStream extends AbstractStreamListener
 
         $started = new StreamResult($this->from($deltas, $failure));
         $started->getMetadata()->set($this->answer->getMetadata()->all());
-        $started->addListener($this);
         $raw = $this->answer->getRawResult();
         if ($raw instanceof RawResultInterface) {
             $started->setRawResult($raw);
         }
+
+        // The agent and DeferredResult::asObject() look the streamed object up on the listeners of the stream they are given, so the account's stream's object listener is listed on the passed-on stream too. It was already fed by the account's stream, so this listener stands before it to hide each delta from it and after it to show the delta again to the listeners a caller adds.
+        $started->addListener($this);
+        foreach ($this->answer->getListeners() as $listener) {
+            if ($listener instanceof PartialObjectStreamListener) {
+                $started->addListener($listener);
+            }
+        }
+        $started->addListener($this);
 
         return $started;
     }
@@ -57,6 +68,17 @@ final class StartedStream extends AbstractStreamListener
     public function onDelta(DeltaEvent $event): void
     {
         $event->getMetadata()->merge($this->answer->getMetadata());
+        $delta = $event->getDelta();
+
+        if ($this->hidden instanceof DeltaInterface || !$delta instanceof DeltaInterface) {
+            $event->setDelta($this->hidden ?? $delta);
+            $this->hidden = null;
+
+            return;
+        }
+
+        $this->hidden = $delta;
+        $event->setDelta($this->wrapped($delta));
     }
 
     #[Override]
@@ -87,5 +109,14 @@ final class StartedStream extends AbstractStreamListener
             yield $deltas->current();
             $deltas->next();
         }
+    }
+
+    // In a generator, because a listener that collects text deltas takes none from one.
+    /**
+     * @return Generator<DeltaInterface>
+     */
+    private function wrapped(DeltaInterface $delta): Generator
+    {
+        yield $delta;
     }
 }
