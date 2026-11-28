@@ -24,64 +24,47 @@ log="$output/build.log"
 usage="$output/usage.log"
 # The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
-# Keeps the id and usage of each assistant record of the stream, one record per line, and drops everything else the stream holds.
-# The stream is opened without following a link or waiting on a named pipe, and read only when it is a regular file, because the builder could put either in its place.
-# A line past 64 MiB is not parsed but written as a record without an id, so the reader reports the usage as malformed instead of counting that message as nothing.
-usage_filter='const fs = require("fs");
-const c = fs.constants;
-const most = 64 * 1024 * 1024;
-const fd = fs.openSync(process.argv[1], c.O_RDONLY | c.O_NOFOLLOW | c.O_NONBLOCK);
-if (!fs.fstatSync(fd).isFile()) {
-    process.exit(1);
+# Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
+# The CLI writes each record as one line of compact JSON with its type first, the message's id before its content and its usage after it,
+# so the id is the record's first one and the counts are those after its last usage key; a count that is not a plain whole number is left out, so the reader reports the usage as malformed.
+# A line past 64 MiB is not looked into but written as a record without an id, so the reader reports the usage as malformed instead of counting that message as nothing.
+usage_filter='
+function count(usage, name,    at, rest) {
+    at = index(usage, "\"" name "\":")
+    if (at == 0) {
+        return ""
+    }
+    rest = substr(usage, at + length(name) + 3)
+    if (!match(rest, /^(0|[1-9][0-9]*)[,}]/)) {
+        return ""
+    }
+    return ",\"" name "\":" substr(rest, 1, RLENGTH - 1)
 }
-const chunk = Buffer.alloc(1024 * 1024);
-const out = [];
-let parts = [];
-let size = 0;
-let over = false;
-const add = (from, to) => {
-    if (over) {
-        return;
-    }
-    size += to - from;
-    if (size > most) {
-        over = true;
-        parts = [];
-        return;
-    }
-    parts.push(Buffer.from(chunk.subarray(from, to)));
-};
-const line = () => {
-    if (over) {
-        out.push(JSON.stringify({type: "assistant", message: {}}));
-    } else {
-        let record = null;
-        try {
-            record = JSON.parse(Buffer.concat(parts).toString());
-        } catch {
-        }
-        if (record !== null && typeof record === "object" && record.type === "assistant") {
-            const message = record.message !== null && typeof record.message === "object" ? record.message : {};
-            out.push(JSON.stringify({type: "assistant", message: {id: message.id, usage: message.usage}}));
-        }
-    }
-    parts = [];
-    size = 0;
-    over = false;
-};
-for (let read; (read = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
-    const view = chunk.subarray(0, read);
-    let at = 0;
-    for (let end; (end = view.indexOf(10, at)) !== -1; at = end + 1) {
-        add(at, end);
-        line();
-    }
-    add(at, read);
+length($0) > 67108864 {
+    print "{\"type\":\"assistant\",\"message\":{}}"
+    next
 }
-if (size > 0 || over) {
-    line();
+index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
+    next
 }
-fs.writeSync(1, out.map((record) => record + "\n").join(""));'
+{
+    message = ""
+    at = index($0, "\"id\":\"")
+    if (at > 0 && match(substr($0, at + 6), /^[A-Za-z0-9_-]+"/)) {
+        message = "\"id\":" substr($0, at + 5, RLENGTH + 1)
+    }
+    rest = $0
+    found = 0
+    while ((at = index(rest, "\"usage\":{")) > 0) {
+        rest = substr(rest, at + 9)
+        found = 1
+    }
+    if (found) {
+        counts = count(rest, "input_tokens") count(rest, "output_tokens") count(rest, "cache_read_input_tokens") count(rest, "cache_creation_input_tokens")
+        message = message (message == "" ? "" : ",") "\"usage\":{" substr(counts, 2) "}"
+    }
+    print "{\"type\":\"assistant\",\"message\":{" message "}}"
+}'
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
 system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -177,8 +160,8 @@ if ! bundle_git="$(system_command git)"; then
     echo 'the image'"'"'s git is not in its system folders' >> "$log"
     exit 1
 fi
-# The same for the node that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
-usage_node="$(system_command node)" || usage_node=''
+# The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
+usage_awk="$(system_command awk)" || usage_awk=''
 
 base="$(git rev-parse HEAD)"
 # For the builder's own check (precheck.sh), which compares the branch with where the session started; the bundle step below reads the shell variable, never these.
@@ -347,9 +330,11 @@ fi
 
 # Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens.
 # Bounded like the bundle, because the builder wrote the stream; a filter that failed or was cut may have written only part of the usage, which would count less than the session spent, so none is handed back then.
-if [ -z "$usage_node" ]; then
-    echo 'no usage is handed back: the image'"'"'s node is not in its system folders' >> "$log"
-elif ! "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_node" -e "$usage_filter" "$stream" > "$usage" 2>> "$log"; then
+# Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place; none of its processes is left to swap it now.
+if [ -z "$usage_awk" ]; then
+    echo 'no usage is handed back: the image'"'"'s awk is not in its system folders' >> "$log"
+elif [ ! -f "$stream" ] || [ -L "$stream" ] \
+    || ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream" > "$usage" 2>> "$log"; then
     echo 'no usage is handed back: the session'"'"'s stream could not be filtered' >> "$log"
     rm -f -- "$usage"
     if [ -e "$usage" ] || [ -L "$usage" ]; then

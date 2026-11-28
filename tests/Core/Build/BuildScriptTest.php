@@ -199,20 +199,51 @@ final class BuildScriptTest extends TestCase
         self::assertSame('', $this->outputFile('usage.log'));
     }
 
-    public function testANodeTheBuilderCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
+    public function testAnAwkTheBuilderCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
     {
-        $node = (string) new ExecutableFinder()->find('node');
-        file_put_contents($this->work.'/node', "#!/bin/sh\ntouch \"\$RECORD/planted-node\"\nexec '{$node}' \"\$@\"\n");
-        chmod($this->work.'/node', 0o755);
-        symlink($this->work.'/node', $this->bin.'/node');
+        $awk = (string) new ExecutableFinder()->find('awk');
+        file_put_contents($this->work.'/awk', "#!/bin/sh\ntouch \"\$RECORD/planted-awk\"\nexec '{$awk}' \"\$@\"\n");
+        chmod($this->work.'/awk', 0o755);
+        symlink($this->work.'/awk', $this->bin.'/awk');
         $this->givenTheCli("echo '{\"type\":\"assistant\"}'");
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
-        self::assertFileDoesNotExist($this->history->folder.'/planted-node');
+        self::assertFileDoesNotExist($this->history->folder.'/planted-awk');
         self::assertFileDoesNotExist($this->output.'/usage.log');
-        self::assertStringContainsString("no usage is handed back: the image's node is not in its system folders\n", $this->outputFile('build.log'));
+        self::assertStringContainsString("no usage is handed back: the image's awk is not in its system folders\n", $this->outputFile('build.log'));
+    }
+
+    public function testACountThatIsNotAPlainWholeNumberIsLeftOutSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1.5,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testTheCountsAreTakenFromTheMessagesUsageAndNotFromAToolInputBeforeIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":900}}}],"usage":{"input_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":7},"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}},"session_id":"s"}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
     }
 
     public function testTheSessionIsStartedWithASettingsArgumentWhoseEnvGivesBothBashTimeoutsTheToolTimeLimitInMilliseconds(): void
