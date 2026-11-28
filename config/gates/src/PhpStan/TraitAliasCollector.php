@@ -178,21 +178,31 @@ final readonly class TraitAliasCollector implements Collector
 
         foreach ([] === $aliases ? [null] : $aliases as $alias) {
             $original = $alias['method'] ?? $name;
-            $named = $alias['trait'] ?? null;
-            $traits = null === $named
-                ? $this->unexcludedTraits($wrapper, $original, $adaptations['exclusions'])
-                : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait));
 
-            foreach ($traits as $trait) {
-                if ($trait->getNativeReflection()->hasMethod($original)) {
-                    $candidates[] = [$alias, $trait, $original];
-                }
+            foreach ($this->traitsBringing($wrapper, ['trait' => $alias['trait'] ?? null, 'method' => $original], $adaptations['exclusions']) as $trait) {
+                $candidates[] = [$alias, $trait, $original];
             }
         }
 
         $bound = array_find($candidates, static fn (array $candidate): bool => !$candidate[1]->getNativeReflection()->getMethod($candidate[2])->isAbstract()) ?? $candidates[0] ?? null;
 
         return null === $bound ? [$aliases[0] ?? null, null] : [$bound[0], $bound[1]];
+    }
+
+    /**
+     * @param array{trait: string|null, method: string} $adaptation
+     * @param list<Exclusion>                           $exclusions
+     *
+     * @return list<ClassReflection>
+     */
+    private function traitsBringing(ClassReflection $wrapper, array $adaptation, array $exclusions): array
+    {
+        $named = $adaptation['trait'];
+        $traits = null === $named
+            ? $this->unexcludedTraits($wrapper, $adaptation['method'], $exclusions)
+            : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait));
+
+        return array_values(array_filter($traits, static fn (ClassReflection $trait): bool => $trait->getNativeReflection()->hasMethod($adaptation['method'])));
     }
 
     // because PHP lets the last visibility-only adaptation win and applies one that names a trait to that trait's method only, so a change of the trait insteadof excludes does not hide the method it selects
