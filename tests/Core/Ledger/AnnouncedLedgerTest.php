@@ -362,6 +362,22 @@ final class AnnouncedLedgerTest extends KernelTestCase
         self::assertStringNotContainsString('text the logger would have redacted', $errorLog);
     }
 
+    public function testTheErrorLogOfALoggerFailingWithAnAnonymousExceptionKeepsTheWholeReport(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new class('anonymous logger secret') extends RuntimeException {});
+        $registry = $this->registry();
+        $ledger = new AnnouncedLedger(new DoctrineLedger($registry, new MockClock()), new LedgerAnnouncements($registry, $this->dispatcher, $logger), $registry, new MockClock());
+        $this->dispatcher->addListener(LedgerEventAppended::class, static fn () => throw new RuntimeException('listener failed'));
+
+        $errorLog = $this->phpErrorLogDuring(static function () use ($ledger): void {
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, '{}'))->succeeded());
+        });
+
+        self::assertStringContainsString('(RuntimeException@anonymous) while reporting: A listener failed on the stored ledger event', $errorLog);
+        self::assertStringNotContainsString('anonymous logger secret', $errorLog);
+    }
+
     public function testARefusedReleaseOfTheCheckSavepointStoresTheWorkAndAnnouncesNothing(): void
     {
         $this->connectWith(new AbortTransactionOnFailedStatement(), new RefuseReleaseSavepoint());

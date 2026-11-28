@@ -170,7 +170,7 @@ final class LedgerAnnouncements implements ResetInterface
             $this->logger->error($message, $context);
             // Boundary: the report of a failure that is already handled, which a failing logger must not undo.
         } catch (Throwable $failure) {
-            error_log("The ledger's logger failed (".$failure::class.") while reporting: {$message}");
+            error_log("The ledger's logger failed (".get_debug_type($failure).") while reporting: {$message}");
         }
     }
 
