@@ -36,7 +36,7 @@ final readonly class CoolingAccounts
 
     // The pick also names each account this call drops for a cooldown, because the ranking saw only the rest and the owner must see why every account was not used. It takes the decision rankedWith() built instead of ranking again, because a reading that changes between two rankings would record one reset and wait for another.
     /**
-     * @param array<string, int> $waits
+     * @param array<string, int>               $waits
      * @param array<string, DateTimeImmutable> $readAt
      */
     public function pickOf(RankedAccounts $decision, array $waits, array $readAt): RankedAccounts

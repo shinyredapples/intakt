@@ -44,6 +44,8 @@ final readonly class ModelWaits
      */
     public function perAccount(?string $routerProvider): array
     {
+        $readAt = [];
+
         return $this->perAccountReadAt($routerProvider, $readAt);
     }
 
@@ -53,7 +55,7 @@ final readonly class ModelWaits
      *
      * @return array<string, int>
      */
-    public function perAccountReadAt(?string $routerProvider, ?array &$readAt = null): array
+    public function perAccountReadAt(?string $routerProvider, array &$readAt): array
     {
         $waits = [];
         $readAt = [];
