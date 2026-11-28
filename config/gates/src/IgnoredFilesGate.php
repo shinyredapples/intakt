@@ -157,12 +157,6 @@ final readonly class IgnoredFilesGate implements Gate
             |> (static fn (array $values): array => array_filter($values, static fn (string $value): bool => !in_array($value, ['unspecified', 'unset', 'set', ''], true) && 1 !== preg_match('/\Autf-?8\z/i', $value)));
     }
 
-    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; both sides are compared as the raw bytes git parses, cleaned as git's parser and ident read them.
-    private function sameRulesAfterCheckoutConversion(?string $checkedOut, ?string $workingTree): bool
-    {
-        return null !== $checkedOut && null !== $workingTree && $this->cleaned($checkedOut) === $this->cleaned($workingTree);
-    }
-
     private function stagedText(Workspace $workspace, string $blob): string
     {
         $result = $workspace->git(['cat-file', 'blob', $blob]);
@@ -201,6 +195,12 @@ final readonly class IgnoredFilesGate implements Gate
         $bytes = file_get_contents($workspace->root.'/'.$path);
 
         return false === $bytes ? null : $bytes;
+    }
+
+    // Because the hardened call hashes without the repository's attributes (a clean filter it names would run), a checkout that working-tree-encoding, eol=crlf, core.autocrlf or ident converted hashes differently from its clean blob; both sides are compared as the raw bytes git parses, cleaned as git's parser and ident read them.
+    private function sameRulesAfterCheckoutConversion(?string $checkedOut, ?string $workingTree): bool
+    {
+        return null !== $checkedOut && null !== $workingTree && $this->cleaned($checkedOut) === $this->cleaned($workingTree);
     }
 
     // Because git's parser drops a CR byte only right before an LF byte (so a carriage return in a charset whose line end is other bytes, such as IBM037's 0D 25, stays part of the rule) and its ident clean conversion collapses the `$Id: <object id> $` it wrote to `$Id$`, neither changes the rules; any other `$Id: ... $` text is a rule edit.
