@@ -52,12 +52,12 @@ final class DashboardShellTest extends DashboardPageTestCase
         self::assertSame('', $marker->attr('hidden'));
     }
 
-    public function testTheRailHoldsNowYouAndTrendsThenProjectsUnderMoreAndTeam(): void
+    public function testTheRailHoldsNowYouAndHistoryThenProjectsUnderMoreAndTeam(): void
     {
         $rail = $this->browser->request('GET', '/reviews')->filter('.rail a.nav');
 
-        self::assertSame(['Now', 'You', 'Trends', 'Projects', 'Team'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
-        self::assertSame(['/?board=1', '/waiting', '/trends', '/projects', '/team'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
+        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
+        self::assertSame(['/?board=1', '/waiting', '/history', '/projects', '/team'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
         self::assertSame(['nav', 'nav', 'nav', 'nav in-more', 'nav'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('class')));
         self::assertCount(0, $rail->filter('.count'));
     }

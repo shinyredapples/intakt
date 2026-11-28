@@ -4,7 +4,7 @@
 
 ## A week later
 
-Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review really takes. You could scroll through every review page. Or you open **Trends** in the menu, and Intakt has already counted.
+Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review really takes. You could scroll through every review page. Or you open **History** in the menu and its **Trends** sub-tab, and Intakt has already counted.
 
 ## What Trends shows
 
@@ -20,7 +20,7 @@ Intakt has reviewed a dozen of your changes. A colleague asks whether the second
 - **Time to verdict:** the median time from the start of a round to the owl's call.
 - **Cost per pass:** the mean estimated cost of the rounds with a known price.
 
-A tile appears only when there is a figure for it, never as a made-up 0. Point at a label, or reach it with the Tab key, to read more.
+A tile appears only when there is a figure for it, never as a made-up 0. Point at a label, or reach it with the Tab key, to read more. Press Esc to close the explanation; focus stays on the label.
 
 ## The charts answer three questions
 
@@ -45,7 +45,7 @@ Click a round to open its review page. A queued pull request has no link until i
 
 ## History: what changed and who changed it
 
-Open `/history` to read the ledger as a list, newest first. Each row says who made the change, what it was, the project and the time. Where a value changed, the row shows it before and after; an expiry shows when the change has one. A secret never shows, only its fingerprint. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project. Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to see every row again.
+Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one. Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint. Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project. Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; the chips and the text box work too, and each row lists its details one under the other.
 
 ## Now: what is running right now
 
@@ -58,6 +58,18 @@ Trends mostly looks back. For the present moment, open **Now** in the menu. The 
 3. Click a lane to open the review it is working on.
 
 When nobody works, the page says so: "No reviewer is working right now: reviewers appear here while they review a change".
+
+## When the Status page says new work is paused
+
+Say the disk of the mirrors folder, or of a project's mirror kept on a disk of its own, runs low on free space or on file slots (inodes). Intakt pauses new work, and the Status page shows a line saying which one ran low, on which folder, and how much is left against the limit. Another folder you keep inside the mirrors folder is not measured.
+
+To clear it:
+
+1. Free space on that disk.
+2. Reload the Status page: the line is gone.
+3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
+
+When the free space cannot be read at all, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
 
 ## Status for scripts
 
