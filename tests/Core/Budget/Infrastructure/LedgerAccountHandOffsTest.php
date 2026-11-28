@@ -176,7 +176,7 @@ final class LedgerAccountHandOffsTest extends TestCase
 
     private function at(): DateTimeImmutable
     {
-        return new DateTimeImmutable(self::AT);
+        return new DateTimeImmutable('2026-11-28T12:30:00+00:00');
     }
 
     private function stored(string $payload): RecordedEvent

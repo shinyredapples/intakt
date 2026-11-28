@@ -17,6 +17,6 @@ interface AccountPicks
     // A failed write is logged and never thrown, because a hand-off that is not recorded must not stop the call that moved.
     public function recordHandOff(AccountHandOff $handOff): void;
 
-    // The newest hand-off away from an account of the provider; null when it does not read back, like the pick.
+    // Null when the provider's newest hand-off does not read back, because an older one no longer says where its calls last moved.
     public function latestHandOffOf(Provider $provider): ?AccountHandOff;
 }
