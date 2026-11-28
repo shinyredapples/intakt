@@ -162,6 +162,53 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteWhoseControllerIsANumericServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $kernel = str_replace("'http_method_override' => false]);", "'http_method_override' => false]);\n        \$container->services()->set('123', 'Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')->public();", $kernel);
+        $served = str_replace("->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "->controller('123::__invoke')", $kernel);
+        self::assertStringContainsString("set('123'", $served);
+        self::assertStringContainsString("controller('123::__invoke')", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseControllerResolvesToNoDeclaredClassFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_play_demo', '/demo')->controller('dashboard.missing::__invoke')", $kernel);
+        self::assertStringContainsString("controller('dashboard.missing::__invoke')", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_play_demo" is served by dashboard.missing, which is no declared class and no service of one', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughAClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', self::CASING_CONTROLLER."class_alias(FixtureController::class, 'Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController');\n");
+        $sandbox->write('vendor/autoload.php', '<?php require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_route_alias', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController::__invoke')", $kernel);
+        self::assertStringContainsString('RouteAlias\FixtureController::__invoke', $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('a class alias of Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('so it must be named "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();
