@@ -147,24 +147,19 @@ final readonly class IgnoredFilesGate implements Gate
      */
     private function stagedAttributes(Workspace $workspace, array $paths): array
     {
-        // Because check-attr only reports and runs no filter, and --cached reads the staged attributes (those CI checks out with) past the hardened empty attribute source; \G, so each record starts where the last ended, since a path holds no NUL.
-        $names = ['working-tree-encoding', 'ident', 'text', 'eol'];
-        $result = $workspace->git(['check-attr', '--cached', '-z', ...$names, '--', ...$paths]);
+        // Because check-attr only reports and runs no filter, and --cached reads the staged attributes (those CI checks out with) past the hardened empty attribute source; \G, so each record starts where the last ended, since a path holds no NUL, and git reports the four attributes of a path in the order asked.
+        $result = $workspace->git(['check-attr', '--cached', '-z', 'working-tree-encoding', 'ident', 'text', 'eol', '--', ...$paths]);
 
         if (!$result->succeeded()) {
             throw new ScopeFailure('git check-attr failed: '.$result->firstErrorLine());
         }
 
-        preg_match_all('/\G([^\0]*)\0([^\0]*)\0([^\0]*)\0/', $result->output, $records, PREG_SET_ORDER);
+        preg_match_all('/\G([^\0]*)\0working-tree-encoding\0([^\0]*)\0\1\0ident\0([^\0]*)\0\1\0text\0([^\0]*)\0\1\0eol\0([^\0]*)\0/', $result->output, $records, PREG_SET_ORDER);
 
-        $attributes = array_fill_keys($paths, array_fill_keys($names, 'unspecified'));
-        foreach ($records as [, $path, $name, $value]) {
-            if (isset($attributes[$path]) && in_array($name, $names, true)) {
-                $attributes[$path][$name] = $value;
-            }
-        }
-
-        return $attributes;
+        return array_combine(
+            array_column($records, 1),
+            array_map(static fn (array $record): array => ['working-tree-encoding' => $record[2], 'ident' => $record[3], 'text' => $record[4], 'eol' => $record[5]], $records),
+        );
     }
 
     /**
@@ -189,18 +184,15 @@ final readonly class IgnoredFilesGate implements Gate
         return $result->output;
     }
 
+    // Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced.
     /**
-     * Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced.
-     *
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
      */
     private function stagedCheckout(string $text, string $blob, array $attributes): ?string
     {
-        $encoding = $this->convertingEncoding($attributes);
         $expanded = 'set' === $attributes['ident'] ? $this->identExpanded($text, $blob) : $text;
-        $lineEnded = null === $expanded || null === $encoding ? $expanded : $this->lineEnded($expanded, $attributes);
 
-        return null === $lineEnded ? null : $this->checkedOut($lineEnded, $encoding);
+        return null === $expanded ? null : $this->checkedOut($expanded, $attributes);
     }
 
     // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a text without `$Id` is left as it is, as git leaves it.
@@ -215,9 +207,40 @@ final readonly class IgnoredFilesGate implements Gate
         return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
     /**
-     * Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `-text`; `text=auto` with `eol=crlf` decides by content, which this gate does not reproduce (null); otherwise the defaults leave LF as it is.
-     *
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
+     */
+    private function checkedOut(string $blob, array $attributes): ?string
+    {
+        $encoding = $this->convertingEncoding($attributes);
+
+        if (null === $encoding || '' === $blob) {
+            return $blob;
+        }
+
+        $text = $this->lineEnded($blob, $attributes);
+
+        if (null === $text) {
+            return null;
+        }
+
+        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
+
+        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $encoded = iconv('UTF-8', $charset, $text);
+        } finally {
+            restore_error_handler();
+        }
+
+        return false === $encoded ? null : $mark.$encoded;
+    }
+
+    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `-text`; `text=auto` with `eol=crlf` decides by content, which this gate does not reproduce (null); otherwise the defaults leave LF as it is.
+    /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string} $attributes
      */
     private function lineEnded(string $text, array $attributes): ?string
@@ -227,27 +250,6 @@ final readonly class IgnoredFilesGate implements Gate
         }
 
         return 'auto' === $attributes['text'] ? null : preg_replace('/(?<!\r)\n/', "\r\n", $text);
-    }
-
-    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
-    private function checkedOut(string $blob, ?string $encoding): ?string
-    {
-        if (null === $encoding || '' === $blob) {
-            return $blob;
-        }
-
-        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
-
-        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
-        set_error_handler(static fn (): bool => true);
-
-        try {
-            $encoded = iconv('UTF-8', $charset, $blob);
-        } finally {
-            restore_error_handler();
-        }
-
-        return false === $encoded ? null : $mark.$encoded;
     }
 
     // Because a file git could not read holds no rules CI would read.
