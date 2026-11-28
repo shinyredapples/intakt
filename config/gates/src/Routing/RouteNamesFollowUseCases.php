@@ -129,7 +129,7 @@ final readonly class RouteNamesFollowUseCases
         return is_string($controller) && !str_contains($controller, '::') ? $this->withoutLeadingBackslash($controller) : null;
     }
 
-    // Because PHP drops one leading backslash from a class or function name, while a second one names nothing Symfony can serve.
+    // Because the gate requires the canonical spelling, it drops at most one leading backslash, so a name with two or more stays unresolved even where Symfony would serve it.
     private function withoutLeadingBackslash(string $name): string
     {
         return str_starts_with($name, '\\') ? substr($name, 1) : $name;

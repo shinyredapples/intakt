@@ -209,14 +209,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         );
     }
 
-    public function testAFunctionWrittenWithTwoLeadingBackslashesIsRejectedAsUnresolved(): void
+    public function testAFunctionWrittenWithTwoLeadingBackslashesIsRejectedForItsNonCanonicalSpelling(): void
     {
         $routes = $this->routes(['health' => '\\\\route_health']);
 
         self::assertSame(['Route "health" is served by \route_health, '.self::UNRESOLVED], new RouteNamesFollowUseCases([], [], ['route_health'])->findingsIn($routes));
     }
 
-    public function testAClassWrittenWithTwoLeadingBackslashesIsRejectedAsUnresolved(): void
+    public function testAClassWrittenWithTwoLeadingBackslashesIsRejectedForItsNonCanonicalSpelling(): void
     {
         $routes = $this->routes(['dashboard_play_demo' => '\\\\'.PlayDemoController::class.'::__invoke']);
 
