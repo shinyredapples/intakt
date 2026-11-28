@@ -34,7 +34,7 @@ final class GitHubTaskClosesTest extends TestCase
 {
     private const string TEXT = 'All parts are closed (#201, #202), so this umbrella is closed.';
     private const string STORED = self::TEXT."\n\n<!-- intakt:once umbrella-closed -->";
-    // The moment `ScriptedIssue` stamps on every comment.
+    // The moment `ScriptedIssue` stamps on every comment, because a reopening counts only when it is later than the comment.
     private const string COMMENTED = '2026-11-25T10:00:00Z';
     private const string AFTER_THE_COMMENT = '2026-11-25T10:00:01Z';
 

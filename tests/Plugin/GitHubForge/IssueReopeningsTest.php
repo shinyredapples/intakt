@@ -111,10 +111,12 @@ final class IssueReopeningsTest extends TestCase
         $issue = new ScriptedIssue();
         $issue->eventsAnswer = $answer;
 
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage($reason);
-
-        $this->hasOneAfter($issue);
+        try {
+            $this->hasOneAfter($issue);
+            self::fail('An answer that is no listing was read as one.');
+        } catch (ForgeReadFailed $failed) {
+            self::assertSame($reason, $failed->getMessage());
+        }
     }
 
     public function testAListingGitHubRefusesFailsTheRead(): void

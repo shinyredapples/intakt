@@ -67,14 +67,14 @@ final class ScriptedIssue
     /** @var array<int, string> */
     public array $issueAnswers = [];
 
-    // What GitHub lists as the issue's events, oldest first.
-    /** @var list<array<mixed>> */
+    // Oldest first, because GitHub lists an issue's events in that order.
+    /** @var list<mixed> */
     public array $events = [];
 
-    // Answered instead of the events, for an answer that is no listing.
+    // Answered instead of the events, because a test also needs an answer that is no listing.
     public ?string $eventsAnswer = null;
 
-    // Numbers GitHub answers with a redirect, and with the closed issue it leads to for a request that follows redirects.
+    // Answered with a redirect only to a request that follows none, because a request that follows it gets the closed issue it leads to.
     /** @var list<int> */
     public array $movedAway = [];
 
@@ -104,7 +104,7 @@ final class ScriptedIssue
         $this->comments[] = ['body' => $body, 'user' => ['login' => 'owner', 'type' => 'User'], 'created_at' => self::MOMENT, 'updated_at' => '2026-11-25T10:05:00Z', 'performed_via_github_app' => null];
     }
 
-    // Open with the reason GitHub gives an issue a person opened again, and the event that says when.
+    // Both the reason on the issue and the event, because GitHub says on the issue only that it was reopened and in the event when.
     public function reopenedAt(string $moment): void
     {
         $this->issueAnswers[self::NUMBER] = '{"number":7,"state":"open","state_reason":"reopened","repository_url":"https://api.github.com/repos/acme/widget"}';
