@@ -14,7 +14,6 @@ final readonly class RouteNamesFollowUseCases
 
     private const string OWN_NAMESPACE = 'intakt\\';
 
-    // Because PHP keeps a numeric service ID such as "123" as an integer key, the maps take any key, and a lookup by the string ID still finds it.
     /**
      * @param array<array-key, string> $classOfService
      * @param array<array-key, string> $declaredClasses
