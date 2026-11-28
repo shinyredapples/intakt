@@ -176,7 +176,7 @@ final readonly class TraitAliasCollector implements Collector
         return array_find($adaptations['aliases'], static fn (array $adaptation): bool => null !== $adaptation['name'] && 0 === strcasecmp($adaptation['name'], $name));
     }
 
-    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects
+    // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first
     /**
      * @param Adaptations $adaptations
      */
@@ -185,11 +185,14 @@ final readonly class TraitAliasCollector implements Collector
         $alias = $this->aliasNamed($adaptations, $name);
         $original = $alias['method'] ?? $name;
         $named = $alias['trait'] ?? null;
-        $candidates = null === $named
-            ? $this->unexcludedTraits($wrapper, $original, $adaptations['exclusions'])
-            : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait));
+        $candidates = array_values(array_filter(
+            null === $named
+                ? $this->unexcludedTraits($wrapper, $original, $adaptations['exclusions'])
+                : array_filter($wrapper->getTraits(), static fn (ClassReflection $trait): bool => self::names($named, $trait)),
+            static fn (ClassReflection $trait): bool => $trait->getNativeReflection()->hasMethod($original),
+        ));
 
-        return array_find($candidates, static fn (ClassReflection $trait): bool => $trait->getNativeReflection()->hasMethod($original));
+        return array_find($candidates, static fn (ClassReflection $trait): bool => !$trait->getNativeReflection()->getMethod($original)->isAbstract()) ?? $candidates[0] ?? null;
     }
 
     // because PHP lets the last visibility-only adaptation win and applies one that names a trait to that trait's method only, so a change of the trait insteadof excludes does not hide the method it selects

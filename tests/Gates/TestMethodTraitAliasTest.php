@@ -920,6 +920,64 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAConcreteMethodAnAnalyzedWrapperTakesBesideAProtectedAbstractOneIsReportedAtTheAlias(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/SlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract protected function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\ntrait SlotWrapper { use Required, Provided; }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use SlotWrapper { testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAConcreteMethodAWrapperThatIsNotAnalyzedTakesBesideAProtectedAbstractOneIsReported(): void
+    {
+        $sandbox = $this->emptySandbox();
+        // because the gate excludes its fixtures folder, a wrapper there stands for an unchanged file a changed-files run leaves out
+        $sandbox->write('tests/Gates/Fixtures/AbstractSlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait AbstractSlotRequired { abstract protected function testRuns(): void; }\ntrait AbstractSlotProvided { public function testRuns(): void {} }\ntrait AbstractSlotWrapper { use AbstractSlotRequired, AbstractSlotProvided; }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use AbstractSlotWrapper { testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+        // because the analysis finds a class it does not analyze only once PHP has loaded it
+        require_once $sandbox->root.'/tests/Gates/Fixtures/AbstractSlotWrapper.php';
+
+        // because the fixtures folder lies under tests/, the still-run original is reported where its trait declares it, as for any trait under tests/
+        self::assertSame('tests/Gates/Fixtures/AbstractSlotWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\AbstractSlotProvided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAShortConcreteTraitMethodUnderTestsBesideAnAbstractOneIsReportedInTheTraitThatDeclaresIt(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/SlotChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract protected function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use Required, Provided;
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/SlotChecks.php:6 intakt.testMethodSentence Test method Intakt\Sample\Provided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void
     {
         $this->assertRuleAccepts('test-method-src-trait-without-alias');
