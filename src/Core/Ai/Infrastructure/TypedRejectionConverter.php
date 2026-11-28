@@ -24,7 +24,7 @@ final class TypedRejectionConverter implements ResultConverterInterface
     private const string TOKEN_USAGE = 'token_usage';
 
     /**
-     * @param Closure(DeferredResult): Throwable $typed
+     * @param Closure(DeferredResult): Throwable                                  $typed
      * @param Closure(RateLimitExceededException, DeferredResult): DeferredResult $handOff
      */
     public function __construct(
