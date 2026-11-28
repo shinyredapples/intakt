@@ -97,7 +97,7 @@ final class IssueReopeningsTest extends TestCase
     public function testAnIssueWithMoreEventsThanThirtyFullPagesFailsTheRead(): void
     {
         $issue = new ScriptedIssue();
-        $issue->events = array_fill(0, 3001,['event' => 'labeled', 'created_at' => self::MOMENT]);
+        $issue->events = array_fill(0, 3001, ['event' => 'labeled', 'created_at' => self::MOMENT]);
 
         $this->expectExceptionObject(new ForgeReadFailed('The issue holds more events than this forge reads.'));
 
@@ -112,7 +112,7 @@ final class IssueReopeningsTest extends TestCase
         yield 'an event that is no object' => [['reopened'], 'GitHub listed an event without its kind or time.'];
         yield 'an event without a time' => [[['event' => 'reopened']], 'GitHub listed an event without its kind or time.'];
         yield 'an event without a kind' => [[['created_at' => self::MOMENT]], 'GitHub listed an event without its kind or time.'];
-        yield 'a close at no moment' => [[['event' => 'closed', 'created_at' => 'yesterday']],'GitHub answered a moment this forge cannot read.'];
+        yield 'a close at no moment' => [[['event' => 'closed', 'created_at' => 'yesterday']], 'GitHub answered a moment this forge cannot read.'];
     }
 
     /**

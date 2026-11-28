@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use DateTimeImmutable;
 use JsonException;
 
 // From the issue's events, because the issue itself only says that it was reopened at some time, never when.
