@@ -61,11 +61,7 @@ final readonly class ModelWaits
             if (null !== $routerProvider) {
                 $pinned = $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider));
                 $waits[$name] = max($own, $pinned);
-                // A lookup that returns 0 is no hold and gives no end: a free pin read late must not replace the account's own cooldown end, nor a free account's read time a pin's.
-                if (0 < $pinned) {
-                    $pinnedEnd = $this->endOf($pinned);
-                    $ends[$name] = 0 < $own ? max($ends[$name], $pinnedEnd) : $pinnedEnd;
-                }
+                $ends[$name] = $this->laterEnd($own, $ends[$name], $pinned);
             }
         }
 
@@ -83,5 +79,17 @@ final readonly class ModelWaits
     private function endOf(int $wait): DateTimeImmutable
     {
         return $this->clock->now()->modify(sprintf('+%d seconds', $wait));
+    }
+
+    // A lookup that returns 0 is no hold and gives no end: a free pin read late must not replace the account's own cooldown end, nor a free account's read time a pin's.
+    private function laterEnd(int $own, DateTimeImmutable $ownEnd, int $pinned): DateTimeImmutable
+    {
+        if (0 === $pinned) {
+            return $ownEnd;
+        }
+
+        $pinnedEnd = $this->endOf($pinned);
+
+        return 0 < $own ? max($ownEnd, $pinnedEnd) : $pinnedEnd;
     }
 }
