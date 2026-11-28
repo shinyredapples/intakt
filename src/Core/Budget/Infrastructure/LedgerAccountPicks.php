@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Budget\Infrastructure;
+
+use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Override;
+use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\DependencyInjection\Attribute\Target;
+use Symfony\Component\Serializer\Encoder\JsonEncoder;
+use Symfony\Component\Serializer\SerializerInterface;
+
+// One row per pick with the provider as subject, so the newest pick of a provider is one indexed read; any part of that row that does not fit makes the whole row read as no pick, so a half-read pick never names a wrong reset.
+#[AsAlias(AccountPicks::class)]
+final readonly class LedgerAccountPicks implements AccountPicks
+{
+    public function __construct(
+        private Ledger $ledger,
+        private LedgerPayloads $payloads,
+        #[Target('stored')]
+        private SerializerInterface $serializer,
+        private LoggerInterface $logger,
+    ) {
+    }
+
+    #[Override]
+    public function record(AccountPick $pick): void
+    {
+        $payload = $this->serializer->serialize($this->payloadOf($pick), JsonEncoder::FORMAT);
+        $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::AccountPicked, $payload, $pick->provider->value));
+
+        if (!$appended->succeeded()) {
+            $this->logger->error('An account pick of provider {provider} was not recorded.', ['provider' => $pick->provider->value, 'pick' => $payload, 'reason' => $appended->failure]);
+        }
+    }
+
+    #[Override]
+    public function latestOf(Provider $provider): ?AccountPick
+    {
+        $recorded = $this->ledger->newestOfKindAbout(LedgerEventKind::AccountPicked, $provider->value);
+        $payload = $recorded instanceof RecordedEvent ? $this->payloads->of($recorded, AccountPicked::class) : null;
+
+        return $payload instanceof AccountPicked && $provider->value === $payload->provider ? $this->pickOf($payload, $provider) : null;
+    }
+
+    private function payloadOf(AccountPick $pick): AccountPicked
+    {
+        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->name, $left->cause->value, null === $left->resetsAt ? null : self::textOf($left->resetsAt)), $pick->leftOut);
+
+        return new AccountPicked($pick->provider->value, $pick->picked?->name, $leftOut, self::textOf($pick->at));
+    }
+
+    // In UTC, because momentOf() reads back only the ATOM text this writes.
+    private static function textOf(DateTimeImmutable $moment): string
+    {
+        return $moment->setTimezone(new DateTimeZone('UTC'))->format(DateTimeInterface::ATOM);
+    }
+
+    private function pickOf(AccountPicked $payload, Provider $provider): ?AccountPick
+    {
+        $at = self::momentOf($payload->at);
+        $picked = self::accountOf($provider, $payload->picked);
+        $leftOut = array_map(static fn (PickedLeftOut $left): ?LeftOutAccount => self::leftOutOf($left, $provider), $payload->leftOut);
+
+        if (!$at instanceof DateTimeImmutable || (null !== $payload->picked && !$picked instanceof Account) || in_array(null, $leftOut, true)) {
+            return null;
+        }
+
+        return new AccountPick($provider, $picked, array_values(array_filter($leftOut)), $at);
+    }
+
+    // Formatted again and compared, so an overflowing date (February 30) or another offset form (+0000) is refused instead of read as a moment the row never named; a NUL byte is refused first, because createFromFormat() throws a ValueError on one.
+    private static function momentOf(string $text): ?DateTimeImmutable
+    {
+        if (str_contains($text, "\0")) {
+            return null;
+        }
+
+        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $text);
+
+        return false !== $moment && $moment->format(DateTimeInterface::ATOM) === $text ? $moment->setTimezone(new DateTimeZone('UTC')) : null;
+    }
+
+    private static function accountOf(Provider $provider, ?string $name): ?Account
+    {
+        return null !== $name && 1 === preg_match(Account::NAME_PATTERN, $name) ? new Account($provider, $name) : null;
+    }
+
+    private static function leftOutOf(PickedLeftOut $left, Provider $provider): ?LeftOutAccount
+    {
+        $account = self::accountOf($provider, $left->account);
+        $cause = LeftOutCause::tryFrom($left->cause);
+        $resetsAt = null === $left->resetsAt ? null : self::momentOf($left->resetsAt);
+
+        if (!$account instanceof Account || !$cause instanceof LeftOutCause || (null !== $left->resetsAt && !$resetsAt instanceof DateTimeImmutable)) {
+            return null;
+        }
+
+        return new LeftOutAccount($account, $cause, $resetsAt);
+    }
+}
