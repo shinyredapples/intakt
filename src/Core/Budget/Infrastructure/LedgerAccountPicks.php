@@ -60,7 +60,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
 
     private function payloadOf(AccountPick $pick): AccountPicked
     {
-        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->provider->value, $left->account->name,$left->cause->value, $left->resetsAt instanceof DateTimeImmutable ? self::textOf($left->resetsAt) : null), $pick->leftOut);
+        $leftOut = array_map(static fn (LeftOutAccount $left): PickedLeftOut => new PickedLeftOut($left->account->provider->value, $left->account->name, $left->cause->value, $left->resetsAt instanceof DateTimeImmutable ? self::textOf($left->resetsAt) : null), $pick->leftOut);
 
         return new AccountPicked($pick->provider->value, $pick->picked?->name, $leftOut, self::textOf($pick->at));
     }
@@ -73,9 +73,9 @@ final readonly class LedgerAccountPicks implements AccountPicks
 
     private function pickOf(AccountPicked $payload, Provider $provider): ?AccountPick
     {
-        $at = self::momentOf($payload->at);
-        $picked = self::accountOf($provider, $payload->picked);
-        $read = array_map(self::leftOutOf(...), $payload->leftOut);
+        $at = $this->momentOf($payload->at);
+        $picked = $this->accountOf($provider, $payload->picked);
+        $read = array_map($this->leftOutOf(...), $payload->leftOut);
         $leftOut = array_values(array_filter($read, static fn (?LeftOutAccount $left): bool => $left instanceof LeftOutAccount));
 
         if (!$at instanceof DateTimeImmutable || (null !== $payload->picked && !$picked instanceof Account) || count($leftOut) !== count($read)) {
@@ -86,7 +86,7 @@ final readonly class LedgerAccountPicks implements AccountPicks
     }
 
     // Formatted again and compared, so an overflowing date (February 30) or another offset form (+0000) is refused instead of read as a moment the row never named; a NUL byte is refused first, because createFromFormat() throws a ValueError on one.
-    private static function momentOf(string $text): ?DateTimeImmutable
+    private function momentOf(string $text): ?DateTimeImmutable
     {
         if (str_contains($text, "\0")) {
             return null;
@@ -97,17 +97,17 @@ final readonly class LedgerAccountPicks implements AccountPicks
         return false !== $moment && $moment->format(DateTimeInterface::ATOM) === $text ? $moment->setTimezone(new DateTimeZone('UTC')) : null;
     }
 
-    private static function accountOf(Provider $provider, ?string $name): ?Account
+    private function accountOf(Provider $provider, ?string $name): ?Account
     {
         return null !== $name && 1 === preg_match(Account::NAME_PATTERN, $name) ? new Account($provider, $name) : null;
     }
 
-    private static function leftOutOf(PickedLeftOut $left): ?LeftOutAccount
+    private function leftOutOf(PickedLeftOut $left): ?LeftOutAccount
     {
         $provider = Provider::tryFrom($left->provider);
-        $account = $provider instanceof Provider ? self::accountOf($provider, $left->account) : null;
+        $account = $provider instanceof Provider ? $this->accountOf($provider, $left->account) : null;
         $cause = LeftOutCause::tryFrom($left->cause);
-        $resetsAt = null === $left->resetsAt ? null : self::momentOf($left->resetsAt);
+        $resetsAt = null === $left->resetsAt ? null : $this->momentOf($left->resetsAt);
 
         if (!$account instanceof Account || !$cause instanceof LeftOutCause || (null !== $left->resetsAt && !$resetsAt instanceof DateTimeImmutable)) {
             return null;

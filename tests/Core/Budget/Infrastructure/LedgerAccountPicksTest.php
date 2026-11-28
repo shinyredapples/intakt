@@ -180,7 +180,7 @@ final class LedgerAccountPicksTest extends TestCase
         return json_encode([
             'provider' => 'claude_code',
             'picked' => 'team',
-            'left_out' => [[...['provider' => 'claude_code', 'account' => 'main','cause' => 'weekly-ceiling', 'resets_at' => self::RESET], ...$leftOut]],
+            'left_out' => [[...['provider' => 'claude_code', 'account' => 'main', 'cause' => 'weekly-ceiling', 'resets_at' => self::RESET], ...$leftOut]],
             'at' => self::AT,
             ...$pick,
         ], JSON_THROW_ON_ERROR);
