@@ -35,6 +35,15 @@ final readonly class ConfigFiles
         return 'php' === pathinfo($file, PATHINFO_EXTENSION) ? $this->readPhp($file, $contents) : $this->readYaml($file, $contents);
     }
 
+    // A file that does not resolve at all counts as inside, because reading it then reports it as not readable.
+    private function isInside(Workspace $workspace, string $path): bool
+    {
+        $resolved = realpath($path);
+        $root = realpath($workspace->root);
+
+        return false === $resolved || (false !== $root && str_starts_with($resolved, rtrim($root, '/').'/'));
+    }
+
     private function readPhp(string $file, string $code): ConfigFile
     {
         try {
@@ -56,14 +65,5 @@ final readonly class ConfigFiles
         }
 
         return ConfigFile::ofYaml($file, is_array($parsed) ? $parsed : []);
-    }
-
-    // A file that does not resolve at all counts as inside, because reading it then reports it as not readable.
-    private function isInside(Workspace $workspace, string $path): bool
-    {
-        $resolved = realpath($path);
-        $root = realpath($workspace->root);
-
-        return false === $resolved || (false !== $root && str_starts_with($resolved, rtrim($root, '/').'/'));
     }
 }
