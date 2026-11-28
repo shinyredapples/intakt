@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Registration\ConfigFile;
 use Intakt\Gates\Registration\PhpRegistrations;
+use Intakt\Gates\Registration\ServiceClasses;
 use Intakt\Gates\Registration\YamlRegistrations;
 use PhpParser\Error;
 use Symfony\Component\Yaml\Exception\ParseException;
@@ -25,8 +27,10 @@ final readonly class AttributeRegistrationGate implements Gate
 
     private const string ROUTE_FOLDER = 'config/routes/';
 
-    // As Symfony's YAML loaders read them, so a file the application loads is read the same way here.
-    private const int YAML_FLAGS = Yaml::PARSE_CONSTANT | Yaml::PARSE_CUSTOM_TAGS;
+    private const array EXTENSIONS = ['yaml', 'yml', 'php'];
+
+    // Symfony evaluates !php/const and !php/enum, which autoloads the named class from the checked tree and runs its file; this static gate needs no constant's value, so each tag is read as the plain string it is written as.
+    private const string CONSTANT_TAG = '#!php/(?:const|enum)[ \t]+[\w\\\\]+(?:::\w+)?(?:->\w+)?#';
 
     public function __construct(private YamlRegistrations $yaml, private PhpRegistrations $php)
     {
@@ -40,18 +44,25 @@ final readonly class AttributeRegistrationGate implements Gate
     public function run(Workspace $workspace): GateResult
     {
         try {
-            $files = array_values(array_filter($workspace->repositoryFiles(), $this->isConfiguration(...)));
+            $repositoryFiles = $workspace->repositoryFiles();
         } catch (ScopeFailure $failure) {
             return GateResult::failedBecause($this->name(), $failure->getMessage());
         }
 
-        $findings = [];
+        $read = [];
 
-        foreach ($files as $file) {
-            $findings = [...$findings, ...$this->findingsIn($workspace, $file)];
+        foreach (array_filter($repositoryFiles, $this->isConfiguration(...)) as $file) {
+            $read[$file] = $this->read($workspace, $file);
         }
 
-        return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
+        $services = array_reduce($read, $this->withServiceClassesOf(...), new ServiceClasses());
+        $findings = [];
+
+        foreach ($read as $config) {
+            $findings = [...$findings, ...$this->findingsIn($config, $services)];
+        }
+
+        return $this->withRouteFindings($workspace, $repositoryFiles, $read, $services, $findings);
     }
 
     private function isConfiguration(string $path): bool
@@ -60,53 +71,116 @@ final readonly class AttributeRegistrationGate implements Gate
             return true;
         }
 
-        return str_starts_with($path, self::CONFIG) && !str_starts_with($path, self::GATES_CONFIG) && in_array(pathinfo($path, PATHINFO_EXTENSION), ['yaml', 'yml', 'php'], true);
+        return str_starts_with($path, self::CONFIG) && !str_starts_with($path, self::GATES_CONFIG) && $this->isReadable($path);
     }
 
-    /**
-     * @return list<string>
-     */
-    private function findingsIn(Workspace $workspace, string $file): array
+    private function isReadable(string $path): bool
+    {
+        return in_array(pathinfo($path, PATHINFO_EXTENSION), self::EXTENSIONS, true);
+    }
+
+    private function isRouteFile(string $path): bool
+    {
+        return in_array($path, self::ROUTE_FILES, true) || str_starts_with($path, self::ROUTE_FOLDER);
+    }
+
+    private function read(Workspace $workspace, string $file): ConfigFile
     {
         $path = $workspace->root.'/'.$file;
         $contents = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
 
         if (false === $contents) {
-            return [$file.': not readable, so the routes and commands it registers cannot be read'];
+            return ConfigFile::unread($file, $file.': not readable, so the routes and commands it registers cannot be read');
         }
 
-        return 'php' === pathinfo($file, PATHINFO_EXTENSION) ? $this->phpFindings($file, $contents) : $this->yamlFindings($file, $contents);
+        return 'php' === pathinfo($file, PATHINFO_EXTENSION) ? $this->readPhp($file, $contents) : $this->readYaml($file, $contents);
     }
 
-    /**
-     * @return list<string>
-     */
-    private function phpFindings(string $file, string $code): array
+    private function readPhp(string $file, string $code): ConfigFile
     {
         try {
-            return $this->php->in($file, $code);
+            return ConfigFile::ofPhp($file, $this->php->parsed($code));
         } catch (Error $error) {
-            return [$file.': not valid PHP, so the routes and commands it registers cannot be read: '.$error->getMessage()];
+            return ConfigFile::unread($file, $file.': not valid PHP, so the routes and commands it registers cannot be read: '.$error->getMessage());
         }
     }
 
-    /**
-     * @return list<string>
-     */
-    private function yamlFindings(string $file, string $yaml): array
+    private function readYaml(string $file, string $yaml): ConfigFile
     {
         try {
-            $parsed = Yaml::parse($yaml, self::YAML_FLAGS);
+            $parsed = Yaml::parse((string) preg_replace(self::CONSTANT_TAG, "'\$0'", $yaml), Yaml::PARSE_CUSTOM_TAGS);
         } catch (ParseException $exception) {
-            return [$file.': not valid YAML, so the routes and commands it registers cannot be read: '.$exception->getMessage()];
+            return ConfigFile::unread($file, $file.': not valid YAML, so the routes and commands it registers cannot be read: '.$exception->getMessage());
         }
 
-        if (!is_array($parsed)) {
-            return [];
+        return ConfigFile::ofYaml($file, is_array($parsed) ? $parsed : []);
+    }
+
+    private function withServiceClassesOf(ServiceClasses $services, ConfigFile $config): ServiceClasses
+    {
+        return match (true) {
+            null !== $config->yaml => $services->and($this->yaml->serviceClassesIn($config->yaml)),
+            null !== $config->php => $services->and($this->php->serviceClassesIn($config->php)),
+            default => $services,
+        };
+    }
+
+    /**
+     * Leaves the routes of YAML files to withRouteFindings(), because only it knows which files are loaded as routes.
+     *
+     * @return list<string>
+     */
+    private function findingsIn(ConfigFile $config, ServiceClasses $services): array
+    {
+        return match (true) {
+            null !== $config->failure => [$config->failure],
+            null !== $config->php => $this->php->in($config->path, $config->php, $services),
+            null !== $config->yaml && !$this->isRouteFile($config->path) => $this->yaml->inServices($config->path, $config->yaml),
+            default => [],
+        };
+    }
+
+    /**
+     * Reads the route files and every route file they import, wherever in the repository it sits, because Symfony loads an imported file as routes.
+     *
+     * @param list<string>              $repositoryFiles
+     * @param array<string, ConfigFile> $read
+     * @param list<string>              $findings
+     */
+    private function withRouteFindings(Workspace $workspace, array $repositoryFiles, array $read, ServiceClasses $services, array $findings): GateResult
+    {
+        $queue = array_values(array_filter(array_keys($read), fn (string $file): bool => self::KERNEL === $file || $this->isRouteFile($file)));
+        $followed = [];
+
+        while ([] !== $queue) {
+            $file = array_shift($queue);
+
+            if (isset($followed[$file])) {
+                continue;
+            }
+
+            $followed[$file] = true;
+            // A file under config/ was read above, so its failure and its PHP findings are already reported.
+            $config = $read[$file] ?? $this->read($workspace, $file);
+            $isImportedOnly = !isset($read[$file]);
+
+            if (null !== $config->yaml) {
+                $findings = [...$findings, ...$this->yaml->inRoutes($file, $config->yaml, $services)];
+            } elseif ($isImportedOnly) {
+                $findings = [...$findings, ...$this->findingsIn($config, $services)];
+            }
+
+            $imports = match (true) {
+                null !== $config->yaml => $this->yaml->importsIn($config->yaml),
+                null !== $config->php => $this->php->importsIn($config->php, self::KERNEL === $file),
+                default => [],
+            };
+
+            foreach ($imports as $import) {
+                $queue = [...$queue, ...array_filter($import->filesFrom($file, $repositoryFiles), $this->isReadable(...))];
+            }
         }
 
-        $isRouteFile = in_array($file, self::ROUTE_FILES, true) || str_starts_with($file, self::ROUTE_FOLDER);
-
-        return $isRouteFile ? $this->yaml->inRoutes($file, $parsed) : $this->yaml->inServices($file, $parsed);
+        return [] === $findings ? GateResult::passed($this->name()) : GateResult::withFindings($this->name(), $findings);
     }
 }

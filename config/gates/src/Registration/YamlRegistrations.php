@@ -8,6 +8,8 @@ final readonly class YamlRegistrations
 {
     private const string ENVIRONMENT_PREFIX = 'when@';
 
+    private const string ALIAS_PREFIX = '@';
+
     public function __construct(private ApplicationClass $application)
     {
     }
@@ -17,29 +19,37 @@ final readonly class YamlRegistrations
      *
      * @return list<string>
      */
-    public function inRoutes(string $file, array $routes): array
+    public function inRoutes(string $file, array $routes, ServiceClasses $services): array
     {
         $findings = [];
 
-        foreach ($routes as $name => $route) {
-            if (!is_array($route)) {
-                continue;
-            }
-
-            if (str_starts_with((string) $name, self::ENVIRONMENT_PREFIX)) {
-                $findings = [...$findings, ...$this->inRoutes($file, $route)];
-
-                continue;
-            }
-
+        foreach ($this->routesOf($routes) as $name => $route) {
             $controller = $this->controllerOf($route);
 
-            if (is_string($controller) && $this->application->isNamedBy($controller)) {
-                $findings[] = sprintf('%s: route "%s" registers %s in config; %s', $file, $name, $controller, ApplicationClass::ROUTE_RULE);
+            if (is_string($controller) && $this->application->isNamedBy($services->classOf($controller))) {
+                $findings[] = sprintf('%s: route "%s" registers %s in config; %s', $file, $name, $services->describe($controller), ApplicationClass::ROUTE_RULE);
             }
         }
 
         return $findings;
+    }
+
+    /**
+     * @param array<mixed> $routes
+     *
+     * @return list<RouteImport>
+     */
+    public function importsIn(array $routes): array
+    {
+        $imports = [];
+
+        foreach ($this->routesOf($routes) as $route) {
+            if (is_string($route['resource'] ?? null)) {
+                $imports[] = new RouteImport($route['resource'], $route['type'] ?? null);
+            }
+        }
+
+        return $imports;
     }
 
     /**
@@ -49,15 +59,84 @@ final readonly class YamlRegistrations
      */
     public function inServices(string $file, array $configuration): array
     {
-        $findings = is_array($configuration['services'] ?? null) ? $this->inServiceDefinitions($file, $configuration['services']) : [];
+        $findings = [];
 
-        foreach ($configuration as $key => $environment) {
-            if (str_starts_with((string) $key, self::ENVIRONMENT_PREFIX) && is_array($environment)) {
-                $findings = [...$findings, ...$this->inServices($file, $environment)];
-            }
+        foreach ($this->serviceMapsOf($configuration) as $services) {
+            $findings = [...$findings, ...$this->inServiceDefinitions($file, $services)];
         }
 
         return $findings;
+    }
+
+    /**
+     * @param array<mixed> $configuration
+     */
+    public function serviceClassesIn(array $configuration): ServiceClasses
+    {
+        $classes = [];
+        $aliases = [];
+
+        foreach ($this->serviceMapsOf($configuration) as $services) {
+            foreach ($services as $id => $definition) {
+                $alias = match (true) {
+                    is_string($definition) && str_starts_with($definition, self::ALIAS_PREFIX) => substr($definition, strlen(self::ALIAS_PREFIX)),
+                    is_array($definition) && is_string($definition['alias'] ?? null) => $definition['alias'],
+                    default => null,
+                };
+
+                if (null !== $alias) {
+                    $aliases[(string) $id] = $alias;
+                } elseif (is_array($definition) && is_string($definition['class'] ?? null)) {
+                    $classes[(string) $id] = $definition['class'];
+                }
+            }
+        }
+
+        return new ServiceClasses($classes, $aliases);
+    }
+
+    /**
+     * @param array<mixed> $routes
+     *
+     * @return array<array-key, array<mixed>>
+     */
+    private function routesOf(array $routes): array
+    {
+        $found = [];
+
+        foreach ($routes as $name => $route) {
+            if (!is_array($route)) {
+                continue;
+            }
+
+            if (str_starts_with((string) $name, self::ENVIRONMENT_PREFIX)) {
+                $found = [...$found, ...$this->routesOf($route)];
+
+                continue;
+            }
+
+            $found[$name] = $route;
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param array<mixed> $configuration
+     *
+     * @return list<array<mixed>>
+     */
+    private function serviceMapsOf(array $configuration): array
+    {
+        $maps = is_array($configuration['services'] ?? null) ? [$configuration['services']] : [];
+
+        foreach ($configuration as $key => $environment) {
+            if (str_starts_with((string) $key, self::ENVIRONMENT_PREFIX) && is_array($environment)) {
+                $maps = [...$maps, ...$this->serviceMapsOf($environment)];
+            }
+        }
+
+        return $maps;
     }
 
     /**
@@ -78,19 +157,16 @@ final readonly class YamlRegistrations
      */
     private function inServiceDefinitions(string $file, array $services): array
     {
+        // Because a default tag reaches every service the file defines, each Intakt service of the file is then tagged as a command.
+        $byDefault = is_array($services['_defaults'] ?? null) && $this->tagsACommand($services['_defaults']);
         $findings = [];
 
         foreach ($services as $id => $definition) {
-            if (!is_array($definition)) {
-                continue;
-            }
-
             $id = (string) $id;
             $findings = [...$findings, ...match ($id) {
-                // Because a default tag reaches every service of the file, it is refused whatever classes the file names.
-                '_defaults' => $this->tagsACommand($definition) ? [sprintf('%s: _defaults tags every service of the file "%s"; %s', $file, ApplicationClass::COMMAND_TAG, ApplicationClass::COMMAND_RULE)] : [],
-                '_instanceof' => $this->inInstanceofDefinitions($file, $definition),
-                default => $this->inServiceDefinition($file, $id, $definition),
+                '_defaults' => [],
+                '_instanceof' => is_array($definition) ? $this->inInstanceofDefinitions($file, $definition) : [],
+                default => $this->inServiceDefinition($file, $id, $definition, $byDefault),
             }];
         }
 
@@ -132,18 +208,23 @@ final readonly class YamlRegistrations
     }
 
     /**
-     * @param array<mixed> $definition
-     *
      * @return list<string>
      */
-    private function inServiceDefinition(string $file, string $id, array $definition): array
+    private function inServiceDefinition(string $file, string $id, mixed $definition, bool $byDefault): array
     {
-        $class = $definition['class'] ?? $id;
+        // Because "Foo: ~" defines the service Foo just like an empty map does; an "@id" string is an alias and defines nothing.
+        $definition ??= [];
 
-        if (!is_string($class) || !$this->application->isNamedBy($class) || !$this->tagsACommand($definition)) {
+        if (!is_array($definition)) {
             return [];
         }
 
-        return [sprintf('%s: service "%s" registers %s as a console command in config; %s', $file, $id, $class, ApplicationClass::COMMAND_RULE)];
+        $class = $definition['class'] ?? $id;
+
+        if (!is_string($class) || !$this->application->isNamedBy($class) || !($byDefault || $this->tagsACommand($definition))) {
+            return [];
+        }
+
+        return [sprintf('%s: service "%s" registers %s as a console command in config%s; %s', $file, $id, $class, $this->tagsACommand($definition) ? '' : ' through the "_defaults" tag', ApplicationClass::COMMAND_RULE)];
     }
 }
