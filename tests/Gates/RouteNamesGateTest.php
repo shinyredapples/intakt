@@ -235,6 +235,25 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
     }
 
+    public function testARouteServiceIsJudgedByItsClassEvenWhenOnlyTheConsoleDeclaresAFunctionOfItsId(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            function console_route_helper() {}
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"console_route_helper"}}}'
+                : '{"definitions":{"console_route_helper":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

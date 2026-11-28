@@ -192,9 +192,19 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         self::assertSame([], new RouteNamesFollowUseCases([], [], ['route_health'])->findingsIn($routes));
     }
 
-    public function testAControllerNamingADeclaredFunctionIsServedByItBeforeAServiceOfThatName(): void
+    public function testAControllerNamingADeclaredFunctionIsJudgedByTheServiceOfThatNameToo(): void
     {
-        $routes = $this->routes(['health' => 'route_health']);
+        $routes = $this->routes(['dashboard_show_demo' => 'route_health']);
+
+        self::assertSame(
+            ['Route "dashboard_show_demo" is served by '.PlayDemoController::class.', so it must be named "dashboard_play_demo" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.'],
+            new RouteNamesFollowUseCases(['route_health' => PlayDemoController::class], [PlayDemoController::class], ['route_health'])->findingsIn($routes),
+        );
+    }
+
+    public function testAControllerNamingADeclaredFunctionIsAcceptedUnderTheUseCaseNameOfTheServiceOfThatName(): void
+    {
+        $routes = $this->routes(['dashboard_play_demo' => 'route_health']);
 
         self::assertSame([], new RouteNamesFollowUseCases(['route_health' => PlayDemoController::class], [PlayDemoController::class], ['route_health'])->findingsIn($routes));
     }

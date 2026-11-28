@@ -86,22 +86,36 @@ final readonly class RouteNamesFollowUseCases
             return null;
         }
 
-        // Because Symfony serves a controller string that names a declared function from that function, before it looks for a service or class of that name.
-        $class = $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')]
-            ?? $this->declaredClasses[strtolower($this->classOf($controller))]
-            ?? null;
+        // Because a function the console declares may be missing from the HTTP front controller, which then serves the service or class of that name, the route must fit every one it may resolve to.
+        $candidates = array_filter([
+            $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')] ?? null,
+            $this->declaredClasses[strtolower($this->classOf($controller))] ?? null,
+        ]);
 
         // Because a route served by nothing the gate can load could hide an Intakt controller behind any name, it fails closed.
-        if (null === $class) {
+        if ([] === $candidates) {
             return sprintf('Route "%s" is served by %s, which names no service or class the booted console can load: name an existing service ID or controller class, so the route name can be <module>_<use_case>.', $name, $controller);
         }
 
+        foreach ($candidates as $candidate) {
+            $finding = $this->ownFindingFor($name, $candidate);
+
+            if (null !== $finding) {
+                return $finding;
+            }
+        }
+
+        return null;
+    }
+
+    private function ownFindingFor(string $name, string $candidate): ?string
+    {
         // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        if (0 !== strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
+        if (0 !== strncasecmp($candidate, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
             return null;
         }
 
-        return $this->useCaseFindingFor($name, $class);
+        return $this->useCaseFindingFor($name, $candidate);
     }
 
     private function controllerOf(Route $route): ?string
