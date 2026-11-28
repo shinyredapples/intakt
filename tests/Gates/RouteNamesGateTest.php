@@ -212,6 +212,29 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteServiceIsJudgedByItsClassEvenWhenLoadingAnEarlierRoutesClassDeclaresAFunctionOfItsId(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            spl_autoload_register(static function (string $name): void {
+                if ('RouteProbeOtherController' === $name) {
+                    eval('class RouteProbeOtherController { public function __invoke() {} } function route_probe_health() {}');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"external_earlier":{"path":"/other","defaults":{"_controller":"RouteProbeOtherController::__invoke"}},"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"route_probe_health"}}}'
+                : '{"definitions":{"route_probe_health":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

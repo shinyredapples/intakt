@@ -116,10 +116,14 @@ final readonly class RouteNamesFollowUseCases
         return is_string($controller) ? $this->withoutLeadingBackslash(explode('::', $controller)[0]) : null;
     }
 
-    // Because Symfony serves a controller named by its service ID from that service's class.
+    // Because Symfony serves a controller named by its service ID from that service's class; a name still starting with a backslash is not canonical, so it names no service even where one has that ID.
     private function classOf(string $controller): string
     {
-        return isset($this->classOfService[$controller]) ? $this->withoutLeadingBackslash($this->classOfService[$controller]) : $controller;
+        if (str_starts_with($controller, '\\') || !isset($this->classOfService[$controller])) {
+            return $controller;
+        }
+
+        return $this->withoutLeadingBackslash($this->classOfService[$controller]);
     }
 
     private function functionOf(Route $route): ?string

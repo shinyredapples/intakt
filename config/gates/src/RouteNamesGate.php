@@ -14,23 +14,24 @@ final class RouteNamesGate implements RunsTheChangesCode
     // Because the shipped routes are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
 
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; a declared function it serves without loading a class, so an autoloader throwing for that name is ignored.
+    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; a declared function it serves without loading a class, so an autoloader throwing for that name is ignored, and functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
         register_shutdown_function(static function (): void {
             $declared = ['classes' => [], 'functions' => []];
-            foreach (json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR) as $name) {
-                $isFunction = function_exists($name);
-                if ($isFunction) {
-                    $declared['functions'][] = new ReflectionFunction($name)->getName();
-                }
+            $names = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
+            $functions = array_values(array_filter($names, function_exists(...)));
+            foreach ($functions as $name) {
+                $declared['functions'][] = new ReflectionFunction($name)->getName();
+            }
+            foreach ($names as $name) {
                 try {
                     if (class_exists($name)) {
                         $declared['classes'][] = new ReflectionClass($name)->getName();
                     }
                 } catch (Throwable $refused) {
-                    if (!$isFunction) {
+                    if (!in_array($name, $functions, true)) {
                         throw $refused;
                     }
                 }

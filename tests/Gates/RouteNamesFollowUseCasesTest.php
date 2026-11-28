@@ -223,6 +223,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         self::assertSame(['Route "dashboard_play_demo" is served by \\'.PlayDemoController::class.', '.self::UNRESOLVED], new RouteNamesFollowUseCases([], [PlayDemoController::class], [])->findingsIn($routes));
     }
 
+    public function testAServiceIdWrittenWithTwoLeadingBackslashesIsRejectedEvenWhenAServiceHasTheIdWithOne(): void
+    {
+        $routes = $this->routes(['dashboard_show_demo' => '\\\\demo.play::__invoke']);
+        $rule = new RouteNamesFollowUseCases(['demo.play' => PlayDemoController::class, '\demo.play' => stdClass::class], [PlayDemoController::class, stdClass::class], []);
+
+        self::assertSame(['Route "dashboard_show_demo" is served by \demo.play, '.self::UNRESOLVED], $rule->findingsIn($routes));
+    }
+
     public function testAClassAndMethodNamingADeclaredFunctionIsRejectedAsUnresolved(): void
     {
         $routes = $this->routes(['health' => 'route_health::__invoke']);
