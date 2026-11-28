@@ -189,7 +189,7 @@ final readonly class IgnoredFilesGate implements Gate
 
     /**
      * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
-     * @param list<array{mode: string, blob: string, stage: string, path: string}>                                       $entries
+     * @param list<array{mode: string, blob: string, stage: string, path: string}>                                        $entries
      *
      * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
      */
