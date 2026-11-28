@@ -18,6 +18,8 @@ use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
+use Intakt\Core\Build\Contract\TaskBuildEnd;
+use Intakt\Core\Build\Contract\TaskBuildOrder;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\UmbrellaTasks;
@@ -210,6 +212,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(TaskAdmission::class)]
 #[CoversClass(BuildTaskOutcome::class)]
 #[CoversClass(BuildTaskRequest::class)]
+#[CoversClass(TaskBuildEnd::class)]
+#[CoversClass(TaskBuildOrder::class)]
 #[CoversClass(BuildRun::class)]
 #[CoversClass(EndedStep::class)]
 #[UsesClass(AskedQuestion::class)]
@@ -1336,6 +1340,35 @@ final class BuildTaskTest extends TestCase
         self::assertDirectoryDoesNotExist($this->mirrors);
     }
 
+    public function testABuildOfATaskTheForgeDoesNotListDidNotStartAndSaysWhy(): void
+    {
+        $end = $this->taskOf(new InMemoryLedger(), [Issues::task(8)])->build($this->order(7, $this->remote->path));
+
+        self::assertSame('project "alpha" has no open issue 7', $end->notStartedBecause);
+        self::assertFalse($end->hasStarted());
+    }
+
+    public function testABuildThatGoesPastTheTaskStepStartedEvenWhenALaterStepFails(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $end = $this->taskOf($ledger, [Issues::task(7)])->build($this->order(7, $this->remote->path));
+
+        self::assertTrue($end->hasStarted());
+        self::assertSame('mirror', $this->stepsIn($ledger)[1]['step'] ?? null);
+    }
+
+    public function testABuildWhoseRemoteIsRefusedDidNotStartAndRecordsNothing(): void
+    {
+        $this->configuredRepository = 'acme/alpha';
+        $ledger = new InMemoryLedger();
+
+        $end = $this->taskOf($ledger, [Issues::task(7)])->build($this->order(7, 'https://github.com/acme/beta.git'));
+
+        self::assertStringContainsString('"https://github.com/acme/beta.git"', (string) $end->notStartedBecause);
+        self::assertSame([], $ledger->payloads());
+    }
+
     public function testEveryStepRowOfARunCarriesOneRunIdAndAnotherRunOfTheTaskAnother(): void
     {
         $this->runner = $this->committingRunner();
@@ -1922,6 +1955,11 @@ final class BuildTaskTest extends TestCase
     private function request(int $issue, string $remote): BuildTaskRequest
     {
         return new BuildTaskRequest('alpha', $issue, $remote, 'feat/task', $this->clone, self::IMAGE);
+    }
+
+    private function order(int $issue, string $remote): TaskBuildOrder
+    {
+        return new TaskBuildOrder('alpha', $issue, $remote, 'feat/task', $this->clone, self::IMAGE);
     }
 
     private function remoteTip(): ?string

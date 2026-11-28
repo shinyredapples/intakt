@@ -11,6 +11,9 @@ use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\TaskBuildEnd;
+use Intakt\Core\Build\Contract\TaskBuildOrder;
+use Intakt\Core\Build\Contract\TaskBuilds;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -35,12 +38,13 @@ use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use LogicException;
 use NoDiscard;
+use Override;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 
 // Because the build lane calls this for one task at a time, a run stops at the first failed step and never retries it: sending a failure back to the builder is the next task.
-final readonly class BuildTask
+final readonly class BuildTask implements TaskBuilds
 {
     // Fixed words, because the message of a lock store's failure can name where the store keeps its locks.
     public const string START_NOT_LOCKED = 'the start of the run could not be locked';
@@ -61,6 +65,22 @@ final readonly class BuildTask
         private PushRemoteCheck $remoteCheck,
         private LockFactory $locks,
     ) {
+    }
+
+    // A run that fails at the task step, or whose remote is refused, never started, because no clone and no job was made for it (docs/design/05-architecture/06-budget-and-model-planner.md, a job that cannot start never idles a slot).
+    /**
+     * @throws BuildStepNotRecorded
+     */
+    #[Override]
+    public function build(TaskBuildOrder $order): TaskBuildEnd
+    {
+        try {
+            $outcome = $this->run(new BuildTaskRequest($order->project, $order->task, $order->remote, $order->branch, $order->directory, $order->image));
+        } catch (PushRemoteRefused $refused) {
+            return TaskBuildEnd::notStarted($refused->getMessage());
+        }
+
+        return BuildStep::Task === $outcome->last && null !== $outcome->failure ? TaskBuildEnd::notStarted($outcome->failure) : TaskBuildEnd::started();
     }
 
     /**
