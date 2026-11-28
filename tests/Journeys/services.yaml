@@ -12,10 +12,10 @@ services:
             - '%env(INTAKT_JOURNEY_SCRIPTS)%'
     Intakt\Plugin\Vendor\Contract\Vendor: '@Intakt\Tests\Journeys\Support\ScriptedJourneyVendor'
 
-    # Only with a script directory does it answer instead of the real client, so the model calls of a scripted journey reach no provider and record their timing.
+    # Only with a script directory does it answer instead of the real client, so the model calls of a scripted journey reach no provider and record their timing; calls to the review server still reach it, so the reviewers read the change.
     Intakt\Tests\Journeys\Support\ScriptedHttpClient:
         decorates: http_client
-        arguments: ['@.inner', '@clock', '%env(INTAKT_JOURNEY_SCRIPTS)%']
+        arguments: ['@.inner', '@clock', '%env(INTAKT_JOURNEY_SCRIPTS)%', '%env(REVIEW_MCP_BASE_URL)%']
 
     # Every pasted key in the test environment is accepted without a call, so a journey can paste a placeholder key into the first-run page.
     Intakt\Tests\Journeys\Support\JourneyKeyCheck: ~

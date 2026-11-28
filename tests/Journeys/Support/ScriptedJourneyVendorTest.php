@@ -55,15 +55,12 @@ final class ScriptedJourneyVendorTest extends TestCase
         self::assertSame($review, $vendor->review('sample', Tier::Standard, $this->request()));
     }
 
-    public function testWithAScriptDirectoryAJudgementIsAnsweredByTheWrappedVendor(): void
+    public function testWithAScriptDirectoryAJudgementIsStillAnsweredAsTheJourneyVendorAnswersIt(): void
     {
-        $judgement = new Judgement([]);
-        $wrapped = self::createStub(Vendor::class);
-        $wrapped->method('judge')->willReturn($judgement);
+        $vendor = new ScriptedJourneyVendor(static fn (): Vendor => throw new LogicException('The wrapped vendor was asked.'), new JourneyVendor(), '/scripts');
+        $request = new JudgeRequest('Add a cart.', [], new UuidV7(), new Paths());
 
-        $vendor = new ScriptedJourneyVendor(static fn (): Vendor => $wrapped, new JourneyVendor(), '/scripts');
-
-        self::assertSame($judgement, $vendor->judge('sample', new JudgeRequest('Add a cart.', [], new UuidV7(), new Paths())));
+        self::assertEquals(new JourneyVendor()->judge('sample', $request), $vendor->judge('sample', $request));
     }
 
     public function testWithAScriptDirectoryTheWrappedVendorTellsWhetherATierIsMapped(): void

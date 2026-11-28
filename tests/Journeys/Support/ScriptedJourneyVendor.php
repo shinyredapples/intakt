@@ -13,7 +13,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 
-// The test environment's vendor: with a script directory it is SymfonyAiVendor itself, not AccountLimitedVendor, so a concurrent consumer's reviews take the account cap's places while ScriptedHttpClient answers for the provider; without one it answers as JourneyVendor, so the other journeys still need no key.
+// The test environment's vendor: with a script directory its reviews and mapping are SymfonyAiVendor's itself, not AccountLimitedVendor's, so a concurrent consumer's reviews take the account cap's places while ScriptedHttpClient answers for the provider; without one it answers as JourneyVendor, so the other journeys still need no key.
 final readonly class ScriptedJourneyVendor implements Vendor
 {
     /**
@@ -32,10 +32,11 @@ final readonly class ScriptedJourneyVendor implements Vendor
         return $this->vendor()->review($project, $tier, $request);
     }
 
+    // Always the journey vendor's, because the script answers as a reviewer does, and a judge call would take a place of the account and a call record the journey counts as a reviewer's.
     #[Override]
     public function judge(string $project, JudgeRequest $request): Judgement
     {
-        return $this->vendor()->judge($project, $request);
+        return $this->unscripted->judge($project, $request);
     }
 
     #[Override]

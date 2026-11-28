@@ -24,31 +24,74 @@ final class ConsumerProcess
 
     /**
      * @param Closure(int): ?ProcessEntry $entryOf
+     * @param Closure(int, int): bool     $send
      */
     public function __construct(
         private readonly Process $process,
         private readonly ClockInterface $clock,
         private readonly Closure $entryOf,
+        private readonly Closure $send = posix_kill(...),
     ) {
     }
 
+    // Further options after the entrypoint's, so a journey can set a low message limit or a fetch size for one run.
     /**
      * @param array<string, string> $variables
+     * @param list<string>          $options
      */
-    public static function startedIn(string $projectDirectory, int $concurrency, array $variables): self
+    public static function startedIn(string $projectDirectory, int $concurrency, array $variables, array $options = []): self
     {
-        $process = new Process(self::command($concurrency), $projectDirectory, $variables, null, null);
+        $process = new Process(self::command($concurrency, $options), $projectDirectory, $variables, null, null);
         $process->start();
 
         return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));
     }
 
     /**
+     * @param list<string> $options
+     *
      * @return list<string>
      */
-    public static function command(int $concurrency): array
+    public static function command(int $concurrency, array $options = []): array
     {
-        return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet'];
+        return ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency='.$concurrency, '--memory-limit='.self::MEMORY_LIMIT_MB.'M', '--time-limit=3600', '--quiet', ...$options];
+    }
+
+    public function exitCode(): ?int
+    {
+        return $this->process->getExitCode();
+    }
+
+    // Through the Process, which has not reaped its child yet, so the PID it signals is still the consumer's.
+    public function kill(): void
+    {
+        if ($this->process->isRunning()) {
+            $this->process->signal(SIGKILL);
+        }
+    }
+
+    // The consumer and every process between it and the worker are stopped (SIGSTOP) from the top down before the check, because a stopped parent cannot reap its child, so the PID that passed the check is still the worker's when SIGKILL reaches it; each is checked as the child of the one stopped above it before it is stopped itself.
+    public function killWorker(int $pid, int $processStart): bool
+    {
+        $line = $this->lineDownTo($pid);
+        $stopped = [];
+
+        try {
+            foreach ($line as $level => $process) {
+                if (0 < $level && ($this->entryOf)($process)?->parent !== $line[$level - 1]) {
+                    return false;
+                }
+
+                ($this->send)($process, SIGSTOP);
+                $stopped[] = $process;
+            }
+
+            return [] !== $line && ($this->entryOf)($pid)?->parent === array_last($line) && $this->isWorker($pid, $processStart) && ($this->send)($pid, SIGKILL);
+        } finally {
+            foreach (array_reverse($stopped) as $process) {
+                ($this->send)($process, SIGCONT);
+            }
+        }
     }
 
     public function signal(int $signal): void
@@ -103,6 +146,34 @@ final class ConsumerProcess
         }
 
         return false;
+    }
+
+    // The consumer first, then each process on the way down to the worker's parent, read upward before anything is stopped; empty when the worker is not within reach of a running consumer.
+    /**
+     * @return list<int>
+     */
+    private function lineDownTo(int $pid): array
+    {
+        $consumer = $this->process->getPid();
+
+        if (null === $consumer || !$this->process->isRunning()) {
+            return [];
+        }
+
+        $line = [];
+        $parent = ($this->entryOf)($pid)?->parent;
+
+        for ($depth = 1; null !== $parent && $depth <= self::WORKER_DEPTH; ++$depth) {
+            array_unshift($line, $parent);
+
+            if ($consumer === $parent) {
+                return $line;
+            }
+
+            $parent = ($this->entryOf)($parent)?->parent;
+        }
+
+        return [];
     }
 
     private function now(): float

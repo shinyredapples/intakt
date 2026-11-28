@@ -21,11 +21,13 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 #[UsesClass(ProcessEntry::class)]
 final class ScriptedHttpClientTest extends TestCase
 {
+    private const string REVIEW_SERVER = 'http://localhost:7780';
+
     private string $path;
 
     public function testWithoutAScriptDirectoryEveryCallGoesToTheRealClient(): void
     {
-        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), '');
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), '', self::REVIEW_SERVER);
 
         self::assertSame('real', $client->request('POST', 'https://localhost/v1/chat/completions')->getContent());
     }
@@ -34,7 +36,7 @@ final class ScriptedHttpClientTest extends TestCase
     {
         $clock = new MockClock('@1000');
         new ScriptDirectory($this->path, $clock)->arm(2.0, [['content_type' => 'application/json', 'body' => '{"answer":1}']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
 
         $response = $client->request('POST', 'https://localhost/v1/chat/completions');
 
@@ -48,7 +50,7 @@ final class ScriptedHttpClientTest extends TestCase
         $clock = new MockClock('@1000');
         $scripts = new ScriptDirectory($this->path, $clock);
         $scripts->arm(1.0, [['content_type' => 'text/plain', 'body' => 'one'], ['content_type' => 'text/plain', 'body' => 'two']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
         $first = $client->request('POST', 'https://localhost/a')->getContent();
         $scripts->arm(5.0, [['content_type' => 'text/plain', 'body' => 'armed again']]);
 
@@ -60,7 +62,7 @@ final class ScriptedHttpClientTest extends TestCase
 
     public function testACallWithoutAnArmedScriptFails(): void
     {
-        $client = new ScriptedHttpClient(new MockHttpClient(), new MockClock(), $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), new MockClock(), $this->path, self::REVIEW_SERVER);
 
         $this->expectException(ScriptNotArmed::class);
 
@@ -71,7 +73,7 @@ final class ScriptedHttpClientTest extends TestCase
     {
         $clock = new MockClock('@1000');
         new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->withOptions(['timeout' => 5]);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER)->withOptions(['timeout' => 5]);
 
         self::assertSame('scripted', $client->request('GET', 'https://localhost/')->getContent());
     }
@@ -80,7 +82,7 @@ final class ScriptedHttpClientTest extends TestCase
     {
         $clock = new MockClock('@1000');
         new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path)->withOptions(['base_uri' => 'https://localhost/']);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER)->withOptions(['base_uri' => 'https://localhost/']);
 
         self::assertSame('https://localhost/sample', $client->request('GET', '/sample')->getInfo('url'));
     }
@@ -90,7 +92,7 @@ final class ScriptedHttpClientTest extends TestCase
         $clock = new MockClock('@1000');
         $scripts = new ScriptDirectory($this->path, $clock);
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'original']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
         $client->request('GET', 'https://localhost/')->getContent();
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'armed again']]);
 
@@ -102,7 +104,7 @@ final class ScriptedHttpClientTest extends TestCase
         $clock = new MockClock('@1000');
         $scripts = new ScriptDirectory($this->path, $clock);
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'original']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
         $client->withOptions(['timeout' => 5])->request('GET', 'https://localhost/')->getContent();
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'armed again']]);
 
@@ -112,7 +114,7 @@ final class ScriptedHttpClientTest extends TestCase
     public function testAResetIsPassedOnToTheRealClient(): void
     {
         $real = new MockHttpClient(new MockResponse('real'));
-        $client = new ScriptedHttpClient($real, new MockClock(), '');
+        $client = new ScriptedHttpClient($real, new MockClock(), '', self::REVIEW_SERVER);
         $client->request('GET', 'https://localhost/')->getContent();
 
         $client->reset();
@@ -125,7 +127,7 @@ final class ScriptedHttpClientTest extends TestCase
         $clock = new MockClock('@1000');
         $scripts = new ScriptDirectory($this->path, $clock);
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'original']]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
         $client->request('GET', 'https://localhost/')->getContent();
         $scripts->arm(0.0, [['content_type' => 'text/plain', 'body' => 'armed again']]);
 
@@ -134,11 +136,42 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame('original', $client->request('GET', 'https://localhost/')->getContent());
     }
 
+    public function testWithAScriptDirectoryACallToTheReviewServerGoesToTheRealClient(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+
+        self::assertSame('real', $client->request('POST', self::REVIEW_SERVER.'/mcp/review')->getContent());
+        self::assertSame([], new ScriptDirectory($this->path, new MockClock())->calls());
+    }
+
+    public function testWithAScriptDirectoryACallToAnotherPortOfTheReviewServersHostIsScripted(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+
+        self::assertSame('scripted', $client->request('POST', 'http://localhost:7781/mcp/review')->getContent());
+    }
+
+    public function testResponsesGivenAsAGeneratorAreAllStreamed(): void
+    {
+        $real = new MockHttpClient(new MockResponse('real'));
+        $client = new ScriptedHttpClient($real, new MockClock(), $this->path, self::REVIEW_SERVER);
+        $response = $client->request('POST', self::REVIEW_SERVER.'/mcp/review');
+        $chunks = '';
+
+        foreach ($client->stream((static fn () => yield $response)()) as $chunk) {
+            $chunks .= $chunk->getContent();
+        }
+
+        self::assertSame('real', $chunks);
+    }
+
     public function testAScriptedResponseIsStreamedLikeAnyOther(): void
     {
         $clock = new MockClock('@1000');
         new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/event-stream', 'body' => "data: one\n\n"]]);
-        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path);
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
         $response = $client->request('GET', 'https://localhost/');
         $chunks = '';
 

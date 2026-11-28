@@ -13,7 +13,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
-// The test environment's HTTP client: with a script directory it answers every call from the armed script after holding it for the script's weight, so a consumer's model calls overlap measurably and reach no provider; without one it is the real client.
+// The test environment's HTTP client: with a script directory it answers every call but those to the review server from the armed script after holding it for the script's weight, so a consumer's model calls overlap measurably and reach no provider while its reviewers still read the change; without one it is the real client.
 final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInterface
 {
     private MockHttpClient $scripted;
@@ -22,6 +22,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         private HttpClientInterface $inner,
         private ClockInterface $clock,
         private string $directory,
+        private string $reviewServer,
         private KeptScript $kept = new KeptScript(),
         ?MockHttpClient $scripted = null,
     ) {
@@ -34,7 +35,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        if ('' === $this->directory) {
+        if ('' === $this->directory || $this->isTheReviewServer($url)) {
             return $this->inner->request($method, $url, $options);
         }
 
@@ -44,7 +45,10 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function stream(ResponseInterface|iterable $responses, ?float $timeout = null): ResponseStreamInterface
     {
-        if ('' === $this->directory) {
+        // A list, because a generator read once to tell whose responses these are would reach the chosen client empty.
+        $responses = $responses instanceof ResponseInterface ? [$responses] : [...$responses];
+
+        if ('' === $this->directory || !$this->isScripted($responses)) {
             return $this->inner->stream($responses, $timeout);
         }
 
@@ -58,7 +62,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     #[Override]
     public function withOptions(array $options): static
     {
-        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->kept, $this->scripted->withOptions($options));
+        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->reviewServer, $this->kept, $this->scripted->withOptions($options));
     }
 
     // Passed on to the real client, since this decorator took over its kernel.reset tag; the kept script is left alone on purpose.
@@ -68,6 +72,27 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         if ($this->inner instanceof ResetInterface) {
             $this->inner->reset();
         }
+    }
+
+    // By the address prefix, because the reviewer's MCP client sends absolute URLs under REVIEW_MCP_BASE_URL and a model call never goes there.
+    private function isTheReviewServer(string $url): bool
+    {
+        return '' !== $this->reviewServer && str_starts_with($url, rtrim($this->reviewServer, '/').'/');
+    }
+
+    // Only scripted answers go to the scripted stream, because a review server answer comes from the real client, whose stream alone can read it.
+    /**
+     * @param array<ResponseInterface> $responses
+     */
+    private function isScripted(array $responses): bool
+    {
+        foreach ($responses as $response) {
+            if (!$response instanceof MockResponse) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function answer(): MockResponse

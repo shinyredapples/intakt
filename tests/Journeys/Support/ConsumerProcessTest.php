@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Process\Process;
 
 #[CoversClass(ConsumerProcess::class)]
@@ -155,9 +156,129 @@ final class ConsumerProcessTest extends TestCase
         self::assertFalse($consumer->isWorker(200, self::START));
     }
 
+    public function testFurtherOptionsFollowTheEntrypointsOptions(): void
+    {
+        self::assertSame(
+            ['php', 'bin/console', 'messenger:consume', 'async', '--concurrency=2', '--memory-limit=256M', '--time-limit=3600', '--quiet', '--limit=1', '--fetch-size=1'],
+            ConsumerProcess::command(2, ['--limit=1', '--fetch-size=1']),
+        );
+    }
+
+    public function testAWorkerIsKilledWhileTheConsumerIsStoppedAndTheConsumerGoesOnAfterwards(): void
+    {
+        $signals = [];
+        $consumer = $this->runningWith($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $signals);
+
+        self::assertTrue($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [200, SIGKILL], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testAWorkerStartedThroughAShellIsKilledWhileTheConsumerAndTheShellAreStopped(): void
+    {
+        $signals = [];
+        $consumer = $this->runningWith($this->entries([200 => new ProcessEntry(150, self::START), 150 => new ProcessEntry(self::CONSUMER, self::START)]), $signals);
+
+        self::assertTrue($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testARecordedPidTakenByAReplacementWorkerIsNotKilled(): void
+    {
+        $signals = [];
+        $consumer = $this->runningWith($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START + 1)]), $signals);
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testAProcessOutsideTheConsumerIsNeitherStoppedNorKilled(): void
+    {
+        $signals = [];
+        $consumer = $this->runningWith($this->entries([200 => new ProcessEntry(1, self::START)]), $signals);
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([], $signals);
+    }
+
+    public function testAShellThatLeftTheConsumerBeforeItWasStoppedIsNotStoppedAndNothingIsKilled(): void
+    {
+        $signals = [];
+        $reads = 0;
+        // The shell is the consumer's child when the line is read and another process's once the consumer is stopped, because that is the order of a shell PID reused before the stop.
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return match ($pid) {
+                200 => new ProcessEntry(150, self::START),
+                150 => 0 === $reads++ ? new ProcessEntry(self::CONSUMER, self::START) : new ProcessEntry(1, self::START),
+                default => null,
+            };
+        };
+
+        self::assertFalse($this->runningWith($entryOf, $signals)->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testAWorkerThatMovedToAnotherParentBeforeTheCheckIsNotKilled(): void
+    {
+        $signals = [];
+        $reads = 0;
+        // The worker's PID is the consumer's child when the line is read and another process's at the check, because that is the order of a PID reused before the consumer was stopped.
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return 200 === $pid ? (0 === $reads++ ? new ProcessEntry(self::CONSUMER, self::START) : new ProcessEntry(1, self::START)) : null;
+        };
+
+        self::assertFalse($this->runningWith($entryOf, $signals)->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testNoWorkerOfAConsumerThatHasEndedIsKilled(): void
+    {
+        $signals = [];
+        $send = static function (int $pid, int $signal) use (&$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            return true;
+        };
+        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $send);
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([], $signals);
+    }
+
+    public function testARealWorkerOfARealConsumerIsKilledAndTheConsumerEndsAfterIt(): void
+    {
+        // A shell that starts one child and waits for it, as the parallel worker's shell does, and prints the child's PID.
+        $shell = new Process(['sh', '-c', 'sleep 30 & echo $!; wait']);
+        $shell->start();
+        $shell->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
+        $proc = new ProcParents();
+        $pid = (int) trim($shell->getOutput());
+        $consumer = new ConsumerProcess($shell, new MonotonicClock(), $proc->entryOf(...));
+
+        try {
+            self::assertTrue($consumer->killWorker($pid, (int) $proc->startOf($pid)));
+            self::assertNotNull($consumer->endedWithin(5.0));
+        } finally {
+            $shell->stop(0);
+        }
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);
+    }
+
+    /**
+     * @param list<array{int, int}> $signals
+     */
+    private function runningWith(Closure $entryOf, array &$signals): ConsumerProcess
+    {
+        $send = static function (int $pid, int $signal) use (&$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            return true;
+        };
+
+        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $send);
     }
 
     private function runningUntil(MockClock $clock, float $end): Process
