@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Domain;
 
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
@@ -25,12 +25,6 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LaneTaskMarkingStore::class)]
 final class LaneTaskPersistenceTest extends KernelTestCase
 {
-    protected function setUp(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
-    }
-
     public function testATaskKeepsItsPlaceAfterItIsLoadedAgain(): void
     {
         $id = $this->storedTaskThatIsBuilding();
@@ -56,6 +50,12 @@ final class LaneTaskPersistenceTest extends KernelTestCase
 
         $this->expectException(UniqueConstraintViolationException::class);
         $this->manager()->flush();
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
 
     private function storedTaskThatIsBuilding(): Uuid
