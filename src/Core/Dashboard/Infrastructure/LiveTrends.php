@@ -79,8 +79,9 @@ final readonly class LiveTrends
     {
         try {
             $this->publishedWhileFree($lock);
-            // Boundary: the second read after a failed one; its failure is dropped, because the first failure is the one the caller logs.
+            // Boundary: the second read after a failed one; its failure is dropped for the first, because the first failure is the one the caller logs.
         } catch (Throwable) {
+            throw $failure;
         }
 
         throw $failure;
