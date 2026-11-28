@@ -19,6 +19,8 @@ final readonly class ComposerState
 
     public const string REQUIRE_DEV = 'require-dev';
 
+    private const string STABILITY_FLAGS = 'stability-flags';
+
     // No settings, because Composer rewrites these on every update or derives them from the requirements and packages, which the package rules judge.
     private const array LOCK_RECORDS = ['_readme', 'content-hash', 'packages', 'packages-dev', 'stability-flags', 'platform', 'platform-dev', 'plugin-api-version'];
 
@@ -43,8 +45,8 @@ final readonly class ComposerState
      */
     public static function read(DependencyFiles $files): self
     {
-        $manifest = self::decoded(self::MANIFEST, $files->of(self::MANIFEST));
-        $lock = self::decoded(self::LOCK, $files->of(self::LOCK));
+        $manifest = self::decoded(self::MANIFEST, $files->of(self::MANIFEST), [], [self::REQUIRE, self::REQUIRE_DEV]);
+        $lock = self::decoded(self::LOCK, $files->of(self::LOCK), [PackageGroup::Main->value, PackageGroup::Development->value], [self::STABILITY_FLAGS]);
 
         return new self(
             self::once(self::MANIFEST, self::requirements($manifest, self::REQUIRE), self::requirements($manifest, self::REQUIRE_DEV)),
@@ -64,11 +66,14 @@ final readonly class ComposerState
     }
 
     /**
+     * @param list<string> $lists
+     * @param list<string> $maps
+     *
      * @return array<array-key, mixed>
      *
      * @throws ComposerFileUnreadable
      */
-    private static function decoded(string $path, ?string $contents): array
+    private static function decoded(string $path, ?string $contents, array $lists, array $maps): array
     {
         if (null === $contents) {
             return [];
@@ -86,7 +91,32 @@ final readonly class ComposerState
             throw ComposerFileUnreadable::because($path, 'it holds no JSON object');
         }
 
+        self::checkSections($path, $object, $lists, $maps);
+
         return $decoded;
+    }
+
+    /**
+     * @param list<string> $lists
+     * @param list<string> $maps
+     *
+     * @throws ComposerFileUnreadable
+     */
+    private static function checkSections(string $path, stdClass $file, array $lists, array $maps): void
+    {
+        // Judged on the object decoding, because decoded into arrays a null reads as a missing section and an object with keys 0, 1, ... as a list.
+        foreach ($lists as $key) {
+            if (property_exists($file, $key) && !is_array($file->{$key})) {
+                throw ComposerFileUnreadable::because($path, sprintf('%s is no list', $key));
+            }
+        }
+
+        foreach ($maps as $key) {
+            // An empty list too, because Composer writes an empty map as [].
+            if (property_exists($file, $key) && !$file->{$key} instanceof stdClass && [] !== $file->{$key}) {
+                throw ComposerFileUnreadable::because($path, sprintf('%s is no map of package names', $key));
+            }
+        }
     }
 
     /**
@@ -140,7 +170,7 @@ final readonly class ComposerState
     private static function stabilityFlags(array $lock): array
     {
         $flags = [];
-        foreach (self::map($lock, 'stability-flags', self::LOCK) as $name => $flag) {
+        foreach (self::map($lock, self::STABILITY_FLAGS, self::LOCK) as $name => $flag) {
             $flags[strtolower($name)] = $flag;
         }
 
@@ -215,7 +245,7 @@ final readonly class ComposerState
             throw ComposerFileUnreadable::because($path, sprintf('%s names a package by a number', $key));
         }
 
-        if (!PackageName::isReadable($name)) {
+        if (!PackageName::isRequirable($name)) {
             throw ComposerFileUnreadable::because($path, sprintf('%s names "%s", which is no package name', $key, $name));
         }
 

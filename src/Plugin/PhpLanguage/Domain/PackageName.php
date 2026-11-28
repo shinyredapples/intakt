@@ -13,8 +13,15 @@ final class PackageName
     // No slash in a platform requirement, so one can never name a folder below the vendor folder.
     private const string PLATFORM = '{\A(?:(?:php|composer)(?:-[a-z0-9._-]+)?|(?:ext|lib)-[a-z0-9._-]+)\z}i';
 
-    public static function isReadable(string $name): bool
+    // Only a package is ever locked or installed, so a platform name there is no entry Composer wrote.
+    public static function isPackage(string $name): bool
     {
-        return 1 === preg_match(self::PACKAGE, $name) || 1 === preg_match(self::PLATFORM, $name);
+        return 1 === preg_match(self::PACKAGE, $name);
+    }
+
+    // A requirement, and the stability flag Composer derives from it, may name the platform as well.
+    public static function isRequirable(string $name): bool
+    {
+        return self::isPackage($name) || 1 === preg_match(self::PLATFORM, $name);
     }
 }

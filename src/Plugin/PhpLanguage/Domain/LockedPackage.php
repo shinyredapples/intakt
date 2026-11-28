@@ -56,7 +56,7 @@ final readonly class LockedPackage
             throw ComposerFileUnreadable::because(ComposerState::LOCK, 'a locked package has no name or version');
         }
 
-        if (!PackageName::isReadable($entry['name'])) {
+        if (!PackageName::isPackage($entry['name'])) {
             throw ComposerFileUnreadable::because(ComposerState::LOCK, sprintf('a locked package is named "%s", which is no package name', $entry['name']));
         }
 

@@ -635,6 +635,11 @@ final class ComposerPolicyTest extends TestCase
         yield 'a package in both groups' => ['{"packages": [{"name": "symfony/uid", "version": "v8.0.0"}], "packages-dev": [{"name": "symfony/uid", "version": "v8.0.0"}]}', 'composer.lock cannot be read: a package is in both the main and the development group'];
         yield 'stability flags that are no map' => ['{"stability-flags": [10]}', 'composer.lock cannot be read: stability-flags is no map of package names'];
         yield 'a stability flag for a number' => ['{"stability-flags": {"symfony/console": 10, "0": 10}}', 'composer.lock cannot be read: stability-flags names a package by a number'];
+        yield 'packages that are null' => ['{"packages": null}', 'composer.lock cannot be read: packages is no list'];
+        yield 'development packages that are null' => ['{"packages-dev": null}', 'composer.lock cannot be read: packages-dev is no list'];
+        yield 'packages as an object with numeric keys' => ['{"packages": {"0": {"name": "symfony/uid", "version": "v8.0.0"}}}', 'composer.lock cannot be read: packages is no list'];
+        yield 'an empty packages object' => ['{"packages": {}}', 'composer.lock cannot be read: packages is no list'];
+        yield 'stability flags that are null' => ['{"stability-flags": null}', 'composer.lock cannot be read: stability-flags is no map of package names'];
     }
 
     #[DataProvider('unreadableLocks')]
@@ -657,6 +662,19 @@ final class ComposerPolicyTest extends TestCase
         yield 'a requirement named twice' => ['{"require": {"symfony/uid": "^8.0", "Symfony/Uid": "^7.0"}}', 'composer.json cannot be read: require names a package twice'];
         yield 'a requirement in both sections' => ['{"require": {"symfony/uid": "^8.0"}, "require-dev": {"symfony/uid": "^8.0"}}', 'composer.json cannot be read: a package is in both the main and the development group'];
         yield 'a requirement named by a number' => ['{"require": {"symfony/uid": "^8.0", "0": "^1.0"}}', 'composer.json cannot be read: require names a package by a number'];
+        yield 'requirements that are null' => ['{"require": null}', 'composer.json cannot be read: require is no map of package names'];
+        yield 'development requirements that are null' => ['{"require-dev": null}', 'composer.json cannot be read: require-dev is no map of package names'];
+        yield 'requirements as text' => ['{"require": "symfony/uid"}', 'composer.json cannot be read: require is no map of package names'];
+    }
+
+    public function testEmptyRequirementsWrittenAsAListOrAnObjectAreRead(): void
+    {
+        $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(
+            new DependencyFiles(['composer.json' => '{"require": {}}']),
+            new DependencyFiles(['composer.json' => '{"require": [], "require-dev": {}}']),
+        );
+
+        self::assertSame([], $this->findingsOf($decision));
     }
 
     #[DataProvider('unreadableManifests')]
@@ -689,6 +707,41 @@ final class ComposerPolicyTest extends TestCase
             [sprintf('composer.lock: composer.lock cannot be read: a locked package is named "%s", which is no package name', $name)],
             $this->findingsOf($this->decide(ComposerFiles::sample(), $after)),
         );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function platformNames(): iterable
+    {
+        yield 'an extension' => ['ext-intl'];
+        yield 'php' => ['php'];
+        yield 'a library' => ['lib-icu'];
+        yield 'the runtime api' => ['composer-runtime-api'];
+    }
+
+    #[DataProvider('platformNames')]
+    public function testALockedPackageNamedLikeAPlatformRequirementNeedsTheOwnerEvenWhenUnchanged(string $name): void
+    {
+        $lock = '{"packages": [{"name": "'.$name.'", "version": "1.0.0"}]}';
+
+        $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(
+            new DependencyFiles(['composer.lock' => $lock]),
+            new DependencyFiles(['composer.lock' => '{"content-hash": "changed", "packages": [{"name": "'.$name.'", "version": "1.0.0"}]}']),
+        );
+
+        self::assertSame(
+            [sprintf('composer.lock: composer.lock cannot be read: a locked package is named "%s", which is no package name', $name)],
+            $this->findingsOf($decision),
+        );
+    }
+
+    #[DataProvider('platformNames')]
+    public function testAStabilityFlagForAPlatformRequirementIsRead(string $name): void
+    {
+        $before = ComposerFiles::sample()->requiring($name, '*@dev')->withLockKey('stability-flags', [$name => 20]);
+
+        self::assertSame([], $this->findingsOf($this->decide($before, $before->withLockKey('content-hash', 'fff'))));
     }
 
     #[DataProvider('namesThatAreNoPackageNames')]
