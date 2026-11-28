@@ -10,7 +10,7 @@ use Symfony\Component\Routing\RouteCollection;
 final readonly class RoutesDeclaredByAttributes
 {
     /**
-     * @param array<string, list<array{string, string}>> $declared the name and path of each route a controller class's #[Route] attributes declare, by class
+     * @param array<string, list<array{string, string}>> $declared
      */
     public function __construct(private OwnControllers $controllers, private array $declared)
     {

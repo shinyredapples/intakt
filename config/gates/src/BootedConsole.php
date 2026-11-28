@@ -99,8 +99,8 @@ final readonly class BootedConsole
         return is_string($listed) ? $listed : $listed[0];
     }
 
+    // Because the reflection is the source of a closure, it runs inside the booted console, where it takes the question and returns the answer.
     /**
-     * @param string       $reflection the source of a closure that takes the question and returns the answer
      * @param array<mixed> $question
      */
     public function answer(string $reflection, array $question): mixed

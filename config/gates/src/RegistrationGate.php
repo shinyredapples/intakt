@@ -95,22 +95,38 @@ final class RegistrationGate implements RunsTheChangesCode
         $declared = [];
 
         foreach ($answer as $class => $routes) {
-            if (!is_string($class) || !is_array($routes) || !array_is_list($routes)) {
+            $routes = is_string($class) ? $this->namesAndPathsIn($routes) : null;
+
+            if (null === $routes) {
                 return null;
             }
 
-            $declared[$class] = [];
-
-            foreach ($routes as $route) {
-                if (!is_array($route) || !is_string($route[0] ?? null) || !is_string($route[1] ?? null)) {
-                    return null;
-                }
-
-                $declared[$class][] = [$route[0], $route[1]];
-            }
+            $declared[$class] = $routes;
         }
 
         return $declared;
+    }
+
+    /**
+     * @return list<array{string, string}>|null
+     */
+    private function namesAndPathsIn(mixed $routes): ?array
+    {
+        if (!is_array($routes) || !array_is_list($routes)) {
+            return null;
+        }
+
+        $namesAndPaths = [];
+
+        foreach ($routes as $route) {
+            if (!is_array($route) || !is_string($route[0] ?? null) || !is_string($route[1] ?? null)) {
+                return null;
+            }
+
+            $namesAndPaths[] = [$route[0], $route[1]];
+        }
+
+        return $namesAndPaths;
     }
 
     /**

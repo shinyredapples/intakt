@@ -11,12 +11,12 @@ final readonly class CommandsDeclaredByAttributes
     public const string TAG = 'console.command';
 
     /**
-     * @var list<array{string, string, list<string>}> service ID, class and the command names its tags give
+     * @var list<array{string, string, list<string>}>
      */
     private array $commands;
 
     /**
-     * @param array<mixed> $definitions the services tagged console.command, as debug:container lists them
+     * @param array<mixed> $definitions
      */
     public function __construct(array $definitions)
     {
@@ -27,7 +27,7 @@ final readonly class CommandsDeclaredByAttributes
 
             // Because PHP class names ignore case, a service of intakt\... is an application class too; vendor commands are never findings.
             if (null !== $class && 0 === strncasecmp($class, OwnControllers::OWN_NAMESPACE, strlen(OwnControllers::OWN_NAMESPACE))) {
-                $commands[] = [(string) $id, $class, $this->commandNamesOf($definition['tags'] ?? [])];
+                $commands[] = [$id, $class, $this->commandNamesOf($definition['tags'] ?? [])];
             }
         }
 
@@ -43,7 +43,7 @@ final readonly class CommandsDeclaredByAttributes
     }
 
     /**
-     * @param array<string, list<string>> $declared the names (name and aliases) each class's #[AsCommand] declares, by class
+     * @param array<string, list<string>> $declared
      *
      * @return list<string>
      */
@@ -76,17 +76,22 @@ final readonly class CommandsDeclaredByAttributes
         $names = [];
 
         foreach (is_array($tags) ? $tags : [] as $tag) {
-            $command = is_array($tag) && self::TAG === ($tag['name'] ?? null) && is_array($tag['parameters'] ?? null) ? ($tag['parameters']['command'] ?? null) : null;
-
             // Because Symfony reads a tag's command as the name and its aliases joined by "|", and a hidden command's name starts with one.
-            foreach (is_string($command) ? explode('|', $command) : [] as $name) {
-                if ('' !== $name) {
-                    $names[] = $name;
-                }
-            }
+            $names = [...$names, ...array_filter(explode('|', $this->commandOf($tag)), static fn (string $name): bool => '' !== $name)];
         }
 
         return array_values(array_unique($names));
+    }
+
+    private function commandOf(mixed $tag): string
+    {
+        if (!is_array($tag) || self::TAG !== ($tag['name'] ?? null) || !is_array($tag['parameters'] ?? null)) {
+            return '';
+        }
+
+        $command = $tag['parameters']['command'] ?? null;
+
+        return is_string($command) ? $command : '';
     }
 
     /**
