@@ -44,6 +44,8 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 4. A `model:<tier>` label on the task.
 5. The project's default tier.
 
+A rejected escalation does not change the tier, but starts one more review of the same commit, whose reviewers are shown the reasons ([details](../reference/user-manual.md#a-p1-that-comes-back-on-the-next-head)).
+
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason; no build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).

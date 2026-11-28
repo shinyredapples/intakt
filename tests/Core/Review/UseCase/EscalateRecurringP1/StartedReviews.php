@@ -25,6 +25,10 @@ final class StartedReviews implements MessageBusInterface
     // Runs inside the start, so a test can force a withdrawal in between the check and the new round.
     public ?Closure $duringTheStart = null;
 
+    // Answers whether the change already has a stored round of that number, so a start refuses it as the real round opening does.
+    /** @var (Closure(string, int): bool)|null */
+    public ?Closure $taken = null;
+
     // Thrown by the next start only, so a test can fail one delivery and let the redelivery through.
     public ?Throwable $failure = null;
 
@@ -42,7 +46,9 @@ final class StartedReviews implements MessageBusInterface
         ($this->duringTheStart ?? static fn (): null => null)();
         $number = (int) $message->start->round->number;
 
-        if (array_any($this->starts, static fn (StartReviewAtHead $start): bool => $start->start->round->change === $message->start->round->change && $start->start->round->number === $number)) {
+        $change = $message->start->round->change;
+
+        if (($this->taken ?? static fn (): bool => false)($change, $number) || array_any($this->starts, static fn (StartReviewAtHead $start): bool => $start->start->round->change === $change && $start->start->round->number === $number)) {
             throw RoundNotNext::for($number, $number + 1);
         }
 

@@ -64,12 +64,19 @@ final class EscalationRecordTest extends KernelTestCase
     {
         $this->escalatedOnTheSecondHead();
 
-        $third = $this->fixture->round($this->fixture->startAtHead(self::CHANGE, str_repeat('c', 40)));
+        $third = $this->fixture->startAtHead(self::CHANGE, str_repeat('c', 40));
+        $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Approve, [], [], [])]);
+
+        foreach ($this->fixture->bus->messages as $message) {
+            if ($this->fixture->reviewer($message->reviewerId)->round()->id()->toRfc4122() === $third) {
+                $this->fixture->deliver($message, $vendor);
+            }
+        }
 
         self::assertEquals([
             'F1' => new EscalationVerdict(EscalationOutcome::Confirmed, 'The bus drops the message on a retry.'),
             'F2' => new EscalationVerdict(EscalationOutcome::Rejected, 'Order is not required by the task.'),
-        ], $this->fixture->escalationsOfChange()->ofOpenFindings($third));
+        ], $vendor->briefs['Look at part 1.']->escalations);
     }
 
     protected function setUp(): void

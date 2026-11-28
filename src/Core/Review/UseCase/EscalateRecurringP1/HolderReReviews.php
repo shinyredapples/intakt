@@ -9,6 +9,9 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\EscalationOutcome;
+use Intakt\Core\Review\Contract\EscalationVerdictKept;
+use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
@@ -25,6 +28,11 @@ use Symfony\Component\Messenger\MessageBusInterface;
 // The next round of the change on the rejected round's head, because its reviewers get the rejection's reasons in their brief, so the holder can resolve the finding before a build is asked to fix it.
 final readonly class HolderReReviews
 {
+    private const array KEPT = [
+        LedgerEventKind::EscalationReviewed->value => EscalationVerdictKept::class,
+        LedgerEventKind::EscalationVerdictReused->value => EscalationVerdictReused::class,
+    ];
+
     public function __construct(
         private ReviewRounds $rounds,
         private Ledger $ledger,
@@ -56,7 +64,7 @@ final readonly class HolderReReviews
         }
     }
 
-    // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after an earlier round on this head, because that round's holder has re-reviewed with the reasons already and holding the finding again is its answer.
+    // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after a rejection kept in an earlier round on this head, because that rejection started this head's re-review already and holding the finding again is its answer.
     private function nextRoundAfter(ReviewRound $round): ?StartReviewAtHead
     {
         $head = $this->headOf($round);
@@ -92,9 +100,29 @@ final readonly class HolderReReviews
         return null;
     }
 
+    // Once per rejection on the head, not once per round, because an ordinary earlier round, such as one started again from the dashboard, never showed its reviewers the reasons.
     private function reReviewed(ReviewRound $round): bool
     {
-        return array_any($this->rounds->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && $other->sharesHeadWith($round));
+        $earlier = array_values(array_map(static fn (ReviewRound $other): string => $other->id()->toRfc4122(), array_filter($this->rounds->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && $other->sharesHeadWith($round))));
+
+        return [] !== $earlier && $this->rejectionKeptIn($earlier);
+    }
+
+    /**
+     * @param non-empty-list<string> $rounds
+     */
+    private function rejectionKeptIn(array $rounds): bool
+    {
+        foreach ($this->ledger->readMentioning(new Mentions(...$rounds)) as $recorded) {
+            $class = self::KEPT[$recorded->event->kind->value] ?? null;
+            $kept = null === $class ? null : $this->payloads->of($recorded, $class);
+
+            if (($kept instanceof EscalationVerdictKept || $kept instanceof EscalationVerdictReused) && EscalationOutcome::Rejected === $kept->outcome && in_array($kept->round, $rounds, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // With the labels of the rejected round, because they steer its panel and a re-review must not get a weaker one.

@@ -139,6 +139,7 @@ final readonly class RoundFixture
         $this->bus = new RecordingBus();
         $this->escalations = new QueuedEscalations();
         $this->reviewStarts = new StartedReviews();
+        $this->reviewStarts->taken = fn (string $change, int $number): bool => 0 < (int) $this->entities->createQuery(sprintf('SELECT COUNT(r) FROM %s r WHERE r.change.change = :change AND r.change.number = :number', ReviewRound::class))->setParameter('change', $change)->setParameter('number', $number)->getSingleScalarResult();
         $this->clock = new MockClock('2026-10-30 12:00:00', 'UTC');
         $this->log = new BufferingLogger();
         $this->events = new EventDispatcher();

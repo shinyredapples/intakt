@@ -26,8 +26,11 @@ final readonly class MarkVerdictsStaleHandler
     {
         $round = $this->rounds->stored($command->roundId);
 
-        foreach ($this->rounds->fromRoundOnItsHead($round) as $marked) {
-            $this->mark($marked);
+        // The round before its later rounds are listed, because a re-review opened before the mark is then in the list, and one opened after it finds the round marked and asks for this withdrawal again.
+        $this->mark($round->id());
+
+        foreach ($this->rounds->laterOnItsHead($round) as $later) {
+            $this->mark($later);
         }
     }
 

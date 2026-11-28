@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
+use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\Events;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
@@ -13,6 +16,7 @@ use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
 use Intakt\Core\Review\Contract\VerdictStanding;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
@@ -40,6 +44,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(VerdictStanding::class)]
 #[UsesClass(HeadMove::class)]
 #[UsesClass(PublishVerdict::class)]
+#[UsesClass(HolderReReviews::class)]
 final class MarkVerdictsStaleTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -94,6 +99,21 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($round));
 
         self::assertEquals([new PublishVerdict($round)], $commands->messages);
+    }
+
+    public function testAReReviewOpenedWhileTheWithdrawalReadsTheChangesRoundsIsWithdrawnToo(): void
+    {
+        $this->fixture->startAtHead('7', str_repeat('b', 40));
+        $original = $this->fixture->startFromRepositoryAtHead('7', str_repeat('a', 40));
+        $openings = new ReReviewOpenings($this->fixture);
+        $holder = new HolderReReviews($this->fixture->transactions(), $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $openings);
+        $withdrawing = new EntityManager(DriverManager::getConnection($this->fixture->entities->getConnection()->getParams()), $this->fixture->entities->getConfiguration());
+        $withdrawing->getEventManager()->addEventListener([Events::postLoad], new OpenOnTheFirstOtherRound($original, static fn () => $holder->startAfterRejectionIn($original)));
+
+        new MarkVerdictsStaleHandler($this->fixture->transactionsOn($withdrawing), $openings)(new MarkVerdictsStale($original));
+
+        self::assertTrue($this->fixture->round($original)->hasStaleVerdicts());
+        self::assertTrue(null === $openings->opened ? [] !== $openings->withdrawals : $this->fixture->round($openings->opened)->hasStaleVerdicts(), 'The re-review opened during the withdrawal kept a current approval.');
     }
 
     protected function setUp(): void

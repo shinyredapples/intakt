@@ -700,10 +700,10 @@ final class EscalateRecurringP1Test extends KernelTestCase
 
         $this->fixture->escalate($third, $this->rejecting());
 
-        self::assertSame([[3, self::HEAD_B], [4, self::HEAD_C]], array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts));
+        self::assertSame([[4, self::HEAD_C]], array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts));
     }
 
-    public function testARoundOnAHeadThatAnEarlierRoundReviewedStartsNoFurtherReReview(): void
+    public function testAnOrdinaryEarlierRoundOnTheHeadStillLetsTheRejectionStartTheReReview(): void
     {
         $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
         $this->judged($this->readFromARepositoryAt(self::HEAD_B));
@@ -712,6 +712,18 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->escalateQueued($this->rejecting());
 
         self::assertSame(['rejected'], array_column($this->payloadsOf(LedgerEventKind::EscalationReviewed), 'outcome'));
+        self::assertSame([[4, self::HEAD_B]], array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts));
+    }
+
+    public function testARejectionInTheRoundThatARejectionOnItsHeadStartedStartsNoFurtherReReview(): void
+    {
+        $this->recurredFromARepository();
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1())));
+        [$second, $third] = $this->fixture->escalations->messages;
+        $this->fixture->escalate($second, $this->rejecting());
+
+        $this->fixture->escalate($third, $this->rejecting());
+
         self::assertSame([], $this->fixture->reviewStarts->starts);
     }
 
