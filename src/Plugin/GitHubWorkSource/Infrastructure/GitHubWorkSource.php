@@ -66,7 +66,13 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        return $this->firstStillPickable($project, $plan, $reworks, $passedOver);
+        // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
+        $candidates = array_values(array_filter(
+            QueueOrder::of($plan->ready, $reworks),
+            static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true),
+        ));
+
+        return $this->firstStillPickable($project, $plan, $candidates);
     }
 
     public function queue(string $project): WorkQueue
@@ -117,18 +123,12 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
     /**
-     * @param array<int, int> $reworks
-     * @param list<int>       $passedOver
+     * @param list<QueuedIssue> $candidates
      */
-    private function firstStillPickable(string $project, IntakePlan $plan, array $reworks, array $passedOver): WorkPick
+    private function firstStillPickable(string $project, IntakePlan $plan, array $candidates): WorkPick
     {
-        foreach (QueueOrder::of($plan->ready, $reworks) as $issue) {
-            if (in_array($issue->number(), $passedOver, true)) {
-                continue;
-            }
-
+        foreach ($candidates as $issue) {
             $steered = $this->stillSteeredOrEndOfTick($project, $issue);
             if ($steered instanceof WorkPick) {
                 return $steered;

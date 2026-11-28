@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Infrastructure;
 
+use Doctrine\Common\Collections\Criteria;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
@@ -25,9 +26,13 @@ final readonly class LaneTasks
      */
     public function notWaiting(string $project): array
     {
-        return array_map(intval(...), $this->manager->getConnection()->fetchFirstColumn(
-            'SELECT task FROM lane_task WHERE project = ? AND state <> ?',
-            [$project, LaneTaskState::Waiting->value],
+        $notWaiting = Criteria::create()
+            ->where(Criteria::expr()->eq('project', $project))
+            ->andWhere(Criteria::expr()->neq('state', LaneTaskState::Waiting));
+
+        return array_values(array_map(
+            static fn (LaneTask $task): int => $task->task(),
+            $this->manager->getRepository(LaneTask::class)->matching($notWaiting)->toArray(),
         ));
     }
 
@@ -41,7 +46,7 @@ final readonly class LaneTasks
                 ['id' => UuidType::NAME, 'project' => Types::STRING, 'task' => Types::INTEGER, 'state' => Types::STRING],
             );
         } catch (UniqueConstraintViolationException) {
-            // Already recorded, by an earlier fill or by another slot just now.
+            // Nothing to do, because the row the duplicate met is the one this insert was for.
         }
     }
 

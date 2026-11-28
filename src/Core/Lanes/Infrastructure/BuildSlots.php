@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
+use Intakt\Core\Lanes\Domain\Branch;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
@@ -38,11 +39,11 @@ final readonly class BuildSlots
     }
 
     // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level.
-    public function claim(int $number, Uuid $task, string $project, string $branch): bool
+    public function claim(int $number, Uuid $task, Branch $branch): bool
     {
         $changed = $this->connection->executeStatement(
             'UPDATE build_slot SET task = ?, project = ?, branch = ? WHERE number = ? AND task IS NULL',
-            [$task, $project, $branch, $number],
+            [$task, $branch->project, $branch->name, $number],
             [UuidType::NAME, Types::STRING, Types::STRING, Types::INTEGER],
         );
 

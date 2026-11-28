@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
@@ -77,7 +78,7 @@ final readonly class FillBuildSlotHandler
 
         if (!$laneTask instanceof LaneTask
             || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)
-            || !$this->slots->claim($command->slot, $laneTask->id(), $command->project, $this->branchOf($task))) {
+            || !$this->slots->claim($command->slot, $laneTask->id(), Branch::of($command->project, $task->number, $task->reworkOf))) {
             return false;
         }
 
@@ -85,11 +86,5 @@ final readonly class FillBuildSlotHandler
         $this->manager->flush();
 
         return true;
-    }
-
-    // Two tasks that rework one pull request share its branch, so the pull request names the branch when there is one.
-    private function branchOf(Task $task): string
-    {
-        return null === $task->reworkOf ? 'issue/'.$task->number : 'pull-request/'.$task->reworkOf;
     }
 }
