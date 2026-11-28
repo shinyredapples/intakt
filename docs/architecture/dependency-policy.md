@@ -5,7 +5,8 @@ Whether a head's change to its dependencies is routine or needs the owner (plan 
 ## Modules
 
 - `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root; `decideDependencies(DependencyFiles $old, DependencyFiles $new)`), `DependencyFiles` (each file's contents by path, a file the revision lacks left out), `DependencyDecision` (the findings, each a `DependencyFinding` with a subject and a reason, and the new packages, sorted and listed once; `needsOwner()` is true when there is a finding) and `DependencyFinding`.
-- `src/Plugin/PhpLanguage/`: `Infrastructure/PhpLanguage`, the only implementation, so the container autowires it`Domain/ComposerPolicy` and its rules, with `Domain/UpstreamTags`, the interface that answers which commit a release tag names (the policy test uses a recorded fake); `Infrastructure/ComposerPolicyConfiguration`, the owner's settings.
+- `src/Plugin/PhpLanguage/`: `Domain/ComposerPolicy` and its rules, with `Domain/UpstreamTags`, the interface that answers which commit a release tag names (the policy test uses a recorded fake); `Infrastructure/ComposerPolicyConfiguration`, the owner's settings.
+
 ## Rules
 
 `ComposerState` reads both files at one revision; a missing file reads as empty. Package names are compared in lower case.
