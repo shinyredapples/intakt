@@ -64,7 +64,7 @@ final class GitUpstreamTagsTest extends TestCase
             putenv('PATH='.$this->path);
         }
 
-        $directories = array_unique(array_filter(explode("\n", (string) file_get_contents($wrapper.'.log'))));
+        $directories = array_unique(array_filter(explode("\n", (string) file_get_contents($wrapper.'.log')), static fn (string $line): bool => '' !== $line));
         self::assertSame([(string) realpath($this->lookupFolder())], array_values($directories));
     }
 
@@ -163,17 +163,6 @@ final class GitUpstreamTagsTest extends TestCase
         new Filesystem()->remove([$this->lookupFolder(), $this->upstream->path.'-bin']);
     }
 
-    private function wrapGit(string $body): string
-    {
-        $folder = $this->upstream->path.'-bin';
-        mkdir($folder);
-        file_put_contents($folder.'/git', "#!/bin/sh\n".$body."\n");
-        chmod($folder.'/git', 0o700);
-        putenv('PATH='.$folder.':'.$this->path);
-
-        return $folder.'/git';
-    }
-
     private function realGit(): string
     {
         foreach (explode(':', $this->path) as $folder) {
@@ -183,6 +172,17 @@ final class GitUpstreamTagsTest extends TestCase
         }
 
         self::fail('git is not on the PATH.');
+    }
+
+    private function wrapGit(string $body): string
+    {
+        $folder = $this->upstream->path.'-bin';
+        mkdir($folder);
+        file_put_contents($folder.'/git', "#!/bin/sh\n".$body."\n");
+        chmod($folder.'/git', 0o700);
+        putenv('PATH='.$folder.':'.$this->path);
+
+        return $folder.'/git';
     }
 
     private function tags(): GitUpstreamTags
