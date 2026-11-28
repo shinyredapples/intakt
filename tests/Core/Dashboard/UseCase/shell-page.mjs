@@ -368,6 +368,24 @@ export class Browser {
                 (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
                 event.detail.render(stream);
             },
+            // What Turbo does with the History page's prepend stream: put the server's row, shown, above the listed rows.
+            pushHistoryRow: (project) => {
+                shownElements['#history-rows'] ??= new FakeElement(page);
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', 'prepend');
+                stream.setAttribute('target', 'history-rows');
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            rows.unshift(Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
             resize: (phone) => {
                 phoneWidth.matches = phone;
                 phoneWidth.dispatch('change', phoneWidth);

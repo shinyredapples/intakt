@@ -704,6 +704,26 @@ test('a pushed Working now hides the cards of the projects the filter hides', ()
     assert.deepEqual(page.shownWorkingNow(), ['alpha']);
 });
 
+test('a History row pushed while one project is chosen is hidden when it is of another project', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.chooseProject('alpha');
+
+    page.pushHistoryRow('beta');
+
+    assert.deepEqual(page.shownRows(), ['alpha']);
+});
+
+test('a History row pushed while one project is chosen shows when it is of that project', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.chooseProject('alpha');
+    const seen = page.listenForShownProjects();
+
+    page.pushHistoryRow('alpha');
+
+    assert.deepEqual(page.shownRows(), ['alpha', 'alpha']);
+    assert.deepEqual(seen, [['alpha', 'alpha']]);
+});
+
 test('a card focused in Working now keeps focus when Working now is pushed', () => {
     const page = new Browser('light').open();
     page.workingNow().cards[1].focus();

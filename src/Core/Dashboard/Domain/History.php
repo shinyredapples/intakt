@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Domain;
 
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class History
 {
+    // The last event read is kept from the one pass over the ledger, because the page resumes its live updates after it and a second read could already hold a newer row.
     /**
      * @param list<HistoryRow> $rows
      */
-    private function __construct(public array $rows)
-    {
+    private function __construct(
+        public array $rows,
+        public ?Uuid $lastRead,
+    ) {
     }
 
     // The ledger reads oldest first and appends in order, so reversing keeps events of one second in their append order, newest last appended first.
@@ -20,9 +24,11 @@ final readonly class History
     {
         $rows = [];
         $projectOfRound = [];
+        $lastRead = null;
         foreach ($events as $recorded) {
             $row = HistoryRow::of($recorded);
             $rows[] = $row;
+            $lastRead = $recorded->id;
             if (null !== $row->round && null !== $row->project) {
                 $projectOfRound[$row->round] ??= $row->project;
             }
@@ -31,7 +37,7 @@ final readonly class History
         $rows = array_map(static fn (HistoryRow $row): HistoryRow => $row->inProjectOf($projectOfRound), array_reverse($rows));
         usort($rows, static fn (HistoryRow $a, HistoryRow $b): int => $b->at <=> $a->at);
 
-        return new self($rows);
+        return new self($rows, $lastRead);
     }
 
     // Read after the round join, so a project known only through a reviewer's row counts too. The empty name is left out because the filter reads it as All projects.

@@ -75,6 +75,20 @@ final class HistoryTest extends TestCase
         self::assertEqualsCanonicalizing(['alpha', 'beta'], $history->projects());
     }
 
+    public function testTheLastEventReadIsTheLastTheLedgerReturnedWhateverItsMoment(): void
+    {
+        $last = $this->recorded('earlier moment', new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+
+        $history = History::of(new RecordedEvents([$this->recorded('first', $this->noon()), $last]));
+
+        self::assertSame($last->id, $history->lastRead);
+    }
+
+    public function testAnEmptyLedgerLeavesNoLastEventRead(): void
+    {
+        self::assertNull(History::of(new RecordedEvents([]))->lastRead);
+    }
+
     private function noon(): DateTimeImmutable
     {
         return new DateTimeImmutable('2026-10-28T12:00:00+00:00');

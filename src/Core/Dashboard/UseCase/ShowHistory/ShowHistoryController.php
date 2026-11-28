@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\UseCase\ShowHistory;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Domain\History;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
+use Intakt\Core\Dashboard\Infrastructure\PublishHistoryRow;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -16,6 +18,9 @@ use Symfony\Component\Routing\Attribute\Route;
 
 final readonly class ShowHistoryController
 {
+    // The Mercure cursor that replays everything the hub keeps, because a page that read no row has no event to resume after, and a row stored between its read and its subscription must still reach it.
+    private const string EARLIEST = 'earliest';
+
     public function __construct(
         private Ledger $ledger,
         private LivePageRendering $pages,
@@ -36,6 +41,8 @@ final readonly class ShowHistoryController
             'project_names' => $names,
             // The shared live filter update lists only the shared names, so the shell keeps these and their choice when it arrives.
             'page_projects' => array_values(array_diff($names, $this->filter->names())),
+            'topics' => [DashboardTopics::HISTORY],
+            'last_event_id' => null === $history->lastRead ? self::EARLIEST : PublishHistoryRow::updateIdOf($history->lastRead),
         ]));
     }
 }

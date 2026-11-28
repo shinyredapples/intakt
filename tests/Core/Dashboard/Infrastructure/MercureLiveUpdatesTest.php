@@ -49,6 +49,13 @@ final class MercureLiveUpdatesTest extends TestCase
         self::assertSame([], $this->log->cleanLogs());
     }
 
+    public function testAnEventIdIsPostedAsTheUpdateId(): void
+    {
+        $this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM, 'urn:uuid:0193b9a0-0000-7000-8000-000000000001'));
+
+        self::assertSame('urn:uuid:0193b9a0-0000-7000-8000-000000000001', $this->posted[0]['form']['id'] ?? null);
+    }
+
     public function testAnEventIsPostedWithThePublisherToken(): void
     {
         $this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM));
