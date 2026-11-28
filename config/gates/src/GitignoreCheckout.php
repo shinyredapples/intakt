@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+// Predicts the bytes a clean checkout writes for a staged .gitignore under its staged attributes, so the ignored gate can compare them with the working tree without running git's filters.
+final readonly class GitignoreCheckout
+{
+    // Because check-attr prints no value holding a space, this marker never equals a real value.
+    private const string AMBIGUOUS = 'switch or string';
+
+    // The printed values a string assignment shares with a switch whose checkout differs: a string `ident=set` expands nothing, a string `text` or `crlf` of "set" or "unset" decides no line ends.
+    private const array STRING_LOOKALIKES = ['ident' => ['set'], 'text' => ['set', 'unset'], 'crlf' => ['set', 'unset']];
+
+    /**
+     * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
+     */
+    public function hasStringLookalikes(array $attributes): bool
+    {
+        return array_any($attributes, fn (array $values): bool => [] !== $this->lookalikesOf($values));
+    }
+
+    /**
+     * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
+     *
+     * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
+     */
+    public function withAmbiguousValues(array $attributes, string $attributeSources): array
+    {
+        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous; a substring match, so a false hit only fails closed.
+        return array_map(
+            static fn (array $values): array => array_merge($values, array_fill_keys(
+                array_keys(array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true) && str_contains($attributeSources, $name.'='.$values[$name]), ARRAY_FILTER_USE_BOTH)),
+                self::AMBIGUOUS,
+            )),
+            $attributes,
+        );
+    }
+
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
+     */
+    public function writesTheRawBlob(array $attributes): bool
+    {
+        // Because the raw blob is what CI reads only when checkout converts nothing that changes the rules: no charset and no ident expansion.
+        return null === $this->convertingEncoding($attributes) && !in_array($attributes['ident'], ['set', self::AMBIGUOUS], true);
+    }
+
+    // Because checkout expands the ident keyword, then converts line ends, then the charset, the staged text goes through all three in that order; null when one cannot be reproduced, or when an ambiguous ident value would change the text.
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
+     */
+    public function bytesOf(string $text, string $blob, array $attributes): ?string
+    {
+        $expanded = match ($attributes['ident']) {
+            'set' => $this->identExpanded($text, $blob),
+            self::AMBIGUOUS => $this->identExpanded($text, $blob) === $text ? $text : null,
+            default => $text,
+        };
+
+        return null === $expanded ? null : $this->encoded($expanded, $attributes);
+    }
+
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $values
+     *
+     * @return array<string, list<string>>
+     */
+    private function lookalikesOf(array $values): array
+    {
+        return array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true), ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
+     */
+    private function convertingEncoding(array $attributes): ?string
+    {
+        // Because git converts nothing for an empty value or for UTF-8 under any spelling it matches (case ignored, dash optional), and keeps the bytes as they are.
+        $value = $attributes['working-tree-encoding'];
+
+        return in_array($value, ['unspecified', 'unset', 'set', ''], true) || 1 === preg_match('/\Autf-?8\z/i', $value) ? null : $value;
+    }
+
+    // Because git's ident checkout writes each plain `$Id$` as `$Id: <blob id> $`, but scans other dollar forms (`$Id: ... $`, `$$Id$`) by rules this gate does not reproduce, a staged text holding any other `$` counts as differing (null); a text without `$Id` is left as it is, as git leaves it.
+    private function identExpanded(string $text, string $blob): ?string
+    {
+        if (!str_contains($text, '$Id')) {
+            return $text;
+        }
+
+        $parts = explode('$Id$', $text);
+
+        return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
+    }
+
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
+     */
+    private function encoded(string $blob, array $attributes): ?string
+    {
+        $encoding = $this->convertingEncoding($attributes);
+
+        if (null === $encoding || '' === $blob) {
+            return $blob;
+        }
+
+        $text = $this->lineEnded($blob, $attributes);
+
+        if (null === $text) {
+            return null;
+        }
+
+        [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
+
+        // Warnings silenced, because iconv reports an unknown charset or an unrepresentable character both as a warning and as false.
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $encoded = iconv('UTF-8', $charset, $text);
+        } finally {
+            restore_error_handler();
+        }
+
+        return false === $encoded ? null : $mark.$encoded;
+    }
+
+    // Because a CR that checkout writes before an LF becomes rule bytes once the charset encodes the line end as other bytes (IBM037's 0D 25), an encoded file's line ends are converted as git converts them: each LF without a CR before it becomes CR LF under `eol=crlf` unless `text`, or the legacy `crlf` that git asks when `text` decides nothing, marks the file binary; `auto` decides by content and an ambiguous value by an attribute line, which this gate does not reproduce (null); without `eol=crlf` the defaults leave LF as it is.
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
+     */
+    private function lineEnded(string $text, array $attributes): ?string
+    {
+        if ('crlf' !== $attributes['eol']) {
+            return $text;
+        }
+
+        $action = $this->lineEndAction($attributes['text']);
+
+        return match ('undefined' === $action ? $this->lineEndAction($attributes['crlf']) : $action) {
+            'binary' => $text,
+            'text', 'undefined' => preg_replace('/(?<!\r)\n/', "\r\n", $text),
+            default => null,
+        };
+    }
+
+    // Because git maps the switch and the string `input` to text, the unset switch to binary and any other string but `auto` to undefined; `auto` and an ambiguous value are unknown here.
+    private function lineEndAction(string $value): string
+    {
+        return match ($value) {
+            'set', 'input' => 'text',
+            'unset' => 'binary',
+            'auto', self::AMBIGUOUS => 'unknown',
+            default => 'undefined',
+        };
+    }
+}

@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\GateResult;
+use Intakt\Gates\GitignoreCheckout;
 use Intakt\Gates\IgnoredFilesGate;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(IgnoredFilesGate::class)]
+#[CoversClass(GitignoreCheckout::class)]
 #[UsesClass(Workspace::class)]
 #[UsesClass(GateResult::class)]
 final class IgnoredFilesGateTest extends SandboxTestCase
