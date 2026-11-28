@@ -20,8 +20,9 @@ php bin/console intakt:build:size <project> <issue number>
 2. A model reads the task once and answers whether it says what changes, how to tell it is done, and that it is one change. It also guesses the size: `small`, `medium`, `large`, or `split` (too big for one build).
 3. If something is missing, Intakt parks the task and posts one comment on the issue naming what to add. Edit the issue, then run the command again. If the command fails after parking, run it again: it finds a comment it already posted and does not post it twice.
 4. Once the edited task is ready, Intakt removes that question again.
+5. If the task is too big for one build, Intakt splits it (with a single AI account, already at about 400 changed lines; then it asks the model once more for the parts, and keeps the task whole if none come back) into two to four new issues, each with the task's labels, and each waiting for the parts it builds on. The task itself stays open and gets one comment naming the parts; once the last part is closed, `intakt:umbrellas:close` closes it too. If the command stops halfway, run it again: it finishes the split and files no part twice. A task is split only once, also after you edit it.
 
-The command prints `outcome ready`, `outcome parked`, `outcome invalid` (the answer was unusable, nothing happened) or `outcome already_sized` (the task's latest verdict is on this same text). Splitting a task that is too big is planned.
+The command prints `outcome ready`, `outcome parked`, `outcome invalid` (the answer was unusable, nothing happened), `outcome split` (the task was split into its parts) or `outcome already_sized` (the task's latest verdict is on this same text, or it was split before).
 
 ## The steps
 
@@ -60,5 +61,7 @@ php bin/console intakt:ledger:events
 ```
 
 Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, `branch_pushed` or `push_refused`, `change_intended`, `change_opened`).
+
+The `build_job` line also says what the session spent, read from the usage file the build hands back (`usage.log`), under `usage`: `reading` is `read`, with the counts `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Otherwise the counts are empty and `reading` says why: `not_reported` (the file holds none, or the build handed none back), `malformed` (broken counts), `too_large` (a file over 4 MiB, which loses every count of that build), `line_too_long` (a line over 1 MiB) or `reader_failed` (the reader failed).
 
 You don't have to read the ledger to see where a task is: `php bin/console intakt:status` shows the last step of each task's latest run (for a task parked on a question, `build_job` as `asked`), and the dashboard's page for the task (`/tasks/<project>/<issue number>`) shows every step of its latest run, the run whose `task` step was recorded last, even while an older run of the same task is still writing steps ([a tour of the dashboard](a-tour-of-the-dashboard.md)). Steps recorded by an older Intakt carry no run id, so for those the page starts a new run at each `task` step, at a step that comes after a failed one and at a step that does not come later than the one before: it never shows a step twice or a step after a failed one, but two runs of that time that overlapped can still look like one.

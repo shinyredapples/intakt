@@ -23,6 +23,7 @@ use Intakt\Core\Budget\UseCase\ReplayDay\ScriptHoldsNoStep;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptLineNotUnderstood;
 use Intakt\Core\Watchdog\Contract\Halts;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Support\ConsoleDisplay;
 use Intakt\Tests\Support\KernelTestCase;
 use InvalidArgumentException;
@@ -217,7 +218,7 @@ final class ReplayDayCommandTest extends KernelTestCase
         $store->method('waitAndSave')->willReturnCallback(static function () use (&$waits): void {
             ++$waits;
         });
-        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class));
+        $replay = new RolledBackReplay($entities, new LockFactory($store), ['five-hour' => 90.0, 'weekly' => 90.0], self::createStub(Halts::class), new PicksInMemory());
 
         $replay->replay([
             ScriptedStep::parse('2026-11-02T08:00 read claude_code.probe five-hour 12 2026-11-02T13:00'),

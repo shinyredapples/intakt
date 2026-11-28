@@ -15,4 +15,7 @@ interface AccountRanking
      */
     #[NoDiscard]
     public function rank(array $accounts): RankedAccounts;
+
+    // Apart from rank(), because a replay ranks only to print the outcome and must record nothing.
+    public function record(RankedAccounts $ranked): void;
 }
