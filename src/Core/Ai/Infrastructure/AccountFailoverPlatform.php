@@ -58,7 +58,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     ) {
         $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns, $clock);
         $this->cooling = new CoolingAccounts($provider, $ranking);
-        $this->handOffs = new LimitHandOffs($provider, $clock, $ranking);
+        $this->handOffs = new LimitHandOffs($provider, $clock, $ranking, $cooldowns, $logger);
     }
 
     #[Override]
@@ -359,7 +359,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         throw new LogicException(sprintf('The answer names no account of provider "%s".', $this->provider->value));
     }
 
-    // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait; the account named on the result follows a hand-off, also when that answer fails, because the usage ledger books a round on the account its result names.
+    // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait; the account named on the result and its raw answer follow a hand-off, also when that answer fails, because the usage ledger books a round on the account its result names and an approval counts only on a review-server read the answering account showed.
     /**
      * @param Closure(DeferredResult): void $answered
      * @param array<string, mixed>          $options
@@ -367,7 +367,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     private function typedWhenRead(TypedRejectionConverter $converter, Closure $answered, array $options): DeferredResult
     {
         $answer = $converter->answer();
-        $typed = new DeferredResult($converter, $answer->getRawResult(), $options);
+        $typed = new DeferredResult($converter, new AnsweringRawResult($converter), $options);
         $typed->getMetadata()->set($answer->getMetadata()->all());
         $named = static fn (): mixed => $converter->answer()->getMetadata()->get(Account::METADATA);
         $typed->onError(static fn (Throwable $failure) => $typed->getMetadata()->add(Account::METADATA, $named()));
