@@ -53,6 +53,7 @@ final class LocalBranchRestoreTest extends TestCase
     private const string LINK = 'symbolic-ref refs/heads/intakt/feature refs/heads/intakt/';
     private const string LEFT = 'Nothing was removed; the refs new since the push began that hold the archived head are ';
     private const string NONE_LEFT = 'Nothing was removed, and no ref new since the push began holds the archived head.';
+    private const string SYMBOLIC = ' The symbolic refs that now resolve to the archived head and were not listed before the push are %s; each may have existed before the push with a missing target.';
 
     private TemporaryRepository $forge;
 
@@ -82,7 +83,7 @@ final class LocalBranchRestoreTest extends TestCase
         $archived = $this->anArchivedHeadThatABranchOfTheForgeKeeps();
         $this->programs->runFirstOn('git', 'push', sprintf('%s; %s "$@"; status=$?; %s; exit $status', $this->inTheForge(self::LINK.'other'), $this->realGit(), $this->inTheForge(self::LINK.'keep')));
 
-        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/heads/intakt/feature, refs/heads/intakt/other.', $this->refusalOf($this->theRealPush(), $archived));
+        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/heads/intakt/other.'.sprintf(self::SYMBOLIC, 'refs/heads/intakt/feature'), $this->refusalOf($this->theRealPush(), $archived));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/keep'));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/other'));
     }
@@ -92,7 +93,7 @@ final class LocalBranchRestoreTest extends TestCase
         $archived = $this->anArchivedHeadThatABranchOfTheForgeKeeps();
         $this->programs->runFirstOn('git', 'push', sprintf('%s "$@"; status=$?; %s; %s; exit $status', $this->realGit(), $this->inTheForge('branch intakt/mine '.$archived), $this->inTheForge(self::LINK.'mine')));
 
-        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/heads/intakt/feature, refs/heads/intakt/mine.', $this->refusalOf($this->theRealPush(), $archived));
+        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/heads/intakt/mine.'.sprintf(self::SYMBOLIC, 'refs/heads/intakt/feature'), $this->refusalOf($this->theRealPush(), $archived));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/keep'));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/mine'));
     }
@@ -102,9 +103,35 @@ final class LocalBranchRestoreTest extends TestCase
         $archived = $this->anArchivedHeadThatABranchOfTheForgeKeeps();
         $this->programs->runFirstOn('git', 'push', $this->inTheForge('symbolic-ref refs/heads/intakt/feature refs/tags/missing'));
 
-        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/heads/intakt/feature, refs/tags/missing.', $this->refusalOf($this->theRealPush(), $archived));
+        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is no plain branch at the archived head after the push, so another writer changed it during the restore. '.self::LEFT.'refs/tags/missing.'.sprintf(self::SYMBOLIC, 'refs/heads/intakt/feature'), $this->refusalOf($this->theRealPush(), $archived));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/keep'));
         self::assertSame($archived, $this->forge->objectAt('refs/tags/missing'));
+    }
+
+    public function testASymbolicTagThatExistedBeforeThePushWithAMissingTargetIsNotNamedAmongTheNewRefs(): void
+    {
+        $this->git('symbolic-ref', 'refs/tags/existing', 'refs/tags/new');
+        $push = $this->aPushThat(['update-ref', 'refs/tags/new', $this->head], BranchNotPushed::because('git push failed', write: RemoteWrite::Unknown));
+
+        self::assertSame('The branch "intakt/feature" was not restored: The branch was not pushed: git push failed. '.self::LEFT.'refs/tags/new.'.sprintf(self::SYMBOLIC, 'refs/tags/existing'), $this->refusalOf($push));
+        self::assertSame($this->head, $this->forge->objectAt('refs/tags/existing'));
+    }
+
+    public function testALocalForgeThatIsALinkedWorktreeIsRefusedBeforeThePush(): void
+    {
+        $linked = $this->forge->path.'-linked';
+        $this->git('worktree', 'add', '--quiet', '--detach', $linked);
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects(self::never())->method('push');
+
+        try {
+            new LocalBranchRestore(new LocalRepository($linked, 'main'), $push, new HardenedGit())->restore(new BranchRestore('alpha', 'intakt/feature', new CommitId($this->head)));
+            self::fail('The restore was not refused.');
+        } catch (ForgeWriteFailed $refused) {
+            self::assertSame('The branch "intakt/feature" was not restored: the local forge is a linked worktree, and a restore pushes only to a bare repository or a main checkout.', $refused->getMessage());
+        } finally {
+            new Filesystem()->remove($linked);
+        }
     }
 
     public function testABranchMadeWhileAPushFailedWithoutReportingANewBranchIsNamedAndNotRemoved(): void

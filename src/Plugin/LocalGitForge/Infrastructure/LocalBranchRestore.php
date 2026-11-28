@@ -42,10 +42,22 @@ final readonly class LocalBranchRestore
         $this->settle($restore, $before, $this->failureOfPush($restore, $common));
     }
 
-    // Only the newline git ends its answer with, because a directory's own name may end in one, and a name without it can be another repository.
+    // A linked worktree is refused, because its own ref store holds refs the push to the common directory and the listings there would not see; a local forge is a bare repository or a main checkout.
     private function commonDirectory(string $name): string
     {
-        $process = $this->git($name, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+        $common = $this->directory($name, '--git-common-dir');
+
+        if ($this->directory($name, '--git-dir') !== $common) {
+            throw $this->notRestored($name, 'the local forge is a linked worktree, and a restore pushes only to a bare repository or a main checkout.');
+        }
+
+        return $common;
+    }
+
+    // Only the newline git ends its answer with, because a directory's own name may end in one, and a name without it can be another repository.
+    private function directory(string $name, string $option): string
+    {
+        $process = $this->git($name, ['rev-parse', '--path-format=absolute', $option]);
         $output = $process->getOutput();
 
         if (!$process->isSuccessful() || !str_ends_with($output, "\n")) {
@@ -97,7 +109,7 @@ final readonly class LocalBranchRestore
         return null;
     }
 
-    // A restore only when git push reported the new branch (no failure) and the branch is then a plain ref at the archived head that was missing before; everything else is refused. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost.
+    // A restore only when git push reported the new branch (no failure) and the branch is then a plain ref at the archived head that was missing before; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost.
     /**
      * @param array<string, array{string, string}> $before
      */
@@ -119,9 +131,17 @@ final readonly class LocalBranchRestore
         }
 
         $reason = $failed?->getMessage() ?? sprintf('%s is no plain branch at the archived head after the push, so another writer changed it during the restore', $ref);
-        $left = array_keys(array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH));
+        $unlisted = array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
+        // A symbolic ref whose target was missing is left out of the first listing, so its absence there does not prove it is new.
+        $symbolic = array_keys(array_filter($unlisted, static fn (array $state): bool => '' !== $state[1]));
+        $left = array_keys(array_filter($unlisted, static fn (array $state): bool => '' === $state[1]));
+        $message = sprintf('%s. %s', $reason, [] === $left ? 'Nothing was removed, and no ref new since the push began holds the archived head.' : sprintf('Nothing was removed; the refs new since the push began that hold the archived head are %s.', implode(', ', $left)));
 
-        throw $this->notRestored($name, sprintf('%s. %s', $reason, [] === $left ? 'Nothing was removed, and no ref new since the push began holds the archived head.' : sprintf('Nothing was removed; the refs new since the push began that hold the archived head are %s.', implode(', ', $left))), $failed);
+        if ([] !== $symbolic) {
+            $message .= sprintf(' The symbolic refs that now resolve to the archived head and were not listed before the push are %s; each may have existed before the push with a missing target.', implode(', ', $symbolic));
+        }
+
+        throw $this->notRestored($name, $message, $failed);
     }
 
     /**
