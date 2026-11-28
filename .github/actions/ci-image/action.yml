@@ -37,8 +37,8 @@ runs:
           if docker image inspect "intakt-ci:${KEY#intakt-ci-image-}" > /dev/null 2>&1; then echo "loaded=true" >> "$GITHUB_OUTPUT"; fi
         fi
     # A build reuses whatever matching layers main's runs left in the build action's layer cache (fixed scope
-    # intakt-ci-image); an empty or evicted cache builds in full. Only a run on main writes it, best effort. The build gets
-    # no secret, token or build argument, so none reaches a cached layer, and the builder image is pinned by tag and digest
+    # intakt-ci-image); an empty or evicted cache builds in full. Only a run on main writes it, best effort. No secret or
+    # build argument reaches the build context or a layer, and the builder image is pinned by tag and digest
     # (bumped by hand: Dependabot does not read driver-opts). build-image.sh then finds the image and reuses it. After a
     # failed Docker Hub login nothing is built here, so the next step fails as before.
     - id: buildx

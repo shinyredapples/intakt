@@ -40,25 +40,30 @@ final class CiImageLayerCacheTest extends SandboxTestCase
     // A fake docker whose load leaves no image under the expected tag, as a tar saved under another tag would.
     public function testATarThatLoadsWithoutTheExpectedTagStillLeadsToBuildx(): void
     {
-        $sandbox = $this->emptySandbox();
-        $sandbox->write('bin/docker', "#!/bin/sh\ncase \"\$1\" in\n  load) touch loaded ;;\n  image) exit 1 ;;\n  *) exit 2 ;;\nesac\n");
-        $sandbox->write('tmp/intakt-ci-image.tar', '');
-        $sandbox->write('output', '');
+        [$succeeded, $loaded, $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 1 ;;");
 
-        $result = $sandbox->runScript(
-            'chmod +x bin/docker; PATH="$PWD/bin:$PATH"; '.($this->step('load')['run'] ?? ''),
-            ['KEY' => 'intakt-ci-image-abc', 'RUNNER_TEMP' => $sandbox->root.'/tmp', 'GITHUB_OUTPUT' => $sandbox->root.'/output'],
-        );
+        self::assertTrue($succeeded);
+        self::assertFileExists($root.'/loaded');
+        self::assertFileDoesNotExist($root.'/tmp/intakt-ci-image.tar');
+        self::assertTrue($this->buildxRuns($loaded));
+    }
 
-        self::assertTrue($result->succeeded(), $result->errors.$result->output);
-        self::assertFileExists($sandbox->root.'/loaded');
-        self::assertFileDoesNotExist($sandbox->root.'/tmp/intakt-ci-image.tar');
-        self::assertTrue($this->holds($this->step('buildx')['if'] ?? '', [
-            'steps.name.outputs.present' => '',
-            'steps.restore.outputs.cache-hit' => 'true',
-            'steps.load.outputs.loaded' => str_contains((string) file_get_contents($sandbox->root.'/output'), 'loaded=true') ? 'true' : '',
-            'env.DOCKERHUB_LOGIN_FAILED' => '',
-        ]));
+    public function testATarThatLoadsUnderTheExpectedTagSkipsBuildx(): void
+    {
+        [$succeeded, $loaded, $root] = $this->runTheLoadStep("load) touch loaded ;;\n  image) exit 0 ;;");
+
+        self::assertTrue($succeeded);
+        self::assertTrue($loaded);
+        self::assertFileDoesNotExist($root.'/tmp/intakt-ci-image.tar');
+        self::assertFalse($this->buildxRuns($loaded));
+    }
+
+    public function testAFailedLoadFailsTheStepWithoutMarkingTheImageLoaded(): void
+    {
+        [$succeeded, $loaded] = $this->runTheLoadStep("load) exit 1 ;;\n  image) exit 0 ;;");
+
+        self::assertFalse($succeeded);
+        self::assertFalse($loaded);
     }
 
     public function testOnlyARunOnMainWritesTheLayerCacheUnderAFixedScopeBestEffort(): void
@@ -96,6 +101,32 @@ final class CiImageLayerCacheTest extends SandboxTestCase
     public function testABuildOrLoadFailureStillFailsTheJob(): void
     {
         self::assertStringNotContainsString('continue-on-error', (string) file_get_contents(self::ACTION));
+    }
+
+    /** @return array{bool, bool, string} whether the step succeeded, whether it wrote loaded=true, and the sandbox root */
+    private function runTheLoadStep(string $dockerCases): array
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('bin/docker', "#!/bin/sh\ncase \"\$1\" in\n  {$dockerCases}\n  *) exit 2 ;;\nesac\n");
+        $sandbox->write('tmp/intakt-ci-image.tar', '');
+        $sandbox->write('output', '');
+
+        $result = $sandbox->runScript(
+            'chmod +x bin/docker; PATH="$PWD/bin:$PATH"; '.($this->step('load')['run'] ?? ''),
+            ['KEY' => 'intakt-ci-image-abc', 'RUNNER_TEMP' => $sandbox->root.'/tmp', 'GITHUB_OUTPUT' => $sandbox->root.'/output'],
+        );
+
+        return [$result->succeeded(), str_contains((string) file_get_contents($sandbox->root.'/output'), 'loaded=true'), $sandbox->root];
+    }
+
+    private function buildxRuns(bool $loaded): bool
+    {
+        return $this->holds($this->step('buildx')['if'] ?? '', [
+            'steps.name.outputs.present' => '',
+            'steps.restore.outputs.cache-hit' => 'true',
+            'steps.load.outputs.loaded' => $loaded ? 'true' : '',
+            'env.DOCKERHUB_LOGIN_FAILED' => '',
+        ]);
     }
 
     /** @param array<string, string> $context */
