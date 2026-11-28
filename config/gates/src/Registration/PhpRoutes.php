@@ -73,6 +73,11 @@ final readonly class PhpRoutes
         return $this->importsIn(new NodeFinder()->find($statements, static fn (Node $node): bool => $node instanceof ClassMethod && self::ROUTES_METHOD === $node->name->toLowerString()));
     }
 
+    private function defaultControllerIn(?Expr $defaults): ?Expr
+    {
+        return $defaults instanceof Array_ ? $this->nodes->valueOf($defaults, '_controller') : null;
+    }
+
     private function findingFor(?Expr $controller, ServiceClasses $services): ?string
     {
         $reference = $this->nodes->referenceIn($controller);
@@ -82,11 +87,6 @@ final readonly class PhpRoutes
         }
 
         return sprintf('route registers %s in config; %s', $services->describe($reference), ApplicationClass::ROUTE_RULE);
-    }
-
-    private function defaultControllerIn(?Expr $defaults): ?Expr
-    {
-        return $defaults instanceof Array_ ? $this->nodes->valueOf($defaults, '_controller') : null;
     }
 
     private function importOf(MethodCall|NullsafeMethodCall $call): ?RouteImport
