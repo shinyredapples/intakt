@@ -77,8 +77,7 @@ final readonly class ReadBuildUsageCommand
         }
     }
 
-    // Opened without waiting ('n') and read only when the opened file is the one checked, at most one byte past the limit, so a pipe, a link or a growing file put in the path's place after the check never holds the command, is never followed and never reaches memory whole.
-    // The path is checked again after the open, because a link to the checked file itself, put in its place, opens the same device and inode.
+    // Opened without waiting ('n') and read only when the opened file is the one checked, at most one byte past the limit, so a pipe, a link or a growing file put in the path's place after the check never holds the command, is never followed and never reaches memory whole; the path is checked again after the open, because a link to the checked file itself, put in its place, opens the same device and inode.
     /**
      * @param array<int|string, int> $checked
      */
