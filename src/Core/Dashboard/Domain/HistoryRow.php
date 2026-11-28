@@ -64,11 +64,16 @@ final readonly class HistoryRow
      */
     public function inProjectOf(array $projectOfRound): self
     {
-        if ($this->namesProject || null === $this->round || !isset($projectOfRound[$this->round])) {
+        if (!$this->takesProjectFromRound() || !isset($projectOfRound[(string) $this->round])) {
             return $this;
         }
 
-        return clone ($this, ['project' => $projectOfRound[$this->round]]);
+        return clone ($this, ['project' => $projectOfRound[(string) $this->round]]);
+    }
+
+    public function takesProjectFromRound(): bool
+    {
+        return !$this->namesProject && null !== $this->round;
     }
 
     // The arrow is for a literal change, so it needs two values that differ.

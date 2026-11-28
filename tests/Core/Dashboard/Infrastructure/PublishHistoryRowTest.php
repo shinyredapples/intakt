@@ -7,19 +7,24 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Domain\History;
 use Intakt\Core\Dashboard\Domain\HistoryRow;
 use Intakt\Core\Dashboard\Domain\HistorySource;
 use Intakt\Core\Dashboard\Domain\HistoryTopic;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\PublishHistoryRow;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
@@ -36,6 +41,9 @@ use Twig\Error\RuntimeError;
 #[UsesClass(HistorySource::class)]
 #[UsesClass(HistoryTopic::class)]
 #[UsesClass(PayloadFields::class)]
+#[UsesClass(History::class)]
+#[UsesClass(Mentions::class)]
+#[UsesClass(RecordedEvents::class)]
 final class PublishHistoryRowTest extends KernelTestCase
 {
     /**
@@ -43,7 +51,11 @@ final class PublishHistoryRowTest extends KernelTestCase
      */
     private array $published = [];
 
+    private const string ROUND = '0199a3c0-0000-7000-8000-000000000001';
+
     private BufferingLogger $log;
+
+    private Ledger $ledger;
 
     public function testAStoredLedgerEventIsPublishedPrivatelyOnTheHistoryTopicUnderItsLedgerId(): void
     {
@@ -101,17 +113,68 @@ final class PublishHistoryRowTest extends KernelTestCase
         self::assertSame(['warning', 'A history row was not published.', $recorded->id->toRfc4122()], [$record[0] ?? null, $record[1] ?? null, $context['event'] ?? null]);
     }
 
+    public function testAReviewerRowNamingOnlyItsRoundIsPublishedUnderTheProjectOfTheRoundsStart(): void
+    {
+        $start = $this->recorded(['round' => self::ROUND, 'project' => 'beta'], LedgerEventKind::ReviewStarted);
+        $reviewer = $this->recorded(['round' => self::ROUND], LedgerEventKind::ReviewerStarted);
+        $this->ledgerReading(new RecordedEvents([$start, $reviewer]));
+
+        $this->publisher($this->twig())(new LedgerEventAppended($reviewer));
+
+        self::assertSame(['beta', 'beta'], new Crawler($this->published[0]->getData())->filter('turbo-stream template')->each(static fn (Crawler $template): ?string => new Crawler('<table><tbody>'.$template->html().'</tbody></table>')->filter('tbody tr[id]')->attr('data-project')));
+    }
+
+    public function testTheEmptyPagesPickerOffersTheProjectOfTheRoundsStartForAReviewerRow(): void
+    {
+        $start = $this->recorded(['round' => self::ROUND, 'project' => 'beta'], LedgerEventKind::ReviewStarted);
+        $reviewer = $this->recorded(['round' => self::ROUND], LedgerEventKind::ReviewerStarted);
+        $this->ledgerReading(new RecordedEvents([$start, $reviewer]));
+
+        $this->publisher($this->twig())(new LedgerEventAppended($reviewer));
+
+        self::assertSame(['', 'beta'], new Crawler($this->published[0]->getData())->filter('turbo-stream template')->last()->filter('#history-project option')->each(static fn (Crawler $option): string => (string) $option->attr('value')));
+    }
+
+    public function testARowThatNamesItsOwnProjectIsPublishedWithoutReadingTheLedger(): void
+    {
+        $this->ledgerReading(new RuntimeException('the ledger must not be read'));
+
+        $this->publisher($this->twig())(new LedgerEventAppended($this->recorded(['round' => self::ROUND, 'project' => 'alpha'], LedgerEventKind::ReviewStarted)));
+
+        self::assertCount(1, $this->published);
+        self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testARowWhoseRoundCannotBeReadIsLoggedAndNotPublished(): void
+    {
+        $this->ledgerReading(new RuntimeException('database gone'));
+        $reviewer = $this->recorded(['round' => self::ROUND], LedgerEventKind::ReviewerStarted);
+
+        $this->publisher($this->twig())(new LedgerEventAppended($reviewer));
+
+        self::assertSame([], $this->published);
+        self::assertSame(['A history row was not published.'], array_map(static fn (array $record): mixed => $record[1] ?? null, $this->log->cleanLogs()));
+    }
+
     protected function setUp(): void
     {
         $this->log = new BufferingLogger();
+        $this->ledger = self::createStub(Ledger::class);
     }
 
     /**
      * @param array<string, string> $payload
      */
-    private function recorded(array $payload): RecordedEvent
+    private function recorded(array $payload, LedgerEventKind $kind = LedgerEventKind::OwnerAsked): RecordedEvent
     {
-        return new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+    }
+
+    private function ledgerReading(RecordedEvents|RuntimeException $answer): void
+    {
+        $ledger = self::createStub(Ledger::class);
+        $answer instanceof RecordedEvents ? $ledger->method('readMentioning')->willReturn($answer) : $ledger->method('readMentioning')->willThrowException($answer);
+        $this->ledger = $ledger;
     }
 
     private function twig(): Environment
@@ -130,6 +193,6 @@ final class PublishHistoryRowTest extends KernelTestCase
             return (string) $update->getId();
         });
 
-        return new PublishHistoryRow($twig, new MercureLiveUpdates($hub, $this->log), $this->log);
+        return new PublishHistoryRow($twig, $this->ledger, new MercureLiveUpdates($hub, $this->log), $this->log);
     }
 }

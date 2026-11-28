@@ -75,10 +75,23 @@ function pickedProject(page, toolbar, phone) {
     if (!picker) {
         return '';
     }
+    offerRowProjects(page, picker);
     const shared = page.querySelector(SHARED)?.value ?? picker.value;
     picker.value = [...picker.options].some((option) => option.value === shared) ? shared : '';
 
     return phone.matches ? picker.value : '';
+}
+
+// The server lists the projects of the rows it rendered; a row a live update pushed later may name another, and the phone has no other way to narrow to it. The empty name is left out, as the server leaves it out, because it is All projects.
+function offerRowProjects(page, picker) {
+    const listed = new Set([...picker.options].map((option) => option.value));
+    page.querySelectorAll('.ledger tbody tr').forEach((row) => {
+        const project = row.dataset.project;
+        if (project && !listed.has(project)) {
+            listed.add(project);
+            picker.add(new Option(project, project));
+        }
+    });
 }
 
 // As the shell's filter does, a row of no project shows under every project.

@@ -25,9 +25,14 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\Mercure\Hub;
+use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Mercure\MockHub;
 use Symfony\Component\Mercure\Update;
@@ -46,6 +51,11 @@ use Twig\Environment;
 final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
 {
     use DownloadedScriptStandIns;
+
+    private const string ROUND = '0199a3c0-0000-7000-8000-000000000001';
+
+    // Port 9 (discard) on the loopback, where nothing listens, so the hub refuses every connection.
+    private const string UNREACHABLE_HUB = 'http://localhost:9/.well-known/mercure';
 
     private ?string $secretBefore = null;
 
@@ -74,6 +84,32 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertSame($this->rowsOf($this->openHistoryPage()), $this->rowsOf($page));
         self::assertSame(['maintainer', 'owner'], array_map(static fn (Element $who): string => (string) $who->textContent, iterator_to_array($page->querySelectorAll('.ledger tbody .who'))));
+    }
+
+    public function testAPushedReviewerRowTakesTheProjectOfItsRoundsStartAsAReloadDoes(): void
+    {
+        $this->recordOf(LedgerEventKind::ReviewStarted, ['round' => self::ROUND, 'project' => 'beta']);
+        $page = $this->openHistoryPage();
+
+        $this->publishStored($this->recordOf(LedgerEventKind::ReviewerStarted, ['round' => self::ROUND]));
+        $this->pushTo($page);
+
+        self::assertSame($this->rowsOf($this->openHistoryPage()), $this->rowsOf($page));
+        self::assertSame(['beta', 'beta'], array_map(static fn (Element $row): string => (string) $row->getAttribute('data-project'), iterator_to_array($page->querySelectorAll('.ledger tbody tr'))));
+    }
+
+    public function testTheHistoryPageListsItsStoredRowsAndStillSubscribesWhileTheConfiguredHubIsUnreachable(): void
+    {
+        $log = new BufferingLogger();
+        $publisher = $this->publisherTo(new Hub(self::UNREACHABLE_HUB, new StaticTokenProvider('token'), httpClient: HttpClient::create(['no_proxy' => '*'])), $log);
+
+        $publisher(new LedgerEventAppended($this->record(['actor' => 'owner'])));
+        $publisher(new LedgerEventAppended($this->record(['actor' => 'maintainer'])));
+        $page = $this->openHistoryPage();
+
+        self::assertSame(['A live dashboard update was not published.', 'A live dashboard update was not published.'], array_map(static fn (array $record): mixed => $record[1] ?? null, $log->cleanLogs()));
+        self::assertSame(['maintainer', 'owner'], array_map(static fn (Element $who): string => (string) $who->textContent, iterator_to_array($page->querySelectorAll('.ledger tbody .who'))));
+        self::assertCount(1, $page->querySelectorAll('turbo-mercure-stream-source'));
     }
 
     public function testTheFirstEventFillsAnEmptyHistoryPageWithItsTableAndFilters(): void
@@ -159,7 +195,15 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
      */
     private function record(array $payload): RecordedEvent
     {
-        $this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR)));
+        return $this->recordOf(LedgerEventKind::OwnerAsked, $payload);
+    }
+
+    /**
+     * @param array<string, string> $payload
+     */
+    private function recordOf(LedgerEventKind $kind, array $payload): RecordedEvent
+    {
+        $this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)));
         $recorded = array_last([...$this->ledger->readInOrder()]);
         self::assertInstanceOf(RecordedEvent::class, $recorded);
 
@@ -177,15 +221,21 @@ final class HistoryPageLiveUpdatesTest extends DashboardPageTestCase
     // Assembled here from the container's Twig, because the container inlines its hub, so a recording one cannot be set there.
     private function publishStored(RecordedEvent $recorded): void
     {
-        $twig = self::getContainer()->get('twig');
-        self::assertInstanceOf(Environment::class, $twig);
         $hub = new MockHub('http://localhost/.well-known/mercure', new StaticTokenProvider('token'), function (Update $update): string {
             $this->published[] = $update;
 
             return (string) $update->getId();
         });
 
-        new PublishHistoryRow($twig, new MercureLiveUpdates($hub, new NullLogger()), new NullLogger())(new LedgerEventAppended($recorded));
+        $this->publisherTo($hub, new NullLogger())(new LedgerEventAppended($recorded));
+    }
+
+    private function publisherTo(HubInterface $hub, LoggerInterface $log): PublishHistoryRow
+    {
+        $twig = self::getContainer()->get('twig');
+        self::assertInstanceOf(Environment::class, $twig);
+
+        return new PublishHistoryRow($twig, $this->ledger, new MercureLiveUpdates($hub, $log), $log);
     }
 
     // Applied to the page opened before the event, because that is the page the hub hands the update to.

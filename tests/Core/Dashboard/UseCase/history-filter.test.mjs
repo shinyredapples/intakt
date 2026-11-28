@@ -49,10 +49,22 @@ class FakeSelect {
         this.#value = this.options.some((option) => option.value === value) ? value : '';
     }
 
+    add(option) {
+        this.options.push(option);
+    }
+
     closest(selector) {
         return { '[data-history-filter] select': this, '[data-history-filter]': this.toolbar }[selector] ?? null;
     }
 }
+
+// The browser's Option constructor, which Node lacks.
+globalThis.Option = class {
+    constructor(text, value) {
+        this.text = text;
+        this.value = value;
+    }
+};
 
 // The shell's project filter: a change it hears stores the choice and runs the shell's project filter, which tells the page.
 class FakeSharedFilter {
@@ -221,6 +233,31 @@ test('a project a live update took off the shared filter is handed on as All pro
 
     assert.deepEqual([page.shared.value, picker.value], ['', '']);
     assert.deepEqual(shown(alpha, beta), [true, true]);
+});
+
+test('a pushed row of a project the picker does not list adds that project, so a phone can narrow to it', () => {
+    const { page, picker, alpha, beta } = historyOfAlphaAndBeta(true);
+    const gamma = new FakeRow('Owner asked Gamma', 'dashboard', 'projects', 'Gamma');
+    page.rows.unshift(gamma);
+    page.shared.options.push({ value: 'Gamma' });
+
+    page.listeners['intakt:project-shown']();
+    picker.value = 'Gamma';
+    page.listeners.change({ target: picker });
+
+    assert.deepEqual(picker.options.map((option) => [option.value, option.text]), [['', undefined], ['Alpha', undefined], ['Beta', undefined], ['Gamma', 'Gamma']]);
+    assert.equal(page.shared.value, 'Gamma');
+    assert.deepEqual(shown(gamma, alpha, beta), [true, false, false]);
+});
+
+test('a project the picker already lists is not added again, and a row of no project or an empty one adds none', () => {
+    const { page, picker } = historyOfAlphaAndBeta(true);
+    page.rows.push(new FakeRow('Owner asked Alpha again', 'dashboard', 'projects', 'Alpha'), new FakeRow('Owner asked', 'dashboard', 'projects', ''));
+
+    page.listeners['intakt:project-shown']();
+    page.listeners['intakt:project-shown']();
+
+    assert.deepEqual(picker.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
 });
 
 test('a source chip shows only the rows of that source and is the only one pressed', () => {

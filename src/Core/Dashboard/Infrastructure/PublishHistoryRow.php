@@ -7,8 +7,11 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
+use Intakt\Core\Dashboard\Domain\History;
 use Intakt\Core\Dashboard\Domain\HistoryRow;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventAppended;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -24,6 +27,7 @@ final readonly class PublishHistoryRow
 
     public function __construct(
         private Environment $twig,
+        private Ledger $ledger,
         private LiveUpdates $updates,
         private LoggerInterface $logger,
     ) {
@@ -49,11 +53,25 @@ final readonly class PublishHistoryRow
 
     private function streamOf(RecordedEvent $recorded): string
     {
-        $row = HistoryRow::of($recorded);
+        $row = $this->rowOf($recorded);
 
         return $this->twig->render(self::TEMPLATE, [
             'row' => $row,
             'project_names' => null === $row->project ? [] : [$row->project],
         ]);
+    }
+
+    // Only the round's own rows are read, and only for a row that names no project, so a pushed reviewer's or judge's row lists under its project as a reload lists it.
+    private function rowOf(RecordedEvent $recorded): HistoryRow
+    {
+        $row = HistoryRow::of($recorded);
+
+        if (!$row->takesProjectFromRound()) {
+            return $row;
+        }
+
+        $rowsOfRound = array_map(HistoryRow::of(...), iterator_to_array($this->ledger->readMentioning(new Mentions((string) $row->round)), false));
+
+        return $row->inProjectOf(History::projectOfRound($rowsOfRound));
     }
 }

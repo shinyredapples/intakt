@@ -47,6 +47,19 @@ final class HistoryTest extends TestCase
         self::assertSame([null, 'alpha', 'alpha'], array_map(static fn (HistoryRow $row): ?string => $row->project, $history->rows));
     }
 
+    public function testTheFirstRowOfARoundThatNamesAProjectDecidesTheRoundsProject(): void
+    {
+        $round = Uuid::v7()->toRfc4122();
+
+        $projectOfRound = History::projectOfRound([
+            HistoryRow::of($this->event(LedgerEventKind::ReviewerStarted, ['round' => $round], $this->noon())),
+            HistoryRow::of($this->event(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha'], $this->noon())),
+            HistoryRow::of($this->event(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'beta'], $this->noon())),
+        ]);
+
+        self::assertSame([$round => 'alpha'], $projectOfRound);
+    }
+
     public function testAnEventThatNamesAnEmptyProjectStaysWithoutAProjectWhenItsRoundStartNamesOne(): void
     {
         $round = Uuid::v7()->toRfc4122();
