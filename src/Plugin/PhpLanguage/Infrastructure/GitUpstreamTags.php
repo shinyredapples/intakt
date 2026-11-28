@@ -7,7 +7,6 @@ namespace Intakt\Plugin\PhpLanguage\Infrastructure;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
-use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Plugin\PhpLanguage\Domain\UpstreamTagNotRead;
 use Intakt\Plugin\PhpLanguage\Domain\UpstreamTags;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -17,9 +16,6 @@ use Symfony\Component\Process\Exception\ExceptionInterface;
 
 final readonly class GitUpstreamTags implements UpstreamTags
 {
-    // No repository of its own, because ls-remote needs none, and one found above the working directory would bring its own config.
-    private const string NO_REPOSITORY = '--git-dir=/nonexistent';
-
     // Asked for too, because git lists the commit an annotated tag points to only under this suffix.
     private const string PEELED = '^{}';
 
@@ -38,8 +34,9 @@ final readonly class GitUpstreamTags implements UpstreamTags
 
         try {
             new Filesystem()->mkdir($this->directory);
-            $output = $this->network->run($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED));
-        } catch (IOExceptionInterface|ExceptionInterface|NetworkGitFailed|RepositoryAttributesRefused $failed) {
+            // Outside repositories, because ls-remote needs none, and one found above the folder would bring its own config.
+            $output = $this->network->run($this->hardened->callOutsideRepositories($this->directory, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED));
+        } catch (IOExceptionInterface|ExceptionInterface|NetworkGitFailed $failed) {
             throw UpstreamTagNotRead::because($failed->getMessage());
         }
 

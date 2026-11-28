@@ -70,19 +70,17 @@ final readonly class HardenedGit
         return new GitCall(new GitCommand(...$this->command($options, array_values($arguments), $emptyTree)), $repository, $this->environmentOf($this->variables(null, $emptyTree)));
     }
 
-    /**
-     * @throws RepositoryAttributesRefused
-     * @throws RuntimeException
-     */
     public function callOutsideRepositories(string $directory, string ...$arguments): GitCall
     {
         $directory = $this->absolute($directory);
-        // The folder's parent is the ceiling, because a call that needs no repository (ls-remote of a URL) must find none above its folder.
+        // A repository that does not exist is named, because the ceiling alone does not stop discovery: git splits it at colons, so under a parent holding one it would find the repository above the folder and read its info/attributes.
+        $options = ['--literal-pathspecs', '--git-dir='.self::NOWHERE];
+        // The folder's parent is the ceiling too, so a git that a tool starts from this environment finds no repository above the folder either.
         $ceiling = ['GIT_CEILING_DIRECTORIES' => dirname($directory)];
-        // No query for the object format, because git splits a ceiling at colons so a parent holding one would not stop it, and the call reads no attributes of a repository it does not use.
+        // No query for the object format, because there is no repository to ask.
         $emptyTree = self::EMPTY_TREES['sha1'];
 
-        return new GitCall(new GitCommand(...$this->command(['--literal-pathspecs'], array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
+        return new GitCall(new GitCommand(...$this->command($options, array_values($arguments), $emptyTree)), $directory, $this->environmentOf([...$this->variables($directory, $emptyTree), ...$ceiling]));
     }
 
     /**

@@ -285,8 +285,29 @@ final class HardenedGitTest extends TestCase
         $process = $this->start($call->command, $call->environment, $call->directory);
 
         self::assertSame(realpath($this->repository->path), [...$call->environment]['GIT_CEILING_DIRECTORIES']);
+        self::assertContains('--git-dir=/nonexistent', [...$call->command]);
         self::assertFalse($process->isSuccessful());
         self::assertStringContainsString('not a git repository', $process->getErrorOutput());
+    }
+
+    public function testACallOutsideRepositoriesFindsNoRepositoryAboveAFolderWhoseParentHoldsAColon(): void
+    {
+        // Git splits the ceiling at colons, so under this parent the ceiling stops nothing.
+        $folder = $this->repository->path.'/app:cache/lookup';
+        mkdir($folder, 0777, true);
+        file_put_contents($this->repository->path.'/.git/info/attributes', "*.php -diff probe=reached\n");
+        $hardened = new HardenedGit();
+
+        $gitDir = $hardened->callOutsideRepositories($folder, 'rev-parse', '--absolute-git-dir');
+        $found = $this->start($gitDir->command, $gitDir->environment, $gitDir->directory);
+        $checkAttr = $hardened->callOutsideRepositories($folder, 'check-attr', 'probe', '--', 'a.php');
+        $attribute = $this->start($checkAttr->command, $checkAttr->environment, $checkAttr->directory);
+
+        self::assertFalse($found->isSuccessful());
+        self::assertSame('', $found->getOutput());
+        self::assertStringContainsString('not a git repository', $found->getErrorOutput());
+        self::assertFalse($attribute->isSuccessful());
+        self::assertStringNotContainsString('reached', $attribute->getOutput());
     }
 
     public function testACallOutsideRepositoriesIsNotRefusedForTheInfoAttributesOfARepositoryAboveItsFolder(): void
