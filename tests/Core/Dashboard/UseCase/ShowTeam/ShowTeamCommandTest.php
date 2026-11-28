@@ -74,7 +74,7 @@ final class ShowTeamCommandTest extends TestCase
 
     public function testTheLastPickNamesThePickedAccountAndEachLeftOutAccountWithItsCauseAndReset(): void
     {
-        $picks = self::recorded(new Account(Provider::ClaudeCode, 'team'), new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-30T12:00:00+00:00')));
+        $picks = $this->recorded(new Account(Provider::ClaudeCode, 'team'), new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-30T12:00:00+00:00')));
 
         self::assertStringEndsWith(
             "Last pick for claude_code at 2026-11-28 12:00 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 12:00 UTC)\n",
@@ -84,11 +84,7 @@ final class ShowTeamCommandTest extends TestCase
 
     public function testACallThatFoundNoAccountNamesTheEarliestReset(): void
     {
-        $picks = self::recorded(
-            null,
-            new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-30T12:00:00+00:00')),
-            new LeftOutAccount(new Account(Provider::ClaudeCode, 'team'), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable('2026-11-28T15:00:00+00:00')),
-        );
+        $picks = $this->recorded(null, new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-30T12:00:00+00:00')), new LeftOutAccount(new Account(Provider::ClaudeCode, 'team'), LeftOutCause::AtShortWindowCeiling, new DateTimeImmutable('2026-11-28T15:00:00+00:00')));
 
         self::assertStringEndsWith(
             "Last pick for claude_code at 2026-11-28 12:00 UTC: no account could start, earliest reset 2026-11-28 15:00 UTC; left out: claude_code.default (weekly-ceiling until 2026-11-30 12:00 UTC), claude_code.team (short-window-ceiling until 2026-11-28 15:00 UTC)\n",
@@ -98,7 +94,7 @@ final class ShowTeamCommandTest extends TestCase
 
     public function testACallThatFoundNoAccountWithNoKnownResetSaysTheResetIsUnknown(): void
     {
-        $picks = self::recorded(null, new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, null));
+        $picks = $this->recorded(null, new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, null));
 
         self::assertStringEndsWith(
             "no account could start, earliest reset unknown; left out: claude_code.default (weekly-ceiling until unknown)\n",
@@ -108,11 +104,7 @@ final class ShowTeamCommandTest extends TestCase
 
     public function testTheEarliestResetSkipsALeftOutAccountWithoutAKnownReset(): void
     {
-        $picks = self::recorded(
-            null,
-            new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::CoolingDown, null),
-            new LeftOutAccount(new Account(Provider::ClaudeCode, 'team'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-29T09:30:00+01:00')),
-        );
+        $picks = $this->recorded(null, new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::CoolingDown, null), new LeftOutAccount(new Account(Provider::ClaudeCode, 'team'), LeftOutCause::AtWeeklyCeiling, new DateTimeImmutable('2026-11-29T09:30:00+01:00')));
 
         self::assertStringContainsString(
             'no account could start, earliest reset 2026-11-29 08:30 UTC;',
@@ -122,17 +114,9 @@ final class ShowTeamCommandTest extends TestCase
 
     public function testAPickWithNoLeftOutAccountSaysNone(): void
     {
-        $picks = self::recorded(new Account(Provider::ClaudeCode, 'default'));
+        $picks = $this->recorded(new Account(Provider::ClaudeCode, 'default'));
 
         self::assertStringEndsWith("picked claude_code.default; left out: none\n", $this->printed([Provider::ClaudeCode->value => ['default']], $picks)->getDisplay());
-    }
-
-    private static function recorded(?Account $picked, LeftOutAccount ...$leftOut): PicksInMemory
-    {
-        $picks = new PicksInMemory();
-        $picks->record(new AccountPick(Provider::ClaudeCode, $picked, array_values($leftOut), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
-
-        return $picks;
     }
 
     public function testAnAccountWithoutARoleSaysSo(): void
@@ -143,6 +127,14 @@ final class ShowTeamCommandTest extends TestCase
     public function testAnAccountNameHoldingConsoleMarkupIsPrintedAsConfigured(): void
     {
         self::assertStringContainsString('codex.<error>x</error>: ', $this->printed([Provider::Codex->value => ['<error>x</error>']])->getDisplay());
+    }
+
+    private function recorded(?Account $picked, LeftOutAccount ...$leftOut): PicksInMemory
+    {
+        $picks = new PicksInMemory();
+        $picks->record(new AccountPick(Provider::ClaudeCode, $picked, array_values($leftOut), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        return $picks;
     }
 
     /**
