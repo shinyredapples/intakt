@@ -13,7 +13,7 @@ use Intakt\Plugin\PhpLanguage\Domain\UpstreamTags;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Process\Exception\ExceptionInterface as ProcessExceptionInterface;
+use Symfony\Component\Process\Exception\ExceptionInterface;
 
 final readonly class GitUpstreamTags implements UpstreamTags
 {
@@ -39,7 +39,7 @@ final readonly class GitUpstreamTags implements UpstreamTags
         try {
             new Filesystem()->mkdir($this->directory);
             $output = $this->network->run($this->hardened->callOutsideRepositories($this->directory, self::NO_REPOSITORY, 'ls-remote', $repositoryUrl, $ref, $ref.self::PEELED));
-        } catch (IOExceptionInterface|ProcessExceptionInterface|NetworkGitFailed|RepositoryAttributesRefused $failed) {
+        } catch (IOExceptionInterface|ExceptionInterface|NetworkGitFailed|RepositoryAttributesRefused $failed) {
             throw UpstreamTagNotRead::because($failed->getMessage());
         }
 
