@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
-use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountHandOff;
@@ -25,6 +24,7 @@ use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
 use Intakt\Tests\Support\StoredSerializerFactory;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;

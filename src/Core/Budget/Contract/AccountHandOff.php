@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\Contract;
 
 use DateTimeImmutable;
-use InvalidArgumentException;
 use Intakt\Core\Ai\Contract\Account;
+use InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The account that took the call keeps its own provider, because a build may continue on another vendor's account (T81).
