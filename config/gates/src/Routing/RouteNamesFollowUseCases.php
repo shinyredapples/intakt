@@ -23,17 +23,10 @@ final readonly class RouteNamesFollowUseCases
      * @param array<string, string> $classOfService
      * @param list<string>          $reflectedClasses
      */
-    public function __construct(private array $classOfService, array $reflectedClasses = [])
+    public function __construct(private array $classOfService, array $reflectedClasses)
     {
-        $declaredClasses = [];
-
-        // Because a service definition or a route may spell its class in another case than the class declares, the reflected spelling comes last and wins.
-        foreach ([...array_values($classOfService), ...$reflectedClasses] as $class) {
-            $class = ltrim($class, '\\');
-            $declaredClasses[strtolower($class)] = $class;
-        }
-
-        $this->declaredClasses = $declaredClasses;
+        // Because a service definition or a route may spell its class in another case than the class declares, only the reflected spelling counts.
+        $this->declaredClasses = array_combine(array_map(strtolower(...), $reflectedClasses), $reflectedClasses);
     }
 
     /**
@@ -44,8 +37,7 @@ final readonly class RouteNamesFollowUseCases
         $findings = [];
 
         foreach ($routes as $name => $route) {
-            $controller = $this->ownControllerOf($route);
-            $finding = null === $controller ? null : $this->findingFor($name, $controller);
+            $finding = $this->findingFor($name, $route);
 
             if (null !== $finding) {
                 $findings[] = $finding;
@@ -58,36 +50,45 @@ final readonly class RouteNamesFollowUseCases
     /**
      * @return list<string>
      */
-    public function ownControllerClassesIn(RouteCollection $routes): array
+    public function controllerClassesIn(RouteCollection $routes): array
     {
         $classes = [];
 
         foreach ($routes as $route) {
-            $controller = $this->ownControllerOf($route);
+            $controller = $this->controllerOf($route);
 
             if (null !== $controller) {
-                $classes[strtolower($controller)] = $controller;
+                $classes[] = $this->classOf($controller);
             }
         }
 
-        return array_values($classes);
+        return array_values(array_unique($classes));
     }
 
-    private function ownControllerOf(Route $route): ?string
+    private function findingFor(string $name, Route $route): ?string
     {
-        $controller = $this->controllerClassOf($route);
+        $controller = $this->controllerOf($route);
 
         if (null === $controller) {
             return null;
         }
 
-        $controller = $this->declaredClassOf($controller);
+        $class = $this->declaredClasses[strtolower($this->classOf($controller))] ?? null;
+
+        // Because a route served by nothing the gate can load could hide an Intakt controller behind any name, it fails closed.
+        if (null === $class) {
+            return sprintf('Route "%s" is served by %s, which names no service or class the booted console can load: name an existing service ID or controller class, so the route name can be <module>_<use_case>.', $name, $controller);
+        }
 
         // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        return 0 === strncasecmp($controller, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE)) ? $controller : null;
+        if (0 !== strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
+            return null;
+        }
+
+        return $this->useCaseFindingFor($name, $class);
     }
 
-    private function controllerClassOf(Route $route): ?string
+    private function controllerOf(Route $route): ?string
     {
         $controller = $route->getDefault('_controller');
 
@@ -100,22 +101,16 @@ final readonly class RouteNamesFollowUseCases
         return is_string($controller) ? ltrim(explode('::', $controller)[0], '\\') : null;
     }
 
-    // Because Symfony serves a controller named by its service ID from that service's class, and a class written in another case as the declared class.
-    private function declaredClassOf(string $controller): string
+    // Because Symfony serves a controller named by its service ID from that service's class.
+    private function classOf(string $controller): string
     {
-        $class = ltrim($this->classOfService[$controller] ?? $controller, '\\');
-
-        return $this->declaredClasses[strtolower($class)] ?? $class;
+        return ltrim($this->classOfService[$controller] ?? $controller, '\\');
     }
 
-    private function findingFor(string $name, string $controller): ?string
+    private function useCaseFindingFor(string $name, string $class): ?string
     {
-        if (1 !== preg_match(self::CONTROLLER, $controller, $parts)) {
-            if (1 === preg_match(self::CONTROLLER.'i', $controller)) {
-                return sprintf('Route "%s" is served by %s, which is no class the container knows in that spelling: write the class in the case it is declared in, so the route name can be <module>_<use_case>.', $name, $controller);
-            }
-
-            return sprintf('Route "%s" is served by %s, which is not in a UseCase/<Name>/ folder directly inside its module (src/Core/<Module>/ or src/Plugin/<Module>/): move the controller into one, so the route name can be <module>_<use_case>.', $name, $controller);
+        if (1 !== preg_match(self::CONTROLLER, $class, $parts)) {
+            return sprintf('Route "%s" is served by %s, which is not in a UseCase/<Name>/ folder directly inside its module (src/Core/<Module>/ or src/Plugin/<Module>/): move the controller into one, so the route name can be <module>_<use_case>.', $name, $class);
         }
 
         $expected = $this->snake($parts[1]).'_'.$this->snake($parts[2]);
@@ -124,7 +119,7 @@ final readonly class RouteNamesFollowUseCases
             return null;
         }
 
-        return sprintf('Route "%s" is served by %s, so it must be named "%s" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.', $name, $controller, $expected);
+        return sprintf('Route "%s" is served by %s, so it must be named "%s" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.', $name, $class, $expected);
     }
 
     private function snake(string $word): string

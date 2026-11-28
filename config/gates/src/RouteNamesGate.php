@@ -85,7 +85,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService)->ownControllerClassesIn($routes);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [])->controllerClassesIn($routes);
         $reflectedClasses = $this->reflectedClassesOf($workspace, $controllers, $environment);
 
         if (null === $reflectedClasses) {
@@ -183,9 +183,10 @@ final class RouteNamesGate implements RunsTheChangesCode
     {
         $classes = [];
 
+        // Because JSON decoding turns a numeric service ID such as "123" into an integer key, which still names a service Symfony serves a route from.
         foreach ($definitions as $id => $definition) {
-            if (is_string($id) && is_array($definition) && is_string($definition['class'] ?? null)) {
-                $classes[$id] = $definition['class'];
+            if (is_array($definition) && is_string($definition['class'] ?? null)) {
+                $classes[(string) $id] = $definition['class'];
             }
         }
 
@@ -206,8 +207,8 @@ final class RouteNamesGate implements RunsTheChangesCode
         foreach ($aliases as $id => $alias) {
             $target = is_array($alias) ? ($alias['service'] ?? null) : null;
 
-            if (is_string($id) && is_string($target) && isset($classes[$target])) {
-                $aliased[$id] = $classes[$target];
+            if (is_string($target) && isset($classes[$target])) {
+                $aliased[(string) $id] = $classes[$target];
             }
         }
 

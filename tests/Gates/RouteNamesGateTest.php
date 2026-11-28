@@ -64,6 +64,36 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
     }
 
+    public function testARouteWhoseControllerIsANumericServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $kernel = str_replace("'http_method_override' => false]);", "'http_method_override' => false]);\n        \$container->services()->set('123', 'Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')->public();", $kernel);
+        $served = str_replace("->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "->controller('123::__invoke')", $kernel);
+        self::assertStringContainsString("controller('123::__invoke')", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseServiceClassCannotBeLoadedFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $kernel = str_replace("'http_method_override' => false]);", "'http_method_override' => false]);\n        \$container->services()->set('dashboard.gone', 'Intakt\\Core\\Dashboard\\UseCase\\Gone\\GoneController')->public();", $kernel);
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_gone', '/demo')->controller('dashboard.gone::__invoke')", $kernel);
+        self::assertStringContainsString("controller('dashboard.gone::__invoke')", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_gone" is served by dashboard.gone, which names no service or class the booted console can load', $run->findingsOf('routes'));
+    }
+
     public function testARouteWhoseControllerIsAHiddenServiceIdFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();
