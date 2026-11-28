@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Routing;
 
-use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\String\UnicodeString;
 
@@ -12,28 +11,15 @@ final readonly class RouteNamesFollowUseCases
 {
     private const string CONTROLLER = '/^Intakt\\\\(?:Core|Plugin)\\\\(\w+)\\\\UseCase\\\\(\w+)\\\\/';
 
-    private const string OWN_NAMESPACE = 'intakt\\';
-
-    /**
-     * @var array<string, string>
-     */
-    private array $declaredClasses;
+    private OwnControllers $controllers;
 
     /**
      * @param array<string, string> $classOfService
      * @param list<string>          $reflectedClasses
      */
-    public function __construct(private array $classOfService, array $reflectedClasses = [])
+    public function __construct(array $classOfService, array $reflectedClasses = [])
     {
-        $declaredClasses = [];
-
-        // Because a service definition or a route may spell its class in another case than the class declares, the reflected spelling comes last and wins.
-        foreach ([...array_values($classOfService), ...$reflectedClasses] as $class) {
-            $class = ltrim($class, '\\');
-            $declaredClasses[strtolower($class)] = $class;
-        }
-
-        $this->declaredClasses = $declaredClasses;
+        $this->controllers = new OwnControllers($classOfService, $reflectedClasses);
     }
 
     /**
@@ -44,7 +30,7 @@ final readonly class RouteNamesFollowUseCases
         $findings = [];
 
         foreach ($routes as $name => $route) {
-            $controller = $this->ownControllerOf($route);
+            $controller = $this->controllers->classOf($route);
             $finding = null === $controller ? null : $this->findingFor($name, $controller);
 
             if (null !== $finding) {
@@ -60,52 +46,7 @@ final readonly class RouteNamesFollowUseCases
      */
     public function ownControllerClassesIn(RouteCollection $routes): array
     {
-        $classes = [];
-
-        foreach ($routes as $route) {
-            $controller = $this->ownControllerOf($route);
-
-            if (null !== $controller) {
-                $classes[strtolower($controller)] = $controller;
-            }
-        }
-
-        return array_values($classes);
-    }
-
-    private function ownControllerOf(Route $route): ?string
-    {
-        $controller = $this->controllerClassOf($route);
-
-        if (null === $controller) {
-            return null;
-        }
-
-        $controller = $this->declaredClassOf($controller);
-
-        // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        return 0 === strncasecmp($controller, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE)) ? $controller : null;
-    }
-
-    private function controllerClassOf(Route $route): ?string
-    {
-        $controller = $route->getDefault('_controller');
-
-        // Because a route may also name its controller as [class, method], which serves the route just like Class::method.
-        if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0])) {
-            $controller = $controller[0];
-        }
-
-        // Because a route file may write the class with a leading backslash, which names the same class.
-        return is_string($controller) ? ltrim(explode('::', $controller)[0], '\\') : null;
-    }
-
-    // Because Symfony serves a controller named by its service ID from that service's class, and a class written in another case as the declared class.
-    private function declaredClassOf(string $controller): string
-    {
-        $class = ltrim($this->classOfService[$controller] ?? $controller, '\\');
-
-        return $this->declaredClasses[strtolower($class)] ?? $class;
+        return $this->controllers->classesIn($routes);
     }
 
     private function findingFor(string $name, string $controller): ?string
