@@ -114,6 +114,17 @@ final class GitHubTaskClosesTest extends TestCase
         self::assertSame([CloseOutcome::Reopened, [self::STORED], 1], [$outcome, $issue->posted(), count($issue->changes)]);
     }
 
+    public function testAnUmbrellaAPersonReopenedInTheSecondOfItsCloseIsLeftOpen(): void
+    {
+        $issue = new ScriptedIssue();
+        $this->close($issue);
+        $issue->reopenedAt(self::COMMENTED);
+
+        $outcome = $this->close($issue);
+
+        self::assertSame([CloseOutcome::Reopened, [self::STORED], 1], [$outcome, $issue->posted(), count($issue->changes)]);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

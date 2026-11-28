@@ -71,6 +71,9 @@ final class ScriptedIssue
     /** @var list<mixed> */
     public array $events = [];
 
+    // Smaller than asked for in a test, because GitHub can answer a short page that still names a next one.
+    public int $eventsPerPage = 100;
+
     // Answered instead of the events, because a test also needs an answer that is no listing.
     public ?string $eventsAnswer = null;
 
@@ -210,6 +213,8 @@ final class ScriptedIssue
         $body = $options['body'] ?? '';
         $this->changes[] = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
         $this->state = 'closed';
+        // Listed, because GitHub records a close it made as an event of the issue.
+        $this->events[] = ['event' => 'closed', 'created_at' => self::MOMENT];
 
         return new MockResponse(json_encode(['number' => self::NUMBER, 'state' => $this->answeredState ?? $this->state], JSON_THROW_ON_ERROR), ['http_code' => 200]);
     }
@@ -220,7 +225,7 @@ final class ScriptedIssue
         $page = is_numeric($query['page'] ?? null) ? (int) $query['page'] : 1;
         $path = (string) parse_url($url, PHP_URL_PATH);
         if (str_ends_with($path, '/events')) {
-            return new MockResponse($this->eventsAnswer ?? json_encode(array_slice($this->events, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
+            return $this->eventPage($path, $page);
         }
 
         if (1 === preg_match('#/issues/(\d+)$#', $path, $issue)) {
@@ -238,5 +243,14 @@ final class ScriptedIssue
         }
 
         return new MockResponse(json_encode(array_slice($this->comments, ($page - 1) * 100, 100), JSON_THROW_ON_ERROR), ['http_code' => 200]);
+    }
+
+    // With a `Link` to the next page while events remain, because GitHub names the next page so.
+    private function eventPage(string $path, int $page): ResponseInterface
+    {
+        $remain = count($this->events) > $page * $this->eventsPerPage;
+        $headers = $remain && null === $this->eventsAnswer ? ['Link: <https://api.github.com'.$path.'?per_page=100&page='.($page + 1).'>; rel="next"'] : [];
+
+        return new MockResponse($this->eventsAnswer ?? json_encode(array_slice($this->events, ($page - 1) * $this->eventsPerPage, $this->eventsPerPage), JSON_THROW_ON_ERROR), ['http_code' => 200, 'response_headers' => $headers]);
     }
 }

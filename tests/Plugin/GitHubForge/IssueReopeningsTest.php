@@ -30,6 +30,40 @@ final class IssueReopeningsTest extends TestCase
         self::assertSame(['GET https://api.github.com/repos/acme/widget/issues/7/events?per_page=100&page=1'], $issue->requests);
     }
 
+    public function testAReopeningListedAfterACloseInTheSecondOfTheMomentIsOneAfterIt(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->events = [['event' => 'closed', 'created_at' => self::MOMENT], ['event' => 'reopened', 'created_at' => self::MOMENT]];
+
+        self::assertTrue($this->hasOneAfter($issue));
+    }
+
+    public function testAReopeningListedBeforeTheCloseInTheSecondOfTheMomentIsNotAfterIt(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->events = [['event' => 'reopened', 'created_at' => self::MOMENT], ['event' => 'closed', 'created_at' => self::MOMENT]];
+
+        self::assertFalse($this->hasOneAfter($issue));
+    }
+
+    public function testAReopeningAfterACloseFromBeforeTheMomentIsNotAfterIt(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->events = [['event' => 'closed', 'created_at' => '2026-11-25T09:59:59Z'], ['event' => 'reopened', 'created_at' => '2026-11-25T10:00:01Z']];
+
+        self::assertFalse($this->hasOneAfter($issue));
+    }
+
+    public function testAShortPageThatNamesANextPageDoesNotHideAReopening(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->eventsPerPage = 1;
+        $issue->events = [['event' => 'closed', 'created_at' => self::MOMENT], ['event' => 'reopened', 'created_at' => '2026-11-25T10:00:01Z']];
+
+        self::assertTrue($this->hasOneAfter($issue));
+        self::assertContains('GET https://api.github.com/repos/acme/widget/issues/7/events?per_page=100&page=2', $issue->requests);
+    }
+
     public function testAReopeningInTheSecondOfTheMomentOrBeforeItIsNotAfterIt(): void
     {
         $issue = new ScriptedIssue();
@@ -54,7 +88,7 @@ final class IssueReopeningsTest extends TestCase
     public function testAReopeningOnALaterPageIsFound(): void
     {
         $issue = new ScriptedIssue();
-        $issue->events = [...array_fill(0, 100, ['event' => 'labeled', 'created_at' => self::MOMENT]), ['event' => 'reopened', 'created_at' => '2026-11-25T12:00:00Z']];
+        $issue->events = [['event' => 'closed', 'created_at' => self::MOMENT], ...array_fill(0, 100, ['event' => 'labeled', 'created_at' => self::MOMENT]), ['event' => 'reopened', 'created_at' => '2026-11-25T12:00:00Z']];
 
         self::assertTrue($this->hasOneAfter($issue));
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues/7/events?per_page=100&page=2', $issue->requests);
@@ -63,7 +97,7 @@ final class IssueReopeningsTest extends TestCase
     public function testAnIssueWithMoreEventsThanThirtyFullPagesFailsTheRead(): void
     {
         $issue = new ScriptedIssue();
-        $issue->events = array_fill(0, 3000, ['event' => 'labeled', 'created_at' => self::MOMENT]);
+        $issue->events = array_fill(0, 3001,['event' => 'labeled', 'created_at' => self::MOMENT]);
 
         $this->expectExceptionObject(new ForgeReadFailed('The issue holds more events than this forge reads.'));
 
@@ -78,7 +112,7 @@ final class IssueReopeningsTest extends TestCase
         yield 'an event that is no object' => [['reopened'], 'GitHub listed an event without its kind or time.'];
         yield 'an event without a time' => [[['event' => 'reopened']], 'GitHub listed an event without its kind or time.'];
         yield 'an event without a kind' => [[['created_at' => self::MOMENT]], 'GitHub listed an event without its kind or time.'];
-        yield 'a reopening at no moment' => [[['event' => 'reopened', 'created_at' => 'yesterday']], 'GitHub answered a moment this forge cannot read.'];
+        yield 'a close at no moment' => [[['event' => 'closed', 'created_at' => 'yesterday']],'GitHub answered a moment this forge cannot read.'];
     }
 
     /**

@@ -6,6 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use DateTimeImmutable;
 use JsonException;
 
 // From the issue's events, because the issue itself only says that it was reopened at some time, never when.
@@ -14,6 +15,7 @@ final readonly class IssueReopenings
     private const int PAGE_SIZE = 100;
     private const int MAX_PAGES = 30;
     private const string REOPENED = 'reopened';
+    private const string CLOSED = 'closed';
 
     public function __construct(
         private PartIssueCalls $calls,
@@ -21,7 +23,7 @@ final readonly class IssueReopenings
     ) {
     }
 
-    // Strictly later, because GitHub counts whole seconds, and a reopening in the second of the moment may have come before it.
+    // By the place in GitHub's list (oldest first) and not by time, because GitHub counts whole seconds, so a close and a reopening in the second of the moment tell their order only by where they are listed. Only a reopening listed after a close from the moment's second on counts, because a close GitHub refused leaves no close there, and the next tick must finish it.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -29,13 +31,19 @@ final readonly class IssueReopenings
     public function hasOneAfter(string $repositoryPath, int $number, string $moment): bool
     {
         $after = $this->moments->parse($moment);
+        $closed = false;
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            $events = $this->page($repositoryPath.'/issues/'.$number.'/events', $page);
-            if (array_any($events, fn (array $event): bool => self::REOPENED === $event['event'] && $this->moments->parse($event['created_at']) > $after)) {
-                return true;
+            [$events, $hasNextPage] = $this->page($repositoryPath.'/issues/'.$number.'/events', $page);
+            foreach ($events as $event) {
+                if ($closed && self::REOPENED === $event['event']) {
+                    return true;
+                }
+
+                $closed = $closed || $this->isCloseFrom($event, $after);
             }
 
-            if (count($events) < self::PAGE_SIZE) {
+            // Only the `Link` header ends the scan, because a page can come back short and still name a next one.
+            if (!$hasNextPage) {
                 return false;
             }
         }
@@ -44,14 +52,15 @@ final readonly class IssueReopenings
     }
 
     /**
-     * @return list<array{event: string, created_at: string}>
+     * @return array{list<array{event: string, created_at: string}>, bool}
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
     private function page(string $path, int $page): array
     {
-        $answer = $this->calls->readInPlace($path, ['per_page' => self::PAGE_SIZE, 'page' => $page])->body;
+        $read = $this->calls->readInPlace($path, ['per_page' => self::PAGE_SIZE, 'page' => $page]);
+        $answer = $read->body;
 
         try {
             $events = json_decode($answer, true, flags: JSON_THROW_ON_ERROR);
@@ -64,7 +73,7 @@ final readonly class IssueReopenings
             throw new ForgeReadFailed('GitHub answered an event listing that is not a list.');
         }
 
-        return array_map($this->event(...), $events);
+        return [array_map($this->event(...), $events), $read->hasNextPage];
     }
 
     /**
@@ -78,5 +87,15 @@ final readonly class IssueReopenings
         $created = is_array($event) ? ($event['created_at'] ?? null) : null;
 
         return is_string($kind) && is_string($created) ? ['event' => $kind, 'created_at' => $created] : throw new ForgeReadFailed('GitHub listed an event without its kind or time.');
+    }
+
+    /**
+     * @param array{event: string, created_at: string} $event
+     *
+     * @throws ForgeReadFailed
+     */
+    private function isCloseFrom(array $event, DateTimeImmutable $after): bool
+    {
+        return self::CLOSED === $event['event'] && $this->moments->parse($event['created_at']) >= $after;
     }
 }
