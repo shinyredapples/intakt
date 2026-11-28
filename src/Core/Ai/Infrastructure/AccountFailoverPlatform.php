@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -14,7 +15,6 @@ use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
-use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\RankedAccounts;
@@ -42,6 +42,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 {
     private ModelWaits $modelWaits;
     private CoolingAccounts $cooling;
+    private LimitHandOffs $handOffs;
 
     /**
      * @param non-empty-array<string, PlatformInterface> $platforms
@@ -57,6 +58,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     ) {
         $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns, $clock);
         $this->cooling = new CoolingAccounts($provider, $ranking);
+        $this->handOffs = new LimitHandOffs($provider, $clock, $ranking);
     }
 
     #[Override]
@@ -67,7 +69,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $read = $this->modelWaits->withEnds($routerProvider);
         $waits = $read->waits;
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
-        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; recordHandOff() records that move.
+        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends and the failover after a refused send can still move the call; LimitHandOffs::answered() records that move.
         $this->recordPick($decision, $read);
         $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
         if ([] === $free) {
@@ -76,16 +78,17 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
         $this->recordSwitch($free);
 
+        $send = static fn (FailoverPlatform $accounts): DeferredResult => $accounts->invoke($model, $input, $options);
+
         try {
-            $answer = $this->failover($free)->invoke($model, $input, $options);
+            $answer = $send($this->failover($free));
         } catch (RuntimeException $everyAccountFailed) {
             throw $this->typed($everyAccountFailed, $failures, $routerProvider);
         }
 
-        $handOff = fn (RateLimitExceededException $limited, DeferredResult $read): DeferredResult => $this->handedOff($limited, $read, $model, $input, $options, $failures, $routerProvider);
-        $converter = new TypedRejectionConverter($answer, fn (DeferredResult $read): Throwable => $this->rejectedWhenRead($read, $failures, $routerProvider), $handOff);
+        $converter = new TypedRejectionConverter($answer, fn (DeferredResult $read): Throwable => $this->rejectedWhenRead($read, $failures, $routerProvider), $this->handOff($send, $failures, $routerProvider));
 
-        return $this->typedWhenRead($converter, $decision, $failures, $options);
+        return $this->typedWhenRead($converter, fn (DeferredResult $read) => $this->handOffs->answered($this->accountThatAnswered($read), $decision, $failures), $options);
     }
 
     // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Tier selection reads this only right before a start, and a start it refuses never reaches invoke(), so the refused start is recorded here; a free one is recorded by invoke().
@@ -305,51 +308,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return [] === $named ? null : min([...$named, ...$stored]);
     }
 
-    // A limit read from an answer before it starts goes to the next ranked account of this provider that the call has not been sent to yet, never one sent to before and never another provider's; with none left the limit is thrown as before, so the vendor's wait, stand-in and catch-up rules apply unchanged.
-    /**
-     * @param array<string, mixed> $options
-     */
-    private function handedOff(RateLimitExceededException $limited, DeferredResult $read, string|Model $model, array|string|object $input, array $options, SendFailures $failures, ?string $routerProvider): DeferredResult
-    {
-        $this->noteLimit($this->accountThatAnswered($read), $limited, $failures);
-        $untried = array_values(array_filter($this->startable($this->waits($routerProvider))->inOrder, static fn (Account $account): bool => !$failures->wasTried($account)));
-        $free = $this->freeAccounts($untried, $failures, $routerProvider);
-        if ([] === $free) {
-            throw $limited;
-        }
-
-        $this->logger->info('An account of {provider} hit a limit before its answer started, so the call goes to account {next}.', ['provider' => $this->provider->value, 'next' => array_key_first($free)]);
-
-        try {
-            return $this->failover($free)->invoke($model, $input, $options);
-        } catch (RuntimeException $everyAccountFailed) {
-            throw $this->typed($everyAccountFailed, $failures, $routerProvider);
-        }
-    }
-
-    // AccountPlatform notes a limit its own answer reports; this covers one raised by a later conversion step of the answer, which its hooks never see, so the hand-off still names its cause.
-    private function noteLimit(Account $account, RateLimitExceededException $limited, SendFailures $failures): void
-    {
-        $now = $this->clock->now()->getTimestamp();
-        if (null !== $failures->limitedWait($account, $now)) {
-            return;
-        }
-
-        $failures->limitedUntil($account, $now + min(AccountCooldowns::LONGEST_SECONDS, max(1, $limited->getRetryAfter() ?? AccountCooldowns::SECONDS_WITHOUT_RESET)));
-    }
-
-    // One record per call, written only once an answer was read, never for a call no account answered, and only when this call saw the picked account's own limit: an account skipped for a stored wait can be cooling down from an error or a rejection another worker saw, which is no limit hand-off. The account that answered comes from the answer's own metadata.
-    private function recordHandOff(DeferredResult $answer, RankedAccounts $decision, SendFailures $failures): void
-    {
-        $picked = array_first($decision->inOrder);
-        $answered = $this->accountThatAnswered($answer);
-        if (!$picked instanceof Account || $picked->key() === $answered->key() || null === $failures->limitedWait($picked, $this->clock->now()->getTimestamp())) {
-            return;
-        }
-
-        $this->ranking->recordHandOff(new AccountHandOff($this->provider, $picked, AccountHandOff::CAUSE_LIMIT, $answered, $this->clock->now()));
-    }
-
     // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
     private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
     {
@@ -362,27 +320,29 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
     }
 
-    // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait. A limit read before the answer starts goes to the next ranked account instead (handedOff()).
-    // After a hand-off the answer read is another account's, so the account named on the result follows it, also when that answer fails, because the usage ledger books a round on the account its result names.
+    // A limit read from an answer before it starts goes to the next ranked account of this provider that the call has not been sent to yet, never one sent to before and never another provider's, because the conversation of one vendor cannot continue at another; with none left the limit is thrown as before, so the vendor's wait, stand-in and catch-up rules apply unchanged.
     /**
-     * @param array<string, mixed> $options
+     * @param Closure(FailoverPlatform): DeferredResult $send
+     *
+     * @return Closure(RateLimitExceededException, DeferredResult): DeferredResult
      */
-    private function typedWhenRead(TypedRejectionConverter $converter, RankedAccounts $decision, SendFailures $failures, array $options): DeferredResult
+    private function handOff(Closure $send, SendFailures $failures, ?string $routerProvider): Closure
     {
-        $answer = $converter->answer();
-        $typed = new DeferredResult($converter, $answer->getRawResult(), $options);
-        $typed->getMetadata()->set($answer->getMetadata()->all());
-        $named = static fn (): mixed => $converter->answer()->getMetadata()->get(Account::METADATA);
-        $typed->onError(static fn (Throwable $failure) => $typed->getMetadata()->add(Account::METADATA, $named()));
-        $typed->onConvert(function (ResultInterface $result) use ($typed, $converter, $named, $decision, $failures): ResultInterface {
-            $result->getMetadata()->add(Account::METADATA, $named());
-            $typed->getMetadata()->add(Account::METADATA, $named());
-            $this->recordHandOff($converter->answer(), $decision, $failures);
+        return function (RateLimitExceededException $limited, DeferredResult $read) use ($send, $failures, $routerProvider): DeferredResult {
+            $this->handOffs->limited($this->accountThatAnswered($read), $limited, $failures);
+            $free = $this->freeAccounts($this->untried($failures, $routerProvider), $failures, $routerProvider);
+            if ([] === $free) {
+                throw $limited;
+            }
 
-            return $result;
-        });
+            $this->logger->info('An account of {provider} hit a limit before its answer started, so the call goes to account {next}.', ['provider' => $this->provider->value, 'next' => array_key_first($free)]);
 
-        return $typed;
+            try {
+                return $send($this->failover($free));
+            } catch (RuntimeException $everyAccountFailed) {
+                throw $this->typed($everyAccountFailed, $failures, $routerProvider);
+            }
+        };
     }
 
     // Matched against the provider's accounts rather than parsed, so the shape of an account key stays Account's own.
@@ -397,5 +357,37 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         throw new LogicException(sprintf('The answer names no account of provider "%s".', $this->provider->value));
+    }
+
+    // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait; the account named on the result follows a hand-off, also when that answer fails, because the usage ledger books a round on the account its result names.
+    /**
+     * @param Closure(DeferredResult): void $answered
+     * @param array<string, mixed>          $options
+     */
+    private function typedWhenRead(TypedRejectionConverter $converter, Closure $answered, array $options): DeferredResult
+    {
+        $answer = $converter->answer();
+        $typed = new DeferredResult($converter, $answer->getRawResult(), $options);
+        $typed->getMetadata()->set($answer->getMetadata()->all());
+        $named = static fn (): mixed => $converter->answer()->getMetadata()->get(Account::METADATA);
+        $typed->onError(static fn (Throwable $failure) => $typed->getMetadata()->add(Account::METADATA, $named()));
+        $typed->onConvert(static function (ResultInterface $result) use ($typed, $converter, $named, $answered): ResultInterface {
+            $result->getMetadata()->add(Account::METADATA, $named());
+            $typed->getMetadata()->add(Account::METADATA, $named());
+            $answered($converter->answer());
+
+            return $result;
+        });
+
+        return $typed;
+    }
+
+    // Never an account this call was sent to before, because each account takes one call once.
+    /**
+     * @return list<Account>
+     */
+    private function untried(SendFailures $failures, ?string $routerProvider): array
+    {
+        return array_values(array_filter($this->startable($this->waits($routerProvider))->inOrder, static fn (Account $account): bool => !$failures->wasTried($account)));
     }
 }

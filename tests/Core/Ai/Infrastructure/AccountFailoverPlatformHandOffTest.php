@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
+use Intakt\Core\Ai\Infrastructure\LimitHandOffs;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
@@ -46,9 +47,11 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Throwable;
 
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(TypedRejectionConverter::class)]
+#[CoversClass(LimitHandOffs::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
 #[UsesClass(AccountPlatform::class)]
@@ -79,7 +82,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         self::assertSame('from team', $platform->invoke('big', 'Review.')->asText());
     }
 
-    // The reviewers' probe: an HTTP provider reports its 429 when the answer is read, not when the call is sent.
+    // The reviewers' probe, because an HTTP provider reports its 429 when the answer is read, not when the call is sent.
     public function testACallLimitedWhenItsAnswerIsReadAnswersFromTheNextRankedAccountWithoutWaitingForTheReset(): void
     {
         $platform = $this->platform([Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(3600)), 'team' => MockPlatformFactory::createPlatform('from team')]);
@@ -153,7 +156,8 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         try {
             $answer->getResult();
             self::fail('Every account is limited, yet the answer was read.');
-        } catch (EveryAccountCoolingDown $wait) {
+        } catch (Throwable $wait) {
+            self::assertInstanceOf(EveryAccountCoolingDown::class, $wait);
             self::assertEqualsWithDelta(3600, $wait->secondsUntilAnAccountIsFree, 2);
             self::assertSame('Every account of provider "claude_code" is cooling down.', $wait->getMessage());
         }

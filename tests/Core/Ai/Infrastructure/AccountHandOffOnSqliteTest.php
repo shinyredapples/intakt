@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
+use Intakt\Core\Ai\Infrastructure\LimitHandOffs;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
@@ -47,6 +48,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(LedgerAccountPicks::class)]
 #[UsesClass(TypedRejectionConverter::class)]
+#[UsesClass(LimitHandOffs::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ModelWaits::class)]
