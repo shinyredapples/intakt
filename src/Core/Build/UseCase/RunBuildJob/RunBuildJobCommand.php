@@ -8,7 +8,9 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -51,6 +53,8 @@ final readonly class RunBuildJobCommand
             return Command::FAILURE;
         }
 
+        $this->observed($io, $outcome->observation);
+
         if ($outcome->question instanceof BuildQuestion) {
             return $this->asked($io, $outcome->question);
         }
@@ -72,6 +76,24 @@ final readonly class RunBuildJobCommand
     private function tierOf(string $value): Tier
     {
         return Tier::tryFrom($value) ?? throw TierNotKnown::named($value);
+    }
+
+    // Only when verbose, because the other output is what the build handed back; every figure printed is a number, a time, a hash or a word of this code's own.
+    private function observed(SymfonyStyle $io, ?BuildObservation $observation): void
+    {
+        if (!$io->isVerbose() || !$observation instanceof BuildObservation) {
+            return;
+        }
+
+        $io->writeln(sprintf('observed at %s (trusted: the orchestrator\'s clock)', $observation->trusted->observedAt->format(DATE_ATOM)));
+        $usage = $observation->untrusted->usage;
+        $io->writeln(sprintf(
+            'builder\'s figures (untrusted): %s, content %s, %d failing tests, check running: %s',
+            $usage->usage instanceof BuildUsage ? $usage->usage->total().' tokens' : 'tokens '.$usage->reading->value,
+            '' === $observation->untrusted->contentFingerprint ? 'none' : $observation->untrusted->contentFingerprint,
+            count($observation->untrusted->failingTests),
+            $observation->untrusted->checkRunning ? 'yes' : 'no',
+        ));
     }
 
     private function asked(SymfonyStyle $io, BuildQuestion $question): int
