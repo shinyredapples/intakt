@@ -41,11 +41,12 @@ final readonly class InstallReport
         return new self(array_map(self::stepFrom(...), $steps));
     }
 
+    // A log tail holds whatever bytes a command printed, so invalid UTF-8 is replaced rather than lose the whole report.
     public function toJson(): string
     {
         return json_encode(
             ['steps' => array_map(static fn (InstallStepResult $step): array => ['name' => $step->name, 'status' => $step->status->value, 'tail' => $step->tail], $this->steps)],
-            JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT,
+            JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE,
         )."\n";
     }
 
