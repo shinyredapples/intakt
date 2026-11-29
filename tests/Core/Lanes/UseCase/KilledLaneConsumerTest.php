@@ -146,7 +146,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         self::assertSame(self::REASON, $this->connection()->fetchOne('SELECT waits_because FROM lane_task WHERE task = 7'));
     }
 
-    // The fill goes to a Doctrine transport on the consumer's own connection, as `doctrine://default` sends on the ORM's, and the consumer dies after the send and before the release commits.
+    // The fill goes to a Doctrine transport on the consumer's own connection, because `doctrine://default` sends on the ORM's, so only a real send shows the fill rolled back with the release.
     public function testAConsumerKilledAfterSendingTheFillToTheDoctrineQueueLeavesNoFillAndTheTaskInItsSlot(): void
     {
         $this->fillOn($this->manager(), 1, $this->workflow());

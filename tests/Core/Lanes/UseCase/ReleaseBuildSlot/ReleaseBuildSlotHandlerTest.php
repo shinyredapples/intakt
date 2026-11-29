@@ -146,7 +146,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertNull($this->whyWaits(7));
     }
 
-    // A flush that writes nothing stands for any flush whose update matches no row, which raises nothing on every engine.
+    // The flush writes nothing, because an update that matches no row raises nothing on any engine, and only the read back tells the two apart.
     public function testATaskWhoseParkIsNotStoredKeepsItsSlot(): void
     {
         $this->theOrderIs(new Task(7, 'Task 7', null, null));
