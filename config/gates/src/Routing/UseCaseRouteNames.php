@@ -33,12 +33,19 @@ final readonly class UseCaseRouteNames
         return sprintf('Route "%s" is served by %s, so it must be named "%s" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.', $name, $class, $expected);
     }
 
-    public function aliasFindingFor(string $name, string $usedClass, string $declaredClass): string
+    public function classFindingFor(string $name, string $usedClass, string $declaredClass): ?string
     {
-        $expected = $this->expectedNameOf($declaredClass);
-        $rename = null === $expected || $expected === $name ? '' : sprintf(', and name the route "%s" (<module>_<use_case>)', $expected);
+        // Because an alias under Intakt\ could hide a class from anywhere, only a class neither named nor declared under Intakt\ is left to its vendor.
+        if (!$this->isOwn($usedClass) && !$this->isOwn($declaredClass)) {
+            return null;
+        }
 
-        return sprintf('Route "%s" is served by %s, an alias of the class %s: name the declared class as the controller%s.', $name, $usedClass, $declaredClass, $rename);
+        // Because Symfony serves a class alias from the class it points at, a name that differs in more than letter case says nothing about where the controller lives.
+        if (0 !== strcasecmp($usedClass, $declaredClass)) {
+            return $this->aliasFindingFor($name, $usedClass, $declaredClass);
+        }
+
+        return $this->findingFor($name, $declaredClass);
     }
 
     private function expectedNameOf(string $class): ?string
@@ -53,5 +60,13 @@ final readonly class UseCaseRouteNames
     private function snake(string $word): string
     {
         return new UnicodeString($word)->snake()->toString();
+    }
+
+    private function aliasFindingFor(string $name, string $usedClass, string $declaredClass): string
+    {
+        $expected = $this->expectedNameOf($declaredClass);
+        $rename = null === $expected || $expected === $name ? '' : sprintf(', and name the route "%s" (<module>_<use_case>)', $expected);
+
+        return sprintf('Route "%s" is served by %s, an alias of the class %s: name the declared class as the controller%s.', $name, $usedClass, $declaredClass, $rename);
     }
 }

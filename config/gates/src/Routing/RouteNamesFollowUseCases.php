@@ -131,7 +131,7 @@ final readonly class RouteNamesFollowUseCases
             return $finding;
         }
 
-        return $this->classFindingFor($name, $usedClass, $declaredClass);
+        return $this->useCases->classFindingFor($name, $usedClass, $declaredClass);
     }
 
     /**
@@ -214,20 +214,5 @@ final readonly class RouteNamesFollowUseCases
     private function ownFindingFor(string $name, string $candidate): ?string
     {
         return $this->useCases->isOwn($candidate) ? $this->useCases->findingFor($name, $candidate) : null;
-    }
-
-    private function classFindingFor(string $name, string $usedClass, string $declaredClass): ?string
-    {
-        // Because an alias under Intakt\ could hide a class from anywhere, only a class neither named nor declared under Intakt\ is left to its vendor.
-        if (!$this->useCases->isOwn($usedClass) && !$this->useCases->isOwn($declaredClass)) {
-            return null;
-        }
-
-        // Because Symfony serves a class alias from the class it points at, a name that differs in more than letter case says nothing about where the controller lives.
-        if (0 !== strcasecmp($usedClass, $declaredClass)) {
-            return $this->useCases->aliasFindingFor($name, $usedClass, $declaredClass);
-        }
-
-        return $this->useCases->findingFor($name, $declaredClass);
     }
 }
