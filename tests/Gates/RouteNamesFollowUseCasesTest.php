@@ -20,7 +20,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
     private const string SHOW_DEMO = 'Intakt\Core\Dashboard\UseCase\PlayDemo\ShowDemoController';
     private const string ROUTE_CASING = 'Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController';
     private const string ROUTE_ALIAS = 'Intakt\Core\Dashboard\UseCase\RouteAlias\FixtureController';
-    private const string UNRESOLVED ='which names no service or class the booted console can load: name an existing service ID or controller class, so the route name can be <module>_<use_case>.';
+    private const string UNRESOLVED = 'which names no service or class the booted console can load: name an existing service ID or controller class, so the route name can be <module>_<use_case>.';
 
     public function testARouteNamedAfterItsModuleAndUseCaseFolderIsAccepted(): void
     {
