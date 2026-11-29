@@ -134,6 +134,8 @@ final class WiredTeamRosterTest extends KernelTestCase
         $keys = array_map(static fn (string $name): mixed => $_ENV[$name] ?? $_SERVER[$name] ?? getenv($name), array_diff(self::KEYS, ['INTAKT_CONFIG']));
         $this->containers->useFor([(string) file_get_contents($this->file), $keys]);
         self::bootKernel();
+        // The roster reads each provider's last pick from the ledger, so the test owns a schema with no pick in it.
+        EmptyDatabase::rowsIn(self::getContainer());
 
         $roster = self::getContainer()->get('test.intakt.team_roster');
         self::assertInstanceOf(TeamRoster::class, $roster);

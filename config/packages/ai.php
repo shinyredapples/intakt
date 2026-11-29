@@ -24,11 +24,15 @@ use Intakt\Core\Ai\Infrastructure\ProviderKeySource;
 use Intakt\Core\Ai\UseCase\ProbeCodexLogin\ProbeCodexLoginCommand;
 use Intakt\Core\BranchCleanup\Contract\BranchCleanupServices;
 use Intakt\Core\BranchCleanup\Infrastructure\BranchCleanupConfiguration;
+use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Infrastructure\BuildRoutingConfiguration;
+use Intakt\Core\Disk\Contract\DiskServices;
+use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
@@ -38,6 +42,7 @@ use Intakt\Core\Review\Infrastructure\PlatformChosenPerReview;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
 use Intakt\Core\Review\Infrastructure\ReviewerMcpToolboxFactory;
 use Intakt\Core\Review\Infrastructure\ReviewJobConfiguration;
+use Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration;
 use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ProjectModeConfiguration;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
@@ -45,6 +50,8 @@ use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Core\Watcher\Infrastructure\WatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubConfiguration;
+use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
+use Intakt\Plugin\PhpLanguage\Infrastructure\ComposerPolicyConfiguration;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
 use Psr\Log\LogLevel;
 use Symfony\AI\Platform\Bridge\Anthropic\Factory as AnthropicFactory;
@@ -88,6 +95,7 @@ return static function (ContainerConfigurator $container): void {
     // Each module's tree refuses keys it does not know, so a project's review section goes to the review tree only and its mode to the mode tree only; a projects value that is no map stays as written for the projects tree to refuse.
     $reviews = [];
     $reviewJobs = [];
+    $sizeLimits = [];
     $modes = [];
     $watches = [];
     $builds = [];
@@ -113,6 +121,13 @@ return static function (ContainerConfigurator $container): void {
             if (is_array($project) && array_key_exists('review', $project)) {
                 $reviews[$name] = $project['review'];
                 unset($project['review']);
+                $contentProjects[$name] = $project;
+            }
+
+            if (is_array($project) && array_key_exists(ReviewSizeLimitConfiguration::KEY, $project)) {
+                // Filed under the key the projects tree gives the entry, or it would be lost and read as the default.
+                $sizeLimits[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[ReviewSizeLimitConfiguration::KEY];
+                unset($project[ReviewSizeLimitConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
@@ -160,6 +175,16 @@ return static function (ContainerConfigurator $container): void {
     unset($contents['retention']);
     /** @var array{retention: array{conversation_days: int|string}} $retentionSettings */
     $retentionSettings = new Processor()->processConfiguration(new RetentionConfiguration(), [$retention]);
+    // The disk floors guard the installation's own folders, so they sit beside the projects as well.
+    $disk = array_key_exists('disk', $contents) ? ['disk' => $contents['disk']] : [];
+    unset($contents['disk']);
+    /** @var array{disk: array{min_free_bytes: int, min_free_inodes: int}} $diskSettings */
+    $diskSettings = new Processor()->processConfiguration(new DiskConfiguration(), [$disk]);
+    // The dependency rules are the owner's for every project too, so they go to the PHP language plugin's tree only.
+    $composerPolicy = array_key_exists('composer_policy', $contents) ? ['composer_policy' => $contents['composer_policy']] : [];
+    unset($contents['composer_policy']);
+    /** @var array{composer_policy: array{trusted_vendors: list<string>, package_types: list<string>}} $dependencyRules */
+    $dependencyRules = new Processor()->processConfiguration(new ComposerPolicyConfiguration(), [$composerPolicy]);
 
     /** @var array{projects: array<string, array{tiers: array<string, array{provider: string, model: non-empty-string, substitutes: list<array{provider: string, model: non-empty-string}>}>}>, accounts: array<string, list<string>>, codex?: array{model: non-empty-string, effort: string}} $configuration */
     $configuration = new Processor()->processConfiguration(new ProjectsConfiguration(), [$contents]);
@@ -168,6 +193,8 @@ return static function (ContainerConfigurator $container): void {
     $panels = new Processor()->processConfiguration(new PanelConfiguration($tierProviders), [['projects' => $reviews]])['projects'];
     /** @var array<string, array{image: string}> $projectReviewJobs */
     $projectReviewJobs = new Processor()->processConfiguration(new ReviewJobConfiguration(), [['projects' => $reviewJobs]])['projects'];
+    // A project without the setting reads the default, so every configured project has a limit.
+    $projectSizeLimits = ReviewSizeLimitConfiguration::limitsOf(array_keys($projects), $sizeLimits);
     /** @var array<string, array{mode: string}> $projectModes */
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $modes]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
@@ -306,7 +333,7 @@ return static function (ContainerConfigurator $container): void {
         }
 
         $container->services()->set($provider->accountsId(), AccountFailoverPlatform::class)
-            ->args([$provider, $platforms, new ReferenceConfigurator(AccountCooldowns::class), new ReferenceConfigurator(ClockInterface::class), new ReferenceConfigurator('logger'), new ReferenceConfigurator(PinnedProviderCooldowns::class)]);
+            ->args([$provider, $platforms, new ReferenceConfigurator(AccountCooldowns::class), new ReferenceConfigurator(ClockInterface::class), new ReferenceConfigurator('logger'), new ReferenceConfigurator(PinnedProviderCooldowns::class), new ReferenceConfigurator(AccountRanking::class), new ReferenceConfigurator(AccountPicks::class)]);
         $enabledAccounts[$provider->value] = array_keys($enabled);
         $tierPlatforms[$provider->value] = new ReferenceConfigurator($provider->accountsId());
     }
@@ -348,6 +375,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(Provider::Codex->parameter(), $configuration[Provider::Codex->configKey()] ?? null);
     $container->parameters()->set(ReviewServices::PANELS, $panels);
     $container->parameters()->set(ReviewServices::PROJECT_FILE, $projectsFile);
+    $container->parameters()->set(ReviewServices::SIZE_LIMITS, $projectSizeLimits);
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
@@ -358,7 +386,11 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(BudgetServices::PRICES, $ceilings['budget']['prices']);
     $container->parameters()->set(BudgetServices::PRICE_DATE, $ceilings['budget']['price_date']);
     $container->parameters()->set(ReviewServices::CONVERSATION_DAYS, RetentionConfiguration::daysOf($retentionSettings['retention']['conversation_days']));
+    $container->parameters()->set(DiskServices::MIN_FREE_BYTES, $diskSettings['disk']['min_free_bytes']);
+    $container->parameters()->set(DiskServices::MIN_FREE_INODES, $diskSettings['disk']['min_free_inodes']);
     $container->parameters()->set(GitHubForgeServices::RESERVE_PERCENT, $githubSettings['github']['reserve_percent']);
+    $container->parameters()->set(PhpLanguageServices::TRUSTED_VENDORS, $dependencyRules['composer_policy']['trusted_vendors']);
+    $container->parameters()->set(PhpLanguageServices::PACKAGE_TYPES, $dependencyRules['composer_policy']['package_types']);
     // A Domain class carries no container attributes, so its ceilings are bound here; the scan builds BudgetGuard around it for the start guard.
     $container->services()->set(CeilingStartGuard::class)
         ->autowire()

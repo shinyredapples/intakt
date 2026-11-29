@@ -75,6 +75,18 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the server is busy, or GitHub answers slowly: about once a minute a load of the board checks the GitHub App connection and can wait up to 15 seconds for it, also when the server's own figures look fine.
 - **What to do:** look at the row of server figures under the board: busy and idle threads, waiting requests, worker restarts, the hub and the forge. A figure that reads `down` says why it could not be read. Inside the container, `php bin/console intakt:server:status` shows the server's figures, and `php bin/console intakt:doctor` runs the forge check and says what to fix.
 
+## A check before a push stops with one error line
+
+- **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it on top of every other attributes source and nothing switches it off), or, for `intakt:check:run`, the ledger could not record a job event.
+- **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, read the reason in the message (for example a full disk) and run the command again once it is fixed.
+
+## A step stops because the disk is low
+
+- **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
+- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits and is not counted as failing.
+- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders you have confirmed no build is still using.
+
 ## Docker says the container is unhealthy
 
 - **What you see:** `docker ps` or `docker inspect` shows Intakt as `unhealthy`.
@@ -103,9 +115,15 @@ Before you press anything, `/demo` already says when the run cannot play: instea
 
 You press **Play the demo run**, the page comes back with "The demo run is starting" above the title, and then that line changes to "The demo run did not play." with a reason.
 
-- **What you see:** that line, with a short reason such as "The demo recording could not be read.", "Another Play or a demo removal is running." or "An earlier Play has already played the run."
-- **Why:** the reason says it. The details, with file names, are only in the install's log.
-- **What to do:** fix what the reason names. If another Play or a removal is running, wait until it has ended, reload the page and press Play again. If an earlier Play has already played the run, follow it in the review list. If you removed the demo project with `intakt:demo:remove`, press Play again: it creates the project again. If the page still shows the completed run after a removal, reload it. A page that opened after the refusal does not show it.
+- **What you see:** that line, with a short reason such as "The demo recording could not be read.", "Another Play or a demo removal is running.", "An earlier Play has already played the run." or "Another review in the ledger already used a model call of the demo recording."
+- **Why:** the reason says it. The details, with file names, are only in the install's log. The model call reason means a review in your ledger, of another project or of another recording you played, already has a model call id that this recording uses; the demo run did not play, so the review list has no run of it.
+- **What to do:** fix what the reason names.
+  - **Another Play or a removal is running:** wait until it has ended, reload the page and press Play again.
+  - **An earlier Play has already played the run:** follow it in the review list.
+  - **Another review used a model call, and it was an earlier demo run of another recording:** remove the demo project with `intakt:demo:remove`, then press Play again. Play creates the project again.
+  - **Another review used a model call, and it is a review of another project that must stay:** install a recording made with other model calls. The log names the call.
+  - **You removed the demo project with `intakt:demo:remove`:** press Play again. It creates the project again.
+  - **The page still shows the completed run after a removal:** reload it. A page that opened after the refusal does not show it.
 
 ## A page says "The form token is missing or wrong"
 
@@ -126,7 +144,8 @@ bin/install-check                     # the GitHub repository's default branch
 bin/install-check .                   # the repository you are in, for trying a change
 ```
 
-It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys and the MCP owner token shown as `[redacted]`. It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
+It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys, the MCP owner token, and any user, password, query or fragment in an address shown as `[redacted]` (from an address's `?` or `#` the rest of that line is hidden with it). It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
+A check that could not run still exits 2 and writes `report.json`, with one failed step `could not run`, so a reporting run files a task for it too. A later run that gets as far as the install commands closes that task, even when one of them fails.
 
 When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again. An install command is known by its place in the README block, so fixing a broken command closes its task. After adding or removing a command, a task for a step the run no longer has is closed by the next run in which every install command passes. The check only updates or closes tasks that the account behind the token opened, so an issue someone else wrote with a copy of its marker is left alone. A token GitHub will not tell its own account name (a workflow's or a GitHub App's token) also needs `INSTALL_CHECK_ALARM_ACCOUNT` set to the account the issues are filed as, for example `github-actions[bot]`; without it the check files nothing and exits 2. Without `GITHUB_REPOSITORY` it only prints. A daily scheduled run is added by a later change.
 

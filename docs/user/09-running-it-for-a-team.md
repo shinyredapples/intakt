@@ -25,11 +25,15 @@ This chapter's commands run on an install started from a clone with PHP, not in 
 
 Optional `rules` add reviewers to a bigger change or to sensitive paths, for example a security reviewer for anything under `config/`.
 
+To have the Technical writer read your documentation, add a `technical_writer` entry under `review:` ([user manual](../reference/user-manual.md)). Once it joins a change, that change needs its approval as well as the reviewers' quorum.
+
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
 Reviewer conversations hold your code and diffs. Intakt keeps each one for 30 days after its last message, and longer while its review round is still open (at most an hour per reviewer plus one for the judge). A scheduled run every ten minutes deletes the conversations past that point, so one goes at the next run, not at the exact moment.
 
 The number of days is `retention.conversation_days` in Intakt's installation-wide config file, `config/intakt.yaml` (or the file `INTAKT_CONFIG` names; see `config/intakt.example.yaml`). It applies to every project; set it to `forever` to keep them all ([the reference](../reference/user-manual.md#how-long-conversations-are-kept)). On an install from a clone, the cleanup runs only while a scheduler worker runs: keep `php bin/console messenger:consume scheduler_retention` running beside the `async` worker.
+
+The same file can hold a `composer_policy` section: `trusted_vendors` (default `symfony` and `doctrine`, each written without a slash) and `package_types` (default `library`, `symfony-bundle` and the Symfony AI component types). They tell Intakt which Composer changes are routine and which need your decision. `php bin/console intakt:dependencies:decide <project> <head>` shows that decision for one head, compared with where the branch left main; the build loop starts holding a head on it in a later task. The section applies to every project, a list you set replaces its default, and a value Intakt cannot accept (a vendor name Composer would refuse) stops it from starting.
 
 ![Step 4 of the setup wizard, "Check the project": "1 project is configured", then "sample: review panel" with its reviewers, correctness on the strong tier and security on the standard tier, both on anthropic, and "sample: no failed boot of main recorded"; below, the Back, Run again and Continue buttons](../assets/guide/add-a-project.webp)
 
@@ -55,16 +59,16 @@ The task is one sentence saying what the branch should do. The reviewers read a 
 
 ## Several keys of one provider
 
-A team often has more than one key per provider, say a personal and a team key. List them under `accounts:` in the order Intakt tries them:
+A team often has more than one key per provider, say a personal and a team key. List them under `accounts:` in your order of preference:
 
 ```yaml
 accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. When one account hits a rate limit, the reviewer moves to the next.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account alone. An account that a recent reading shows at its five-hour or weekly ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest. An account without a recent reading (older than 30 minutes, or none) is tried only after every account with a recent reading, even if its old reading showed a ceiling, and an API-key account only after every subscription account with room. Your order breaks a tie. When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or else waits until the first account can start again: its reset (the later reset when both its five-hour and weekly windows are at their ceiling; a five-hour window that is below its own ceiling and held back only because the week is being used up too fast is free again as soon as the week has gone on far enough to allow its use, or at the weekly reset or its own reset if one of those comes first) or the end of its cooldown, and the later of the two for an account that is both at a ceiling and cooling down. To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
 
-Run `php bin/console intakt:team` to see each account once with its state and the roles it serves, as Developer or reviewer.
+Run `php bin/console intakt:team` to see each account once with its state and the roles it serves, as Developer or reviewer. Below the accounts, one line per provider shows which account the last call started on and why each other account was left out, with the time it ends. When no account could start, that line names the earliest reset. A last line per provider will show when a call moved off an account, why, and which account took it; nothing records such a move yet, so it does not show today.
 
 ## Who can open the dashboard
 
@@ -72,7 +76,7 @@ The dashboard has no login. It answers only on `localhost`, and `compose.yaml` p
 
 ## Running Intakt's own CI on your machines
 
-If you maintain a copy of the Intakt repository, its CI can run on your own runner. Set the repository variable `CI_RUNS_ON` to your runner's labels. The runner must be ephemeral: one job per clean machine, with no network path to your other machines. The steps are in [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
+If you maintain a copy of the Intakt repository, its CI can run on your own runner. Set the repository variable `CI_RUNS_ON` to your runner's labels. The runner must be ephemeral: one job per clean machine, with no network path to your other machines. A push to main whose commit already passed as a pull request into main, with the same tested tree, runs only the `main` job: it saves the caches, and the run still ends green. The steps are in [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
@@ -80,7 +84,7 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 ## What comes next
 
-Reviewing pull requests on GitHub and posting the result there are planned, and so is Intakt building tasks itself. [The plan](../plan.md) shows the order.
+Reviewing pull requests on GitHub and posting the result there are planned, and so is Intakt building tasks itself. A first piece of the build lane is in place: Intakt can save where each task stands (waiting, building, parked, pushed, sent back for a rework, or failed) in its database, so a restart does not lose it. Nothing starts builds from it yet. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 

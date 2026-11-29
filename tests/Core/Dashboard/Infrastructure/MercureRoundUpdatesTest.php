@@ -21,6 +21,7 @@ use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -114,7 +115,7 @@ final class MercureRoundUpdatesTest extends TestCase
         $this->ledger = $ledger;
         $asked = [];
         $costs = $this->createMock(RoundCosts::class);
-        $costs->expects($this->atLeastOnce())->method('costsOf')->willReturnCallback(static function (string ...$rounds) use (&$asked): RoundCostList {
+        $costs->expects($this->atLeastOnce())->method('costsIn')->willReturnCallback(static function (RecordedEvents $usage, string ...$rounds) use (&$asked): RoundCostList {
             $asked += array_fill_keys($rounds, true);
 
             return new UnpricedRoundCosts()->costsOf(...$rounds);
@@ -753,6 +754,8 @@ final class MercureRoundUpdatesTest extends TestCase
         $twig->addFunction(new TwigFunction('asset', static fn (string $path): string => '/'.$path));
         // Registered because the judged stream links the Now box's findings to the Full record by its route.
         $twig->addFunction(new TwigFunction('path', static fn (string $route, array $parameters = []): string => $route.'?'.http_build_query($parameters)));
+        // Registered because the judged stream links each finding to fix to its own page.
+        $twig->addFunction(new TwigFunction('finding_path', static fn (string $round, string $finding): string => 'finding?'.http_build_query(['round' => $round, 'finding' => $finding])));
         // Registered because a judged finding's text shows its backtick spans as code.
         $twig->addFunction(new TwigFunction('finding_spans', new FindingSpans()->of(...)));
         $twig->addFunction(new TwigFunction('finding_title_spans', new FindingSpans()->ofATitle(...)));
