@@ -1042,6 +1042,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('See the failed pull requests', $link->text());
     }
 
+    public function testAFailedPullRequestsBannerAlsoLinksToHealth(): void
+    {
+        $this->ledger->failHead('alpha', '7', 1);
+
+        $links = $this->browser->request('GET', '/')->filter('.banner > a.btn');
+
+        self::assertSame(['/reviews#failing-heads', '/projects/health'], $links->each(static fn (Crawler $link): ?string => $link->attr('href')));
+    }
+
+    public function testAMainThatFailsToBootLinksItsBannerToHealth(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'No status.');
+
+        $link = $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken > a.btn');
+
+        self::assertSame(['/projects/health', 'Open health'], [$link->attr('href'), $link->text()]);
+    }
+
     public function testACredentialInTheCauseIsRedactedOnTheBanner(): void
     {
         $token = 'ghp_'.str_repeat('a1', 18);
