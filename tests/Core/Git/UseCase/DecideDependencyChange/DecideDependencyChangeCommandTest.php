@@ -15,8 +15,10 @@ use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
 use Intakt\Plugin\PhpLanguage\Domain\GitHubCommit;
@@ -59,8 +61,10 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(SettingChanges::class)]
 #[UsesClass(TrustedPackages::class)]
 #[UsesClass(DependencyDecision::class)]
+#[UsesClass(DependencyFile::class)]
 #[UsesClass(DependencyFiles::class)]
 #[UsesClass(DependencyFinding::class)]
+#[UsesClass(NewPackage::class)]
 final class DecideDependencyChangeCommandTest extends TestCase
 {
     private string $mirrors;
@@ -169,8 +173,8 @@ final class DecideDependencyChangeCommandTest extends TestCase
     private function commit(ComposerFiles $files): string
     {
         $head = '';
-        foreach ($files->files()->contents as $path => $contents) {
-            $head = $this->repository->commitFile($path, $contents);
+        foreach ($files->files()->files() as $file) {
+            $head = $this->repository->commitFile($file->path, $file->contents);
         }
 
         return $head;

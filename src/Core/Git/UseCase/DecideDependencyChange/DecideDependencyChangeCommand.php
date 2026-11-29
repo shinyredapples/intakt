@@ -57,7 +57,7 @@ final readonly class DecideDependencyChangeCommand
     private function show(SymfonyStyle $io, DependencyDecision $decision): void
     {
         foreach ($decision->newPackages as $package) {
-            $io->writeln('new package '.$this->printable($package));
+            $io->writeln('new package '.$this->printable($package->name));
         }
 
         foreach ($decision->findings as $finding) {
