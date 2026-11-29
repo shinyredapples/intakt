@@ -206,7 +206,7 @@ final class RouteNamesGate implements RunsTheChangesCode
      */
     private function declaredClassesIn(?stdClass $declared): ?array
     {
-        $pairs = $declared?->classes ?? null;
+        $pairs = $declared->classes ?? null;
 
         if (!is_array($pairs) || !array_is_list($pairs)) {
             return null;
@@ -231,7 +231,7 @@ final class RouteNamesGate implements RunsTheChangesCode
      */
     private function namesIn(?stdClass $declared, string $kind): ?array
     {
-        $names = $declared?->{$kind} ?? null;
+        $names = $declared->{$kind} ?? null;
 
         if (!is_array($names) || !array_is_list($names)) {
             return null;
