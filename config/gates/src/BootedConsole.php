@@ -31,6 +31,8 @@ final readonly class BootedConsole
 
         PHP;
 
+    private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
+
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache)
@@ -48,13 +50,13 @@ final readonly class BootedConsole
         $listed = $this->decoded($result->output);
 
         if (!is_array($listed)) {
-            return $this->unreadable('debug:router', 'route list', 'the routes', $result);
+            return $this->unreadable(self::NO_ROUTE_LIST, $result);
         }
 
         // Because decoding to arrays reads a JSON list of routes like an object keyed 0, 1, ...; only an object names its routes, and Symfony prints a router without routes as [].
         $named = [] === $listed || str_starts_with(ltrim($result->output), '{');
 
-        return ($named ? $this->routesFrom($listed) : null) ?? 'debug:router printed no route list in JSON, so the routes cannot be read';
+        return ($named ? $this->routesFrom($listed) : null) ?? self::NO_ROUTE_LIST;
     }
 
     /**
@@ -124,38 +126,12 @@ final readonly class BootedConsole
 
     /**
      * @param list<string> $arguments
-     *
-     * @return array<mixed>|string
-     */
-    private function listing(array $arguments, string $listed, string $subject): array|string
-    {
-        $result = $this->ran($arguments);
-
-        if (is_string($result)) {
-            return $result;
-        }
-
-        $decoded = $this->decoded($result->output);
-
-        return is_array($decoded) ? $decoded : $this->unreadable($arguments[0], $listed, $subject, $result);
-    }
-
-    /**
-     * @param list<string> $arguments
      */
     private function ran(array $arguments): ProcessResult|string
     {
         $result = $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...$arguments, ...self::OPTIONS], $this->environment());
 
         return $result->succeeded() ? $result : $arguments[0].' exited with '.$result->exitCode.': '.$result->firstErrorLine();
-    }
-
-    private function unreadable(string $command, string $listed, string $subject, ProcessResult $result): string
-    {
-        $failure = sprintf('%s printed no %s in JSON, so %s cannot be read', $command, $listed, $subject);
-        $line = $result->firstErrorLine();
-
-        return '' === $line ? $failure : $failure.': '.$line;
     }
 
     /**
@@ -176,6 +152,13 @@ final readonly class BootedConsole
         }
     }
 
+    private function unreadable(string $failure, ProcessResult $result): string
+    {
+        $line = $result->firstErrorLine();
+
+        return '' === $line ? $failure : $failure.': '.$line;
+    }
+
     /**
      * @param array<mixed> $listed
      */
@@ -193,6 +176,24 @@ final readonly class BootedConsole
         }
 
         return $routes;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array<mixed>|string
+     */
+    private function listing(array $arguments, string $listed, string $subject): array|string
+    {
+        $result = $this->ran($arguments);
+
+        if (is_string($result)) {
+            return $result;
+        }
+
+        $decoded = $this->decoded($result->output);
+
+        return is_array($decoded) ? $decoded : $this->unreadable(sprintf('%s printed no %s in JSON, so %s cannot be read', $arguments[0], $listed, $subject), $result);
     }
 
     /**
