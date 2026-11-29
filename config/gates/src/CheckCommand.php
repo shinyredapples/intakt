@@ -181,6 +181,7 @@ final readonly class CheckCommand
             new LeftUndoneGate(),
             new IgnoredFilesGate(),
             new RouteNamesGate(),
+            new RegistrationGate(),
             new SymfonyAiPinsGate(),
         ];
     }

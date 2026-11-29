@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\BootedConsole;
+use Intakt\Gates\RegistrationGate;
+use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+
+#[CoversClass(RegistrationGate::class)]
+#[CoversClass(RoutesUseTheirAttributes::class)]
+#[UsesClass(BootedConsole::class)]
+final class RegistrationGateTest extends SandboxTestCase
+{
+    private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
+
+    public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
+    {
+        $run = $this->attributeSandbox()->check('--only=registration');
+
+        self::assertSame(0, $run->exitCode(), $run->output());
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testARouteOfAnApplicationClassRegisteredInYamlFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_yaml:\n    path: /from-yaml\n    controller: ".self::CONTROLLER."\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_by_yaml" (path /from-yaml) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testTheFindingOfAConfigRouteNamesTheRuleAndTheAttributeToDeclare(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_yaml:\n    path: /from-yaml\n    controller: ".self::CONTROLLER."\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_by_yaml" (path /from-yaml) of '.self::CONTROLLER.'::__invoke is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(\'/from-yaml\', name: \'probe_by_yaml\')] on that controller and remove the route from config.'], $result->findings);
+    }
+
+    public function testARouteOfAnApplicationClassRegisteredInPhpConfigFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_by_php', '/from-php')->controller('".self::CONTROLLER."::raw');\n};\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_by_php" (path /from-php) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteWithAnAttributeRoutesNameAndPathButAnotherMethodFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."::raw\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /probe) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteNamingItsControllerByServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_service:\n    path: /from-service\n    controller: probe.show\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_by_service" (path /from-service) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteOfAVendorControllerPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "vendor_redirect:\n    path: /old\n    controller: Symfony\\Bundle\\FrameworkBundle\\Controller\\RedirectController\n    defaults:\n        path: /probe\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAnAttributeRouteWithANumericNamePassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $controller = $sandbox->root.'/src/ShowProbeController.php';
+        $sandbox->write('src/ShowProbeController.php', str_replace("#[Route('/probe', name: 'probe_show_probe')]", "#[Route('/board', name: '123')]", (string) file_get_contents($controller)));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertStringContainsString("name: '123'", (string) file_get_contents($controller));
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAConfigRouteOfAClassTheConsoleCannotLoadFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_gone:\n    path: /gone\n    controller: Intakt\\Core\\Probe\\UseCase\\Gone\\GoneController\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_gone" (path /gone) is served by Intakt\Core\Probe\UseCase\Gone\GoneController, which the booted console cannot load', $run->findingsOf('registration'));
+    }
+
+    public function testAConsoleThatDoesNotBootFailsTheGateWithItsFirstErrorLine(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('src/Kernel.php', "<?php\nfwrite(STDERR, \"kernel broke: no bundle\\n\");\nexit(1);\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:router exited with 1: kernel broke: no bundle', $run->findingsOf('registration'));
+    }
+
+    public function testAConsoleThatPrintsNoJsonFailsTheGateWithItsErrorLine(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"boom: kernel broke\\n\");\necho 'not json';\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('registration'));
+    }
+
+    public function testAConsoleWhoseAttributeRoutesCannotBeReadFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('bin/console', "<?php\nspl_autoload_register(static fn (string \$class) => throw new RuntimeException('autoload refused'));\necho in_array('debug:router', \$argv, true) ? '{\"probe\":{\"path\":\"/probe\",\"defaults\":{\"_controller\":\"Intakt\\\\\\\\Core\\\\\\\\Probe\\\\\\\\UseCase\\\\\\\\ShowProbe\\\\\\\\ShowProbeController\"}}}' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('the #[Route] attributes of the controllers could not be read in the booted console', $run->findingsOf('registration'));
+    }
+
+    public function testATreeWithoutAConsoleFailsTheGate(): void
+    {
+        $run = $this->emptySandbox()->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    private function attributeSandbox(): Sandbox
+    {
+        $sandbox = $this->sandboxWith('registration-attribute');
+        $sandbox->useInstalledSymfony();
+
+        return $sandbox;
+    }
+}

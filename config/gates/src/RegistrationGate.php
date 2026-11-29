@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+
+final class RegistrationGate implements RunsTheChangesCode
+{
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
+    private const string READ_ATTRIBUTES = <<<'PHP'
+        <?php
+
+        register_shutdown_function(static function (): void {
+            $read = ['routes' => []];
+            $classes = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader(%3$s);
+            foreach (array_filter($classes, class_exists(...)) as $class) {
+                $read['routes'][$class] = [];
+                foreach ($loader->load($class)->all() as $name => $route) {
+                    $read['routes'][$class][] = ['name' => (string) $name, 'path' => $route->getPath(), 'controller' => $route->getDefault('_controller')];
+                }
+            }
+            file_put_contents(%2$s, json_encode($read, JSON_THROW_ON_ERROR));
+        });
+
+        PHP;
+
+    public function name(): string
+    {
+        return 'registration';
+    }
+
+    public function run(Workspace $workspace): GateResult
+    {
+        if (!is_file($workspace->root.'/bin/console')) {
+            return GateResult::failedBecause($this->name(), 'bin/console not found, so the routes cannot be read');
+        }
+
+        $cache = ScratchDirectory::create('intakt-registration');
+
+        if (!$cache instanceof ScratchDirectory) {
+            return GateResult::failedBecause($this->name(), 'no temporary cache directory could be created, so the routes cannot be read');
+        }
+
+        try {
+            $outcome = $this->outcomeIn(new BootedConsole($workspace, $cache));
+        } finally {
+            $cache->discard();
+        }
+
+        return is_string($outcome) ? GateResult::failedBecause($this->name(), $outcome) : GateResult::withFindings($this->name(), $outcome);
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function outcomeIn(BootedConsole $console): array|string
+    {
+        $routes = $console->routes();
+
+        if (is_string($routes)) {
+            return $routes;
+        }
+
+        $classOfService = $console->classOfService();
+
+        if (is_string($classOfService)) {
+            return $classOfService;
+        }
+
+        $attributeRoutes = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [])->controllerClassesIn($routes), $console);
+
+        if (null === $attributeRoutes) {
+            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes';
+        }
+
+        return new RoutesUseTheirAttributes($classOfService, $attributeRoutes)->findingsIn($routes);
+    }
+
+    /**
+     * @param list<string> $classes
+     *
+     * @return array<mixed>|null
+     */
+    private function attributeRoutesOf(array $classes, BootedConsole $console): ?array
+    {
+        if ([] === $classes) {
+            return [];
+        }
+
+        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $classes);
+
+        return is_array($answer) && is_array($answer['routes'] ?? null) ? $answer['routes'] : null;
+    }
+}

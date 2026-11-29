@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use JsonException;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -87,6 +88,22 @@ final readonly class BootedConsole
     }
 
     /**
+     * @return array<int|string, string>|string
+     */
+    public function classOfService(): array|string
+    {
+        // Because a route may name its controller by service ID, the services' classes say which class serves it.
+        $listings = $this->containerListing();
+
+        if (is_string($listings)) {
+            return $listings;
+        }
+
+        return RouteNamesFollowUseCases::classOfServiceFrom(...$listings)
+            ?? 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
+    }
+
+    /**
      * @param list<string> $names
      *
      * @return array{classes: list<string>, functions: list<string>}|null
@@ -97,6 +114,18 @@ final readonly class BootedConsole
             return ['classes' => [], 'functions' => []];
         }
 
+        $declared = $this->answerAtShutdown(self::REFLECT_AT_SHUTDOWN, $names);
+        $classes = $this->namesIn($declared, 'classes');
+        $functions = $this->namesIn($declared, 'functions');
+
+        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
+    }
+
+    /**
+     * @param list<string> $names
+     */
+    public function answerAtShutdown(string $hook, array $names): mixed
+    {
         $scratch = ScratchDirectory::create('intakt-route-classes');
 
         if (!$scratch instanceof ScratchDirectory) {
@@ -106,20 +135,17 @@ final readonly class BootedConsole
         try {
             // Because many class names exceed what one command line argument may hold, they go through a file, and the answer goes to a file so nothing the console prints can mix into it.
             $list = $scratch->path.'/classes.json';
-            $answer = $scratch->path.'/declared.json';
-            $hook = $scratch->path.'/reflect.php';
+            $answer = $scratch->path.'/answer.json';
+            $hookFile = $scratch->path.'/hook.php';
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
-            file_put_contents($hook, sprintf(self::REFLECT_AT_SHUTDOWN, var_export($list, true), var_export($answer, true)));
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hook, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
-            $declared = $booted->succeeded() && is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+            // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
+            file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
+
+            return $booted->succeeded() && is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
         } finally {
             $scratch->discard();
         }
-
-        $classes = $this->namesIn($declared, 'classes');
-        $functions = $this->namesIn($declared, 'functions');
-
-        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
     }
 
     /**

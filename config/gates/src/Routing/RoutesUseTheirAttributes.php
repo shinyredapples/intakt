@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates\Routing;
+
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
+
+final readonly class RoutesUseTheirAttributes
+{
+    private const string OWN_NAMESPACE = 'intakt\\';
+
+    /**
+     * @param array<int|string, string> $classOfService
+     * @param array<mixed>              $attributeRoutes
+     */
+    public function __construct(private array $classOfService, private array $attributeRoutes)
+    {
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function controllerClassesIn(RouteCollection $routes): array
+    {
+        $classes = [];
+
+        foreach ($routes as $route) {
+            $controller = $this->controllerIn($route->getDefault('_controller'));
+
+            if (null !== $controller && $this->isOwn($controller[0])) {
+                $classes[] = $controller[0];
+            }
+        }
+
+        return array_values(array_unique($classes));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function findingsIn(RouteCollection $routes): array
+    {
+        // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key, whatever its docblock says.
+        /** @var array<int|string, Route> $all */
+        $all = $routes->all();
+        $findings = array_map(fn (int|string $name): ?string => $this->findingFor((string) $name, $all[$name]), array_keys($all));
+
+        return array_values(array_filter($findings, is_string(...)));
+    }
+
+    /**
+     * @return array{string, string}|null
+     */
+    private function controllerIn(mixed $controller): ?array
+    {
+        // Because a route may also name its controller as [class, method], which serves the route just like Class::method.
+        if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1])) {
+            $controller = $controller[0].'::'.$controller[1];
+        }
+
+        if (!is_string($controller)) {
+            return null;
+        }
+
+        // Because Symfony calls a class or service named without a method as an invokable controller.
+        [$target, $method] = [...explode('::', $controller, 2), '__invoke'];
+        // Because a name still starting with a backslash is not canonical, it names no service even where one has that ID.
+        $class = !str_starts_with($target, '\\') && isset($this->classOfService[$target]) ? $this->classOfService[$target] : $target;
+
+        return [str_starts_with($class, '\\') ? substr($class, 1) : $class, $method];
+    }
+
+    // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
+    private function isOwn(string $class): bool
+    {
+        return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
+    }
+
+    private function findingFor(string $name, Route $route): ?string
+    {
+        $controller = $this->controllerIn($route->getDefault('_controller'));
+
+        if (null === $controller || !$this->isOwn($controller[0])) {
+            return null;
+        }
+
+        [$class, $method] = $controller;
+        $declared = $this->attributeRoutes[$class] ?? null;
+
+        // Because a class the console cannot load carries no attribute the gate can read, its route fails closed.
+        if (!is_array($declared)) {
+            return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $class);
+        }
+
+        foreach ($declared as $attribute) {
+            if ($this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method)) {
+                return null;
+            }
+        }
+
+        return sprintf('Route "%s" (path %s) of %s::%s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(%s, name: %s)] on that controller and remove the route from config.', $name, $route->getPath(), $class, $method, var_export($route->getPath(), true), var_export($name, true));
+    }
+
+    private function declares(mixed $attribute, string $name, string $path): bool
+    {
+        return is_array($attribute) && $name === ($attribute['name'] ?? null) && $path === ($attribute['path'] ?? null);
+    }
+
+    // Because PHP method names ignore case, Symfony serves Class::Raw just like Class::raw.
+    private function sameMethod(mixed $attribute, string $method): bool
+    {
+        $declared = is_array($attribute) ? $this->controllerIn($attribute['controller'] ?? null) : null;
+
+        return null !== $declared && 0 === strcasecmp($declared[1], $method);
+    }
+}

@@ -45,7 +45,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $routes;
         }
 
-        $classOfService = $this->classOfServiceIn($console);
+        $classOfService = $console->classOfService();
 
         if (is_string($classOfService)) {
             return $classOfService;
@@ -59,21 +59,5 @@ final class RouteNamesGate implements RunsTheChangesCode
         }
 
         return new RouteNamesFollowUseCases($classOfService, $reflected['classes'], $reflected['functions'])->findingsIn($routes);
-    }
-
-    /**
-     * @return array<int|string, string>|string
-     */
-    private function classOfServiceIn(BootedConsole $console): array|string
-    {
-        // Because a route may name its controller by service ID, the services' classes say which use case serves it.
-        $listings = $console->containerListing();
-
-        if (is_string($listings)) {
-            return $listings;
-        }
-
-        return RouteNamesFollowUseCases::classOfServiceFrom(...$listings)
-            ?? 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
     }
 }
