@@ -515,7 +515,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
     {
-        // Two reports of 10 seconds each for every step the CLI records.
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
         $this->timeout = 120;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             reported
@@ -544,7 +544,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportSaysACommandRunsWhileACommandOfTheSessionRunsAndNoLongerOnceItEnded(): void
     {
-        // Two reports of 10 seconds each for every step the CLI records.
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
         $this->timeout = 90;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             sleep 300 &
@@ -563,7 +563,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportCountsNoProcessOfTheSessionOlderThanTheToolTimeLimitAsARunningCommand(): void
     {
-        // Two reports of 10 seconds each for every step the CLI records.
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
         $this->timeout = 90;
         $this->toolTimeLimit = '1';
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
@@ -2057,8 +2057,7 @@ final class BuildScriptTest extends TestCase
             SH);
     }
 
-    // The CLI waits with shell builtins only, so it starts no process the report would count; each wait empties the report and waits for the next one twice,
-    // because the first report after the step may have been taken before it, and the one after that was taken once the first was written.
+    // With shell builtins only, so the CLI starts no process the report would count; twice, because the first report after a step may have been taken before it, and the next one only after the first was written.
     private function givenTheCliRecordsTheProgressReportAfter(string $steps): void
     {
         $this->givenTheCli(<<<SH

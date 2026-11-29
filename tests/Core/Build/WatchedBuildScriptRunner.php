@@ -17,8 +17,7 @@ use LogicException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Process\Process;
 
-// Runs the real docker/job/build.sh on a scripted CLI and looks at its output as ContainerJobRunner does, with SIGUSR1 to the script for the engine's signal, because the build sandbox has no container engine.
-// The first look waits until the script's report shows the CLI's commit, and each look moves the clock on by its seconds, so the looks' order and answers are forced and never left to timing.
+// Runs the real build.sh and looks at its output as ContainerJobRunner does, because the sandbox has no container engine; the first look waits for the report of the CLI's commit and each moves the clock on, so the looks are forced, never timed.
 final class WatchedBuildScriptRunner implements JobRunner
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
@@ -58,30 +57,6 @@ final class WatchedBuildScriptRunner implements JobRunner
         return new JobResult(new JobEnd(JobCause::Exited, (int) $script->getExitCode()), $outputs->read($output));
     }
 
-    // True once the watcher asked to wind down, which the script was then signalled for.
-    private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
-    {
-        try {
-            $soFar = $outputs->read($output);
-        } catch (JobOutputRefused) {
-            return false;
-        }
-
-        if (1 !== preg_match(self::COMMITTED, $soFar->contents('progress') ?? '')) {
-            return false;
-        }
-
-        $this->clock->sleep($this->secondsPerLook);
-        $this->looks[] = $windDown = $watcher->shouldWindDown($soFar);
-
-        if ($windDown) {
-            $this->script?->signal(SIGUSR1);
-            $watcher->signalled();
-        }
-
-        return $windDown;
-    }
-
     private function started(string $output): Process
     {
         $folder = $this->history->folder;
@@ -105,5 +80,29 @@ final class WatchedBuildScriptRunner implements JobRunner
         $this->script->start();
 
         return $this->script;
+    }
+
+    // True once the watcher asked to wind down, which the script was then signalled for.
+    private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
+    {
+        try {
+            $soFar = $outputs->read($output);
+        } catch (JobOutputRefused) {
+            return false;
+        }
+
+        if (1 !== preg_match(self::COMMITTED, $soFar->contents('progress') ?? '')) {
+            return false;
+        }
+
+        $this->clock->sleep($this->secondsPerLook);
+        $this->looks[] = $windDown = $watcher->shouldWindDown($soFar);
+
+        if ($windDown) {
+            $this->script?->signal(SIGUSR1);
+            $watcher->signalled();
+        }
+
+        return $windDown;
     }
 }

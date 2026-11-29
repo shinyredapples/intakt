@@ -136,7 +136,7 @@ final readonly class JobOutputDirectories
         }
 
         try {
-            return $this->checkedContentsOf($handle, $path, $entry->getFilename(), $left);
+            return $this->checkedContentsOf($handle, $entry, $left);
         } finally {
             fclose($handle);
         }
@@ -145,8 +145,10 @@ final readonly class JobOutputDirectories
     /**
      * @param resource $handle
      */
-    private function checkedContentsOf($handle, string $path, string $name, int $left): string
+    private function checkedContentsOf($handle, SplFileInfo $entry, int $left): string
     {
+        $path = $entry->getPathname();
+        $name = $entry->getFilename();
         $opened = fstat($handle);
         clearstatcache(true, $path);
         $named = lstat($path);

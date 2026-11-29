@@ -4,18 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job;
 
-// A folder of one file whose path shows one file and whose opened handle another, so a test forces a running job's swap between the reader's check by path and its open without a timing guess.
+use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
+
+// A folder of one file whose path shows one file and whose opened handle another, so a test forces a running job's swap between the reader's check by path and its open without a timing guess; the case is the URL's host, because PHP makes the wrapper itself.
 final class SwappedOutputFiles
 {
     public const string SCHEME = 'swapped-output';
 
-    /** @var array<string, int> */
-    public static array $named = [];
-
-    /** @var array<string, int> */
-    public static array $opened = [];
-
-    public static string $contents = '';
+    private const array PLAIN_FILE = ['dev' => 1, 'ino' => 7, 'mode' => 0o100600, 'size' => 4];
 
     /** @var resource|null */
     public $context;
@@ -24,14 +20,10 @@ final class SwappedOutputFiles
 
     private int $read = 0;
 
-    /**
-     * @param array<string, int> $named
-     * @param array<string, int> $opened
-     */
-    public static function register(array $named, array $opened, string $contents): void
-    {
-        [self::$named, self::$opened, self::$contents] = [$named, $opened, $contents];
+    private string $case = '';
 
+    public static function register(): void
+    {
         if (!in_array(self::SCHEME, stream_get_wrappers(), true)) {
             stream_wrapper_register(self::SCHEME, self::class);
         }
@@ -47,6 +39,7 @@ final class SwappedOutputFiles
     public function dir_opendir(): bool
     {
         $this->listed = false;
+
         return true;
     }
 
@@ -78,26 +71,28 @@ final class SwappedOutputFiles
      */
     public function url_stat(string $path): array
     {
-        return str_ends_with($path, '/usage.log') ? self::$named : ['mode' => 0o040700];
+        return str_ends_with($path, '/usage.log') ? self::PLAIN_FILE : ['mode' => 0o040700];
     }
 
-    public function stream_open(): bool
+    public function stream_open(string $path): bool
     {
         $this->read = 0;
+        $this->case = (string) parse_url($path, PHP_URL_HOST);
+
         return true;
     }
 
     public function stream_read(int $count): string
     {
-        $chunk = substr(self::$contents, $this->read, $count);
-        $this->read += strlen($chunk);
+        $chunk = min($count, $this->size() - $this->read);
+        $this->read += $chunk;
 
-        return $chunk;
+        return str_repeat('x', $chunk);
     }
 
     public function stream_eof(): bool
     {
-        return $this->read >= strlen(self::$contents);
+        return $this->read >= $this->size();
     }
 
     /**
@@ -105,6 +100,19 @@ final class SwappedOutputFiles
      */
     public function stream_stat(): array
     {
-        return self::$opened;
+        return match ($this->case) {
+            'link' => [...self::PLAIN_FILE, 'ino' => 8],
+            'pipe' => [...self::PLAIN_FILE, 'mode' => 0o010600],
+            default => self::PLAIN_FILE,
+        };
+    }
+
+    private function size(): int
+    {
+        return match ($this->case) {
+            'grown' => JobOutputDirectories::MAX_BYTES + 2,
+            'limit' => JobOutputDirectories::MAX_BYTES,
+            default => self::PLAIN_FILE['size'],
+        };
     }
 }

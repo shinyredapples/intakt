@@ -27,9 +27,7 @@ final class RunningBuildWatch implements JobWatcher
         private readonly IsolatedSessionLog $sessionLog,
         private readonly BuildJobObserver $observer,
     ) {
-        // Started with the job, so a build that never shows progress is idle from its start.
-        // Only the no-progress stop, because the runaway ceiling and the per-task total may rest only on counts the builder cannot forge, and every count read here is the builder's to write;
-        // both are out of reach of any count, so a build past either of them still meets the idle limit instead of a cause the watch would not act on.
+        // Started with the job, so a build that never shows progress is idle from its start; the ceiling and the per-task total are out of reach, because they may rest only on counts the builder cannot forge, and a build past either must still meet the idle limit.
         $this->watch = $rule->startWatching(
             new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX),
             new BuildProgress(0, 0, '', [], false),

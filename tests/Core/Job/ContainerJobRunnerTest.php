@@ -1076,11 +1076,6 @@ final class ContainerJobRunnerTest extends TestCase
         return $entrypoint[4];
     }
 
-    private function longSpec(string $job): JobSpec
-    {
-        return new JobSpec(new JobId($job), 'sample:latest', new JobCommand('composer', 'test'), [], new JobLimits(self::MEMORY, 1.0, 600), JobEgress::none());
-    }
-
     // Its last answer repeats, so a test names only the looks it cares about; each look is recorded, because when the runner looked and what it saw is what the tests check.
     /**
      * @return JobWatcher&object{signalledTimes: int}
@@ -1092,12 +1087,12 @@ final class ContainerJobRunnerTest extends TestCase
         return new class(array_values($answers), function (JobOutput $soFar) use ($started): void {
             $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $this->namesOf($soFar)];
         }) implements JobWatcher {
+            public int $signalledTimes = 0;
+
             /**
              * @param list<bool>               $answers
              * @param Closure(JobOutput): void $record
              */
-            public int $signalledTimes = 0;
-
             public function __construct(private array $answers, private readonly Closure $record)
             {
             }
@@ -1114,6 +1109,11 @@ final class ContainerJobRunnerTest extends TestCase
                 ++$this->signalledTimes;
             }
         };
+    }
+
+    private function longSpec(string $job): JobSpec
+    {
+        return new JobSpec(new JobId($job), 'sample:latest', new JobCommand('composer', 'test'), [], new JobLimits(self::MEMORY, 1.0, 600), JobEgress::none());
     }
 
     private function whenJobRuns(JobSpec $spec, string $startCheck = self::START_CHECK, ?JobWatcher $watcher = null): JobResult

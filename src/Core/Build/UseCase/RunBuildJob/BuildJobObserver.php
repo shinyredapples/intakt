@@ -15,7 +15,7 @@ use Psr\Clock\ClockInterface;
 // Reads the figures from the job's output, at the end and while the job runs, because the output is all a build job hands back: the session's failing tests never reach it.
 final readonly class BuildJobObserver
 {
-    // The content fingerprint (empty while the branch holds no change of content) and whether a command of the session runs, one line each.
+    // In the exact form build.sh writes, because anything else is the builder's: the content fingerprint, empty while the branch changes no content, then whether a command of the session runs.
     private const string PROGRESS_REPORT = '/\A((?:[0-9a-f]{40}|[0-9a-f]{64})?)\n(running|idle)\n\z/';
 
     public function __construct(
@@ -35,8 +35,7 @@ final readonly class BuildJobObserver
         );
     }
 
-    // From the report build.sh keeps while the session runs, because the bundle exists only once the session ended; no failing tests, because the session's test results never reach the output.
-    // A report that is missing or not in its exact form shows no content and no command running, so a builder that breaks it only makes its own build look idle.
+    // From build.sh's report, because the bundle exists only once the session ended; a missing or malformed report shows no content and no command, so breaking it only makes the build look idle.
     #[NoDiscard]
     public function observeRunning(JobOutput $soFar, SessionUsage $usage): BuildObservation
     {

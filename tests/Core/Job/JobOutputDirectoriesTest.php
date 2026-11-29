@@ -19,51 +19,44 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JobOutputRefused::class)]
 final class JobOutputDirectoriesTest extends TestCase
 {
-    private const array PLAIN_FILE = ['dev' => 1, 'ino' => 7, 'mode' => 0o100600, 'size' => 4];
-
     public function testAFileTheJobLeavesAsItWasCheckedIsRead(): void
     {
-        SwappedOutputFiles::register(self::PLAIN_FILE, self::PLAIN_FILE, 'read');
+        $output = $this->whenTheOutputIsRead('plain');
 
-        $output = $this->whenTheOutputIsRead();
-
-        self::assertSame('read', $output->contents('usage.log'));
+        self::assertSame('xxxx', $output->contents('usage.log'));
     }
 
     public function testAFileTheJobReplacesWithALinkAfterItsCheckIsRefusedUnread(): void
     {
-        SwappedOutputFiles::register(self::PLAIN_FILE, [...self::PLAIN_FILE, 'ino' => 8], 'the orchestrator\'s own file');
-
         $this->expectExceptionObject(JobOutputRefused::notAPlainFile('usage.log'));
 
-        $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead('link');
     }
 
     public function testAFileTheJobReplacesWithANamedPipeAfterItsCheckIsRefusedUnread(): void
     {
-        SwappedOutputFiles::register(self::PLAIN_FILE, [...self::PLAIN_FILE, 'mode' => 0o010600], 'pipe');
-
         $this->expectExceptionObject(JobOutputRefused::notAPlainFile('usage.log'));
 
-        $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead('pipe');
     }
 
     public function testAFileThatGrowsPastTheLimitAfterItsSizeWasCheckedIsRefusedAfterOneByteMoreThanTheLimit(): void
     {
-        SwappedOutputFiles::register(self::PLAIN_FILE, self::PLAIN_FILE, str_repeat('x', JobOutputDirectories::MAX_BYTES + 2));
-
         $this->expectExceptionObject(JobOutputRefused::tooLarge('usage.log', JobOutputDirectories::MAX_BYTES));
 
-        $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead('grown');
     }
 
     public function testAFileThatGrowsToExactlyTheLimitAfterItsSizeWasCheckedIsRead(): void
     {
-        SwappedOutputFiles::register(self::PLAIN_FILE, self::PLAIN_FILE, str_repeat('x', JobOutputDirectories::MAX_BYTES));
-
-        $output = $this->whenTheOutputIsRead();
+        $output = $this->whenTheOutputIsRead('limit');
 
         self::assertSame(JobOutputDirectories::MAX_BYTES, strlen((string) $output->contents('usage.log')));
+    }
+
+    protected function setUp(): void
+    {
+        SwappedOutputFiles::register();
     }
 
     protected function tearDown(): void
@@ -71,8 +64,10 @@ final class JobOutputDirectoriesTest extends TestCase
         SwappedOutputFiles::unregister();
     }
 
-    private function whenTheOutputIsRead(): JobOutput
+    private function whenTheOutputIsRead(string $case): JobOutput
     {
-        return new JobOutputDirectories(SwappedOutputFiles::SCHEME.'://jobs')->read(SwappedOutputFiles::SCHEME.'://jobs/build-1');
+        $root = SwappedOutputFiles::SCHEME.'://'.$case;
+
+        return new JobOutputDirectories($root)->read($root.'/build-1');
     }
 }
