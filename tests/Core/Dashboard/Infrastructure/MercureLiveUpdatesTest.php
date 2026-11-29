@@ -129,8 +129,9 @@ final class MercureLiveUpdatesTest extends TestCase
         self::assertFalse($delivered);
         $logs = $this->log->cleanLogs();
         self::assertCount(1, $logs);
-        [$level, , $context] = $logs[0];
-        self::assertSame('info', $level);
+        $record = is_array($logs[0] ?? null) ? $logs[0] : [];
+        $context = is_array($record[2] ?? null) ? $record[2] : [];
+        self::assertSame('info', $record[0] ?? null);
         self::assertInstanceOf(Throwable::class, $context['exception'] ?? null);
     }
 

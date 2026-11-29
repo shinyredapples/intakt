@@ -309,7 +309,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->cardsOfAnotherWorker(new MercureLiveUpdates($hub, $log), $log)->publishLatest();
 
         self::assertSame(2, $sends);
-        self::assertSame(['info'], array_map(static fn (array $record): mixed => $record[0], $log->cleanLogs()));
+        self::assertSame(['info'], array_map(static fn (mixed $record): mixed => is_array($record) ? ($record[0] ?? null) : null, $log->cleanLogs()));
     }
 
     // The second send changes the cards while another worker yields to the holder, so the third send carries cards that other worker counts on reaching the page.
