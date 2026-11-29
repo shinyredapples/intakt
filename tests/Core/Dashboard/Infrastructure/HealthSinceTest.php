@@ -83,7 +83,7 @@ final class HealthSinceTest extends TestCase
         self::assertSame('10:01', $this->since()->of(HealthPiece::broken('Hub', 'Down'))->since?->format('H:i'));
     }
 
-    public function testAWorkingPieceOutdatesTheFailureEvenWhileThePiecesLockIsHeld(): void
+    public function testAWorkingPieceWhoseLockIsHeldLeavesTheRecordForTheNextReading(): void
     {
         $this->since()->of(HealthPiece::broken('Hub', 'Down'));
         $lock = $this->locks->createLock('dashboard.health-since.'.hash('xxh128', 'Hub'));
@@ -93,35 +93,7 @@ final class HealthSinceTest extends TestCase
         $lock->release();
         $this->clock->sleep(60);
 
-        self::assertSame('10:01', $this->since()->of(HealthPiece::broken('Hub', 'Down'))->since?->format('H:i'));
-    }
-
-    public function testAPieceWorkingBeforeItsFirstFailureKeepsThatFailuresTime(): void
-    {
-        $this->since()->of(HealthPiece::working('Hub', 'Healthy.'));
-        $this->clock->sleep(1);
-        $this->since()->of(HealthPiece::broken('Hub', 'Down'));
-        $this->clock->sleep(120);
-
-        self::assertSame('10:00:01', $this->since()->of(HealthPiece::broken('Hub', 'Down'))->since?->format('H:i:s'));
-    }
-
-    // The recovery is read while the first failure's write is still in flight, so it finds nothing to forget and the late write must not outlast it.
-    public function testARecoverySeenWhileTheFirstFailureIsWrittenStartsANewClockForTheNextFailure(): void
-    {
-        $reader = $this->since();
-        $pool = self::createStub(CacheItemPoolInterface::class);
-        $pool->method('getItem')->willReturnCallback($this->cache->getItem(...));
-        $pool->method('save')->willReturnCallback(function (CacheItemInterface $item) use ($reader): bool {
-            $this->clock->sleep(1);
-            $reader->of(HealthPiece::working('Hub', 'Recovered'));
-
-            return $this->cache->save($item);
-        });
-        new HealthSince($pool, $this->clock, $this->locks)->of(HealthPiece::broken('Hub', 'Down'));
-        $this->clock->sleep(59);
-
-        self::assertSame('10:01', $reader->of(HealthPiece::broken('Hub', 'Down'))->since?->format('H:i'));
+        self::assertSame('10:00', $this->since()->of(HealthPiece::broken('Hub', 'Down'))->since?->format('H:i'));
     }
 
     protected function setUp(): void

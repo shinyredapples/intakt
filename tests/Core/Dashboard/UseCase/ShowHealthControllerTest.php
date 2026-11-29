@@ -56,6 +56,8 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
 
     private ForgeConnectionVerdict $forge;
 
+    private bool $forgeRefusesChecks = false;
+
     public function testTheHealthPageListsWorkingPiecesWithoutAnyBrokenOne(): void
     {
         $page = $this->browser->request('GET', '/projects/health');
@@ -89,7 +91,8 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('Sign in again and copy the new auth.json to var/codex/logins/work/auth.json.', $row->text());
     }
 
-    public function testALoginRefusedBeforeItsCooldownEndedStaysBrokenUntilALaterCallIsAnswered(): void
+    // Mirrors the state the AI module routes by: once the cooldown ends the module calls the login again, and a new refusal marks it broken again.
+    public function testALoginWhoseRefusalCooldownEndedReadsAsKeptAndNotWaitingOutARefusal(): void
     {
         $cooldowns = self::getContainer()->get(AccountCooldowns::class);
         self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
@@ -99,10 +102,10 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertInstanceOf(CacheItemPoolInterface::class, $pool);
         $pool->deleteItem('account-cooldown-rejected-'.$account->key());
 
-        $row = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken');
+        $page = $this->browser->request('GET', '/projects/health');
 
-        self::assertCount(1, $row);
-        self::assertStringContainsString('The vendor refused this login on its last call.', $row->text());
+        self::assertCount(0, $page->filter('.hrow.broken'));
+        self::assertStringContainsString('A login is kept and is not waiting out a refusal.', $this->rowOf($page, 'Account login: work')->text());
     }
 
     public function testABrokenServerPieceLinksToItsFiguresOnTheBoard(): void
@@ -128,10 +131,12 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertSelectorExists('#infrastructure');
     }
 
-    public function testTheProjectsPageShowsTheLastObservedBrokenCountWithoutReadingTheServer(): void
+    public function testTheProjectsPageShowsTheLastKeptBrokenCountWithoutReadingTheServerOrCheckingTheForge(): void
     {
         $this->loginless = ['work'];
         $this->reading()->now();
+        $this->forgetTheForgeVerdict();
+        $this->forgeRefusesChecks = true;
         $this->server = self::createStub(ServerStatus::class);
         $this->server->method('read')->willThrowException(new LogicException('The Projects page read the server.'));
 
@@ -312,7 +317,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::getContainer()->set(ListedAccounts::class, $accounts);
         self::getContainer()->set(CodexLoginState::class, $logins);
         $forge = self::createStub(ForgeConnection::class);
-        $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forge);
+        $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forgeRefusesChecks ? throw new LogicException('The forge was checked.') : $this->forge);
         self::getContainer()->set(ForgeConnection::class, $forge);
     }
 

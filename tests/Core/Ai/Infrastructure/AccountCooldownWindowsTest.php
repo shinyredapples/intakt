@@ -435,33 +435,6 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertCount(2, $this->reports());
     }
 
-    public function testARejectionStillStandsOnceItsCooldownEndedWhileNoLaterCallWasAnswered(): void
-    {
-        $cooldowns = $this->cooldowns();
-        $cooldowns->coolDownRejected($this->team());
-
-        $this->pool->deleteItem('account-cooldown-rejected-'.$this->team()->key());
-
-        self::assertFalse($cooldowns->isRejected($this->team()));
-        self::assertTrue($cooldowns->isRefusedSinceLastAnswer($this->team()));
-    }
-
-    public function testAnAnswerToALaterCallEndsTheRejectionOnceItsCooldownEnded(): void
-    {
-        $cooldowns = $this->cooldowns();
-        $cooldowns->coolDownRejected($this->team());
-        $this->pool->deleteItem('account-cooldown-rejected-'.$this->team()->key());
-
-        $cooldowns->answered($this->team(), new NativeClock()->now()->modify('+1 second'));
-
-        self::assertFalse($cooldowns->isRefusedSinceLastAnswer($this->team()));
-    }
-
-    public function testAnAccountNeverRejectedIsNotRefused(): void
-    {
-        self::assertFalse($this->cooldowns()->isRefusedSinceLastAnswer($this->team()));
-    }
-
     public function testAnAnswerToACallSentAtTheMomentOfTheReportKeepsTheErrorReported(): void
     {
         $clock = new MockClock();

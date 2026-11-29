@@ -66,12 +66,6 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     }
 
     #[Override]
-    public function isRefusedSinceLastAnswer(Account $account): bool
-    {
-        return false;
-    }
-
-    #[Override]
     public function isEveryAccountRejected(Provider $provider): bool
     {
         return false;

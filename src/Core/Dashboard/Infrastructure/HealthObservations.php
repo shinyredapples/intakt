@@ -9,7 +9,7 @@ use Intakt\Core\Dashboard\Domain\Health;
 use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The broken count of the last reading, so the Projects page shows its sub-tab badge without waiting on the admin API or a forge check; the scheduler's push reads the pieces at least once a minute.
+// The broken count of the last reading (the scheduler's push or a Health page load), so the Projects page shows its sub-tab badge without waiting on the admin API or a forge check.
 final readonly class HealthObservations
 {
     private const string KEY = 'health-broken';

@@ -71,12 +71,13 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## You want to know which part of Intakt is failing
 
-- **What you see:** reviews stall, or the Projects page shows a red count beside **Health**.
+- **What you see:** reviews stall, or the Projects page shows a red broken count beside **Health**.
 - **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**.
-  2. Read the red rows first: each gives the cause, since when it was first seen failing and what to do. For the server and GitHub rows, **See it on the board** shows the board's server figures.
-  3. Fix it as the row says. The page refreshes by itself about once a minute; the row turns back once the part answers. A login the vendor refused stays red until a review's call on it gets an answer, and then turns grey, never green: the page makes no model call, so it cannot prove a login works. The red count beside **Health** on the Projects page is the one of the last check, at most about a minute old.
+  1. Open **Projects**, then **Health**. The broken count on Projects comes from the last check Intakt made, so it can be a minute or so old; before the first check it shows no count.
+  2. Read the red rows first. Each gives the cause and since when it was first seen failing, and a fix when one is available. For the server and GitHub rows, **See it on the board** shows the board's server figures, also on a phone.
+  3. Fix it as the row says. The page refreshes by itself about once a minute; the row turns back once the part answers.
+  4. A login you fixed turns grey, never green: the page makes no model call, so it cannot prove a login works. A login the AI vendor refused shows red while Intakt waits before trying it again; then it turns grey, and turns red again if the next try is refused too.
 
 ## The dashboard is slow
 
