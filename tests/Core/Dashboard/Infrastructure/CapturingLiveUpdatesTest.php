@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Fiber;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\CapturingLiveUpdates;
@@ -56,6 +57,16 @@ final class CapturingLiveUpdatesTest extends TestCase
         self::assertCount(2, $lines);
         self::assertEquals(new CapturedUpdate(new DateTimeImmutable('2026-11-01T10:00:00+00:00'), 'review/rounds/r-1', "<turbo-stream>\none</turbo-stream>"), $this->format()->updateOf($lines[0]));
         self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testAHistoryRowReachesTheHubButIsNotCapturedBecauseTheReplayedLedgerPublishesItAgain(): void
+    {
+        $capture = $this->directory.'/capture.jsonl';
+
+        $this->updates($capture)->publish(new LiveEvent(DashboardTopics::HISTORY, '<turbo-stream>row</turbo-stream>', 'urn:uuid:1'));
+
+        self::assertCount(1, $this->hub->events);
+        self::assertFileDoesNotExist($capture);
     }
 
     public function testWithoutACaptureFileNothingIsWritten(): void
