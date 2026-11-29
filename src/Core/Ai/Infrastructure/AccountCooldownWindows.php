@@ -93,7 +93,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return $this->pool->getItem($this->rejectionKey($account))->isHit();
     }
 
-    // The report is kept until an answer clears it, and the report follows only a rejection.
+    // The report decides past the cooldown, because only an answer clears it and only a rejection makes it.
     public function isRefusedSinceLastAnswer(Account $account): bool
     {
         return $this->isRejected($account) || $this->pool->getItem($this->reportKey($account))->isHit();

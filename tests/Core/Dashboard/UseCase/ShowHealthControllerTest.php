@@ -287,7 +287,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
 
         self::assertSelectorTextContains('.subtabs a[aria-current=page]', 'Health');
         self::assertCount(1, $page->filter('#health-pieces'));
-        // The project page of the round's project has a breadcrumb; Health has none.
+        // No breadcrumb, because the project page of the round's project would show one.
         self::assertCount(0, $page->filter('nav.crumbs'));
     }
 

@@ -46,7 +46,7 @@ final readonly class HealthWorkerUpdates
     #[AsEventListener(WorkerRunningEvent::class)]
     public function whileRunning(WorkerRunningEvent $event): void
     {
-        if (array_any($event->getWorker()->getMetadata()->getTransportNames(), static fn (string $name): bool => str_starts_with($name, self::SCHEDULER))) {
+        if (array_any($event->getWorker()->getMetadata()->getTransportNames(), static fn (mixed $name): bool => is_string($name) && str_starts_with($name, self::SCHEDULER))) {
             $this->pushedOnce();
         }
     }

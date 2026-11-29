@@ -55,7 +55,15 @@ final readonly class HealthSince
         }
     }
 
-    // A failure kept before the piece last worked belongs to an earlier outage, also when its write landed after the recovery was seen.
+    // Written on every working reading and without the lock, because a first failure still being written cannot be deleted yet; the newer moment outdates it instead.
+    private function worked(HealthPiece $piece, string $key): HealthPiece
+    {
+        $this->seen->save($this->seen->getItem(self::WORKED.$key)->set($this->clock->now()->format(self::FORMAT)));
+
+        return $piece;
+    }
+
+    // Compared with the last working moment, because a failure kept before it belongs to an earlier outage, also when its write landed after the recovery was seen.
     private function current(string $key): ?DateTimeImmutable
     {
         $kept = $this->moment($key);
@@ -79,13 +87,5 @@ final readonly class HealthSince
         $this->seen->save($this->seen->getItem($key)->set($since->format(self::FORMAT)));
 
         return $since;
-    }
-
-    // Written on every working reading and without the lock, because a first failure still being written cannot be deleted yet; the newer moment outdates it instead.
-    private function worked(HealthPiece $piece, string $key): HealthPiece
-    {
-        $this->seen->save($this->seen->getItem(self::WORKED.$key)->set($this->clock->now()->format(self::FORMAT)));
-
-        return $piece;
     }
 }
