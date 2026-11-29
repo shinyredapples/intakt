@@ -39,7 +39,7 @@ final readonly class InstallCheck
         }
 
         $repository = is_dir($repository) ? (string) realpath($repository) : $repository;
-        $walk = new InstallWalk($this->runner, $this->environmentFor($repository), $this->logs, $this->checkout, $this->keys, $this->files);
+        $walk = new InstallWalk($this->runner, $this->environmentFor($repository), $this->logs, $this->checkout, $this->keys, $this->files, $repository);
         $this->files->mkdir($this->logs);
 
         try {

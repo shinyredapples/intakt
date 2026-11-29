@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\UseCase\ShowTeam;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -14,7 +15,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 
 // Raw output, because an account or role name holding console markup must reach the owner as it was configured.
-#[AsCommand(name: 'intakt:team', description: 'Print every vendor account with its state and the roles it serves, then each provider\'s last account pick')]
+#[AsCommand(name: 'intakt:team', description: 'Print every vendor account with its state and the roles it serves, then each provider\'s last account pick and hand-off')]
 final readonly class ShowTeamCommand
 {
     public function __construct(
@@ -38,6 +39,10 @@ final readonly class ShowTeamCommand
 
         foreach ($team->picks as $pick) {
             $output->writeln($this->pickLineOf($pick), OutputInterface::OUTPUT_RAW);
+        }
+
+        foreach ($team->handOffs as $handOff) {
+            $output->writeln($this->handOffLineOf($handOff), OutputInterface::OUTPUT_RAW);
         }
 
         return Command::SUCCESS;
@@ -64,6 +69,11 @@ final readonly class ShowTeamCommand
         $resets = array_values(array_filter(array_map(static fn (LeftOutAccount $left): ?DateTimeImmutable => $left->resetsAt, $pick->leftOut)));
 
         return [] === $resets ? null : min($resets);
+    }
+
+    private function handOffLineOf(AccountHandOff $handOff): string
+    {
+        return sprintf('Last hand-off from %s at %s: %s (%s) to %s', $handOff->left->provider->value, self::moment($handOff->at), $handOff->left->key(), $handOff->cause->value, $handOff->took->key());
     }
 
     private static function moment(?DateTimeImmutable $moment): string
