@@ -91,7 +91,7 @@ final readonly class LiveProjectCards
 
         $refused = false;
 
-        // Every page is tried, because one refused page must not keep the others from being published.
+        // Every page is tried after a refused send, because one refused page must not keep the others from being published; a failed render stops the round at once, because every page renders the same template and would fail the same way.
         foreach ($cards as $card) {
             if (!$this->updates->publish(new LiveEvent(DashboardTopics::projectPage($card->elementId()), $this->twig->render(self::PAGE_TEMPLATE, ['project' => $card]), refusals: RefusalLogging::ByCaller))) {
                 $refused = true;

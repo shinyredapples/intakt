@@ -43,7 +43,7 @@ async function main(argv) {
   clearScreenshots();
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
-    const pages = [...PAGES, await reviewPage(browser, address)];
+    const pages = [...PAGES, await reviewPage(browser, address), await projectPage(browser, address)];
     const runs = [];
     for (const job of jobsFor(pages)) runs.push(await check(browser, address, job, axe));
     console.log(report(runs));
@@ -70,6 +70,21 @@ async function reviewPage(browser, address) {
     if (round === undefined) throw new Error('no review round on ' + address + '/reviews, so the page of a review cannot be checked: start a review first');
 
     return { name: 'review', path: round };
+  } finally {
+    await page.close();
+  }
+}
+
+// The page of one project needs a project, and the first one on /projects is the one a reader opens first.
+async function projectPage(browser, address) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(address + '/projects');
+    const links = await page.$$eval('a[href]', (anchors) => anchors.map((anchor) => new URL(anchor.href).pathname));
+    const project = links.find((link) => /^\/projects\/.+\/overview$/.test(link));
+    if (project === undefined) throw new Error('no project on ' + address + '/projects, so the page of a project cannot be checked: add a project first');
+
+    return { name: 'project', path: project };
   } finally {
     await page.close();
   }

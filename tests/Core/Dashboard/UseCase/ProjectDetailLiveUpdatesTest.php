@@ -56,7 +56,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'alpha');
 
-        $source = $this->browser->request('GET', '/projects/alpha')->filter('turbo-mercure-stream-source');
+        $source = $this->browser->request('GET', '/projects/alpha/overview')->filter('turbo-mercure-stream-source');
 
         self::assertCount(1, $source);
         self::assertStringContainsString('match='.rawurlencode(DashboardTopics::projectPage('project-'.hash('sha256', 'alpha'))), (string) $source->attr('src'));
@@ -66,7 +66,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-0', 'alpha');
         $this->ledger->judgeRound('round-0');
-        $page = $this->browser->request('GET', '/projects/alpha');
+        $page = $this->browser->request('GET', '/projects/alpha/overview');
         self::assertSame('0', $page->filter('dl.kv dt:contains("Running") + dd')->text());
 
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
@@ -84,7 +84,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
         $this->roundUpdates()->reviewerStarted(Uuid::fromString(self::ROUND), 'security');
         $pushed = new Crawler(array_last($this->projectPageUpdates())?->getData() ?? '');
 
-        $loaded = $this->browser->request('GET', '/projects/alpha');
+        $loaded = $this->browser->request('GET', '/projects/alpha/overview');
 
         self::assertSame(
             $this->withoutTipIds($loaded->filter('[data-project="alpha"]')->outerHtml()),

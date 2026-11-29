@@ -25,7 +25,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         $this->ledger->judgeRound('round-2');
         $this->ledger->startRound('round-3', 'beta');
 
-        $page = $this->browser->request('GET', '/projects/alpha');
+        $page = $this->browser->request('GET', '/projects/alpha/overview');
 
         self::assertResponseIsSuccessful();
         self::assertSame('1', $page->filter('.psum dl.kv dt:contains("Running") + dd')->text());
@@ -36,7 +36,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'alpha');
 
-        $this->browser->request('GET', '/projects/missing');
+        $this->browser->request('GET', '/projects/missing/overview');
 
         self::assertResponseStatusCodeSame(404);
     }
@@ -45,7 +45,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'alpha');
 
-        $crumbs = $this->browser->request('GET', '/projects/alpha')->filter('nav.crumbs li');
+        $crumbs = $this->browser->request('GET', '/projects/alpha/overview')->filter('nav.crumbs li');
 
         self::assertSame('Projects', trim($crumbs->first()->text()));
         self::assertSame('/projects', $crumbs->first()->filter('a')->attr('href'));
@@ -57,7 +57,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         $name = str_repeat('a-very-long-project-name-', 6);
         $this->ledger->startRound('round-1', $name);
 
-        $page = $this->browser->request('GET', '/projects/'.rawurlencode($name));
+        $page = $this->browser->request('GET', '/projects/'.rawurlencode($name).'/overview');
 
         self::assertSame($name, $page->filter('h1')->text());
     }
@@ -66,7 +66,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
     {
         $this->ledger->startRound('round-1', 'owner/repo');
 
-        $page = $this->browser->request('GET', '/projects/owner/repo');
+        $page = $this->browser->request('GET', '/projects/owner/repo/overview');
 
         self::assertResponseIsSuccessful();
         self::assertSame('owner/repo', $page->filter('h1')->text());
@@ -79,14 +79,14 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/projects');
 
         self::assertResponseIsSuccessful();
-        self::assertSame('/projects/owner/repo', $page->filter('[data-project="owner/repo"] a:contains("Open project page")')->attr('href'));
+        self::assertSame('/projects/owner/repo/overview', $page->filter('[data-project="owner/repo"] a:contains("Open project page")')->attr('href'));
     }
 
     public function testTheProjectPageListsTheTiersOfTheProject(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
 
-        $page = $this->browser->request('GET', '/projects/alpha');
+        $page = $this->browser->request('GET', '/projects/alpha/overview');
 
         self::assertGreaterThan(0, $page->filter('ul.tiers li')->count());
     }
@@ -97,7 +97,7 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/projects');
 
-        self::assertSame('/projects/alpha', $page->filter('[data-project="alpha"] a:contains("Open project page")')->attr('href'));
+        self::assertSame('/projects/alpha/overview', $page->filter('[data-project="alpha"] a:contains("Open project page")')->attr('href'));
     }
 
     public function testTheAddProjectPageIsNotTakenForAProjectNamedNew(): void
@@ -110,11 +110,23 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertCount(0, $page->filter('[data-project]'));
     }
 
+    public function testTheListLinksAProjectNamedNewToItsOwnPage(): void
+    {
+        $this->ledger->startRound('round-1', 'new');
+        $this->browser->disableReboot();
+        $link = $this->browser->request('GET', '/projects')->filter('[data-project="new"] a:contains("Open project page")')->attr('href');
+
+        $page = $this->browser->request('GET', (string) $link);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('new', $page->filter('h1')->text());
+    }
+
     public function testTheProjectPageRendersWhenTheHubCannotAuthorizeAListener(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
 
-        $page = $this->browser->request('GET', '/projects/alpha');
+        $page = $this->browser->request('GET', '/projects/alpha/overview');
 
         self::assertResponseIsSuccessful();
         self::assertCount(0, $page->filter('turbo-mercure-stream-source'));
