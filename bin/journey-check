@@ -357,9 +357,10 @@ function seeRoleWhileAt(pathOnSite, role, name) {
 
 // For what the review page shows: the wait alone would pass on any page with the same text, the demo page included, and a match on one page could be credited to the next, so the wait starts on the review page and the page must not move before it ends.
 // The wait for the review page and the look share one deadline, so a late verdict fails within the step's time, not within twice that.
-function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS) {
+// What the look returns once it matched (the verdict look returns the text it matched) is what the step returns.
+function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS, lookFor = seeRole) {
   return {
-    name: `${seeRole(role, name, timeout).name} on the review page reached from ${pathOnSite}`,
+    name: `${lookFor(role, name, timeout).name} on the review page reached from ${pathOnSite}`,
     run: async (page, address) => {
       const trail = TRAILS.get(page);
       if (trail === undefined) throw new Error(`no press came before ${pathOnSite}`);
@@ -368,8 +369,8 @@ function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS) {
       // The locator's own timeout is only an upper bound, so the deadline is checked before the look starts and again once it matched.
       const left = deadline - performance.now();
       if (left <= 0) throw new Error(`the step's ${timeout} ms ran out before the look on ${originAndPath(review)} could start`);
-      const look = seeRole(role, name, Math.max(1, Math.round(left)));
-      await look.run(page);
+      const look = lookFor(role, name, Math.max(1, Math.round(left)));
+      const matched = await look.run(page);
       if (performance.now() > deadline) throw new Error(`the match on ${originAndPath(review)} came after the step's ${timeout} ms`);
       expectReviewPagesSince(page, address, pathOnSite);
       // Turbo names the address it is on again after a page load, so only another address counts as a move.
@@ -381,21 +382,41 @@ function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS) {
         throw new Error(`the review page ${originAndPath(review)} reported ${status(trail.statuses.get(review))} after the match`);
       }
 
-      return look.locate(page);
+      return matched;
     },
   };
 }
 
 // The review page puts the verdict card in once, when the round is judged, so the first verdict it shows is the run's verdict: a later change is a defect a person would see, not a page still loading.
 function seeVerdictSince(pathOnSite, verdict, timeout) {
-  const look = seeRoleSince(pathOnSite, 'heading', OUTCOME, timeout);
+  const look = seeRoleSince(pathOnSite, 'heading', OUTCOME, timeout, seeHeadingText);
 
   return {
     name: `${look.name}, which reads "${verdict}"`,
     run: async (page, address) => {
-      const heading = await look.run(page, address);
-      const shown = (await heading.innerText()).replace(/\s+/g, ' ').trim();
+      const shown = await look.run(page, address);
       if (shown !== verdict) throw new Error(`the verdict was "${shown}", not "${verdict}"`);
+    },
+  };
+}
+
+// A heading that changes between the match and a second read would have the second read name a verdict nobody matched, so the text is taken in the same evaluation that finds the heading: the first visible heading whose text, with its white space collapsed, matches the pattern.
+function seeHeadingText(role, pattern, timeout = STEP_TIMEOUT_MS) {
+  return {
+    name: `see the ${role} matching ${pattern}`,
+    run: async (page) => {
+      const found = await page.waitForFunction(([source, flags]) => {
+        const wanted = new RegExp(source, flags);
+        for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')) {
+          if (!heading.checkVisibility()) continue;
+          const text = heading.textContent.replace(/\s+/g, ' ').trim();
+          if (wanted.test(text)) return text;
+        }
+
+        return null;
+      }, [pattern.source, pattern.flags], { timeout, polling: 'raf' });
+
+      return found.jsonValue();
     },
   };
 }

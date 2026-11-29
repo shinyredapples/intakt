@@ -246,13 +246,37 @@ test('a verdict seen on the review page right before the page leaves and returns
         filter: () => locator,
         first: () => locator,
         click: async () => { visit('/demo'); visit('/reviews/r1'); },
-        waitFor: async () => { visit('/demo'); visit('/reviews/r1'); },
     };
-    Object.assign(page, { url: () => page.at, mainFrame: () => page, getByRole: () => locator, ...reports });
+    // The verdict look finds and reads the heading in one evaluation; the page leaves and returns while it runs.
+    const waitForFunction = async () => { visit('/demo'); visit('/reviews/r1'); return { jsonValue: async () => 'Changes needed' }; };
+    Object.assign(page, { url: () => page.at, mainFrame: () => page, getByRole: () => locator, waitForFunction, ...reports });
     const { steps } = JOURNEYS[0];
     await steps[1].run(page, origin);
 
     await assert.rejects(steps[3].run(page, origin), /the page moved on to http:\/\/localhost\/reviews\/r1 while http:\/\/localhost\/reviews\/r1 was looked at/);
+});
+
+// Forces the order: the heading reads Approved when the look matches it and Changes needed from then on, so a step that matched it and read its text again would pass on a verdict it never matched.
+test('a verdict heading that changes from Approved to Changes needed right after the match fails step 4 naming Approved', async () => {
+    const origin = 'http://localhost';
+    const page = new EventEmitter();
+    page.at = `${origin}/setup?step=5`;
+    const { visit, reports } = reportingVisits(page, origin);
+    let heading = 'Approved';
+    const matched = () => { const seen = heading; heading = 'Changes needed'; return seen; };
+    const locator = {
+        filter: () => locator,
+        first: () => locator,
+        click: async () => { visit('/demo'); visit('/reviews/r1'); },
+        waitFor: async () => { matched(); },
+        innerText: async () => heading,
+    };
+    const waitForFunction = async () => { const seen = matched(); return { jsonValue: async () => seen }; };
+    Object.assign(page, { url: () => page.at, mainFrame: () => page, getByRole: () => locator, waitForFunction, ...reports });
+    const { steps } = JOURNEYS[0];
+    await steps[1].run(page, origin);
+
+    await assert.rejects(steps[3].run(page, origin), /^Error: the verdict was "Approved", not "Changes needed"$/);
 });
 
 test('a success the review page reported before the page went back to /demo and pushed it again without a render fails step 4', async () => {
