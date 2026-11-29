@@ -103,6 +103,7 @@ final readonly class RoutesUseTheirAttributes
 
         // Because Symfony calls a class or service named without a method as an invokable controller.
         [$target, $method] = [...explode('::', $controller, 2), '__invoke'];
+
         // Because ContainerControllerResolver strips every leading backslash before it looks up the service ID, \probe.show names the service probe.show.
         return [ltrim($target, '\\'), $method];
     }

@@ -46,7 +46,7 @@ final class RegistrationGate implements RunsTheChangesCode
                 try {
                     $served[$id] = get_class($container->get($id));
                 } catch (Throwable $error) {
-                    fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage().PHP_EOL);
+                    fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage()."\n");
                     exit(1);
                 }
             }
