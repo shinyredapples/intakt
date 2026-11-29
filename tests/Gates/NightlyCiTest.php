@@ -56,12 +56,31 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertNull($workflow['on']['workflow_dispatch']);
     }
 
-    public function testAPushToMainNeverCancelsTheNightlyRun(): void
+    public function testANightlyRunHasAFixedGroupAndEachManualRunItsOwn(): void
     {
-        self::assertSame(
-            "ci-\${{ github.ref }}\${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '-nightly' || '' }}",
-            $this->workflow()['concurrency']['group'],
-        );
+        // GitHub compares group names without regard to case, so the groups are compared in lower case.
+        $nightly = $this->group('schedule', 'refs/heads/main', '7');
+
+        self::assertSame('ci-refs/heads/main', $this->group('push', 'refs/heads/main', '7'));
+        self::assertSame('ci-refs/pull/5/merge', $this->group('pull_request', 'refs/pull/5/merge', '7'));
+        self::assertNotSame($nightly, $this->group('push', 'refs/heads/main', '8'));
+        self::assertNotSame($nightly, $this->group('workflow_dispatch', 'refs/heads/main', '8'));
+        self::assertNotSame($nightly, $this->group('workflow_dispatch', 'refs/heads/Main', '8'));
+        self::assertNotSame($this->group('workflow_dispatch', 'refs/heads/main', '8'), $this->group('workflow_dispatch', 'refs/heads/MAIN', '9'));
+    }
+
+    public function testTheRefJobComparesTheRefExactlyWithoutATokenOrACheckout(): void
+    {
+        $job = $this->workflow()['jobs']['ref'];
+
+        self::assertSame("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", $job['if'] ?? null);
+        self::assertSame([], $job['permissions'] ?? null);
+        self::assertCount(1, $job['steps'] ?? []);
+        self::assertSame('true', $this->refOutput('refs/heads/main'));
+
+        foreach (['refs/heads/Main', 'refs/heads/MAIN', 'refs/heads/topic', 'refs/tags/main', 'refs/heads/main2'] as $ref) {
+            self::assertSame('false', $this->refOutput($ref), $ref);
+        }
     }
 
     public function testOnlyTheNightlyFailedJobMayWriteIssues(): void
@@ -81,8 +100,8 @@ final class NightlyCiTest extends SandboxTestCase
     {
         $job = $this->workflow()['jobs']['nightly-failed'];
 
-        self::assertSame(['check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
-        self::assertSame("failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.ref_protected", $job['if'] ?? null);
+        self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
+        self::assertSame("failure() && needs.ref.outputs.main == 'true'", $job['if'] ?? null);
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
     }
 
@@ -102,32 +121,42 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame("base=parent\nneeded=yes\nimage=yes\n", $this->decide('image', 'upgrade', $event));
     }
 
-    /** @return iterable<string, array{string, bool}> */
-    public static function dispatchRefs(): iterable
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function runRefs(): iterable
     {
-        yield 'a topic branch' => ['refs/heads/topic', false];
-        yield 'main' => ['refs/heads/main', true];
-        // Because Actions compares strings without regard to case, the ref check alone admits this ref; only github.ref_protected rejects it.
-        yield 'a case variant of main' => ['refs/heads/MAIN', false];
+        yield 'the nightly run on main' => ['schedule', 'refs/heads/main', true];
+        yield 'a run on demand on main' => ['workflow_dispatch', 'refs/heads/main', true];
+        // Actions compares strings without regard to case, so only the ref job tells these from main.
+        yield 'a run on demand on a case variant of main' => ['workflow_dispatch', 'refs/heads/Main', false];
+        yield 'a run on demand on an upper-case main' => ['workflow_dispatch', 'refs/heads/MAIN', false];
+        yield 'a run on demand on a topic branch' => ['workflow_dispatch', 'refs/heads/topic', false];
+        yield 'a run on demand on a tag' => ['workflow_dispatch', 'refs/tags/main', false];
+        // No atom stands for branch protection: a push to main runs every job whether main is protected or not.
+        yield 'a push to main' => ['push', 'refs/heads/main', true];
     }
 
-    #[DataProvider('dispatchRefs')]
-    public function testARunOnDemandStartsTheFullRunJobsOnMainOnly(string $ref, bool $runs): void
+    #[DataProvider('runRefs')]
+    public function testOutsideAPullRequestTheFullRunJobsStartOnMainOnly(string $event, string $ref, bool $runs): void
     {
+        $scheduled = \in_array($event, ['schedule', 'workflow_dispatch'], true);
         $atoms = [
             'cancelled()' => 'false',
             'failure()' => 'false',
             "needs.main.outputs.full != 'false'" => 'true',
             "needs.changes.result == 'success'" => 'true',
             'github.event.pull_request.head.repo.full_name == github.repository' => 'false',
-            "github.event_name != 'pull_request'" => 'true',
+            "github.event_name == 'push'" => 'push' === $event ? 'true' : 'false',
             "github.ref == 'refs/heads/main'" => 0 === strcasecmp('refs/heads/main', $ref) ? 'true' : 'false',
-            'github.ref_protected' => 'refs/heads/main' === $ref ? 'true' : 'false',
+            // A skipped ref job (pull requests and pushes) has an empty output.
+            "needs.ref.outputs.main == 'true'" => $scheduled && 'true' === $this->refOutput($ref) ? 'true' : 'false',
         ];
+        $jobs = $this->workflow()['jobs'];
 
         foreach (['check', 'journeys', 'changes', 'persistence', 'image'] as $name) {
-            self::assertSame($runs, $this->holds($this->workflow()['jobs'][$name]['if'] ?? '', $atoms), $name);
+            self::assertSame($runs, $this->holds($jobs[$name]['if'] ?? '', $atoms), $name);
         }
+
+        self::assertSame($runs && $scheduled, $this->holds($jobs['nightly-failed']['if'] ?? '', ['failure()' => 'true'] + $atoms), 'nightly-failed');
     }
 
     public function testAFailedRunOpensTheIssueWhenNoneIsOpen(): void
@@ -172,6 +201,33 @@ final class NightlyCiTest extends SandboxTestCase
 
         self::assertSame(2, $result->exitCode);
         self::assertFileDoesNotExist($sandbox->root.'/calls');
+    }
+
+    // The group of a run as GitHub names it, in lower case, from the expression in the workflow file.
+    private function group(string $event, string $ref, string $runId): string
+    {
+        $expression = $this->workflow()['concurrency']['group'];
+        $matched = preg_match("/\\A\\$\\{\\{ github\\.event_name == 'schedule' && '([^']+)' \\|\\| github\\.event_name == 'workflow_dispatch' && format\\('([^']+)', github\\.run_id\\) \\|\\| format\\('([^']+)', github\\.ref\\) \\}\\}\\z/", $expression, $parts);
+        self::assertSame(1, $matched, $expression);
+
+        return strtolower(match ($event) {
+            'schedule' => $parts[1],
+            'workflow_dispatch' => str_replace('{0}', $runId, $parts[2]),
+            default => str_replace('{0}', $ref, $parts[3]),
+        });
+    }
+
+    private function refOutput(string $ref): string
+    {
+        $steps = $this->workflow()['jobs']['ref']['steps'] ?? [];
+        $sandbox = $this->emptySandbox();
+
+        $result = $sandbox->runScript($steps[0]['run'] ?? '', ['GITHUB_REF' => $ref, 'GITHUB_OUTPUT' => $sandbox->root.'/output']);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertMatchesRegularExpression('/\\Amain=(?:true|false)\\n\\z/', (string) file_get_contents($sandbox->root.'/output'));
+
+        return substr(trim((string) file_get_contents($sandbox->root.'/output')), 5);
     }
 
     private function decide(string $job, string $id, string $event): string
