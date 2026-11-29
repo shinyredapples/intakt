@@ -906,14 +906,6 @@ final class EscalateRecurringP1Test extends KernelTestCase
         return $this->delivered($round, new Verdict(Decision::Changes, array_values($findings), [], []));
     }
 
-    /**
-     * @return list<array{int, string}>
-     */
-    private function startedRoundsAndHeads(): array
-    {
-        return array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts);
-    }
-
     private function rejecting(): ScriptedEscalations
     {
         return new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.'));
@@ -1060,6 +1052,14 @@ final class EscalateRecurringP1Test extends KernelTestCase
     private function repeated(Finding $finding, string $id = 'F1'): Finding
     {
         return new Finding($id, $finding->severity, $finding->file, $finding->line, null, $finding->text, FixableBy::Builder, true, $finding->requirement, null);
+    }
+
+    /**
+     * @return list<array{int|null, string}>
+     */
+    private function startedRoundsAndHeads(): array
+    {
+        return array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts);
     }
 
     // The user messages only, because they hold what the escalation is shown; the system message is fixed text.

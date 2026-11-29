@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Attribute\Context;
 use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 
+// Excluded because the PHPStan rule intakt.flagParameter accepts the boolean `settledQueued` only as data a readonly value object marked #[Exclude] stores.
+#[Exclude]
 final readonly class EscalationVerdictReused
 {
     public function __construct(
