@@ -73,6 +73,7 @@ final class TrendsChartIdentityTest extends KernelTestCase
             'reviewerCatches' => ['reviewers' => $reviewers, 'takeaway' => '', 'scaleTop' => 2],
             'judgeOutcomes' => null, 'reviewsPerDay' => null,
         ];
+
         return new Crawler($twig->render(self::PARTIAL, ['trends' => $trends, 'bench' => null, 'sample_can_start' => false]));
     }
 }
