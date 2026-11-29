@@ -46,7 +46,7 @@ final readonly class ContainerJobRunner implements JobRunner
     {
         $this->orphans->removeAll($spec->id);
         $directory = $this->outputs->prepare($spec->id);
-        $look = null === $watcher ? null : fn (): bool => $this->windsDown($watcher, $directory);
+        $look = $watcher instanceof JobWatcher ? fn (): bool => $this->windsDown($watcher, $directory) : null;
 
         try {
             $ended = $this->containers->runToEnd($spec, $directory, $look);

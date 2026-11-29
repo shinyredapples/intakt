@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job;
 
+use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\ImageVolumes;
@@ -47,7 +48,6 @@ use Intakt\Core\Job\Infrastructure\StartCheck;
 use Intakt\Core\Job\Infrastructure\StartCheckFailure;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Closure;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -379,7 +379,7 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->cutOffWaits('build-1', PHP_INT_MAX);
 
-        (void) $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(false));
+        $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(false));
 
         self::assertSame([30], array_column($this->looks, 0));
     }
@@ -395,7 +395,7 @@ final class ContainerJobRunnerTest extends TestCase
         });
 
         try {
-            (void) $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(true));
+            $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(true));
             self::fail('the output at the end must still be refused');
         } catch (JobOutputRefused) {
         }
@@ -1075,7 +1075,7 @@ final class ContainerJobRunnerTest extends TestCase
             $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $this->namesOf($soFar)];
         }) implements JobWatcher {
             /**
-             * @param list<bool>                $answers
+             * @param list<bool>               $answers
              * @param Closure(JobOutput): void $record
              */
             public function __construct(private array $answers, private readonly Closure $record)
@@ -1086,7 +1086,7 @@ final class ContainerJobRunnerTest extends TestCase
             {
                 ($this->record)($soFar);
 
-                return count($this->answers) > 1 ? (bool) array_shift($this->answers) : (bool) array_first($this->answers);
+                return count($this->answers) > 1 ? array_shift($this->answers) : (bool) array_first($this->answers);
             }
         };
     }

@@ -88,7 +88,7 @@ final readonly class JobContainers
      */
     private function awaitEnd(string $container, DateTimeImmutable $deadline, ?Closure $look): JobEnd
     {
-        $nextLook = null === $look ? $deadline : $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS));
+        $nextLook = $look instanceof Closure ? $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS)) : $deadline;
 
         // Never called with zero seconds left, because the HTTP client reads a zero duration as no limit.
         while (($seconds = $this->secondsUntil($deadline)) > 0.0) {
@@ -99,7 +99,7 @@ final readonly class JobContainers
                 return $this->endOf($state);
             }
 
-            if (null !== $look && 0.0 === $this->secondsUntil($nextLook)) {
+            if ($look instanceof Closure && 0.0 === $this->secondsUntil($nextLook)) {
                 $this->lookAt($container, $look);
                 $nextLook = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS));
             }
