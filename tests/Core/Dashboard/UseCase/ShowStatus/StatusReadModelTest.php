@@ -183,7 +183,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testAnOlderRunThatAsksAfterANewerOneParkedLeavesTheNewerRunsQuestionInTheStatus(): void
     {
-        $this->parked = new ParkedQuestion('Newer question?', [new ParkedChoice('a'), new ParkedChoice('b')],'a', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Newer question?', [new ParkedChoice('a'), new ParkedChoice('b')], 'a', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $older = 'f1d0e2c4-5b6a-4c8d-9e0f-000000000002';
 
         foreach ([[$older, 'task', 'passed'], [self::PARKING_RUN, 'task', 'passed'], [self::PARKING_RUN, 'build_job', 'asked'], [$older, 'build_job', 'asked']] as [$run, $step, $outcome]) {
