@@ -80,10 +80,11 @@ final readonly class HighlightHistory
         return $log->succeeded() ? new HighlightLog($log->output)->lastAdditionsOf($files) : $this->unreadableFinding($log);
     }
 
+    // Each group maps a path to the number of groups it spans from that one on, since a fragment a merge holds from before its fork has no one place among the merge's others.
     /**
      * @param array<string, list<string>> $additions
      *
-     * @return list<array<string, int>>|string each group maps a path to the number of groups it spans, from this one on
+     * @return list<array<string, int>>|string
      */
     private function groupsIn(string $root, array $additions): array|string
     {

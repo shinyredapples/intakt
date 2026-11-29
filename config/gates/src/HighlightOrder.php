@@ -10,7 +10,7 @@ final readonly class HighlightOrder
     private const array UNCOMMITTED = [PHP_INT_MAX, PHP_INT_MAX];
 
     /**
-     * @param array<string, array{int, int}> $places the first and the last place a fragment may stand at
+     * @param array<string, array{int, int}> $places
      */
     public function __construct(
         private array $places = [],
