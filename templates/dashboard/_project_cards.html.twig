@@ -9,7 +9,10 @@
     <div>
         <h2><span class="dot {{ project.status.dot }}"></span><a class="plink" href="{{ reviews }}" title="{{ project.name }}">{{ project.name }}</a></h2>
         <p class="small state{{ project.failing ? ' failing' : ' muted' }}">{{ project.status.words }}{% if project.problem is not null %}: {{ project.problem }}{% endif %}</p>
-        <p class="small"><a class="pdetail" href="{{ project_path(project.name) }}">Open project page</a></p>
+        {% set detail = project_path(project.name) %}
+        {% if detail is not null %}
+        <p class="small"><a class="pdetail" href="{{ detail }}">Open project page</a></p>
+        {% endif %}
         <ul class="tiers">
             {% for tier in project.tiers %}
             <li><span class="muted">{{ tier.tier|capitalize }}</span> {{ tier.provider == '-' ? tier.modelOrProblem : tier.provider ~ ' ' ~ tier.modelOrProblem }}</li>
