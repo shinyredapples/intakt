@@ -7,12 +7,11 @@ namespace Intakt\Core\Build\Domain;
 use DateTimeImmutable;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Apart from the builder's figures, because the runaway ceiling and the per-task total may rest only on what the builder cannot forge: the CLI's token report and the orchestrator's clock.
+// Apart from the builder's figures, because only what the builder cannot forge may stand here: the orchestrator's clock. No token count, because every count the job hands back is the builder's to write.
 #[Exclude]
 final readonly class TrustedBuildFigures
 {
     public function __construct(
-        public int $tokensUsed,
         public DateTimeImmutable $observedAt,
     ) {
     }

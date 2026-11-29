@@ -28,7 +28,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
 use Intakt\Tests\Core\Review\Infrastructure\Repository\ReviewCheckout;
@@ -66,7 +66,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(ReviewerToolboxFactory::class)]
 #[UsesClass(ReadFile::class)]
 #[UsesClass(StrictVerdictConverter::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 final class ReviewerPromptCachingTest extends KernelTestCase
 {
     private ReviewCheckout $fixture;

@@ -14,17 +14,22 @@ use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\TrustedBuildFigures;
 use Intakt\Core\Build\Domain\UntrustedBuildFigures;
+use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
@@ -93,6 +98,11 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobResult::class)]
 #[UsesClass(JobEnd::class)]
 #[UsesClass(JobOutput::class)]
+#[UsesClass(IsolatedSessionLog::class)]
+#[UsesClass(SessionLog::class)]
+#[UsesClass(SessionUsage::class)]
+#[UsesClass(BuildUsage::class)]
+#[UsesClass(UsageReading::class)]
 final class RunBuildJobCommandTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -119,16 +129,25 @@ final class RunBuildJobCommandTest extends TestCase
 
     public function testAVerboseRunPrintsTheObservedFiguresTrustedAndUntrustedApart(): void
     {
-        $log = '{"type":"result","usage":{"input_tokens":1200,"output_tokens":300,"cache_creation_input_tokens":500,"cache_read_input_tokens":0}}'."\n";
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":300,"cache_read_input_tokens":0,"cache_creation_input_tokens":500}}}'."\n";
 
         $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
 
-        $tester = $this->executed(OutputFiles::of(['build.log' => $log]), []);
+        $tester = $this->executed(OutputFiles::of(['build.log' => "log\n", 'usage.log' => $usage]), []);
 
         self::assertStringStartsWith(
-            "observed at 2026-11-28T10:00:00+00:00: 2000 tokens (trusted: the CLI's report)\nbuilder's figures (untrusted): content none, 0 failing tests, check running: no\n",
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content none, 0 failing tests, check running: no\n",
             $tester->getDisplay(),
         );
+    }
+
+    public function testAVerboseRunWithoutAUsageLogPrintsWhyItHasNoTokens(): void
+    {
+        $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
+
+        $tester = $this->executed(OutputFiles::of(['build.log' => '{"type":"result","usage":{"input_tokens":1}}'."\n"]), []);
+
+        self::assertStringContainsString("builder's figures (untrusted): tokens not_reported, content none", $tester->getDisplay());
     }
 
     public function testARunThatIsNotVerbosePrintsNoFigures(): void
@@ -344,6 +363,7 @@ final class RunBuildJobCommandTest extends TestCase
             $this->folder.'/prompts',
             new RecordedBuildStops(),
             new BuildLimits(1, 1, 1, 1),
+            new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC')),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));

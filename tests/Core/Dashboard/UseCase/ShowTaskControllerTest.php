@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
@@ -26,6 +27,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 #[CoversClass(ParkedQuestionTexts::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(ParkedQuestion::class)]
+#[UsesClass(ParkedChoice::class)]
 final class ShowTaskControllerTest extends DashboardPageTestCase
 {
     // The newer run's id sorts first, so only the order of the rows can tell which run started last.
@@ -366,7 +368,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
     public function testATaskParkedAtTheBuildJobShowsItsQuestionChoicesAndRecommendation(): void
     {
-        $this->parkWith(new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::NAMED_RUN));
+        $this->parkWith(new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::NAMED_RUN));
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
@@ -382,7 +384,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
     public function testACredentialAndMarkupInTheParkedQuestionAreRedactedAndShownAsText(): void
     {
         $token = 'ghp_'.str_repeat('c3', 18);
-        $this->parkWith(new ParkedQuestion('<b>Use</b> '.$token.'?', ['<i>yes</i>', 'no'], 'no', new DateTimeImmutable('2026-11-20 10:00:00'), self::NAMED_RUN));
+        $this->parkWith(new ParkedQuestion('<b>Use</b> '.$token.'?', [new ParkedChoice('<i>yes</i>'), new ParkedChoice('no')], 'no', new DateTimeImmutable('2026-11-20 10:00:00'), self::NAMED_RUN));
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
@@ -441,7 +443,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
     public function testAQuestionAnotherRunParkedIsNotShownOnTheTimelineOfTheRunThePageShows(): void
     {
-        $this->parkWith(new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::OLDER_RUN));
+        $this->parkWith(new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::OLDER_RUN));
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 

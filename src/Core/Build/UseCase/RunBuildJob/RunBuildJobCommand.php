@@ -84,9 +84,11 @@ final readonly class RunBuildJobCommand
             return;
         }
 
-        $io->writeln(sprintf('observed at %s: %d tokens (trusted: the CLI\'s report)', $observation->trusted->observedAt->format(DATE_ATOM), $observation->trusted->tokensUsed));
+        $io->writeln(sprintf('observed at %s (trusted: the orchestrator\'s clock)', $observation->trusted->observedAt->format(DATE_ATOM)));
+        $usage = $observation->untrusted->usage;
         $io->writeln(sprintf(
-            'builder\'s figures (untrusted): content %s, %d failing tests, check running: %s',
+            'builder\'s figures (untrusted): %s, content %s, %d failing tests, check running: %s',
+            null === $usage->usage ? 'tokens '.$usage->reading->value : $usage->usage->total().' tokens',
             '' === $observation->untrusted->contentFingerprint ? 'none' : $observation->untrusted->contentFingerprint,
             count($observation->untrusted->failingTests),
             $observation->untrusted->checkRunning ? 'yes' : 'no',

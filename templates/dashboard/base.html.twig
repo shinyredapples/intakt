@@ -33,8 +33,8 @@
     <link rel="stylesheet" href="{{ asset('styles/demo.css') }}">
     {# Only a page the hub can reach is told to listen; the plain page shows the ledger's state either way. #}
     {% block importmap %}{% if live|default(false) %}{{ importmap('app') }}{% endif %}{% endblock %}
-    {# Imported by their own address, not through the import map, so a danger button asks first, the search opens, the review page switches panes, a finding id highlights its entry, a collapsed board column, a crowded one and a phone banner open, the asleep octopus of a project the filter shows wakes into view, and the board's hidden side fades, the demo caption pauses and closes, a command copies, the History ledger narrows to a chip and a text, and the weekly share follows its slider, also on a page without one. After the import map, which a browser ignores once a module has started to load. The edges are marked after the fold, so a click that opens a column is measured open. #}
-    <script type="module">import { holdBackDangerButtons } from '{{ asset('arm.js') }}'; import { offerSearch } from '{{ asset('search.js') }}'; import { switchTaskPanes } from '{{ asset('task-panes.js') }}'; import { highlightFindings } from '{{ asset('finding-highlight.js') }}'; import { foldColumns } from '{{ asset('column-fold.js') }}'; import { showMoreCards } from '{{ asset('column-more.js') }}'; import { toggleBanners } from '{{ asset('banner-toggle.js') }}'; import { markBoardEdges } from '{{ asset('board-edge.js') }}'; import { captionTour } from '{{ asset('tour-caption.js') }}'; import { copyCommands } from '{{ asset('copy-command.js') }}'; import { showIdleProjectOctopus } from '{{ asset('board-octopus.js') }}'; import { filterHistory } from '{{ asset('history-filter.js') }}'; import { followShares } from '{{ asset('share-output.js') }}'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document); filterHistory(document, matchMedia('(max-width: 760px)')); followShares(document);</script>
+    {# Imported by their own address, not through the import map, so a danger button asks first, the search opens, the review page switches panes, a finding id highlights its entry, a collapsed board column, a crowded one and a phone banner open, the asleep octopus of a project the filter shows wakes into view, and the board's hidden side fades, the demo caption pauses and closes, a command copies, the History ledger narrows to a chip and a text, the weekly share follows its slider, and a glossary term's tip closes on Escape, also on a page without one. After the import map, which a browser ignores once a module has started to load. The edges are marked after the fold, so a click that opens a column is measured open. #}
+    <script type="module">import { holdBackDangerButtons } from '{{ asset('arm.js') }}'; import { offerSearch } from '{{ asset('search.js') }}'; import { switchTaskPanes } from '{{ asset('task-panes.js') }}'; import { highlightFindings } from '{{ asset('finding-highlight.js') }}'; import { foldColumns } from '{{ asset('column-fold.js') }}'; import { showMoreCards } from '{{ asset('column-more.js') }}'; import { toggleBanners } from '{{ asset('banner-toggle.js') }}'; import { markBoardEdges } from '{{ asset('board-edge.js') }}'; import { captionTour } from '{{ asset('tour-caption.js') }}'; import { copyCommands } from '{{ asset('copy-command.js') }}'; import { showIdleProjectOctopus } from '{{ asset('board-octopus.js') }}'; import { filterHistory } from '{{ asset('history-filter.js') }}'; import { followShares } from '{{ asset('share-output.js') }}'; import { dismissTermTips } from '{{ asset('term-dismiss.js') }}'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document); filterHistory(document, matchMedia('(max-width: 760px)')); followShares(document); dismissTermTips(document);</script>
 </head>
 <body>
 {# The connection controller runs only on a page that loads the import map, which is also the only kind of page with a live connection. #}
@@ -53,8 +53,8 @@
     current_section: rail_section ?? null,
 }, with_context = false) }}
 <div class="main">
-{# One listener for the shell topic and the page's own. The cookie it sets also carries listener_grants, the same on every page, because every tab shares it. It sits here, not beside the rail, because any child of the shell takes a cell of its two-column grid. #}
-{% if live|default(false) %}{% do mercure(null, {subscribe: listener_grants}) %}{{ turbo_stream_from([constant('Intakt\\Core\\Dashboard\\Contract\\DashboardTopics::SHELL')]|merge(topics|default([])), true) }}{% endif %}
+{# One listener for the shell topic and the page's own. The cookie it sets also carries listener_grants, the same on every page, because every tab shares it. It sits here, not beside the rail, because any child of the shell takes a cell of its two-column grid. A page that resumes after the last event it read (History) names it in last_event_id; turbo_stream_from() takes no cursor, so that page's element is written here, and the cookie above already grants its topics. #}
+{% if live|default(false) %}{% do mercure(null, {subscribe: listener_grants}) %}{% set stream_topics = [constant('Intakt\\Core\\Dashboard\\Contract\\DashboardTopics::SHELL')]|merge(topics|default([])) %}{% if last_event_id is defined %}<turbo-mercure-stream-source src="{{ mercure(stream_topics) }}&amp;last_event_id={{ last_event_id|url_encode }}" private></turbo-mercure-stream-source>{% else %}{{ turbo_stream_from(stream_topics, true) }}{% endif %}{% endif %}
 <header class="topbar">
     <a class="brand-m" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD')) }}" aria-label="Intakt home"><img class="logo-light" src="{{ asset('images/intakt-lockup.svg') }}" alt="Intakt"><img class="logo-dark" src="{{ asset('images/intakt-lockup-dark.svg') }}" alt="Intakt"></a>
     <button class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search" aria-keyshortcuts="Control+K Meta+K">{{ include('dashboard/components/icon.html.twig', {name: 'search'}, with_context = false) }}<span class="ph">Search tasks, pull requests, settings…</span><span class="ph-short">Search</span><kbd>Ctrl K</kbd></button>
@@ -113,7 +113,7 @@
             return null;
         }
     };
-    // FilterProjects' order (PHP's strnatcasecmp on the UTF-8 bytes) ported step by step, because a merged list must match the server's and no browser comparison does: localeCompare calls 'zeta-2' and 'zeta-02' equal.
+    // ProjectOrder's order (PHP's strnatcasecmp on the UTF-8 bytes, then the bytes themselves) ported step by step, because a merged list must match the server's and no browser comparison does: localeCompare calls 'zeta-2' and 'zeta-02' equal.
     const utf8 = new TextEncoder();
     const isDigit = (byte) => byte >= 48 && byte <= 57;
     const isSpace = (byte) => byte === 32 || (byte >= 9 && byte <= 13);
@@ -178,7 +178,16 @@
             cb = b[j];
         }
     };
-    const nameOrder = (one, other) => natural(utf8.encode(one), utf8.encode(other));
+    const byteOrder = (a, b) => {
+        const differing = a.findIndex((byte, i) => byte !== b[i]);
+
+        return differing < 0 || differing >= b.length ? Math.sign(a.length - b.length) : Math.sign(a[differing] - b[differing]);
+    };
+    const nameOrder = (one, other) => {
+        const [a, b] = [utf8.encode(one), utf8.encode(other)];
+
+        return natural(a, b) || byteOrder(a, b);
+    };
     // Looks the select up when called, because a listener bound once calls it after a visit has replaced the body.
     const showProject = () => {
         const shownFilter = document.querySelector('#projfilter');
@@ -258,6 +267,15 @@
                 };
                 return;
             }
+            if (event.target.getAttribute('action') === 'replace' && replaced?.id === 'project-cards') {
+                const render = event.detail.render;
+                // The pushed cards are every project's, so the project choice is put back on them; the morph keeps the keyboard focus.
+                event.detail.render = (stream) => {
+                    render(stream);
+                    showProject();
+                };
+                return;
+            }
             if (event.target.getAttribute('action') === 'replace' && replaced?.matches('.board > .col')) {
                 const render = event.detail.render;
                 // The pushed column comes from the server with its start state and every card shown, so the person's own fold, Show more and project choice are put back on it; the Show more mark goes back before the filter runs, because assets/column-more.js reads it there.
@@ -282,6 +300,15 @@
                 };
                 return;
             }
+            if (['history-rows', 'history-empty'].includes(event.target.getAttribute('target')) && replaced) {
+                const render = event.detail.render;
+                // A pushed History row comes shown, so the project choice is put back on it; assets/history-filter.js hears of the run and applies the pressed chip and the text too.
+                event.detail.render = (stream) => {
+                    render(stream);
+                    showProject();
+                };
+                return;
+            }
             const shownFilter = document.querySelector('#projfilter');
             if (event.target.getAttribute('target') !== 'projfilter' || !shownFilter) {
                 return;
@@ -295,7 +322,7 @@
                 render(stream);
                 const lost = pageOptions.filter((kept) => ![...shownFilter.options].some((option) => option.value === kept.value));
                 if (lost.length > 0) {
-                    // The pushed list keeps its own order; each kept option goes after every name the order calls equal, as FilterProjects' stable sort puts it.
+                    // The pushed list is already in the server's order, so each kept option goes before the first name that order puts after it, where the server had it.
                     const [all, ...named] = [...shownFilter.options];
                     for (const kept of lost) {
                         const after = named.findIndex((option) => nameOrder(option.value, kept.value) > 0);

@@ -21,6 +21,11 @@ final class DashboardLedger implements Ledger
 
     private bool $failNextAppend = false;
 
+    /** @var array<string, int> */
+    private array $readsOfKind = [];
+
+    private int $fullReads = 0;
+
     public function failNextAppend(): void
     {
         $this->failNextAppend = true;
@@ -39,19 +44,38 @@ final class DashboardLedger implements Ledger
         return AppendResult::appended(Uuid::v7());
     }
 
+    public function fullReads(): int
+    {
+        return $this->fullReads;
+    }
+
     public function readInOrder(): RecordedEvents
     {
+        ++$this->fullReads;
+
         return new RecordedEvents($this->recorded);
+    }
+
+    public function readsOfKind(LedgerEventKind $kind): int
+    {
+        return $this->readsOfKind[$kind->value] ?? 0;
     }
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
     {
+        $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
+
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind)));
     }
 
     public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && $subject === $recorded->event->subject)));
+    }
+
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        return array_last([...$this->readOfKindAbout($kind, $subject)]);
     }
 
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
