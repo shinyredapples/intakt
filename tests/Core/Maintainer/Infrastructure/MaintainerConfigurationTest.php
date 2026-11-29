@@ -54,8 +54,9 @@ final class MaintainerConfigurationTest extends TestCase
      */
     private function urgentShareOf(array $settings): mixed
     {
+        /** @var array{maintainer: array{urgent_share: mixed}} $processed */
         $processed = new Processor()->processConfiguration(new MaintainerConfiguration(), [$settings]);
 
-        return $processed['maintainer']['urgent_share'] ?? null;
+        return $processed['maintainer']['urgent_share'];
     }
 }

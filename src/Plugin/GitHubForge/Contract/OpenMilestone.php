@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class OpenMilestone
 {
-    // The open issues and pull requests in it, by number.
+    // Every open item, pull requests too, because a milestone that holds only pull requests is not empty and so not one to close.
     /**
      * @param list<int> $openItems
      */

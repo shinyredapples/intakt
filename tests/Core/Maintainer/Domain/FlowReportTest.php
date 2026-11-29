@@ -126,6 +126,14 @@ final class FlowReportTest extends TestCase
     }
 
     /**
+     * @param list<int> $waitsFor
+     */
+    private function task(int $number, array $waitsFor = [], TaskPriority $priority = TaskPriority::Normal): OpenTask
+    {
+        return new OpenTask($number, 'Task '.$number, $priority, $waitsFor);
+    }
+
+    /**
      * @param list<OpenTask>  $tasks
      * @param list<int>       $parked
      * @param list<Milestone> $milestones
@@ -133,14 +141,6 @@ final class FlowReportTest extends TestCase
     private function report(array $tasks, array $parked, array $milestones = []): FlowReport
     {
         return FlowReport::of(new OpenWork($tasks, $milestones), array_fill_keys($parked, Holder::Session), new DateTimeImmutable('2026-11-20T10:00:00Z'));
-    }
-
-    /**
-     * @param list<int> $waitsFor
-     */
-    private function task(int $number, array $waitsFor = [], TaskPriority $priority = TaskPriority::Normal): OpenTask
-    {
-        return new OpenTask($number, 'Task '.$number, $priority, $waitsFor);
     }
 
     /**

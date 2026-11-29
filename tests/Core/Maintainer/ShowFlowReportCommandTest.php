@@ -133,7 +133,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->park(1);
         $this->park(6);
 
-        $tester = $this->show('alpha', $this->source());
+        $tester = $this->show($this->source());
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertSame(<<<'TEXT'
@@ -160,7 +160,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->comments = [2 => [new WrittenComment('ana', 'Waits for #1')]];
         $this->park(1);
 
-        $display = $this->show('alpha', $this->source(static fn (): never => throw new ForgeReadFailed('read')))->getDisplay();
+        $display = $this->show($this->source(static fn (): never => throw new ForgeReadFailed('read')))->getDisplay();
 
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $display);
     }
@@ -170,12 +170,12 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #1', 'author' => 'lee'])]);
         $this->park(1);
         $source = $this->source();
-        self::assertStringContainsString('holds 1 open tasks', $this->show('alpha', $source)->getDisplay());
+        self::assertStringContainsString('holds 1 open tasks', $this->show($source)->getDisplay());
 
         $this->writers['lee'] = false;
         $this->reads->listsUnchanged();
 
-        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show('alpha', $source)->getDisplay());
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($source)->getDisplay());
     }
 
     public function testAWaitOnATrustedOpenPullRequestCountsAgainstTheTaskItCloses(): void
@@ -183,7 +183,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1')]);
         $this->park(1);
 
-        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show('alpha', $this->source())->getDisplay());
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($this->source())->getDisplay());
     }
 
     public function testAWaitOnAPullRequestByAnUntrustedAccountCountsForNoTask(): void
@@ -191,7 +191,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'mallory')]);
         $this->park(1);
 
-        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show('alpha', $this->source())->getDisplay());
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($this->source())->getDisplay());
     }
 
     public function testATaskWhosePullRequestsStoredRoundWaitsOnYouIsAHandOverToAPerson(): void
@@ -199,7 +199,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #1']), Issues::pullRequest(3, 'Fixes #1')]);
         $this->rounds = ['https://github.com/acme/alpha/pull/3' => ReviewStatus::WaitingOnYou];
 
-        self::assertStringContainsString("Hand-overs by what they hold:\n  #1 Task 1: its review waits on you, holds 1 open tasks\n", $this->show('alpha', $this->source())->getDisplay());
+        self::assertStringContainsString("Hand-overs by what they hold:\n  #1 Task 1: its review waits on you, holds 1 open tasks\n", $this->show($this->source())->getDisplay());
     }
 
     public function testAStatusLabelWithoutTheStoredStateMakesNoHandOver(): void
@@ -207,14 +207,14 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->reads->lists([Issues::task(1, ['intakt', 'status:waiting-on-you']), Issues::task(2, ['intakt', 'status:parked']), Issues::pullRequest(3, 'Fixes #1')]);
         $this->rounds = ['https://github.com/acme/alpha/pull/3' => ReviewStatus::InReview];
 
-        self::assertStringContainsString("Hand-overs by what they hold:\n  no task waits on a session or a person\n", $this->show('alpha', $this->source())->getDisplay());
+        self::assertStringContainsString("Hand-overs by what they hold:\n  no task waits on a session or a person\n", $this->show($this->source())->getDisplay());
     }
 
     public function testMoreUrgentTasksThanTheOwnersThresholdIsPrintedAsAFindingAndNoLabelChanges(): void
     {
         $this->reads->lists([Issues::task(1, ['intakt', 'priority:urgent']), Issues::task(2), Issues::task(3), Issues::task(4)]);
 
-        $display = $this->show('alpha', $this->source(), 0.2)->getDisplay();
+        $display = $this->show($this->source(), 0.2)->getDisplay();
 
         self::assertStringContainsString("  urgent: 1 (25%)\n  high: 0 (0%)\n  normal: 3 (75%)\n  low: 0 (0%)\n  finding for the session: more than 20% of the open tasks are urgent (maintainer.urgent_share)\n", $display);
     }
@@ -223,7 +223,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
     {
         $this->reads->lists([]);
 
-        $display = $this->show('alpha', $this->source())->getDisplay();
+        $display = $this->show($this->source())->getDisplay();
 
         self::assertStringContainsString("Hand-overs by what they hold:\n  no task waits on a session or a person\n", $display);
         self::assertStringContainsString("Overdue milestones with open work:\n  none\n", $display);
@@ -236,7 +236,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->umbrellas(1);
         $source = $this->source(static fn (): never => throw new ForgeReadFailed('GitHub answered 502 to a read of the comments.'));
 
-        $tester = $this->show('alpha', $source);
+        $tester = $this->show($source);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame('', $tester->getDisplay());
@@ -246,7 +246,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
 
     public function testAListingThatCameBackShortPrintsNoReportAndWritesTheErrorToStandardError(): void
     {
-        $tester = $this->show('alpha', $this->source());
+        $tester = $this->show($this->source());
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame('', $tester->getDisplay());
@@ -260,7 +260,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $parked = self::createStub(ParkedQuestions::class);
         $parked->method('tasksOf')->willReturn([7]);
 
-        $display = $this->show('alpha', $source, self::THIRD, $parked)->getDisplay();
+        $display = $this->show($source, self::THIRD, $parked)->getDisplay();
 
         self::assertStringContainsString("  #7 Fix  [2J x y: parked on a question for a session, holds 0 open tasks\n", $display);
     }
@@ -283,22 +283,25 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function umbrellas(int ...$tasks): void
+    {
+        foreach ($tasks as $task) {
+            $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, sprintf('{"project":"alpha","task":"%d","run":"r1","parts":[],"labels":[]}', $task), 'split-'.$task));
+        }
+    }
+
     private function moment(string $day): DateTimeImmutable
     {
-        return new DateTimeImmutable($day.'T08:00:00', new DateTimeZone('UTC'));
+        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $day.' 08:00', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
     }
 
     private function park(int $task): void
     {
         $record = new ParkedTaskRecord('alpha', $task, BuildQuestion::forMissingBugParts([BugPart::When]), $this->moment('2026-11-19'), null);
         $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
-    }
-
-    private function umbrellas(int ...$tasks): void
-    {
-        foreach ($tasks as $task) {
-            $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, sprintf('{"project":"alpha","task":"%d","run":"r1","parts":[],"labels":[]}', $task), 'split-'.$task));
-        }
     }
 
     private function source(?callable $commentRead = null): GitHubWorkSource
@@ -327,20 +330,28 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing);
     }
 
-    private function show(string $project, WorkSource $source, float $urgentShare = self::THIRD, ?ParkedQuestions $parked = null): CommandTester
+    private function show(WorkSource $source, float $urgentShare = self::THIRD, ?ParkedQuestions $parked = null): CommandTester
     {
         $rounds = self::createStub(LatestRoundStatus::class);
         $rounds->method('of')->willReturnCallback(fn (string $project, string $change): ?ReviewStatus => $this->rounds[$change] ?? null);
         $application = new Application();
         $application->addCommand(new ShowFlowReportCommand($source, $parked ?? new StoredParkedQuestions($this->connection), $rounds, new MockClock('2026-11-20 10:00:00'), $urgentShare));
         $tester = new CommandTester($application->find('intakt:maintainer:flow-report'));
-        $tester->execute(['project' => $project], ['capture_stderr_separately' => true]);
+        $tester->execute(['project' => 'alpha'], ['capture_stderr_separately' => true]);
 
         return $tester;
     }
 
     private function loggedWarnings(): string
     {
-        return implode("\n", array_map(static fn (array $record): string => (string) $record[2]['reason'], array_filter($this->logger->cleanLogs(), static fn (array $record): bool => 'warning' === $record[0] && isset($record[2]['reason']))));
+        $reasons = [];
+        foreach ($this->logger->cleanLogs() as $record) {
+            $context = $record[2] ?? null;
+            if ('warning' === ($record[0] ?? null) && is_array($context) && is_string($context['reason'] ?? null)) {
+                $reasons[] = $context['reason'];
+            }
+        }
+
+        return implode("\n", $reasons);
     }
 }

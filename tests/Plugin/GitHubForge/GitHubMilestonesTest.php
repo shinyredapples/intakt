@@ -47,19 +47,19 @@ final class GitHubMilestonesTest extends TestCase
 
     public function testEachOpenMilestoneComesWithItsNumberTitleDueDateAndOpenItems(): void
     {
-        $this->milestones = [$this->milestone(4, 'v1', '2026-11-01T07:00:00Z', 2), $this->milestone(5, 'v2', '2026-11-01T07:00:00Z', 1), $this->milestone(6, 'Someday', null, 0)];
+        $this->milestones = [$this->milestone(4, '2026-11-01T07:00:00Z', 2), $this->milestone(5, '2026-11-01T07:00:00Z', 1), $this->milestone(6, null, 0)];
         $this->items = [4 => [11, 12], 5 => [13]];
 
         $milestones = $this->reads()->openOf('widget');
 
         $due = new DateTimeImmutable('2026-11-01T07:00:00', new DateTimeZone('UTC'));
-        self::assertEquals([new OpenMilestone(4, 'v1', $due, [11, 12]), new OpenMilestone(5, 'v2', $due, [13]), new OpenMilestone(6, 'Someday', null, [])], $milestones);
+        self::assertEquals([new OpenMilestone(4, 'Milestone 4', $due, [11, 12]), new OpenMilestone(5, 'Milestone 5', $due, [13]), new OpenMilestone(6, 'Milestone 6', null, [])], $milestones);
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues?milestone=4&state=open&per_page=100&page=1', $this->requests);
     }
 
     public function testAMilestoneWithNoOpenItemCostsNoReadOfItsItems(): void
     {
-        $this->milestones = [$this->milestone(6, 'v0', '2026-10-01T07:00:00Z', 0)];
+        $this->milestones = [$this->milestone(6, '2026-10-01T07:00:00Z', 0)];
 
         $this->reads()->openOf('widget');
 
@@ -68,7 +68,7 @@ final class GitHubMilestonesTest extends TestCase
 
     public function testEveryPageOfTheItemsIsRead(): void
     {
-        $this->milestones = [$this->milestone(4, 'v1', null, 101)];
+        $this->milestones = [$this->milestone(4, null, 101)];
         $this->items = [4 => range(1, 101)];
 
         self::assertCount(101, $this->reads()->openOf('widget')[0]->openItems);
@@ -76,7 +76,7 @@ final class GitHubMilestonesTest extends TestCase
 
     public function testAMilestoneWithMoreItemsThanTenFullPagesFailsTheRead(): void
     {
-        $this->milestones = [$this->milestone(4, 'v1', null, 1000)];
+        $this->milestones = [$this->milestone(4, null, 1000)];
         $this->items = [4 => range(1, 1000)];
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub lists more milestones or milestone items than this forge reads.'));
@@ -95,7 +95,7 @@ final class GitHubMilestonesTest extends TestCase
 
     public function testAnItemWithoutItsNumberFailsTheRead(): void
     {
-        $this->milestones = [$this->milestone(4, 'v1', null, 1)];
+        $this->milestones = [$this->milestone(4, null, 1)];
         $this->items = [4 => [0]];
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub listed a milestone item without its number.'));
@@ -128,9 +128,9 @@ final class GitHubMilestonesTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function milestone(int $number, string $title, ?string $due, int $open): array
+    private function milestone(int $number, ?string $due, int $open): array
     {
-        return ['number' => $number, 'title' => $title, 'due_on' => $due, 'open_issues' => $open];
+        return ['number' => $number, 'title' => 'Milestone '.$number, 'due_on' => $due, 'open_issues' => $open];
     }
 
     private function reads(): GitHubMilestones

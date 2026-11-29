@@ -41,7 +41,7 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // The tasks a wait of the waiting task stands for: an open pull request stands for the tasks it closes (only trusted ones are in closingPullRequests), and one that closes no task, or only the waiting one, stands for no task at all.
+    // An open pull request stands for the tasks it closes, as in the queue, because waiting on it is waiting on them; only trusted ones are in closingPullRequests, and a task never waits on itself.
     /**
      * @return list<int>
      */

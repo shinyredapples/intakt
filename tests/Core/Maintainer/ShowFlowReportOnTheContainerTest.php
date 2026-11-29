@@ -28,7 +28,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
-// The command as an install on SQLite runs it: the owner's file read, the recorded issues, comments and milestones in GitHub's shape served by the test environment, and the parked questions stored in the install's database.
+// On the container, because only an install on SQLite shows the owner's file read, the recorded issues, comments and milestones in GitHub's shape and the parked questions in the install's database working together.
 #[CoversClass(ShowFlowReportCommand::class)]
 #[UsesClass(FlowReport::class)]
 #[UsesClass(GitHubWorkSource::class)]

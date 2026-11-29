@@ -42,7 +42,7 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
             [ParameterType::STRING],
         );
 
-        return array_map(intval(...), $tasks);
+        return array_map(static fn (mixed $task): int => is_int($task) || is_string($task) ? (int) $task : 0, $tasks);
     }
 
     /**

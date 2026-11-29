@@ -6,7 +6,6 @@ namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
 use Closure;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
-use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
@@ -49,9 +48,15 @@ final readonly class OpenWorkOfPlan
      */
     public function of(string $project, IntakePlan $plan): OpenWork
     {
-        $steers = $this->accessAskedOncePerAccount($project);
-        $umbrellas = $this->umbrellas->of($project);
-        $tasks = array_map(fn (QueuedIssue $issue): OpenTask => $this->openTaskOf($project, $issue, $plan, $steers, $umbrellas), $plan->openTasks());
+        $waitsOf = $this->trustedWaitsOf($project);
+        $repository = $this->repositories->nameOf($project);
+        $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
+            $issue->number(),
+            $issue->title(),
+            $this->priorityOf($issue->priority()),
+            $this->tasksTheWaitsStandFor($issue, $plan, $waitsOf($issue)),
+            $this->changesOf($repository, $plan->closingPullRequests[$issue->number()] ?? []),
+        ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
 
         return new OpenWork($tasks, array_map(static fn (OpenMilestone $milestone): Milestone => new Milestone(
@@ -61,6 +66,21 @@ final readonly class OpenWorkOfPlan
             array_values(array_intersect($milestone->openItems, $numbers)),
             count($milestone->openItems),
         ), $this->milestones->openOf($project)));
+    }
+
+    // Only umbrellas' comments are read, because the design counts part lines there and every other read would cost a forge call per open task.
+    /**
+     * @return Closure(QueuedIssue): list<int>
+     */
+    private function trustedWaitsOf(string $project): Closure
+    {
+        $steers = $this->accessAskedOncePerAccount($project);
+        $umbrellas = $this->umbrellas->of($project);
+
+        return fn (QueuedIssue $issue): array => [
+            ...$this->waitsInTheBody($project, $issue, $steers),
+            ...($umbrellas->contains($issue->number()) ? $this->waitsInComments($project, $issue, $steers) : []),
+        ];
     }
 
     // Remembered for one report only, because the author of a task is often the author of its comments, and each ask is a forge call.
@@ -74,34 +94,6 @@ final readonly class OpenWorkOfPlan
         return function (string $account) use ($project, &$answers): bool {
             return $answers[$account] ??= $this->accounts->steers($project, $account);
         };
-    }
-
-    /**
-     * @param Closure(string): bool $steers
-     */
-    private function openTaskOf(string $project, QueuedIssue $issue, IntakePlan $plan, Closure $steers, UmbrellaTasks $umbrellas): OpenTask
-    {
-        $inComments = $umbrellas->contains($issue->number()) ? $this->waitsInComments($project, $issue, $steers) : [];
-        $waits = [...$this->waitsInTheBody($project, $issue, $steers), ...$inComments];
-        $targets = array_merge([], ...array_map(static fn (int $number): array => $plan->tasksAWaitStandsFor($issue->number(), $number), $waits));
-
-        return new OpenTask($issue->number(), $issue->title(), $this->priorityOf($issue->priority()), array_values(array_unique($targets)), $this->changesOf($project, $plan->closingPullRequests[$issue->number()] ?? []));
-    }
-
-    // Spelled as the review rounds store a GitHub change, so a reader finds the round of each; a project without a GitHub repository has none.
-    /**
-     * @param list<int> $pullRequests
-     *
-     * @return list<string>
-     */
-    private function changesOf(string $project, array $pullRequests): array
-    {
-        $repository = $this->repositories->nameOf($project);
-        if (null === $repository) {
-            return [];
-        }
-
-        return array_map(static fn (int $number): string => sprintf('https://github.com/%s/pull/%d', $repository, $number), $pullRequests);
     }
 
     // The body counts only while its author and last editor have write access, and only as listed, because an edit since the listing may name other tasks.
@@ -146,5 +138,32 @@ final readonly class OpenWorkOfPlan
             Priority::Normal => TaskPriority::Normal,
             Priority::Low => TaskPriority::Low,
         };
+    }
+
+    /**
+     * @param list<int> $waits
+     *
+     * @return list<int>
+     */
+    private function tasksTheWaitsStandFor(QueuedIssue $issue, IntakePlan $plan, array $waits): array
+    {
+        $targets = array_merge([], ...array_map(static fn (int $number): array => $plan->tasksAWaitStandsFor($issue->number(), $number), $waits));
+
+        return array_values(array_unique($targets));
+    }
+
+    // Spelled as the review rounds store a GitHub change, so a reader finds the round of each; a project without a GitHub repository has none.
+    /**
+     * @param list<int> $pullRequests
+     *
+     * @return list<string>
+     */
+    private function changesOf(?string $repository, array $pullRequests): array
+    {
+        if (null === $repository) {
+            return [];
+        }
+
+        return array_map(static fn (int $number): string => sprintf('https://github.com/%s/pull/%d', $repository, $number), $pullRequests);
     }
 }

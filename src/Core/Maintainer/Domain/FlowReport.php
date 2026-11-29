@@ -32,7 +32,7 @@ final readonly class FlowReport
     ) {
     }
 
-    // A hand-over is an open task that waits on a session or a person; a held number that is no open task holds nothing.
+    // A held number that is no open task holds nothing, because a parked row can outlive its task's close.
     /**
      * @param array<int, Holder> $handedOver
      */

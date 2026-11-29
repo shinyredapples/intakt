@@ -10,7 +10,7 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 // Its own tree because the projects tree refuses keys it does not know; the threshold is the owner's for the one installation.
 final class MaintainerConfiguration implements ConfigurationInterface
 {
-    // More than a third urgent is the design's default.
+    // A third, because the design names more than a third urgent as the default: docs/design/05-architecture/09-maintainer-agent.md
     public const float DEFAULT_URGENT_SHARE = 1 / 3;
 
     public function getConfigTreeBuilder(): TreeBuilder

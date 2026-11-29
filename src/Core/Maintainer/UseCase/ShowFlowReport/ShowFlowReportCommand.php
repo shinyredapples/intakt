@@ -59,6 +59,12 @@ final readonly class ShowFlowReportCommand
         return Command::SUCCESS;
     }
 
+    private function printable(string $line): string
+    {
+        // Unicode's controls, format characters and line breaks too, the set ShowQueueCommand strips; text that is not UTF-8 keeps only its printable ASCII.
+        return preg_replace(self::UNICODE_CONTROLS, ' ', $line) ?? (string) preg_replace('/[^\x20-\x7E]/', '?', $line);
+    }
+
     // A task that waits on both is listed once, on a person, because the people on its pull request act first.
     /**
      * @return array<int, Holder>
@@ -78,12 +84,6 @@ final readonly class ShowFlowReportCommand
     private function waitsOnAPerson(string $project, OpenTask $task): bool
     {
         return array_any($task->changes, fn (string $change): bool => ReviewStatus::WaitingOnYou === $this->rounds->of($project, $change));
-    }
-
-    private function printable(string $line): string
-    {
-        // Unicode's controls, format characters and line breaks too, the set ShowQueueCommand strips; text that is not UTF-8 keeps only its printable ASCII.
-        return preg_replace(self::UNICODE_CONTROLS, ' ', $line) ?? (string) preg_replace('/[^\x20-\x7E]/', '?', $line);
     }
 
     // Raw and without control characters, because a title is issue text anyone can write and must not restyle or rewrite the terminal.
