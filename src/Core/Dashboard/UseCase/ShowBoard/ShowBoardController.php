@@ -32,8 +32,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
-    private const string BOARD_FLAG = 'board';
-
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -100,7 +98,7 @@ final readonly class ShowBoardController
     // A phone opens on what only the owner can act on, or on its newest review while the install is quiet; the Board flag of the dashboard's own Board links skips it, so a tap on Board still shows the board.
     private function landsOnWaiting(Request $request): bool
     {
-        if ($request->query->has(self::BOARD_FLAG)) {
+        if ($request->query->has(DashboardRoutes::BOARD_FLAG)) {
             return false;
         }
 
