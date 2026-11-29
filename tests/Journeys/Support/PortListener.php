@@ -12,9 +12,6 @@ final readonly class PortListener
     // "0A", because that is how /proc/net/tcp spells a listening socket.
     private const string LISTEN = '0A';
 
-    // ADDRESS as /proc/net/tcp spells it (hex, in the host's byte order), because only a socket on that exact address is one the journey's server could have bound; one on the same port number of another address (the IPv6 loopback, a wildcard) is not, and a program on such an address that keeps the server from binding makes its process exit instead.
-    private const string LOOPBACK = '0100007F';
-
     public function __construct(
         private string $proc = '/proc',
     ) {
@@ -49,9 +46,17 @@ final readonly class PortListener
     {
         $fields = preg_split('/\s+/', trim($line));
         $local = explode(':', is_array($fields) ? $fields[1] ?? '' : '');
-        $listens = 2 === count($local) && self::LOOPBACK === $local[0] && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '');
+        $listens = 2 === count($local) && self::loopback() === $local[0] && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '');
 
         return $listens ? $fields[9] ?? null : null;
+    }
+
+    // ADDRESS as /proc/net/tcp spells it: its network-order bytes read as a native 32-bit integer, so derived in the host's byte order rather than typed for one; only a socket on that exact address is one the journey's server could have bound, because one on the same port number of another address (the IPv6 loopback, a wildcard) is not, and a program on such an address that keeps the server from binding makes its process exit instead.
+    private static function loopback(): string
+    {
+        $native = unpack('L', (string) inet_pton(self::ADDRESS));
+
+        return sprintf('%08X', false === $native ? 0 : $native[1]);
     }
 
     /**
