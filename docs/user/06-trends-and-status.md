@@ -45,7 +45,17 @@ Click a round to open its review page. A queued pull request has no link until i
 
 ## History: what changed and who changed it
 
-Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one. Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint. Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project. Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; the chips and the text box work too, and each row lists its details one under the other.
+Open `/history` to read the ledger as a table, newest first. Two sub-tabs above it, **Ledger** and **Trends**, switch between this page and Trends; press Tab to reach them and Enter to open one.
+
+Each row has the time, the source (who made the change), what it was and its project, the change, and until when it holds. Where a value changed, the Change column shows it before and after; an expiry shows in the Until column when the change has one. A secret never shows, only its fingerprint.
+
+Above the table, press a chip (such as **By Intakt** or **Limits**) to see only that kind, or type in **Filter by text**. The project filter at the top shows one project or all, and a reviewer's step counts for the project of its review; a row that belongs to no project shows under every project.
+
+Add `?project=` and a project name to the address to open the page with that project chosen; choose **All projects** to clear only the project filter, while a chip or text you chose still applies. On a phone the top bar has no project filter, so the row of chips holds its own **Project** picker, which keeps your choice for the next page like the top bar's; each row lists its details one under the other.
+
+While the page is open, each new change appears at the top of the table, and an empty page gets its table with the first one. A new row follows the project, chip and text you chose, and a project only a new row names is added to the project filter. Where the keyboard focus was, it stays.
+
+A change made while the live updates are down, or one the page misses, shows when you reload. When live updates are not set up, the page shows what the ledger held when you opened it.
 
 ## Now: what is running right now
 
@@ -70,6 +80,18 @@ To clear it:
 3. Run again any mirror update or build step that was refused meanwhile, because it does not start by itself.
 
 When the free space cannot be read at all, the page shows a red "Free disk space unknown" line instead, and a mirror update or build clone fails until it can be read.
+
+## Projects: every project at a glance
+
+Now shows what is moving. To see how each project is doing, open **Projects** in the menu. Every project you configured, and every project that has had a review, gets one card.
+
+1. Read the word under the name: **Running** while one of its reviews runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
+2. Check the middle of the card: what the project has used so far (cost and tokens), how many of its reviews are running and judged, and, under Failing, how many of its pull requests keep failing and are still retried. A pull request can fail before any review of it starts.
+3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
+4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column, where those reviews are. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
+5. Click the project's name to see all of its reviews. A long name is cut short on the card; point at it to read it whole.
+
+The cards update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload the page to see the latest.
 
 ## Status for scripts
 

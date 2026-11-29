@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -57,7 +58,8 @@ final readonly class TierPlatform implements TierInvoker
                 continue;
             }
 
-            $outage = $this->outageOf($model);
+            // A provider judged again (the own provider, per model) reads its wait without recording another refused start, so one selection records at most one per provider.
+            $outage = array_key_exists($key, $outages) ? $this->outageOf($model, $this->secondsUntilFree(...)) : $this->outageOf($model, $this->secondsUntilStart(...));
             if (!$outage instanceof ProviderOutage) {
                 $this->recordSwitch($own, $model);
 
@@ -98,7 +100,7 @@ final readonly class TierPlatform implements TierInvoker
             throw new EveryKeyRejected($own->provider);
         }
 
-        $wait = $this->secondsUntilFree($own);
+        $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
             throw new EveryAccountCoolingDown($own->provider, $wait);
         }
@@ -144,7 +146,10 @@ final readonly class TierPlatform implements TierInvoker
     }
 
     // One read of the cooldowns decides both whether the provider answers and the reason it does not, so a cooldown that ends in between never gives a wait of 0 s. Ends blocked even when every substitute is disabled, because the owner named a way around the outage.
-    private function outageOf(ResolvedModel $model): ?ProviderOutage
+    /**
+     * @param Closure(ResolvedModel): int $wait
+     */
+    private function outageOf(ResolvedModel $model, Closure $wait): ?ProviderOutage
     {
         $provider = $model->provider;
         if ($this->resolver->isDisabled($provider)) {
@@ -155,9 +160,17 @@ final readonly class TierPlatform implements TierInvoker
             return ProviderOutage::keysRejected($provider);
         }
 
-        $wait = $this->secondsUntilFree($model);
+        $seconds = $wait($model);
 
-        return 0 < $wait ? ProviderOutage::coolingDown($provider, $wait) : null;
+        return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
+    }
+
+    // The read right before a start, which records a refused start on the provider's own platform (AccountFailoverPlatform::secondsUntilStart()); secondsUntilFree() is the plain read a vendor makes after a call.
+    private function secondsUntilStart(ResolvedModel $model): int
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
     private function recordSwitch(ResolvedModel $own, ResolvedModel $answering): void

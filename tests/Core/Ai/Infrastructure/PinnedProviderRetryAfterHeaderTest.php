@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\ProjectModelCatalog;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -160,7 +161,7 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
             modelCatalog: new InMemoryModelCatalog($models->models(self::ROUTER)),
         );
 
-        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $bridge], $this->accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking());
+        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $bridge], $this->accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
     }
 
     private function messages(): MessageBag
