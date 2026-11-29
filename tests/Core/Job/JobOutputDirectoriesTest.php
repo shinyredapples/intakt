@@ -36,7 +36,7 @@ final class JobOutputDirectoriesTest extends TestCase
 
         $this->expectExceptionObject(JobOutputRefused::notAPlainFile('usage.log'));
 
-        (void) $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead();
     }
 
     public function testAFileTheJobReplacesWithANamedPipeAfterItsCheckIsRefusedUnread(): void
@@ -45,7 +45,7 @@ final class JobOutputDirectoriesTest extends TestCase
 
         $this->expectExceptionObject(JobOutputRefused::notAPlainFile('usage.log'));
 
-        (void) $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead();
     }
 
     public function testAFileThatGrowsPastTheLimitAfterItsSizeWasCheckedIsRefusedAfterOneByteMoreThanTheLimit(): void
@@ -54,7 +54,7 @@ final class JobOutputDirectoriesTest extends TestCase
 
         $this->expectExceptionObject(JobOutputRefused::tooLarge('usage.log', JobOutputDirectories::MAX_BYTES));
 
-        (void) $this->whenTheOutputIsRead();
+        $this->whenTheOutputIsRead();
     }
 
     public function testAFileThatGrowsToExactlyTheLimitAfterItsSizeWasCheckedIsRead(): void

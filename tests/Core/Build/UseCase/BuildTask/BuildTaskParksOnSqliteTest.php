@@ -74,8 +74,8 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
 use Intakt\Core\HandBack\Contract\HandBackRefusal;
-use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
+use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobEventNotRecorded;
@@ -368,7 +368,10 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
 
         try {
-            (void) $this->buildTask(runner: $runner, checks: $checks)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
             self::assertSame([false, false, true], $runner->looks);
             self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));

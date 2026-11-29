@@ -44,10 +44,9 @@ final class SwappedOutputFiles
         }
     }
 
-    public function dir_opendir(string $path, int $options): bool
+    public function dir_opendir(): bool
     {
         $this->listed = false;
-
         return true;
     }
 
@@ -77,15 +76,14 @@ final class SwappedOutputFiles
     /**
      * @return array<string, int>
      */
-    public function url_stat(string $path, int $flags): array
+    public function url_stat(string $path): array
     {
         return str_ends_with($path, '/usage.log') ? self::$named : ['mode' => 0o040700];
     }
 
-    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    public function stream_open(): bool
     {
         $this->read = 0;
-
         return true;
     }
 
@@ -108,9 +106,5 @@ final class SwappedOutputFiles
     public function stream_stat(): array
     {
         return self::$opened;
-    }
-
-    public function stream_close(): void
-    {
     }
 }
