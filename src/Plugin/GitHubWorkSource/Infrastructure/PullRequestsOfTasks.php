@@ -55,11 +55,11 @@ final readonly class PullRequestsOfTasks
         return $reworks;
     }
 
-    // Every open pull request of each task by the same rule as its rework, lowest number first, because a wait on any of them waits on the task, as the queue holds it.
+    // Every open pull request of each task by the same rule as its rework, lowest number first, because a wait on any of them waits on the task, as the queue holds it; with the tasks each of those closes by keyword in the history just read, because only those make a wait on it the waiting task's own, as the queue rules it.
     /**
      * @param list<QueuedIssue> $tasks
      *
-     * @return array<int, list<int>>
+     * @return array{of: array<int, list<int>>, closedBy: array<int, list<int>>}
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -70,14 +70,16 @@ final readonly class PullRequestsOfTasks
         $open = $this->allOpenOf($project, $plan);
         $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
         $pullRequests = [];
+        $closedBy = [];
         foreach ($tasks as $task) {
             $found = array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
-            if ([] !== $found) {
-                $pullRequests[$task->number()] = array_values(array_map(static fn (BranchPullRequest $pull): int => $pull->number, $found));
+            foreach ($found as $pull) {
+                $pullRequests[$task->number()][] = $pull->number;
+                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)?->body ?? '');
             }
         }
 
-        return $pullRequests;
+        return ['of' => $pullRequests, 'closedBy' => $closedBy];
     }
 
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.

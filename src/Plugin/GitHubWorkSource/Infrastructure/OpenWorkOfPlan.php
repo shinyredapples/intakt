@@ -51,8 +51,8 @@ final readonly class OpenWorkOfPlan
     {
         $waitsOf = $this->trustedWaitsOf($project);
         $repository = $this->repositories->nameOf($project);
-        $pullRequestsOf = $this->pullRequests->allOf($project, $plan, $plan->openTasks());
-        $standsFor = static fn (int $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting, $number, $pullRequestsOf);
+        ['of' => $pullRequestsOf, 'closedBy' => $closedBy] = $this->pullRequests->allOf($project, $plan, $plan->openTasks());
+        $standsFor = static fn (int $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting, $number, $pullRequestsOf, $closedBy);
         $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
             $issue->number(),
             $issue->title(),

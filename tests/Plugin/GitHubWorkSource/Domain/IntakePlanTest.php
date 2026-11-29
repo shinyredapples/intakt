@@ -15,20 +15,27 @@ final class IntakePlanTest extends TestCase
     {
         $plan = new IntakePlan([], [], [], [], [3], [1 => [3]], [1, 2, 3]);
 
-        self::assertSame([1], $plan->tasksAWaitStandsFor(2, 4, [1 => [3, 4]]));
+        self::assertSame([1], $plan->tasksAWaitStandsFor(2, 4, [1 => [3, 4]], [3 => [1], 4 => [1]]));
     }
 
     public function testAWaitOnANumberThatIsNoPullRequestStandsForThatNumber(): void
     {
         $plan = new IntakePlan([], [], [], [], [3], [1 => [3]], [1, 2, 3]);
 
-        self::assertSame([5], $plan->tasksAWaitStandsFor(2, 5, [1 => [3]]));
+        self::assertSame([5], $plan->tasksAWaitStandsFor(2, 5, [1 => [3]], [3 => [1]]));
     }
 
     public function testAWaitOnTheWaitingTasksOwnPullRequestTheListingDidNotShowIsNoWait(): void
     {
         $plan = new IntakePlan([], [], [], [], [3], [1 => [3]], [1, 2, 3]);
 
-        self::assertSame([], $plan->tasksAWaitStandsFor(2, 4, [1 => [4], 2 => [4]]));
+        self::assertSame([], $plan->tasksAWaitStandsFor(2, 4, [1 => [4], 2 => [4]], [4 => [1, 2]]));
+    }
+
+    public function testAWaitOnAPullRequestOnlyOnTheWaitingTasksBranchStandsForTheOtherTaskItCloses(): void
+    {
+        $plan = new IntakePlan([], [], [], [], [4], [1 => [4]], [1, 2, 4]);
+
+        self::assertSame([1], $plan->tasksAWaitStandsFor(2, 4, [1 => [4], 2 => [4]], [4 => [1]]));
     }
 }

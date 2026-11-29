@@ -223,6 +223,17 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($source)->getDisplay());
     }
 
+    public function testAWaitOnAPullRequestOnTheWaitingTasksBranchThatClosesAnotherTaskCountsAsTheQueueHoldsIt(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #4']), Issues::pullRequest(4, 'Fixes #1')]);
+        $this->branches->branchOf[4] = 'feat/2-task';
+        $this->park(1);
+        $source = $this->source();
+
+        self::assertSame([2], array_map(static fn (HeldTask $held): int => $held->task->number, $source->queue('alpha')->held()));
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($source)->getDisplay());
+    }
+
     public function testAWaitOnAPullRequestWhoseAuthorHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
     {
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'lee')]);
