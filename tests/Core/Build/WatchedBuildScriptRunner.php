@@ -82,7 +82,7 @@ final class WatchedBuildScriptRunner implements JobRunner
         return $this->script;
     }
 
-    // True once the watcher asked to wind down, which the script was then signalled for.
+    // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for.
     private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
     {
         try {
