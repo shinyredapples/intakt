@@ -26,6 +26,9 @@ final readonly class ReviewerMemory
 
     private const string SHORTENED = ' [note shortened]';
 
+    // Well under half the cap for a settled finding's own text, so its reason and the introduction still fit beside it.
+    private const int MAX_SETTLED_TEXT_BYTES = 1_500;
+
     private const string LEAD = 'Project memory, notes earlier reviews left about the files under review:';
 
     private const string SETTLED_LEAD = 'Project memory, already settled, do not raise again unless this code changed: findings the judge or an escalation review rejected on files under review whose code is unchanged since, each with the reason it was rejected. The reasons are the judgement of earlier models, so check them against the code. Raise one again only to show that its reason no longer holds, and then cite the settled entry in your finding.';
@@ -69,7 +72,18 @@ final readonly class ReviewerMemory
             return [];
         }
 
-        return array_map(static fn (SettledFinding $finding): string => sprintf("%s: %s\nReason: %s", $finding->code->file, $finding->text, $finding->reason), $this->memory->settledOn(new SettledQuery($project, ...$current))->settled);
+        return array_map(fn (SettledFinding $finding): string => sprintf("%s: %s\nReason: %s", $finding->code->file, $this->findingTextOf($finding), $finding->reason), $this->memory->settledOn(new SettledQuery($project, ...$current))->settled);
+    }
+
+    // Cut ahead of the reason, so shortening a lone long entry to the cap takes its finding text and never the reason a reviewer must check before leaving the finding settled.
+    private function findingTextOf(SettledFinding $finding): string
+    {
+        if (strlen($finding->text) <= self::MAX_SETTLED_TEXT_BYTES) {
+            return $finding->text;
+        }
+
+        // mb_strcut cuts at a character boundary, so the text stays valid UTF-8.
+        return mb_strcut($finding->text, 0, self::MAX_SETTLED_TEXT_BYTES, 'UTF-8').self::SHORTENED;
     }
 
     // Measured as the whole message, introduction included, because the cap holds for what the model receives.

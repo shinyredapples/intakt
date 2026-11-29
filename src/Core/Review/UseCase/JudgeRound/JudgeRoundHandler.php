@@ -49,11 +49,9 @@ final readonly class JudgeRoundHandler
         [$findings, $dropped] = $this->sortedByQuotes($round, $this->rounds->findingsOf($round));
         $judgement = new CausesInOneHunk()->checked($this->judgementOf($round, $findings), $findings, $this->rounds->hunksOf($round));
         $judged = JudgedFindings::of($judgement, $findings, $dropped);
-        // Only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
-        if ($this->rounds->record($round, $judged)) {
-            $settle = $this->rejected->ofJudgement($round, $judgement, $judged);
+        // Hashed before the round is announced judged, because a listener removes the checkout; the announcement only after a committed judge transition, because a listener drops what an unjudged round still needs, such as its kept snapshot.
+        if ($this->rounds->record($round, $judged, $this->rejected->ofJudgement($round, $judgement, $judged))) {
             $this->events->dispatch(new RoundJudged($command->roundId, $round->checkoutRoot()));
-            $this->rejected->send(...$settle);
         }
     }
 

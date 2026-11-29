@@ -126,8 +126,7 @@ final readonly class EscalateRecurringP1Handler
             return;
         }
 
-        $this->keep($round, $command, $result->verdict);
-        $this->settleIfRejected($round, $command, $request);
+        $this->keep($round, $command, $result->verdict, $request);
     }
 
     private function failed(ReviewRound $round, EscalateRecurringP1 $command, string $reason): void
@@ -154,9 +153,9 @@ final readonly class EscalateRecurringP1Handler
     }
 
     // In one transaction under the round's lock, so a refused event takes the kept verdict back; another writer that kept the key first wins, and this round reuses its verdict.
-    private function keep(ReviewRound $round, EscalateRecurringP1 $command, EscalationVerdict $verdict): void
+    private function keep(ReviewRound $round, EscalateRecurringP1 $command, EscalationVerdict $verdict, EscalationRequest $request): void
     {
-        $this->settleOnce($round, $command, function () use ($command, $verdict): void {
+        $this->settleOnce($round, $command, function () use ($round, $command, $verdict, $request): void {
             try {
                 $this->verdicts->keep($command->key, $verdict, $command->round);
             } catch (VerdictAlreadyKept) {
@@ -168,20 +167,19 @@ final readonly class EscalateRecurringP1Handler
             }
 
             $this->ledger->escalationReviewed(new EscalationVerdictKept($command->round, $command->finding, $command->key, $verdict->outcome, $verdict->reasons));
+            $this->settleIfRejected($round, $command, $request, $verdict);
         });
     }
 
-    // From the verdict the key holds after keeping, so a rejection another writer's confirmation overtook is never settled; queued after the round's transaction, because the store write embeds text through a model.
-    private function settleIfRejected(ReviewRound $round, EscalateRecurringP1 $command, EscalationRequest $request): void
+    // Only by the writer that kept the verdict, so a rejection another writer's confirmation overtook is never settled; queued in the keeping's transaction on the Doctrine queue, so it commits with the kept verdict and a redelivery that finds the key recorded has nothing left to send, while the store write that embeds text through a model runs in a worker.
+    private function settleIfRejected(ReviewRound $round, EscalateRecurringP1 $command, EscalationRequest $request, EscalationVerdict $verdict): void
     {
-        $kept = $this->verdicts->ofKey($command->key);
-
-        if (!$kept instanceof KeptVerdict || EscalationOutcome::Rejected !== $kept->outcome) {
+        if (EscalationOutcome::Rejected !== $verdict->outcome) {
             return;
         }
 
         // Read through ??, because a message serialized before the field existed comes back with it uninitialized, and a plain read would throw.
-        $settle = $this->rejected->ofEscalation($round->project(), $request->finding->withJudgeNote($kept->reasons), $command->codeHash ?? null);
+        $settle = $this->rejected->ofEscalation($round->project(), $request->finding->withJudgeNote($verdict->reasons), $command->codeHash ?? null);
 
         if ($settle instanceof SettleRejectedFinding) {
             $this->rejected->send($settle);

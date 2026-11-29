@@ -43,6 +43,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\Result\VectorResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
@@ -149,6 +150,28 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         $this->judgedWith($round, new JudgedFinding('F1', Mark::Reject, null, 'On purpose.'));
 
         self::assertSame([hash('sha256', "<?php\n// keeps every message\n")], array_column($this->fixture->settlements->messages, 'hash'));
+    }
+
+    public function testASettlementCommitsWithTheJudgingSoARedeliveryAfterAFailedAnnouncementLosesNothing(): void
+    {
+        $round = $this->roundReporting($this->p3(self::FILE));
+        $fail = static function (): never {
+            throw new RuntimeException('Announcing failed.');
+        };
+        $this->fixture->events->addListener(RoundJudged::class, $fail);
+        $judge = $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'On purpose.')])));
+
+        try {
+            $judge(new JudgeRound($round));
+            self::fail('The failing listener must propagate.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('Announcing failed.', $failure->getMessage());
+        }
+
+        $this->fixture->events->removeListener(RoundJudged::class, $fail);
+        $judge(new JudgeRound($round));
+
+        self::assertSame(['On purpose.'], array_column($this->fixture->settlements->messages, 'reason'));
     }
 
     public function testARejectingEscalationReviewIsQueuedAsSettledWithItsReasonsAndTheHashOfTheFileAsReviewed(): void

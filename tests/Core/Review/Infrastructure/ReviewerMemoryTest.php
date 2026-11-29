@@ -317,7 +317,7 @@ final class ReviewerMemoryTest extends TestCase
 
     public function testSettledFindingsThatFillTheCapLeaveNoRoomForNotes(): void
     {
-        $this->settle(str_repeat('s', 3_900), 'Kept on purpose.');
+        $this->settle('Totals are rounded once.', str_repeat('r', 3_900));
         $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
 
         $briefing = $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout);
@@ -325,6 +325,18 @@ final class ReviewerMemoryTest extends TestCase
         self::assertCount(1, $briefing);
         self::assertLessThanOrEqual(4_000, strlen($this->textOf($briefing)));
         self::assertStringContainsString('[note shortened]', $this->textOf($briefing));
+    }
+
+    public function testALongSettledFindingIsCutAheadOfItsReasonSoTheReasonIsAlwaysGiven(): void
+    {
+        $this->settle(str_repeat('ä', 1_950), 'The fallback handles this.');
+
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+
+        self::assertLessThanOrEqual(4_000, strlen($text));
+        self::assertTrue(mb_check_encoding($text, 'UTF-8'));
+        self::assertStringContainsString('[note shortened]', $text);
+        self::assertStringContainsString('Reason: The fallback handles this.', $text);
     }
 
     public function testTheSettledFindingsFollowTheDiffBeforeTheNotesEachAUserMessageOfItsOwn(): void
