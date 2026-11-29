@@ -15,18 +15,11 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversNothing]
 final class ComposerPolicySettingTest extends KernelTestCase
 {
-    private static ?CompiledContainers $compiled = null;
+    private ?CompiledContainers $compiled = null;
 
     private string $file = '';
 
     private mixed $savedConfig = null;
-
-    public static function tearDownAfterClass(): void
-    {
-        self::$compiled?->remove();
-        self::$compiled = null;
-        parent::tearDownAfterClass();
-    }
 
     public function testTheDefaultsArriveWhenTheOwnerSetsNone(): void
     {
@@ -62,7 +55,7 @@ final class ComposerPolicySettingTest extends KernelTestCase
 
     public function testTheCachePathOfEarlierTestsIsNotLeftBehind(): void
     {
-        self::assertStringNotContainsString('composer-policy', (string) ($_SERVER['APP_CACHE_DIR'] ?? ''));
+        self::assertStringNotContainsString('composer-policy', is_string($_SERVER['APP_CACHE_DIR'] ?? null) ? $_SERVER['APP_CACHE_DIR'] : '');
     }
 
     protected function setUp(): void
@@ -79,7 +72,8 @@ final class ComposerPolicySettingTest extends KernelTestCase
         }
 
         parent::tearDown();
-        self::$compiled?->restoreTheSharedCache();
+        $this->compiled?->restoreTheSharedCache();
+        $this->compiled?->remove();
         new Filesystem()->remove($this->file);
     }
 
@@ -87,8 +81,8 @@ final class ComposerPolicySettingTest extends KernelTestCase
     {
         new Filesystem()->dumpFile($this->file, $contents);
         $_SERVER['INTAKT_CONFIG'] = $this->file;
-        self::$compiled ??= $this->compiledContainers();
-        self::$compiled->useFor([$contents]);
+        $this->compiled = $this->compiledContainers();
+        $this->compiled->useFor([$contents]);
         self::bootKernel();
     }
 
