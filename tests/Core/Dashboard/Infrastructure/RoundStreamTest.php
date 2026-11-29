@@ -26,7 +26,7 @@ final class RoundStreamTest extends TestCase
 
     public function testEveryTemplateFileBelongsToARoundStreamOrAShellPublisher(): void
     {
-        $streams = [...array_map(static fn (RoundStream $stream): string => $stream->template(), RoundStream::cases()), PublishProjectFilter::TEMPLATE, PublishFirstReview::TEMPLATE, LiveBoardHeadline::TEMPLATE, TourCaptionUpdates::TEMPLATE, TourCaptionUpdates::REFUSAL_TEMPLATE, PublishHistoryRow::TEMPLATE, LiveProjectCards::TEMPLATE];
+        $streams = [...array_map(static fn (RoundStream $stream): string => $stream->template(), RoundStream::cases()), PublishProjectFilter::TEMPLATE, PublishFirstReview::TEMPLATE, LiveBoardHeadline::TEMPLATE, TourCaptionUpdates::TEMPLATE, TourCaptionUpdates::REFUSAL_TEMPLATE, PublishHistoryRow::TEMPLATE, LiveProjectCards::TEMPLATE, LiveProjectCards::PAGE_TEMPLATE];
         $files = glob(dirname(__DIR__, 4).'/templates/dashboard/stream/[!_]*.stream.html.twig');
         self::assertIsArray($files);
 

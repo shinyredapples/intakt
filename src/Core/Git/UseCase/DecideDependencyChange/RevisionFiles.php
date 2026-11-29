@@ -7,6 +7,7 @@ namespace Intakt\Core\Git\UseCase\DecideDependencyChange;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Git\Domain\ChangeNotRead;
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
@@ -29,16 +30,16 @@ final readonly class RevisionFiles
      */
     public function at(string $repository, string $revision, array $paths): DependencyFiles
     {
-        $contents = [];
+        $files = [];
         foreach ($paths as $path) {
             $object = $this->objectOf($repository, $revision, $path);
 
             if (null !== $object) {
-                $contents[$path] = $this->read($repository, ['cat-file', 'blob', $object]);
+                $files[] = new DependencyFile($path, $this->read($repository, ['cat-file', 'blob', $object]));
             }
         }
 
-        return new DependencyFiles($contents);
+        return new DependencyFiles(...$files);
     }
 
     /**
