@@ -100,9 +100,10 @@ final class RegistrationGate implements RunsTheChangesCode
             return $answer;
         }
 
-        $functions = $answer['functions'] ?? null;
+        $answered = $answer['functions'] ?? null;
+        $functions = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
 
-        if (!is_array($functions) || !array_is_list($functions) || !array_all($functions, static fn (mixed $function): bool => is_string($function))) {
+        if (null === $functions || $functions !== $answered) {
             return 'the answer holds no list of functions';
         }
 
