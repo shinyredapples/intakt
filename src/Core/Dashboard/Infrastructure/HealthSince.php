@@ -61,7 +61,7 @@ final readonly class HealthSince
         $kept = $this->moment($key);
         $worked = $this->moment(self::WORKED.$key);
 
-        return $kept instanceof DateTimeImmutable && !($worked instanceof DateTimeImmutable && $worked >= $kept) ? $kept : null;
+        return $kept instanceof DateTimeImmutable && (!$worked instanceof DateTimeImmutable || $worked < $kept) ? $kept : null;
     }
 
     private function moment(string $key): ?DateTimeImmutable
