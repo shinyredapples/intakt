@@ -87,12 +87,12 @@ final class ComposerPolicySettingTest extends KernelTestCase
     {
         new Filesystem()->dumpFile($this->file, $contents);
         $_SERVER['INTAKT_CONFIG'] = $this->file;
-        self::$compiled ??= self::compiledContainers();
+        self::$compiled ??= $this->compiledContainers();
         self::$compiled->useFor([$contents]);
         self::bootKernel();
     }
 
-    private static function compiledContainers(): CompiledContainers
+    private function compiledContainers(): CompiledContainers
     {
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'composer-policy');
     }
