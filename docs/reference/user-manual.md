@@ -680,13 +680,13 @@ When the list of open issues comes back incomplete, or the project has no `watch
 
 ### Showing the flow report
 
-Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain-code figures of the Maintainer's weekly flow review, from the stored issue rows and with no model. It prints three lists under the heading `Flow report of project <project>:`.
+Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain-code figures of the Maintainer's weekly flow review, with no model. It reads the open issues like `intakt:queue:show`, then the comments of each umbrella (a task a split left open) and the project's open milestones from GitHub, and asks GitHub again whether each author of a counted line still has write access. It prints three lists under the heading `Flow report of project <project>:`.
 
-1. `Hand-overs by what they hold`: every open task whose `status:waiting-on-you` label (a person) or `status:parked` label (a session) was applied by an account with write access, with the number of open tasks behind it, counted through `Waits for` lines of eligible tasks (written and last edited by an account with write access); most-held first, then the lower number.
-2. `Overdue milestones with open work`: the open tasks per milestone due date that has passed (UTC). Milestones are shown by due date, because the stored rows keep no title.
-3. `Priority mix of the open tasks`: the count and share per priority. When more than a third of the open tasks are urgent (more than the threshold of one third, fixed in the command until the owner's config holds a value), a line says it is a finding for the session. No label is changed.
+1. `Hand-overs by what they hold`: every open task that waits on a session (`parked on a question for a session`: a build of it asked a question Intakt stores) or on a person (`its review waits on you`: the stored review round of an open pull request that closes it has published its verdict). Labels are not read for this, so a `status:` label alone makes no hand-over. Each line gives the number of open tasks behind the task, counted through the whole chain of `Waits for` lines in task bodies and in umbrella comments; a line counts only when its author (and, for a body, its last editor) has write access now, or is Intakt's own App. A wait on an open pull request counts for the task that pull request closes. Most-held first, then the lower number.
+2. `Overdue milestones with open work`: each milestone past its due date (UTC) with its title, number, due date and open tasks; two milestones due the same day are two lines. A past-due milestone with no open item ends in `no open item, one to close (the owner decides)`; closing it is yours.
+3. `Priority mix of the open tasks`: the count and share per priority. When the urgent share is above the `maintainer.urgent_share` setting (more than a third when left out, see [The Maintainer's urgent share](#the-maintainers-urgent-share)), a line names that share and says it is a finding for the session. No label is changed.
 
-When the list of open issues comes back incomplete, nothing is printed and the command exits with an error. Part lines in umbrella comments and milestones with no open task are not read yet: the stored rows hold neither, so no milestone is reported as one to close until they do.
+When the list of open issues comes back incomplete, or a read of comments, milestones or write access fails, no report is printed: the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
 
 ### Closing finished umbrellas
 
@@ -1065,6 +1065,17 @@ retention:
 ```
 
 `conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer. A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire. The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. Developer conversations will follow the same setting once they are stored. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
+
+## The Maintainer's urgent share
+
+The `maintainer` setting in `config/intakt.yaml` sets when the flow report ([Showing the flow report](#showing-the-flow-report)) names too many urgent tasks as a finding:
+
+```yaml
+maintainer:
+    urgent_share: 0.5
+```
+
+`urgent_share` is a number from 0 to 1 (default one third). When the share of open tasks labeled `priority:urgent` is strictly above it, the report prints `finding for the session: more than <share> of the open tasks are urgent (maintainer.urgent_share)`. A value outside 0 to 1, or one that is no number, stops the application at start with a message naming the key.
 
 ## Disk floors
 

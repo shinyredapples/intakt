@@ -6,7 +6,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
 
 - `WorkSource::nextWork(project, WorkerState)` answers a `WorkPick`: a `Task` (number, title, and `reworkOf`, the number of its open pull request or null) or a `NothingPicked` reason. A worker state other than `free` (`no-free-slot`, `paused`, `draining`, `held-by-budget`) returns `NothingPicked::WorkerNotTakingWork` before any forge call, so an idle worker makes none.
 - `WorkSource::queue(project)` answers a `WorkQueue`: the ready tasks in pick order and the held ones (`HeldTask`, with a reason), or `incomplete`. `TaskNotQueued` is the failure for a task that is not in the queue.
-- `WorkSource::openWork(project)` answers an `OpenWork` (the plan's ready and held tasks as `OpenTask`s with priority, milestone due date, holder and `Wait`s, plus empty milestones) or null for a short listing; the Maintainer's flow report reads it ([The Maintainer's flow report](maintainer.md)).
+- `WorkSource::openWork(project)` answers an `OpenWork` (the plan's ready and held tasks as `OpenTask`s with priority, trusted waits resolved to tasks and the addresses of the pull requests that close them, plus every open `Milestone` with its number, title, due date and open tasks) or null for a short listing or a failed read; the Maintainer's flow report reads it ([The Maintainer's flow report](maintainer.md)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 
 ## The `eligibility_label` key

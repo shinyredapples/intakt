@@ -4,16 +4,25 @@ In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow
 
 ## Where the data comes from
 
-`WorkSource::openWork()` returns an `OpenWork` (open tasks, and the due dates of milestones with no open task), or null when the listing came back short. `GitHubWorkSource` builds the tasks from the intake plan, so each one is eligible and was written and last edited by an account with write access. Each `Wait` carries whether its writer was trusted; the report counts only trusted ones. The holder is `Person` for a vouched `status:waiting-on-you` label, `Session` for a vouched `status:parked` label.
+`WorkSource::openWork()` returns an `OpenWork` (open tasks and open milestones), or null when the listing came back short or a read failed. `GitHubWorkSource` takes the tasks from the intake plan and hands them to `OpenWorkOfPlan`, which reads at report time:
 
-Not read yet: umbrella part comments and milestones with no open task. The stored rows keep neither, so `GitHubWorkSource` returns no empty milestones and wait lines come from task bodies only. The domain already handles both.
+- write access, through `SteeringAccounts` once per account per report, never from the vouching stored with the listing, so a writer who lost access no longer adds waits on an unchanged listing. Intakt's own App and the Maintainer's App steer by the same check.
+- the comments of each umbrella (a task with a split plan in the ledger, `SplitUmbrellas`), through `IssueCommentReads`; their `Waits for` lines are parsed with `IssueReferences::waitsFor()` and count only when the comment's author steers.
+- the body's waits, only while its author and last editor steer, checked against the issue history like the queue.
+- the open milestones, through `MilestoneReads` (`GitHubMilestones`), each with its number, title, due date and open items, so an empty one is read too.
+
+Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()`: a wait on an open pull request stands for the tasks a trusted pull request closes, as in the queue. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the addresses of the open pull requests that close it.
+
+## The holders
+
+The command reads who a task waits on from stored state, never from a `status:` label: `Holder::Session` for a task in `ParkedQuestions::tasksOf()` (a build parked on a question), `Holder::Person` for a task with a pull request whose `LatestRoundStatus` is `WaitingOnYou`. A task with both is listed once, on a person.
 
 ## The figures
 
-`FlowReport::of($work, $now, $urgentThreshold)` has no clock and no I/O. Its figures (`HandOver`, `OverdueMilestone`, `PriorityShare`) live in the module's `Contract/`, for the weekly job of part 2 to read.
+`FlowReport::of($work, $holders, $now)` has no clock and no I/O. Its figures (`HandOver`, `Holder`, `PriorityShare`) live in the module's `Contract/`, for the weekly job of part 2 to read.
 
 - Hand-overs: every open task with a holder, with the number of distinct open tasks that wait on it directly or through a chain (a visited set ends a cycle), most-held first, then by number.
-- Overdue milestones: open tasks per due date earlier than now; a past-due milestone with no open task goes to the list of milestones to close.
-- Priority mix: the share of each priority; `tooManyUrgent` is true when the urgent share is strictly above the threshold. Plain code never relabels.
+- Overdue milestones: each milestone, by number, whose due date is before now and that holds an open task; a past-due milestone with no open item at all goes to the list of milestones to close.
+- Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
-The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface` and strips control characters from titles.
+The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third) and strips control characters from titles.
