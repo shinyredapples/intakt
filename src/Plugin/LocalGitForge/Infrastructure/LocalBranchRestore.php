@@ -31,33 +31,21 @@ final readonly class LocalBranchRestore
     ) {
     }
 
-    // The repository's absolute common directory as the remote, because git resolves a relative path from the archive, where it could name another repository; the push brings the commit's objects with it.
+    // The repository's absolute common directory as the remote, because git resolves a relative path from the archive, where it could name another repository; the push brings the commit's objects with it. The check and both listings read that same directory, so a forge opened through a linked worktree, as branch cleanup may open it, is restored into the ref store the push writes.
     public function restore(BranchRestore $restore): void
     {
         $name = $restore->name;
         $common = $this->commonDirectory($name);
-        $this->refuseExisting($name);
-        $before = $this->refs($name, 'before the push');
+        $this->refuseExisting($name, $common);
+        $before = $this->refs($name, $common, 'before the push');
 
-        $this->settle($restore, $before, $this->failureOfPush($restore, $common));
-    }
-
-    // A linked worktree is refused, because its own ref store holds refs the push to the common directory and the listings there would not see; a local forge is a bare repository or a main checkout.
-    private function commonDirectory(string $name): string
-    {
-        $common = $this->directory($name, '--git-common-dir');
-
-        if ($this->directory($name, '--git-dir') !== $common) {
-            throw $this->notRestored($name, 'the local forge is a linked worktree, and a restore pushes only to a bare repository or a main checkout.');
-        }
-
-        return $common;
+        $this->settle($restore, $common, $before, $this->failureOfPush($restore, $common));
     }
 
     // Only the newline git ends its answer with, because a directory's own name may end in one, and a name without it can be another repository.
-    private function directory(string $name, string $option): string
+    private function commonDirectory(string $name): string
     {
-        $process = $this->git($name, ['rev-parse', '--path-format=absolute', $option]);
+        $process = $this->git($name, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
         $output = $process->getOutput();
 
         if (!$process->isSuccessful() || !str_ends_with($output, "\n")) {
@@ -68,9 +56,9 @@ final readonly class LocalBranchRestore
     }
 
     // The ref itself and not the commit it resolves to, because a push to a symbolic branch whose target is missing creates that target, and ls-remote in the push does not list such a branch. A ref that cannot be read is refused alike, because only a missing one may be created.
-    private function refuseExisting(string $name): void
+    private function refuseExisting(string $name, string $common): void
     {
-        if (self::MISSING !== $this->git($name, ['show-ref', '--exists', 'refs/heads/'.$name])->getExitCode()) {
+        if (self::MISSING !== $this->git($name, ['show-ref', '--exists', 'refs/heads/'.$name], $common)->getExitCode()) {
             throw $this->notRestored($name, 'it exists or cannot be read, and a restore never overwrites a branch.');
         }
     }
@@ -79,9 +67,9 @@ final readonly class LocalBranchRestore
     /**
      * @return array<string, array{string, string}>
      */
-    private function refs(string $name, string $moment): array
+    private function refs(string $name, string $common, string $moment): array
     {
-        $process = $this->git($name, ['for-each-ref', '--format=%(refname) %(objectname) %(symref)', 'refs/']);
+        $process = $this->git($name, ['for-each-ref', '--format=%(refname) %(objectname) %(symref)', 'refs/'], $common);
 
         if (!$process->isSuccessful()) {
             throw $this->notRestored($name, sprintf('git for-each-ref failed %s: %s', $moment, trim($process->getErrorOutput())));
@@ -109,11 +97,11 @@ final readonly class LocalBranchRestore
         return null;
     }
 
-    // A restore only when git push reported the new branch (no failure) and the branch is then a plain ref at the archived head that was missing before; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost.
+    // A restore only when git push reported the new branch (no failure), the branch is then a plain ref at the archived head that was missing before, and it is the only ref missing from the first listing that now holds the archived head, plain or symbolic, because any other such ref shows a push that went through a ref another writer made symbolic; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost.
     /**
      * @param array<string, array{string, string}> $before
      */
-    private function settle(BranchRestore $restore, array $before, ?BranchNotPushed $failed): void
+    private function settle(BranchRestore $restore, string $common, array $before, ?BranchNotPushed $failed): void
     {
         $name = $restore->name;
 
@@ -124,14 +112,17 @@ final readonly class LocalBranchRestore
 
         $head = $restore->head->hash;
         $ref = 'refs/heads/'.$name;
-        $after = $this->refs($name, 'after the push, so a ref the push wrote may be left');
+        $after = $this->refs($name, $common, 'after the push, so a ref the push wrote may be left');
+        $unlisted = array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
+        $plain = [$head, ''] === ($after[$ref] ?? null);
 
-        if (!$failed instanceof BranchNotPushed && !array_key_exists($ref, $before) && [$head, ''] === ($after[$ref] ?? null)) {
+        if (!$failed instanceof BranchNotPushed && !array_key_exists($ref, $before) && $plain && [$ref] === array_keys($unlisted)) {
             return;
         }
 
-        $reason = $failed?->getMessage() ?? sprintf('%s is no plain branch at the archived head after the push, so another writer changed it during the restore', $ref);
-        $unlisted = array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
+        $reason = $failed?->getMessage() ?? ($plain
+            ? sprintf('%s is not the only ref new since the push began that holds the archived head, so the push went through a ref another writer changed during the restore', $ref)
+            : sprintf('%s is no plain branch at the archived head after the push, so another writer changed it during the restore', $ref));
         // A symbolic ref whose target was missing is left out of the first listing, so its absence there does not prove it is new.
         $symbolic = array_keys(array_filter($unlisted, static fn (array $state): bool => '' !== $state[1]));
         $left = array_keys(array_filter($unlisted, static fn (array $state): bool => '' === $state[1]));
@@ -147,7 +138,7 @@ final readonly class LocalBranchRestore
     /**
      * @param list<string> $arguments
      */
-    private function git(string $name, array $arguments): Process
+    private function git(string $name, array $arguments, ?string $common = null): Process
     {
         // An argument with a NUL byte cannot reach git, because PHP refuses to start the process with it.
         if (array_any($arguments, static fn (string $argument): bool => str_contains($argument, "\0"))) {
@@ -155,7 +146,9 @@ final readonly class LocalBranchRestore
         }
 
         try {
-            $call = $this->hardened->call($this->repository->path, ...$arguments);
+            $call = null === $common
+                ? $this->hardened->call($this->repository->path, ...$arguments)
+                : $this->hardened->callInBareRepository($common, ...$arguments);
             $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
             $process->run();
         } catch (RepositoryAttributesRefused|ExceptionInterface $failure) {

@@ -35,11 +35,12 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     #[Override]
     public function push(ArchivedHead $head, #[SensitiveParameter] string $remote, ?RemoteCredential $credential = null): void
     {
-        $this->refuseMalformedHead($head, $this->archiveOf($head));
+        $archive = $this->archiveOf($head);
+        $this->refuseMalformedHead($head, $archive);
         $lock = $this->lockedBranch($head);
 
         try {
-            $this->restore($this->git->authenticatedBy($credential), $head, $remote);
+            $this->restore($this->git->authenticatedBy($credential), $head, $archive, $remote);
         } finally {
             $this->release($lock);
         }
@@ -58,7 +59,18 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     private function refuseMalformedHead(ArchivedHead $head, string $archive): void
     {
         $commit = $head->head->commit;
-        $this->git->lines($archive, ['check-ref-format', self::BRANCHES.$head->head->branch]);
+        $branch = $head->head->branch;
+
+        // Before any git call and before the lock's name, because PHP refuses to start a process with a NUL byte, and the forges and Intakt's records carry branch names as UTF-8.
+        if (str_contains($branch, "\0")) {
+            throw BranchNotPushed::because('the branch name holds a NUL byte');
+        }
+
+        if (!mb_check_encoding($branch, 'UTF-8')) {
+            throw BranchNotPushed::because('the branch name is not valid UTF-8');
+        }
+
+        $this->git->lines($archive, ['check-ref-format', self::BRANCHES.$branch]);
 
         if ('commit' !== $this->git->lines($archive, ['cat-file', '-t', $commit])) {
             throw BranchNotPushed::because(sprintf('the archive holds no commit %s', $commit));
@@ -84,9 +96,8 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     }
 
     // The remote lists no dangling symbolic branch, so a forge that can have one checks for it before this push.
-    private function restore(BranchGit $git, ArchivedHead $head, #[SensitiveParameter] string $remote): void
+    private function restore(BranchGit $git, ArchivedHead $head, string $archive, #[SensitiveParameter] string $remote): void
     {
-        $archive = $this->archiveOf($head);
         $branch = $head->head->branch;
         $git->refuseRewrittenRemote($archive, $remote);
 
@@ -94,7 +105,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
             throw BranchNotPushed::because(sprintf('the branch %s exists on the remote, and a restore never overwrites a branch', $branch));
         }
 
-        $this->create($git, $head, $remote);
+        $this->create($git, $head, $archive, $remote);
 
         try {
             $tip = $git->remoteTip($archive, $remote, $branch);
@@ -108,14 +119,14 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     }
 
     // Every failure from here on says whether the remote may hold a new ref, because a remote can follow a symbolic branch and write another ref than the one pushed to, which only the forge can find and name.
-    private function create(BranchGit $git, ArchivedHead $head, #[SensitiveParameter] string $remote): void
+    private function create(BranchGit $git, ArchivedHead $head, string $archive, #[SensitiveParameter] string $remote): void
     {
         $branch = $head->head->branch;
         $ref = self::BRANCHES.$branch;
 
         try {
-            // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it.
-            [$exitCode, $statuses] = $git->outcomeAtRemote($this->archiveOf($head), ['push', '--porcelain', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref]);
+            // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it. No tag rides along, whatever push.followTags says.
+            [$exitCode, $statuses] = $git->outcomeAtRemote($archive, ['push', '--porcelain', '--no-follow-tags', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref]);
         } catch (BranchNotPushed $stopped) {
             throw $stopped->after(RemoteWrite::Unknown);
         }

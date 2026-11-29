@@ -27,6 +27,7 @@ use Intakt\Core\Git\UseCase\PushBranch\PushLockName;
 use Intakt\Core\Git\UseCase\UpdateMirror\UpdateMirror;
 use Intakt\Tests\Core\Git\RecordingClock;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -341,6 +342,27 @@ final class PushArchivedHeadTest extends TestCase
         $this->restorer()->push($this->head('topic..old', $this->topicHead), $this->forge->path);
     }
 
+    public function testABranchNameWithANulByteIsRefusedBeforeAnyGitCallOrLock(): void
+    {
+        $this->expectMalformedNameRefused("topic\0old", 'The branch was not pushed: the branch name holds a NUL byte');
+    }
+
+    public function testABranchNameThatIsNotValidUtf8IsRefusedBeforeAnyGitCallOrLock(): void
+    {
+        $this->expectMalformedNameRefused("topic-\xff", 'The branch was not pushed: the branch name is not valid UTF-8');
+    }
+
+    public function testNoTagOfTheArchiveRidesAlongWhenTheArchiveFollowsTags(): void
+    {
+        $this->archiveTopicAndDeleteItOnTheForge();
+        $this->git($this->archivePath(), '-c', 'user.name=Intakt', '-c', 'user.email=intakt@example.invalid', 'tag', '-a', '-m', 'release', 'v1', $this->topicHead);
+        $this->git($this->archivePath(), 'config', 'push.followTags', 'true');
+
+        $this->restorer()->push($this->head('topic', $this->topicHead), $this->forge->path);
+
+        self::assertSame('refs/heads/main'."\n".'refs/heads/topic', $this->git($this->forge->path, 'for-each-ref', '--format=%(refname)', 'refs/'));
+    }
+
     public function testAProjectNameThatLeavesTheArchiveFolderIsNotPushed(): void
     {
         $this->expectException(BranchNotPushed::class);
@@ -396,6 +418,21 @@ final class PushArchivedHeadTest extends TestCase
     private function expectRefusal(string $message): void
     {
         $this->expectExceptionObject(new BranchNotPushed($message));
+    }
+
+    // No archive exists, so any git call would fail with its own message, and the lock store fails on every call, so a computed lock name would too.
+    private function expectMalformedNameRefused(string $branch, string $message): void
+    {
+        $locks = self::createStub(LockFactory::class);
+        $locks->method('createLock')->willThrowException(new LogicException('The lock name was computed.'));
+
+        try {
+            new PushArchivedHead(new BranchGit(new HardenedGit(), new GuardedRun()), $locks, new Mirrors($this->root.'/archive'))->push($this->head($branch, $this->topicHead), $this->forge->path);
+            self::fail('The branch name was not refused.');
+        } catch (BranchNotPushed $refused) {
+            self::assertSame($message, $refused->getMessage());
+            self::assertSame(RemoteWrite::None, $refused->write);
+        }
     }
 
     private function archivePath(): string
