@@ -369,6 +369,40 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame(['The project cards were not published.'], array_column($log->cleanLogs(), 1));
     }
 
+    public function testAProjectPageTheHubRefusedIsSentOnceMoreAndTheOtherPagesStillGoOut(): void
+    {
+        $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
+        $this->ledger->startRound('round-2', 'beta');
+        $log = new BufferingLogger();
+        $hub = new class implements LiveUpdates {
+            /** @var list<string> */
+            public array $taken = [];
+
+            /** @var array<string, int> */
+            public array $tries = [];
+
+            #[Override]
+            public function publish(LiveEvent $event): bool
+            {
+                $this->tries[$event->topic] = ($this->tries[$event->topic] ?? 0) + 1;
+
+                if (DashboardTopics::projectPage('project-'.hash('sha256', 'alpha')) === $event->topic) {
+                    return false;
+                }
+
+                $this->taken[] = $event->topic;
+
+                return true;
+            }
+        };
+
+        $this->cardsOfAnotherWorker($hub, $log)->publishLatest();
+
+        self::assertSame(2, $hub->tries[DashboardTopics::projectPage('project-'.hash('sha256', 'alpha'))]);
+        self::assertContains(DashboardTopics::projectPage('project-'.hash('sha256', 'beta')), $hub->taken);
+        self::assertSame(['The project cards were not published.'], array_column($log->cleanLogs(), 1));
+    }
+
     public function testAToolCallPushesNoCards(): void
     {
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);

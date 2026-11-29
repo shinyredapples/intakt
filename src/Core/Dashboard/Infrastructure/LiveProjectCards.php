@@ -89,10 +89,17 @@ final readonly class LiveProjectCards
             throw new ProjectCardsNotSent();
         }
 
+        $refused = false;
+
+        // Every page is tried, because one refused page must not keep the others from being published.
         foreach ($cards as $card) {
             if (!$this->updates->publish(new LiveEvent(DashboardTopics::projectPage($card->elementId()), $this->twig->render(self::PAGE_TEMPLATE, ['project' => $card]), refusals: RefusalLogging::ByCaller))) {
-                throw new ProjectCardsNotSent();
+                $refused = true;
             }
+        }
+
+        if ($refused) {
+            throw new ProjectCardsNotSent();
         }
 
         return $this->signatureOf($cards);
