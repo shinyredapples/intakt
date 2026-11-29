@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
-use Intakt\Core\Build\UseCase\RunBuildJob\DiffLine;
-use Intakt\Core\Build\UseCase\RunBuildJob\DiffLineMode;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
 use Intakt\Core\Git\Contract\GitEnvironment;
@@ -18,8 +18,8 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BundleTrees::class)]
-#[UsesClass(DiffLine::class)]
-#[UsesClass(DiffLineMode::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(GitCommand::class)]
@@ -70,6 +70,36 @@ final class BundleTreesTest extends TestCase
         $this->history->commitFile('src.txt', "\none\n\n", 'Add blank lines');
 
         self::assertSame($before, $this->fingerprint());
+    }
+
+    public function testMovingAnAddedLineToTheEndOfItsFileChangesTheFingerprint(): void
+    {
+        $this->startFrom('src.txt', "one\ntwo\n");
+        $this->history->commitFile('src.txt', "added\none\ntwo\n", 'Add a line on top');
+        $before = $this->fingerprint();
+        $this->history->commitFile('src.txt', "one\ntwo\nadded\n", 'Move the line to the end');
+
+        self::assertNotSame($before, $this->fingerprint());
+    }
+
+    public function testWrappingALineAcrossTwoLinesKeepsTheFingerprint(): void
+    {
+        $this->history->commitFile('src.php', "run(one, two);\n", 'Add a call');
+        $before = $this->fingerprint();
+        $this->history->commitFile('src.php', "run(one,\n    two);\n", 'Wrap the call');
+
+        self::assertSame($before, $this->fingerprint());
+    }
+
+    public function testAThinBundleWhoseBasesOutgrowTheScratchLimitGivesTheEmptyFingerprint(): void
+    {
+        $base = random_bytes(72 * 1024 * 1024);
+        $this->startFrom('base.bin', $base);
+        $this->history->commitFile('base.bin', $base."x\n", 'Change the large file');
+        $bundle = $this->history->bundle('main..task');
+
+        self::assertLessThan(1024 * 1024, (int) filesize($bundle));
+        self::assertSame('', $this->fingerprintOf($bundle));
     }
 
     public function testAChangeOfALineLongerThanGitsOutputChunksChangesTheFingerprint(): void
@@ -163,6 +193,14 @@ final class BundleTreesTest extends TestCase
         $this->history->remove();
     }
 
+    private function startFrom(string $path, string $content): void
+    {
+        $this->history->checkout('main');
+        $this->history->commitFile($path, $content, 'Start from a file');
+        $this->history->push('main');
+        $this->history->startBranch('task', 'main');
+    }
+
     private function bundleOfTips(int $count): string
     {
         $branches = [];
@@ -187,6 +225,6 @@ final class BundleTreesTest extends TestCase
 
     private function trees(): BundleTrees
     {
-        return new BundleTrees(new HardenedGit(), new Filesystem());
+        return new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs());
     }
 }

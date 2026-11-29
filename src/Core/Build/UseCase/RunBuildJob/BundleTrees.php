@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -24,6 +25,9 @@ final readonly class BundleTrees
     // The build script bundles one branch; a few more tips still read, and many cannot hold the job's end with one diff each.
     private const int MOST_TIPS = 8;
 
+    // 64 MiB in the 512-byte blocks of POSIX `ulimit -f`: index-pack copies each delta base a thin pack leaves out from the clone into the pack, so the bundle's own size does not bound the scratch folder.
+    private const int MOST_FILE_BLOCKS = 131072;
+
     private const string SHA256 = "/\\A# v3 git bundle\n(?:@[^\n]*\n)*@object-format=sha256(?:\n|\\z)/";
 
     private const string ID = '/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D';
@@ -33,6 +37,8 @@ final readonly class BundleTrees
     public function __construct(
         private HardenedGit $hardened,
         private Filesystem $filesystem,
+        private ChangedFiles $changedFiles,
+        private StrippedBlobs $blobs,
     ) {
     }
 
@@ -80,42 +86,48 @@ final readonly class BundleTrees
         // The clone's objects as an alternate, because the bundle leaves out the commits the build started from; the clone is the job's read-only input, never the builder's copy.
         $alternate = ['GIT_ALTERNATE_OBJECT_DIRECTORIES' => '"'.addcslashes($clone.'/.git/objects', "\0..\37\"\\").'"'];
         // The clone's head is where the build started, because the job mounts the clone read-only.
-        $start = trim($this->output($this->hardened->call($clone, 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}'), []) ?? '');
+        $start = trim($this->output($this->processOf($this->hardened->call($clone, 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}'), [])) ?? '');
 
         // No template, so nothing of the system's template folder, such as an info/attributes, reaches the scratch repository.
-        if (1 !== preg_match(self::ID, $start) || null === $this->output($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), [])) {
+        if (1 !== preg_match(self::ID, $start) || null === $this->output($this->processOf($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), []))) {
             return '';
         }
 
-        $tips = array_values(array_unique($this->tipsIn($this->output($this->hardened->callInBareRepository($repository, 'bundle', 'unbundle', $scratch.'/handback.bundle'), $alternate) ?? '')));
+        $tips = $this->tipsIn($this->output($this->unbundling($this->hardened->callInBareRepository($repository, 'bundle', 'unbundle', $scratch.'/handback.bundle'), $alternate)) ?? '');
 
         if ([] === $tips || count($tips) > self::MOST_TIPS) {
             return '';
         }
 
-        $changes = [];
+        $files = [];
         foreach ($tips as $tip) {
-            $change = $this->changeOf($this->hardened->callInBareRepository($repository, 'diff', '--ignore-all-space', '--ignore-blank-lines', '--unified=0', '--binary', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', $start, $tip, '--'), $alternate);
+            $changed = $this->read($this->processOf($this->hardened->callInBareRepository($repository, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', $start, $tip, '--'), $alternate), $this->changedFiles->in(...));
 
-            if (null === $change) {
+            if (null === $changed) {
                 return '';
             }
 
-            $changes[] = $change;
+            $files[] = $changed;
         }
 
-        return $this->hashOf($changes);
+        $hashes = $this->strippedHashesOf($this->processOf($this->hardened->callInBareRepository($repository, 'cat-file', '--batch'), $alternate), $files);
+
+        return null === $hashes ? '' : $this->hashOf(array_map(fn (array $changed): string => $this->changeOf($changed, $hashes), $files));
+    }
+
+    private function output(Process $process): ?string
+    {
+        $process->run();
+
+        return $process->isSuccessful() ? $process->getOutput() : null;
     }
 
     /**
      * @param array<string, string> $objects
      */
-    private function output(GitCall $call, array $objects): ?string
+    private function processOf(GitCall $call, array $objects): Process
     {
-        $process = new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
-        $process->run();
-
-        return $process->isSuccessful() ? $process->getOutput() : null;
+        return new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
     }
 
     /**
@@ -130,32 +142,79 @@ final readonly class BundleTrees
             }
         }
 
-        return $ids;
+        return array_values(array_unique($ids));
     }
 
-    // Hashed as git prints it, so a diff of any size never sits in memory whole; content lines are never empty, so the hash of nothing means no change of content.
+    // A write past the limit kills git, so the unbundle fails instead of filling the scratch folder.
     /**
      * @param array<string, string> $objects
      */
-    private function changeOf(GitCall $call, array $objects): ?string
+    private function unbundling(GitCall $call, array $objects): Process
     {
-        $process = new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+        return new Process(['/bin/sh', '-c', 'ulimit -f '.self::MOST_FILE_BLOCKS.' && exec "$@"', 'sh', ...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+    }
+
+    // Read as git prints, and git stopped once the reader refuses its output, so output of any size never sits in memory whole.
+    /**
+     * @template T
+     *
+     * @param Closure(iterable<string>): (T|null) $reader
+     *
+     * @return T|null
+     */
+    private function read(Process $process, Closure $reader): mixed
+    {
         $process->start();
-        $context = hash_init('sha256');
-        $line = DiffLine::begun();
+        $read = $reader($process->getIterator(Process::ITER_SKIP_ERR));
 
-        foreach ($process->getIterator(Process::ITER_SKIP_ERR) as $chunk) {
-            $line = $line->fed($context, $chunk);
-        }
+        if (null === $read) {
+            $process->stop(0);
 
-        $line->fed($context, "\n");
-        $change = hash_final($context);
-
-        if (!$process->isSuccessful()) {
             return null;
         }
 
-        return hash('sha256', '') === $change ? '' : $change;
+        $process->wait();
+
+        return $process->isSuccessful() ? $read : null;
+    }
+
+    /**
+     * @param list<list<array{string, string, string}>> $files
+     *
+     * @return array<string, string>|null each blob id with the hash of its content without whitespace
+     */
+    private function strippedHashesOf(Process $process, array $files): ?array
+    {
+        $ids = array_values(array_unique(array_merge(...array_map(static fn (array $changed): array => [...array_column($changed, 1), ...array_column($changed, 2)], $files))));
+        // The id of no file, before it was added or after it was removed, as the hash of an empty file, so adding a file of only whitespace is no change either.
+        $none = array_filter($ids, static fn (string $id): bool => '' === trim($id, '0'));
+        $blobs = array_values(array_diff($ids, $none));
+        $hashes = [] === $blobs ? [] : $this->read($process->setInput(implode("\n", $blobs)."\n"), $this->blobs->hashesOf(...));
+
+        if (null === $hashes || count($hashes) !== count($blobs)) {
+            return null;
+        }
+
+        return [...array_fill_keys($none, $this->blobs->hashOfNoBlob()), ...array_combine($blobs, $hashes)];
+    }
+
+    // Each file whose content without whitespace changed, its path length-prefixed, because a path may hold any byte but NUL.
+    /**
+     * @param list<array{string, string, string}> $changed
+     * @param array<string, string>               $hashes
+     */
+    private function changeOf(array $changed, array $hashes): string
+    {
+        $changes = [];
+        foreach ($changed as [$path, $before, $after]) {
+            if ($hashes[$before] !== $hashes[$after]) {
+                $changes[] = strlen($path).':'.$path.$hashes[$after];
+            }
+        }
+
+        sort($changes, SORT_STRING);
+
+        return [] === $changes ? '' : hash('sha256', implode("\n", $changes));
     }
 
     /**

@@ -12,6 +12,8 @@ use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Tests\Core\Job\OutputFiles;
@@ -23,6 +25,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BuildJobObserver::class)]
 #[UsesClass(BundleTrees::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(BuildObservation::class)]
 #[UsesClass(TrustedBuildFigures::class)]
@@ -93,6 +97,6 @@ final class BuildJobObserverTest extends TestCase
 
     private function observer(): BuildJobObserver
     {
-        return new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem()));
+        return new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs()));
     }
 }
