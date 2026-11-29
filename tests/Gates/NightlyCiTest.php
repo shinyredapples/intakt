@@ -105,7 +105,7 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
     }
 
-    // Nightly and manual runs have separate run groups; one fixed reporter group that never cancels makes the second reporter find the issue the first opened.
+    // Nightly and manual runs have separate run groups, so without one fixed reporter group that never cancels two failed runs could each open an issue.
     public function testTheReportersOfOverlappingRunsTakeTurns(): void
     {
         $job = $this->workflow()['jobs']['nightly-failed'];
