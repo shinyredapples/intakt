@@ -307,6 +307,11 @@ final class KilledLaneConsumerTest extends KernelTestCase
         return $killed;
     }
 
+    private function killThisConsumer(): void
+    {
+        posix_kill(posix_getpid(), SIGKILL);
+    }
+
     /**
      * @param Closure(): void $afterSending
      */
@@ -322,11 +327,6 @@ final class KilledLaneConsumerTest extends KernelTestCase
         });
 
         return $bus;
-    }
-
-    private function killThisConsumer(): void
-    {
-        posix_kill(posix_getpid(), SIGKILL);
     }
 
     private function queue(Connection $connection): DoctrineTransport
