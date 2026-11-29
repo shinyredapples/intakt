@@ -257,6 +257,46 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertSame([self::UNORDERED_SHORT_LOCK], $this->assembled()->findings);
     }
 
+    public function testAMergeOfMainThatRestoresAnUnrelatedFragmentKeepsTheOrderOfMainsFragments(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-other.md', "## Tooling\n| Other | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeLockFragmentsIntoMain();
+        $before = $this->assembled();
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('rm', '--quiet', 'docs/highlights.d/1-other.md');
+        $this->sandbox->commitAll('remove the other row');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/1-other.md');
+        $this->sandbox->commitAll('merge main and restore the other row');
+        $this->sandbox->git('checkout', '--quiet', 'main');
+        $this->sandbox->git('merge', '--quiet', '--ff-only', 'train');
+
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString("| Other | done | T1 (#1) |\n| Lock | done | T2 (#2022) |\n\n", $after->text);
+        self::assertSame($before->text, $after->text);
+    }
+
+    public function testAFragmentAMergeRestoresForTheRowOfTheLaterOfTwoFragmentsItBroughtInFailsTheAssembly(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeLockFragmentsIntoMain();
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('rm', '--quiet', 'docs/highlights.d/90-lock.md');
+        $this->sandbox->commitAll('remove the old lock row');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/90-lock.md');
+        $this->sandbox->commitAll('merge main and restore the old lock row');
+
+        self::assertSame(['docs/highlights.d/90-lock.md and docs/highlights.d/2022-lock-done.md set row "Lock" of section "Tooling" at one place in the first-parent history (one commit or merge added them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'], $this->assembled()->findings);
+    }
+
     public function testAFragmentDeletedAndAddedAgainOnTheBranchAppliesWhereItWasAddedAgain(): void
     {
         $this->sandbox->startRepository();

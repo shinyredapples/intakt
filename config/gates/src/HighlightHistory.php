@@ -83,14 +83,14 @@ final readonly class HighlightHistory
     /**
      * @param array<string, list<string>> $additions
      *
-     * @return list<list<string>>|string
+     * @return list<array<string, int>>|string each group maps a path to the number of groups it spans, from this one on
      */
     private function groupsIn(string $root, array $additions): array|string
     {
         $groups = [];
 
         foreach ($additions as $commit => $paths) {
-            $ordered = 1 === count($paths) ? [$paths] : $this->groupsOfMerge($root, $commit, $paths);
+            $ordered = 1 === count($paths) ? [$this->oneGroupOf($paths)] : $this->groupsOfMerge($root, $commit, $paths);
 
             if (is_string($ordered)) {
                 return $ordered;
@@ -103,21 +103,31 @@ final readonly class HighlightHistory
     }
 
     /**
-     * @param list<list<string>> $groups
+     * @param list<array<string, int>> $groups
      *
-     * @return array<string, int>
+     * @return array<string, array{int, int}>
      */
     private function placesOf(array $groups): array
     {
         $places = [];
 
         foreach ($groups as $position => $group) {
-            foreach ($group as $path) {
-                $places[basename($path)] = $position;
+            foreach ($group as $path => $span) {
+                $places[basename($path)] = [$position, $position + $span - 1];
             }
         }
 
         return $places;
+    }
+
+    /**
+     * @param list<string> $paths
+     *
+     * @return array<string, int>
+     */
+    private function oneGroupOf(array $paths): array
+    {
+        return array_fill_keys($paths, 1);
     }
 
     private function unreadableFinding(ProcessResult $result): string
@@ -159,7 +169,7 @@ final readonly class HighlightHistory
     /**
      * @param list<string> $paths
      *
-     * @return list<list<string>>|string
+     * @return list<array<string, int>>|string
      */
     private function groupsOfMerge(string $root, string $commit, array $paths): array|string
     {
@@ -170,7 +180,7 @@ final readonly class HighlightHistory
         }
 
         // A plain commit or an octopus merge has no one merged line to order its fragments by, so they keep one place.
-        return self::MERGE_PARENTS === count($parents) ? $this->groupsOfTwoParents($root, $parents, $paths) : [$paths];
+        return self::MERGE_PARENTS === count($parents) ? $this->groupsOfTwoParents($root, $parents, $paths) : [$this->oneGroupOf($paths)];
     }
 
     /**
@@ -193,43 +203,39 @@ final readonly class HighlightHistory
      * @param list<string> $parents
      * @param list<string> $paths
      *
-     * @return list<list<string>>|string
+     * @return list<array<string, int>>|string
      */
     private function groupsOfTwoParents(string $root, array $parents, array $paths): array|string
     {
         $files = $this->filesAt($root, $parents[1]);
+        $onParent = is_string($files) ? [] : array_values(array_intersect($paths, $files));
+        $additions = is_string($files) ? $files : $this->additionsIn($root, $parents[0].'..'.$parents[1], $onParent);
+        $brought = is_string($additions) ? $additions : $this->groupsIn($root, $additions);
 
-        if (is_string($files)) {
-            return $files;
+        if (is_string($brought)) {
+            return $brought;
         }
 
-        $onParent = array_values(array_intersect($paths, $files));
-        $brought = $this->groupsBroughtIn($root, $parents, $onParent);
         // A fragment the merged parent does not have is the merge's own, written when the merge was made, so it comes after what the merge brought in.
         $own = array_values(array_diff($paths, $onParent));
+        $groups = [] === $own ? $brought : [...$brought, $this->oneGroupOf($own)];
+        // A fragment the merged parent has without adding it since the fork dates from before both lines, so nothing says where it stands among the merge's others: it spans all of them, and their own order stays.
+        $undated = array_values(array_diff($onParent, ...array_values($additions)));
 
-        return match (true) {
-            null === $brought => [$paths],
-            is_string($brought), [] === $own => $brought,
-            default => [...$brought, $own],
-        };
+        return [] === $undated ? $groups : $this->withUndated($groups, $undated);
     }
 
     /**
-     * @param list<string> $parents
-     * @param list<string> $onParent
+     * @param list<array<string, int>> $groups
+     * @param list<string>             $undated
      *
-     * @return list<list<string>>|string|null
+     * @return list<array<string, int>>
      */
-    private function groupsBroughtIn(string $root, array $parents, array $onParent): array|string|null
+    private function withUndated(array $groups, array $undated): array
     {
-        $additions = $this->additionsIn($root, $parents[0].'..'.$parents[1], $onParent);
+        $groups = [] === $groups ? [[]] : $groups;
+        $groups[0] += array_fill_keys($undated, count($groups));
 
-        if (is_string($additions)) {
-            return $additions;
-        }
-
-        // A fragment the merged parent has without adding it since the fork dates from before both lines, so nothing says where it stands among the others.
-        return count(array_merge(...array_values($additions))) === count($onParent) ? $this->groupsIn($root, $additions) : null;
+        return $groups;
     }
 }
