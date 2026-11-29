@@ -21,15 +21,20 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
@@ -81,6 +86,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(VerdictParser::class)]
 #[UsesClass(VerdictUnreadable::class)]
+#[UsesClass(OwnerProposals::class)]
 final class ReviewerInJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -91,6 +97,8 @@ final class ReviewerInJobTest extends TestCase
     private const string TOKEN = 'PLANT-login-token';
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
+
+    private const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"builder","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
 
     private string $folder = '';
 
@@ -144,6 +152,32 @@ final class ReviewerInJobTest extends TestCase
         $answer = $this->jobVerdictOf($this->answering("```json\n".self::APPROVE."\n```"));
 
         self::assertSame([], $answer->usage);
+    }
+
+    // Lowered before the checks, as in the app's own process, so the vendor's read check sees an answer that may count as approval and refuses it when the job read nothing.
+    public function testADocsLaneProposalMarkedP1ComesBackAsAnOwnersP3ThatMayCountAsApproval(): void
+    {
+        $answer = $this->docsJobVerdictOf($this->answering("```json\n".self::PROPOSAL_ONLY."\n```"));
+
+        self::assertFalse($answer->readTheCheckout);
+        self::assertTrue($answer->verdict()->mayCountAsApproval());
+        self::assertSame(Severity::P3, $answer->verdict()->findings[0]->severity);
+        self::assertSame(FixableBy::Owner, $answer->verdict()->findings[0]->fixable_by);
+    }
+
+    public function testADocsLaneAnswerOfOnlyProposalsOnCutInputIsACutApproval(): void
+    {
+        $verdict = $this->docsJobVerdictOf($this->answering("```json\n".self::PROPOSAL_ONLY."\n```"), str_repeat('a', PromptCut::CEILING_BYTES + 1))->verdict();
+
+        self::assertEquals(Verdict::cutApproval(), $verdict);
+    }
+
+    public function testACodeLaneFindingThatStartsWithProposalKeepsItsSeverity(): void
+    {
+        $verdict = $this->reviewInJob($this->answering("```json\n".self::PROPOSAL_ONLY."\n```"));
+
+        self::assertFalse($verdict->mayCountAsApproval());
+        self::assertSame(Severity::P1, $verdict->findings[0]->severity);
     }
 
     public function testTheJobsScriptAcceptsTheCloneAsAReadOnlyCheckoutOfTheExactHead(): void
@@ -455,7 +489,12 @@ final class ReviewerInJobTest extends TestCase
 
     private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness'): JobVerdict
     {
-        $reviewer = new ReviewerInJob(
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.'), new JobReview(new CommitId($head ?? $this->head), $role), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+    }
+
+    private function reviewer(JobRunner $runner): ReviewerInJob
+    {
+        return new ReviewerInJob(
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones(new Filesystem(), $this->folder.'/clones'),
@@ -465,10 +504,18 @@ final class ReviewerInJobTest extends TestCase
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
             StoredSerializerFactory::create(),
         );
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff --git a/src/Cart.php b/src/Cart.php'), [], 1);
-        $request = new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7()));
+    }
 
-        return $reviewer->review($request, new JobReview(new CommitId($head ?? $this->head), $role), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+    private function requestIn(ReviewLane $lane, string $task): ReviewRequest
+    {
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), [], 1);
+
+        return new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7(), lane: $lane));
+    }
+
+    private function docsJobVerdictOf(JobRunner $runner, string $task = 'Add a cart.'): JobVerdict
+    {
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Docs, $task), new JobReview(new CommitId($this->head), 'technical-writer'), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function loggedIn(): AccountLogins

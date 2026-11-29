@@ -12,10 +12,12 @@ use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
 use Symfony\AI\Platform\Exception\ValidationException;
@@ -95,7 +97,7 @@ final readonly class ReviewerInJob implements JobReviewer
         $verdict = $this->parser->parseWith(fn (): Verdict => $this->validated($this->text->verdictOf($answer->text))->toVerdict());
 
         $this->ids->refuseClaimedFailureIds($verdict);
-        $counted = $this->ids->asTheRoundCounts($request->brief, $verdict);
+        $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));
 
         // Refused in plain code, as in the app's own process, because the note that a text was cut is only prompt text.
         if ($counted->mayCountAsApproval() && $this->prompt->cutsInputOf($request->brief)) {
@@ -111,5 +113,11 @@ final readonly class ReviewerInJob implements JobReviewer
         $violations = $this->validator->validate($verdict);
 
         return 0 === count($violations) ? $verdict : throw new ValidationException($violations);
+    }
+
+    // Before the cut check and the vendor's read check, as ReviewerAgent does, because a proposal lowered to a P3 can count as approval.
+    private function proposalsLowered(ReviewRequest $request, Verdict $verdict): Verdict
+    {
+        return ReviewLane::Docs === $request->conversation->lane ? new OwnerProposals()->applyToVerdict($verdict) : $verdict;
     }
 }
