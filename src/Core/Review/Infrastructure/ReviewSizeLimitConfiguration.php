@@ -59,9 +59,8 @@ final class ReviewSizeLimitConfiguration implements ConfigurationInterface
         return $limits;
     }
 
+    // The container factory of ReviewSizeLimits, because a parameter holds plain numbers and a project named with digits becomes an integer key.
     /**
-     * The container factory of ReviewSizeLimits: a parameter holds plain numbers, and a project named with digits becomes an integer key.
-     *
      * @param array<int|string, int> $characters
      */
     public static function sizeLimits(array $characters): ReviewSizeLimits
