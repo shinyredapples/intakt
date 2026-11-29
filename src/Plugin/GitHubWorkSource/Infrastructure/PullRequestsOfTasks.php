@@ -34,7 +34,7 @@ final readonly class PullRequestsOfTasks
     /**
      * @param list<QueuedIssue> $tasks
      *
-     * @return array<int, int>
+     * @return array<int, BranchPullRequest>
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -52,7 +52,7 @@ final readonly class PullRequestsOfTasks
                 return $history instanceof IssueHistory && ($this->closesNow($task->number(), $pull, $history) || $this->notTheTasks($task->number(), $pull, $plan));
             });
             if ($found instanceof BranchPullRequest) {
-                $reworks[$task->number()] = $found->number;
+                $reworks[$task->number()] = $found;
             }
         }
 
