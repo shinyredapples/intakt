@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
-use HashContext;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -30,14 +29,6 @@ final readonly class BundleTrees
     private const string ID = '/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D';
 
     private const string TIP = '/^([0-9a-f]{40}|[0-9a-f]{64}) \S+$/D';
-
-    // Lines that name blobs or positions rather than content, because whitespace moves positions and changes blob ids.
-    private const array NO_CONTENT = ['index ', '@@', '\\'];
-
-    // The longest of those prefixes.
-    private const int PREFIX_BYTES = 6;
-
-    private const array LINE_START = ['start' => '', 'header' => false, 'kept' => '', 'hashing' => false];
 
     public function __construct(
         private HardenedGit $hardened,
@@ -142,9 +133,8 @@ final readonly class BundleTrees
         return $ids;
     }
 
+    // Hashed as git prints it, so a diff of any size never sits in memory whole; content lines are never empty, so the hash of nothing means no change of content.
     /**
-     * The diff's content lines without whitespace, hashed as git prints them, so a diff of any size never sits in memory whole.
-     *
      * @param array<string, string> $objects
      */
     private function changeOf(GitCall $call, array $objects): ?string
@@ -152,71 +142,20 @@ final readonly class BundleTrees
         $process = new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
         $process->start();
         $context = hash_init('sha256');
-        $line = self::LINE_START;
-        $content = false;
+        $line = DiffLine::begun();
 
         foreach ($process->getIterator(Process::ITER_SKIP_ERR) as $chunk) {
-            foreach (preg_split('/(?<=\n)/', $chunk, flags: PREG_SPLIT_NO_EMPTY) ?: [] as $piece) {
-                $content = $this->fed($context, $line, $piece) || $content;
-            }
+            $line = $line->fed($context, $chunk);
         }
 
-        $content = $this->fed($context, $line, "\n") || $content;
+        $line->fed($context, "\n");
+        $change = hash_final($context);
 
-        return $process->isSuccessful() ? ($content ? hash_final($context) : '') : null;
-    }
-
-    /**
-     * Holds back only the first bytes of a line, until they show whether it is content, so a long line is hashed as it comes in.
-     *
-     * @param array{start: ?string, header: bool, kept: string, hashing: bool} $line
-     */
-    private function fed(HashContext $context, array &$line, string $piece): bool
-    {
-        $ended = str_ends_with($piece, "\n");
-
-        if (null !== $line['start']) {
-            $line['start'] .= $piece;
-
-            if (!$ended && strlen($line['start']) < self::PREFIX_BYTES) {
-                return false;
-            }
-
-            $start = $line['start'];
-            $line['header'] = array_any(self::NO_CONTENT, static fn (string $prefix): bool => str_starts_with($start, $prefix));
-            $line['start'] = null;
-            $piece = $start;
+        if (!$process->isSuccessful()) {
+            return null;
         }
 
-        $hashed = $line['hashing'];
-
-        if ($line['hashing']) {
-            hash_update($context, $this->withoutWhitespace($piece));
-        } elseif (!$line['header']) {
-            $line['kept'] .= $this->withoutWhitespace($piece);
-            // A line of only "+" or "-" adds or removes a blank line, which is whitespace.
-            $line['hashing'] = strlen($line['kept']) > 1 || ($ended && !in_array($line['kept'], ['', '+', '-'], true));
-
-            if ($line['hashing']) {
-                hash_update($context, $line['kept']);
-                $hashed = true;
-            }
-        }
-
-        if ($ended) {
-            if ($line['hashing']) {
-                hash_update($context, "\n");
-            }
-
-            $line = self::LINE_START;
-        }
-
-        return $hashed;
-    }
-
-    private function withoutWhitespace(string $text): string
-    {
-        return (string) preg_replace('/\s+/', '', $text);
+        return hash('sha256', '') === $change ? '' : $change;
     }
 
     /**
