@@ -56,7 +56,7 @@ final readonly class PortListener
     {
         $native = unpack('L', (string) inet_pton(self::ADDRESS));
 
-        return sprintf('%08X', false === $native ? 0 : $native[1]);
+        return sprintf('%08X', is_array($native) && is_int($native[1] ?? null) ? $native[1] : 0);
     }
 
     /**

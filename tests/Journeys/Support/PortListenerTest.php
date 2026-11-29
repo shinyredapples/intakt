@@ -83,16 +83,14 @@ final class PortListenerTest extends TestCase
 
     public function testAListenerOnTheLoopbackInTheHostsByteOrderIsBoundByTheProcessHoldingIt(): void
     {
-        $littleEndian = 1 === (unpack('S', "\x01\x00") ?: [1 => 0])[1];
-        $proc = $this->proc([$littleEndian ? '0100007F' : '7F000001'], self::PORT);
+        $proc = $this->proc([$this->littleEndian() ? '0100007F' : '7F000001'], self::PORT);
 
         self::assertTrue(new PortListener($proc)->boundBy(self::PORT, self::PID, self::PARENT));
     }
 
     public function testAListenerOnTheLoopbackInTheOtherByteOrderIsNotListeningOnTheLoopback(): void
     {
-        $littleEndian = 1 === (unpack('S', "\x01\x00") ?: [1 => 0])[1];
-        $proc = $this->proc([$littleEndian ? '7F000001' : '0100007F'], self::PORT);
+        $proc = $this->proc([$this->littleEndian() ? '7F000001' : '0100007F'], self::PORT);
 
         self::assertNull(new PortListener($proc)->boundBy(self::PORT, self::PID, self::PARENT));
     }
@@ -109,7 +107,7 @@ final class PortListenerTest extends TestCase
         }
     }
 
-    // A /proc root whose socket tables hold one listening row per address (an IPv4 address in net/tcp, an IPv6 one in net/tcp6, as the kernel splits them), each with its own inode, and whose process PID holds every one of those sockets while PARENT holds none.
+    // An IPv4 row goes to net/tcp and an IPv6 one to net/tcp6, because the kernel splits them that way, so the tables need no real socket of either family.
     /**
      * @param list<string> $addresses
      */
@@ -133,6 +131,11 @@ final class PortListenerTest extends TestCase
         }
 
         return $proc;
+    }
+
+    private function littleEndian(): bool
+    {
+        return "\x01\x00" === pack('S', 1);
     }
 
     /**
