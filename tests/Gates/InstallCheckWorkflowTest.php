@@ -45,7 +45,7 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
 
         self::assertSame('install-check', $workflow['jobs']['alarm']['needs'] ?? null);
         self::assertSame('always()', $workflow['jobs']['alarm']['if'] ?? null);
-        $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => isset($step['uses']) && \is_string($step['uses']) && str_starts_with($step['uses'], 'actions/upload-artifact@'));
+        $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => isset($step['uses']) && is_string($step['uses']) && str_starts_with($step['uses'], 'actions/upload-artifact@'));
         self::assertCount(1, $uploads);
         self::assertSame('always()', array_first($uploads)['if'] ?? null);
     }
