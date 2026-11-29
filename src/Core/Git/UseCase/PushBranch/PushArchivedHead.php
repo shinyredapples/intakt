@@ -32,15 +32,25 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     ) {
     }
 
+    // The remote lists no dangling symbolic branch, so a forge that can have one checks for it before this push.
     #[Override]
     public function push(ArchivedHead $head, #[SensitiveParameter] string $remote, ?RemoteCredential $credential = null): void
     {
         $archive = $this->archiveOf($head);
         $this->refuseMalformedHead($head, $archive);
+        $branch = $head->head->branch;
         $lock = $this->lockedBranch($head);
 
         try {
-            $this->restore($this->git->authenticatedBy($credential), $head, $archive, $remote);
+            $git = $this->git->authenticatedBy($credential);
+            $git->refuseRewrittenRemote($archive, $remote);
+
+            if (null !== $git->remoteTip($archive, $remote, $branch)) {
+                throw BranchNotPushed::because(sprintf('the branch %s exists on the remote, and a restore never overwrites a branch', $branch));
+            }
+
+            $this->refuseUncreated($head, $this->pushOutcome($git, $archive, $this->pushArguments($head, $remote)));
+            $this->refuseOtherTip($head, static fn (): ?string => $git->remoteTip($archive, $remote, $branch));
         } finally {
             $this->release($lock);
         }
@@ -95,49 +105,64 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         return $acquired ? $lock : throw BranchNotPushed::because('another push of this branch is running');
     }
 
-    // The remote lists no dangling symbolic branch, so a forge that can have one checks for it before this push.
-    private function restore(BranchGit $git, ArchivedHead $head, string $archive, #[SensitiveParameter] string $remote): void
+    // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it. No tag rides along, whatever push.followTags says.
+    /**
+     * @return list<string>
+     */
+    private function pushArguments(ArchivedHead $head, #[SensitiveParameter] string $remote): array
     {
-        $branch = $head->head->branch;
-        $git->refuseRewrittenRemote($archive, $remote);
+        $ref = self::BRANCHES.$head->head->branch;
 
-        if (null !== $git->remoteTip($archive, $remote, $branch)) {
-            throw BranchNotPushed::because(sprintf('the branch %s exists on the remote, and a restore never overwrites a branch', $branch));
-        }
-
-        $this->create($git, $head, $archive, $remote);
-
-        try {
-            $tip = $git->remoteTip($archive, $remote, $branch);
-        } catch (BranchNotPushed $unread) {
-            throw $unread->after(RemoteWrite::Created);
-        }
-
-        if ($tip !== $head->head->commit) {
-            throw BranchNotPushed::because(sprintf('the remote branch %s is not at the archived head after the push', $branch), write: RemoteWrite::Created);
-        }
+        return ['push', '--porcelain', '--no-follow-tags', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref];
     }
 
     // Every failure from here on says whether the remote may hold a new ref, because a remote can follow a symbolic branch and write another ref than the one pushed to, which only the forge can find and name.
-    private function create(BranchGit $git, ArchivedHead $head, string $archive, #[SensitiveParameter] string $remote): void
+    /**
+     * @param list<string> $arguments
+     *
+     * @return array{int, string}
+     */
+    private function pushOutcome(BranchGit $git, string $archive, #[SensitiveParameter] array $arguments): array
     {
-        $branch = $head->head->branch;
-        $ref = self::BRANCHES.$branch;
-
         try {
-            // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it. No tag rides along, whatever push.followTags says.
-            [$exitCode, $statuses] = $git->outcomeAtRemote($archive, ['push', '--porcelain', '--no-follow-tags', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref]);
+            return $git->outcomeAtRemote($archive, $arguments);
         } catch (BranchNotPushed $stopped) {
             throw $stopped->after(RemoteWrite::Unknown);
         }
+    }
+
+    /**
+     * @param array{int, string} $outcome
+     */
+    private function refuseUncreated(ArchivedHead $head, array $outcome): void
+    {
+        $branch = $head->head->branch;
+        [$exitCode, $statuses] = $outcome;
 
         if (0 !== $exitCode) {
             throw BranchNotPushed::because(sprintf('the remote refused the restore of %s (git push exited with %d)', $branch, $exitCode), write: RemoteWrite::Unknown);
         }
 
         // Only a new branch counts, because a branch another writer made at the same head meanwhile is "up to date" to git, which then pushes nothing and exits with 0.
-        if (!in_array("*\t".$head->head->commit.':'.$ref."\t[new branch]", explode("\n", $statuses), true)) {
+        if (!in_array("*\t".$head->head->commit.':'.self::BRANCHES.$branch."\t[new branch]", explode("\n", $statuses), true)) {
             throw BranchNotPushed::because(sprintf('the push did not create the branch %s, so another writer made it during the restore', $branch), write: RemoteWrite::Unknown);
+        }
+    }
+
+    // The read after the push as a call, so a failure of that read says the branch was created.
+    /**
+     * @param callable(): ?string $tipOfRemote
+     */
+    private function refuseOtherTip(ArchivedHead $head, callable $tipOfRemote): void
+    {
+        try {
+            $tip = $tipOfRemote();
+        } catch (BranchNotPushed $unread) {
+            throw $unread->after(RemoteWrite::Created);
+        }
+
+        if ($tip !== $head->head->commit) {
+            throw BranchNotPushed::because(sprintf('the remote branch %s is not at the archived head after the push', $head->head->branch), write: RemoteWrite::Created);
         }
     }
 

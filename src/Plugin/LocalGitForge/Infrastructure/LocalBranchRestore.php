@@ -38,8 +38,8 @@ final readonly class LocalBranchRestore
         $common = $this->commonDirectory($name);
         $this->refuseExisting($name, $common);
         $before = $this->refs($name, $common, 'before the push');
-
-        $this->settle($restore, $common, $before, $this->failureOfPush($restore, $common));
+        $failed = $this->failureOfPush($restore, $common);
+        $this->settle($restore, $this->unlisted($restore, $common, $before), $failed);
     }
 
     // Only the newline git ends its answer with, because a directory's own name may end in one, and a name without it can be another repository.
@@ -91,32 +91,38 @@ final readonly class LocalBranchRestore
         try {
             $this->archivedHeads->push(new ArchivedHead($restore->project, new BranchHead($restore->name, $restore->head->hash)), $common);
         } catch (BranchNotPushed $failed) {
-            return $failed;
+            // A push refused before git push ran wrote nothing, so there is no ref to name.
+            return RemoteWrite::None === $failed->write ? throw $this->notRestored($restore->name, $failed->getMessage(), $failed) : $failed;
         }
 
         return null;
     }
 
-    // A restore only when git push reported the new branch (no failure), the branch is then a plain ref at the archived head that was missing before, and it is the only ref missing from the first listing that now holds the archived head, plain or symbolic, because any other such ref shows a push that went through a ref another writer made symbolic; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost.
+    // Plain and symbolic alike, because a push through a ref another writer made symbolic can leave either, and the refusal must name both.
     /**
      * @param array<string, array{string, string}> $before
+     *
+     * @return array<string, array{string, string}>
      */
-    private function settle(BranchRestore $restore, string $common, array $before, ?BranchNotPushed $failed): void
+    private function unlisted(BranchRestore $restore, string $common, array $before): array
+    {
+        $head = $restore->head->hash;
+        $after = $this->refs($restore->name, $common, 'after the push, so a ref the push wrote may be left');
+
+        return array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
+    }
+
+    // A restore only when git push reported the new branch (no failure), the branch is then a plain ref at the archived head that was missing before, and it is the only ref missing from the first listing that now holds the archived head, plain or symbolic, because any other such ref shows a push that went through a ref another writer made symbolic; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost. The new refs alone tell whether the branch is a plain ref at the archived head that was missing before, because a ref listed before the push is never among them.
+    /**
+     * @param array<string, array{string, string}> $unlisted
+     */
+    private function settle(BranchRestore $restore, array $unlisted, ?BranchNotPushed $failed): void
     {
         $name = $restore->name;
-
-        // A push refused before git push ran wrote nothing, so there is no ref to name.
-        if (RemoteWrite::None === $failed?->write) {
-            throw $this->notRestored($name, $failed->getMessage(), $failed);
-        }
-
-        $head = $restore->head->hash;
         $ref = 'refs/heads/'.$name;
-        $after = $this->refs($name, $common, 'after the push, so a ref the push wrote may be left');
-        $unlisted = array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
-        $plain = [$head, ''] === ($after[$ref] ?? null);
+        $plain = '' === ($unlisted[$ref][1] ?? null);
 
-        if (!$failed instanceof BranchNotPushed && !array_key_exists($ref, $before) && $plain && [$ref] === array_keys($unlisted)) {
+        if (!$failed instanceof BranchNotPushed && $plain && [$ref] === array_keys($unlisted)) {
             return;
         }
 
