@@ -19,6 +19,9 @@ final readonly class ReviewersAgree
     // The CommonMark line endings only (LF, CR, CRLF), because a CRLF finding would otherwise let a span cross the paragraph again, and \R would also read the byte 0x85 that ends letters like Cyrillic "х" as a line ending and split inside the letter. Atomic groups because a CRLF is one line ending: with backtracking its CR and LF would match as two and split a span that holds a single line break.
     private const string BLANK_LINE = '/(?>\r\n|\r|\n)[ \t]*(?>\r\n|\r|\n)/u';
 
+    // A line ending before a line that starts a CommonMark block (up to three spaces, then a bullet or ordered list marker followed by a space or the line end, a heading, a block quote or a fence), because a code span never crosses into another block; the lookahead reads a few bytes of one line, so the split stays linear.
+    private const string BLOCK_START = '/(?>\r\n|\r|\n)(?= {0,3}(?:(?:[-*+]|[0-9]+[.)])(?:[ \t\r\n]|\z)|#|>|`{3,}|~{3,}))/u';
+
     /**
      * @param list<Verdict> $verdicts
      */
@@ -58,7 +61,7 @@ final readonly class ReviewersAgree
     {
         $keys = array_map($this->keysOf(...), $verdicts);
 
-        return !in_array(null, $keys, true) && array_all($keys, static fn (array $theirs): bool => $theirs === $keys[0]);
+        return array_all($keys, static fn (array $theirs): bool => $theirs === $keys[0]);
     }
 
     /**
@@ -75,18 +78,14 @@ final readonly class ReviewersAgree
     }
 
     /**
-     * @return list<string>|null
+     * @return list<string>
      */
-    private function keysOf(Verdict $verdict): ?array
+    private function keysOf(Verdict $verdict): array
     {
-        // Null when a finding has no reliable key. Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
+        // Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
         $keys = [];
         foreach ($verdict->findings as $finding) {
-            $words = $this->words($finding->text);
-            if (null === $words) {
-                return null;
-            }
-            $keys[] = serialize([$finding->severity->value, $finding->file, $words]);
+            $keys[] = serialize([$finding->severity->value, $finding->file, ...$this->words($finding->text)]);
         }
         $keys = array_values(array_unique($keys));
         sort($keys);
@@ -94,21 +93,53 @@ final readonly class ReviewersAgree
         return $keys;
     }
 
-    // Never lower-cased, because case counts in code; text that is not valid UTF-8 stays byte for byte, so two different broken texts never collapse into one. Null when a backtick run finds no closer in its paragraph: a lone backtick may have paired with the opener of a span on a later list item or heading, which only a full Markdown parser would tell, so the model decides instead.
-    private function words(string $text): ?string
+    /**
+     * @return array{bool, string}
+     */
+    private function words(string $text): array
     {
+        // Never lower-cased, because case counts in code; text that is not valid UTF-8 is compared exactly, so two different broken texts never collapse into one.
         if (!mb_check_encoding($text, 'UTF-8')) {
-            return $text;
+            return [true, $text];
         }
 
-        // Split at blank lines because a code span never crosses one (CommonMark), so a lone backtick cannot pair with a span opener of a later paragraph.
-        $paragraphs = preg_split(self::BLANK_LINE, $text);
-        $paragraphs = array_map($this->paragraphWords(...), false === $paragraphs ? [$text] : $paragraphs);
-        if (in_array(null, $paragraphs, true)) {
-            return null;
+        $words = [];
+        foreach ($this->blocks($text) as $block) {
+            $blockWords = $this->paragraphWords($block);
+            // Exact, byte for byte, when a backtick run finds no closer in its block: it may have paired with a span opener that only a full Markdown parser would find, and an exact text never agrees with a different one. The flag keeps an exact text apart from collapsed words that read the same.
+            if (null === $blockWords) {
+                return [true, $text];
+            }
+            if ('' !== $blockWords) {
+                $words[] = $blockWords;
+            }
         }
 
-        return implode(' ', array_filter($paragraphs, static fn (string $words): bool => '' !== $words));
+        return [false, implode(' ', $words)];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function blocks(string $text): array
+    {
+        // Split at blank lines and before every line that starts a block, because a code span never crosses either (CommonMark), so a lone backtick cannot pair with a span opener of a later paragraph or list item.
+        $blocks = [];
+        foreach ($this->split(self::BLANK_LINE, $text) as $paragraph) {
+            array_push($blocks, ...$this->split(self::BLOCK_START, $paragraph));
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function split(string $pattern, string $text): array
+    {
+        $parts = preg_split($pattern, $text);
+
+        return false === $parts ? [$text] : $parts;
     }
 
     private function paragraphWords(string $text): ?string

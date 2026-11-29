@@ -15,6 +15,7 @@ use Intakt\Core\Review\Domain\BacktickRuns;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewersAgree;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -242,11 +243,77 @@ final class ReviewersAgreeTest extends TestCase
         ], self::LITERALS));
     }
 
-    public function testTheSameFindingWithALoneBacktickDoesNotAgreeWithItself(): void
+    public function testTheSameFindingWithALoneBacktickAgreesWithItself(): void
     {
         $text = 'The ` mark loses the discount.';
 
-        self::assertFalse($this->agree([$this->changes($this->finding($text)), $this->changes($this->finding($text))]));
+        self::assertTrue($this->agree([$this->changes($this->finding($text)), $this->changes($this->finding($text))]));
+    }
+
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeSpanBetweenLoneBackticksOnListItemsAreNotShared(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("A lone ` marker.\n- The literal `\"A B\"` is wrong.\n- Another lone ` marker.")),
+            $this->changes($this->finding("A lone ` marker.\n- The literal `\"A  B\"` is wrong.\n- Another lone ` marker.")),
+        ], self::LITERALS));
+    }
+
+    public function testFindingsWithLoneBackticksOnListItemsDoNotAgreeWhenTheyDifferOnlyInProseWhiteSpace(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("A lone ` marker.\n- The literal `\"A B\"` is wrong.\n- Another lone ` marker.")),
+            $this->changes($this->finding("A lone ` marker.\n- The  literal `\"A B\"` is wrong.\n- Another lone ` marker.")),
+        ], self::LITERALS));
+    }
+
+    public function testTheSameFindingWithLoneBackticksOnListItemsAgreesWithItself(): void
+    {
+        $text = "A lone ` marker.\n- The literal `\"A B\"` is wrong.\n- Another lone ` marker.";
+
+        self::assertTrue($this->agree([$this->changes($this->finding($text)), $this->changes($this->finding($text))], self::LITERALS));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function blockStarts(): iterable
+    {
+        yield 'bullet list item' => ['- '];
+        yield 'bullet list item with a star' => ['* '];
+        yield 'bullet list item with a plus' => ['+ '];
+        yield 'ordered list item' => ['1. '];
+        yield 'ordered list item with a parenthesis' => ['12) '];
+        yield 'indented list item' => ['   - '];
+        yield 'heading' => ['# '];
+        yield 'block quote' => ['> '];
+        yield 'backtick fence' => ['``` '];
+        yield 'tilde fence' => ['~~~ '];
+    }
+
+    // Read as one paragraph, the two lone backticks would pair into one span and the prose after it would collapse, so the findings would be shared; a block start ends the paragraph, each backtick stays without a closer and the texts are compared exactly.
+    #[DataProvider('blockStarts')]
+    public function testALineThatStartsABlockEndsTheBlockBeforeIt(string $start): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("A lone ` marker.\n{$start}Another ` marker loses the discount.")),
+            $this->changes($this->finding("A lone ` marker.\n{$start}Another ` marker loses  the discount.")),
+        ]));
+    }
+
+    public function testFindingsThatShareACodeSpanHoldingALineBreakBeforeALineThatStartsNoBlockAreShared(): void
+    {
+        self::assertTrue($this->agree([
+            $this->changes($this->finding("The `total\n-discount` call loses the discount.")),
+            $this->changes($this->finding("The `total\n-discount` call  loses the discount.")),
+        ], "+    // total -discount\n"));
+    }
+
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeSpanHoldingALineBreakBeforeALineThatStartsNoBlockAreNotShared(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("The `total\n-discount` call loses the discount.")),
+            $this->changes($this->finding("The `total\n -discount` call loses the discount.")),
+        ], "+    // total -discount\n"));
     }
 
     public function testFindingsThatAreNotValidUtf8AndDifferAreNotShared(): void
