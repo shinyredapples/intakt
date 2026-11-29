@@ -151,7 +151,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
     {
         $this->fillOn($this->manager(), 1, $this->workflow());
 
-        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->sendingToTheQueueOf($own->getConnection(), kill: true)));
+        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->sendingToTheQueueOf($own->getConnection(), self::killThisConsumer(...))));
 
         self::assertSame([1 => 7], $this->heldBySlots());
         self::assertSame(0, $this->queue($this->connection())->getMessageCount());
@@ -161,7 +161,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
     {
         $this->fillOn($this->manager(), 1, $this->workflow());
 
-        $this->releaseOn($this->manager(), $this->workflow(), $this->sendingToTheQueueOf($this->connection(), kill: false));
+        $this->releaseOn($this->manager(), $this->workflow(), $this->sendingToTheQueueOf($this->connection(), static function (): void {}));
 
         self::assertSame([], $this->heldBySlots());
         self::assertEquals([new FillBuildSlot('demo', 1)], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
@@ -307,20 +307,26 @@ final class KilledLaneConsumerTest extends KernelTestCase
         return $killed;
     }
 
-    private function sendingToTheQueueOf(Connection $connection, bool $kill): MessageBusInterface
+    /**
+     * @param Closure(): void $afterSending
+     */
+    private function sendingToTheQueueOf(Connection $connection, Closure $afterSending): MessageBusInterface
     {
         $queue = $this->queue($connection);
         $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback(static function (object $message) use ($queue, $kill): Envelope {
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use ($queue, $afterSending): Envelope {
             $sent = $queue->send(new Envelope($message));
-            if ($kill) {
-                posix_kill(posix_getpid(), SIGKILL);
-            }
+            $afterSending();
 
             return $sent;
         });
 
         return $bus;
+    }
+
+    private static function killThisConsumer(): void
+    {
+        posix_kill(posix_getpid(), SIGKILL);
     }
 
     private function queue(Connection $connection): DoctrineTransport
