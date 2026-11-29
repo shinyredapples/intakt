@@ -9,7 +9,9 @@ use Intakt\Gates\HighlightFragment;
 use Intakt\Gates\HighlightFragments;
 use Intakt\Gates\HighlightHistory;
 use Intakt\Gates\HighlightLayout;
+use Intakt\Gates\HighlightLines;
 use Intakt\Gates\HighlightLog;
+use Intakt\Gates\HighlightMerge;
 use Intakt\Gates\HighlightOrder;
 use Intakt\Gates\HighlightRowKind;
 use Intakt\Gates\RepositoryAttributesRefused;
@@ -21,6 +23,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(HighlightHistory::class)]
 #[CoversClass(HighlightOrder::class)]
 #[CoversClass(HighlightLog::class)]
+#[CoversClass(HighlightLines::class)]
+#[CoversClass(HighlightMerge::class)]
 #[UsesClass(HighlightAssembly::class)]
 #[UsesClass(HighlightRowKind::class)]
 #[CoversClass(HighlightFragment::class)]
@@ -326,6 +330,87 @@ final class HighlightFragmentsTest extends SandboxTestCase
 
         self::assertSame([], $assembly->findings);
         self::assertStringContainsString("| Lock | done | T2 (#20) |\n| Gates | done | T1 (#1) |\n\n", $assembly->text);
+    }
+
+    public function testAMergeOfMainThatRestoresAFragmentMainReplacedBeforeTheForkKeepsMainsRowAfterTheLanding(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
+        $this->commitFragment('20-lock-done.md', "## Tooling\n| Lock | done | T2 (#20) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $before = $this->assembled();
+
+        $this->restoreOnTrainAndLand('docs/highlights.d/90-lock.md');
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertStringContainsString("| Lock | done | T2 (#20) |\n| Gates | done | T1 (#1) |\n\n", $before->text);
+        self::assertSame([], $after->findings);
+        self::assertSame($before->text, $after->text);
+    }
+
+    public function testAMergeThatRestoresTwoReplacedFragmentsWhileTheCurrentOneIsPresentKeepsTheCurrentRowAfterTheLanding(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-lock.md', "## Tooling\n| Lock | planned | T1 (#1) |\n");
+        $this->commitFragment('2-lock.md', "## Tooling\n| Lock | in progress | T1 (#2) |\n");
+        $this->commitFragment('3-lock.md', "## Tooling\n| Lock | done | T1 (#3) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->commitFragment('4-other.md', "## Tooling\n| Other | done | T4 (#4) |\n");
+        $before = $this->assembled();
+
+        $this->restoreOnTrainAndLand('docs/highlights.d/1-lock.md', 'docs/highlights.d/2-lock.md');
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertStringContainsString("| Lock | done | T1 (#3) |\n| Other | done | T4 (#4) |\n\n", $before->text);
+        self::assertSame([], $after->findings);
+        self::assertSame($before->text, $after->text);
+    }
+
+    public function testAMergeThatRestoresAnOlderFragmentWhileMainAddedTheNewerOneAfterTheForkKeepsTheNewerRowAfterTheLanding(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->commitFragment('20-lock-done.md', "## Tooling\n| Lock | done | T2 (#20) |\n");
+        $before = $this->assembled();
+
+        $this->restoreOnTrainAndLand('docs/highlights.d/90-lock.md');
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertStringContainsString("|---|---|---|\n| Lock | done | T2 (#20) |\n\n", $before->text);
+        self::assertSame([], $after->findings);
+        self::assertSame($before->text, $after->text);
+        self::assertSame($after->text, $this->pageFromTheHighlightsCommand());
+    }
+
+    public function testAFragmentAMergeRestoresWhoseAddingCommitIsNotOnTheBranchsFirstParentLineFailsTheAssembly(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->sandbox->git('checkout', '--quiet', '-b', 'lib');
+        $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'lib');
+        $this->sandbox->git('rm', '--quiet', 'docs/highlights.d/90-lock.md');
+        $this->sandbox->commitAll('remove the lock row');
+        $this->sandbox->git('checkout', '--quiet', 'main');
+        $this->sandbox->git('merge', '--quiet', '--ff-only', 'lib');
+        $this->commitFragment('5-other.md', "## Tooling\n| Other | done | T5 (#5) |\n");
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/90-lock.md');
+        $this->sandbox->commitAll('merge main and restore the lock row');
+
+        $assembly = $this->assembled();
+
+        self::assertSame('', $assembly->text);
+        self::assertCount(1, $assembly->findings);
+        self::assertStringStartsWith('docs/highlights.d/90-lock.md is restored by merge ', $assembly->findings[0]);
     }
 
     public function testAFragmentDeletedAndAddedAgainOnTheBranchAppliesWhereItWasAddedAgain(): void
@@ -868,6 +953,19 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->commitFragment($name, $rows);
         $this->sandbox->git('checkout', '--quiet', $into);
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'issue-'.$name);
+    }
+
+    // The branch deletes the fragments, its merge of main restores them, and main lands it by fast-forward, so main's first-parent line becomes the branch's.
+    private function restoreOnTrainAndLand(string ...$paths): void
+    {
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('rm', '--quiet', ...$paths);
+        $this->sandbox->commitAll('remove superseded rows');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->sandbox->git('checkout', 'main', '--', ...$paths);
+        $this->sandbox->commitAll('merge main and restore superseded rows');
+        $this->sandbox->git('checkout', '--quiet', 'main');
+        $this->sandbox->git('merge', '--quiet', '--ff-only', 'train');
     }
 
     private function mergeLockFragmentsIntoMain(): void

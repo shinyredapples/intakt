@@ -9,10 +9,6 @@ final readonly class HighlightHistory
 {
     private const int UNBORN_HEAD = 1;
 
-    private const array REGULAR_FILES = ['100644 blob ', '100755 blob '];
-
-    private const int MERGE_PARENTS = 2;
-
     public function __construct(
         private ProcessRunner $runner = new ProcessRunner(),
     ) {
@@ -41,88 +37,18 @@ final readonly class HighlightHistory
             return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-parse gave no commit ID for HEAD';
         }
 
-        $files = $this->filesAt($root, $commit);
-        $additions = is_string($files) ? $files : $this->additionsIn($root, $commit, $files);
-        $groups = is_string($additions) ? $additions : $this->groupsIn($root, $additions);
+        $places = new HighlightLines($this->runner, $root)->placesFrom($commit);
 
-        return is_string($groups) ? $groups : new HighlightOrder($this->placesOf($groups));
+        return is_string($places) ? $places : new HighlightOrder($places);
     }
 
     private function unreadableHistoryFinding(string $root, ProcessResult $head): ?string
     {
         if (!$head->succeeded()) {
-            return $this->unreadableFinding($head);
+            return HighlightLines::unreadableFinding($head);
         }
 
         return $this->shallowHistoryFinding($root);
-    }
-
-    /**
-     * @return list<string>|string
-     */
-    private function filesAt(string $root, string $commit): array|string
-    {
-        $committed = $this->runner->git(['ls-tree', '--full-name', '--format=%(objectmode) %(objecttype) %(path)', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
-
-        return $committed->succeeded() ? $this->committedFilesIn($committed->output) : $this->unreadableFinding($committed);
-    }
-
-    /**
-     * @param list<string> $files
-     *
-     * @return array<string, list<string>>|string
-     */
-    private function additionsIn(string $root, string $range, array $files): array|string
-    {
-        // --full-history --sparse, because git's default simplification drops from a range a merge whose tree its second parent already had, and with it the fragment that merge added to the first-parent line.
-        $log = $this->runner->git(['log', '--first-parent', '--full-history', '--sparse', '--diff-merges=first-parent', '--no-renames', '--reverse', '--diff-filter=AT', '--name-only', '--format=%H', $range, '--', HighlightFragments::DIRECTORY.'/'], $root);
-
-        return $log->succeeded() ? new HighlightLog($log->output)->lastAdditionsOf($files) : $this->unreadableFinding($log);
-    }
-
-    /**
-     * @param array<string, list<string>> $additions
-     *
-     * @return list<list<string>>|string
-     */
-    private function groupsIn(string $root, array $additions): array|string
-    {
-        $groups = [];
-
-        foreach ($additions as $commit => $paths) {
-            $ordered = 1 === count($paths) ? [$paths] : $this->groupsOfMerge($root, $commit, $paths);
-
-            if (is_string($ordered)) {
-                return $ordered;
-            }
-
-            array_push($groups, ...$ordered);
-        }
-
-        return $groups;
-    }
-
-    /**
-     * @param list<list<string>> $groups
-     *
-     * @return array<string, int>
-     */
-    private function placesOf(array $groups): array
-    {
-        $places = [];
-
-        foreach ($groups as $position => $group) {
-            foreach ($group as $path) {
-                $places[basename($path)] = $position;
-            }
-        }
-
-        return $places;
-    }
-
-    private function unreadableFinding(ProcessResult $result): string
-    {
-        return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$result->firstErrorLine();
     }
 
     // A shallow clone hides the commits that added the older fragments, which would quietly reorder them.
@@ -131,106 +57,9 @@ final readonly class HighlightHistory
         $shallow = $this->runner->git(['rev-parse', '--is-shallow-repository'], $root);
 
         if (!$shallow->succeeded()) {
-            return $this->unreadableFinding($shallow);
+            return HighlightLines::unreadableFinding($shallow);
         }
 
         return 'false' === trim($shallow->output) ? null : 'the history of '.HighlightFragments::DIRECTORY.'/ is shallow, so the order its fragments were merged in is unknown: fetch the full history (git fetch --unshallow)';
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function committedFilesIn(string $output): array
-    {
-        $files = [];
-
-        // Only a regular file counts: a folder, a gitlink or a symlink (git lists a symlink as a blob too) committed under a fragment's name would otherwise lend its place to a fragment written there again.
-        foreach (explode("\n", $output) as $line) {
-            foreach (self::REGULAR_FILES as $prefix) {
-                if (str_starts_with($line, $prefix)) {
-                    $files[] = substr($line, strlen($prefix));
-                }
-            }
-        }
-
-        return $files;
-    }
-
-    /**
-     * @param list<string> $paths
-     *
-     * @return list<list<string>>|string
-     */
-    private function groupsOfMerge(string $root, string $commit, array $paths): array|string
-    {
-        $parents = $this->parentsOf($root, $commit);
-
-        if (is_string($parents)) {
-            return $parents;
-        }
-
-        // A plain commit or an octopus merge has no one merged line to order its fragments by, so they keep one place.
-        return self::MERGE_PARENTS === count($parents) ? $this->groupsOfTwoParents($root, $parents, $paths) : [$paths];
-    }
-
-    /**
-     * @return list<string>|string
-     */
-    private function parentsOf(string $root, string $commit): array|string
-    {
-        $listed = $this->runner->git(['rev-list', '--parents', '--max-count=1', $commit], $root);
-
-        if (!$listed->succeeded()) {
-            return $this->unreadableFinding($listed);
-        }
-
-        $parents = array_slice(explode(' ', trim($listed->output)), 1);
-
-        return [] === preg_grep(HighlightLog::COMMIT, $parents, PREG_GREP_INVERT) ? $parents : 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-list gave no commit IDs for the parents of '.$commit;
-    }
-
-    /**
-     * @param list<string> $parents
-     * @param list<string> $paths
-     *
-     * @return list<list<string>>|string
-     */
-    private function groupsOfTwoParents(string $root, array $parents, array $paths): array|string
-    {
-        $files = $this->filesAt($root, $parents[1]);
-
-        if (is_string($files)) {
-            return $files;
-        }
-
-        $onParent = array_values(array_intersect($paths, $files));
-        $brought = $this->groupsBroughtIn($root, $parents, $onParent);
-        // A fragment the merged parent does not have is the merge's own, written when the merge was made, so it comes after what the merge brought in.
-        $own = array_values(array_diff($paths, $onParent));
-
-        return is_string($brought) || [] === $own ? $brought : [...$brought, $own];
-    }
-
-    /**
-     * @param list<string> $parents
-     * @param list<string> $onParent
-     *
-     * @return list<list<string>>|string
-     */
-    private function groupsBroughtIn(string $root, array $parents, array $onParent): array|string
-    {
-        $additions = $this->additionsIn($root, $parents[0].'..'.$parents[1], $onParent);
-        $sinceFork = is_string($additions) ? $additions : $this->groupsIn($root, $additions);
-
-        if (is_string($sinceFork)) {
-            return $sinceFork;
-        }
-
-        // A fragment the merged parent has without adding it since the fork was added on that parent's line before every commit of the range (a merge can restore one the branch deleted), so it comes first, in its order on the parent's whole line; that whole line is read only then, because it is long.
-        $beforeFork = array_values(array_diff($onParent, ...array_values($additions)));
-        $earlier = [] === $beforeFork ? [] : $this->additionsIn($root, $parents[1], $beforeFork);
-        $earlierGroups = is_string($earlier) ? $earlier : $this->groupsIn($root, $earlier);
-
-        return is_string($earlierGroups) ? $earlierGroups : [...$earlierGroups, ...$sinceFork];
     }
 }

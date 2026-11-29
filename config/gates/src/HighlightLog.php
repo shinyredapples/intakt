@@ -59,7 +59,7 @@ final readonly class HighlightLog
     /**
      * @return list<string>
      */
-    private function commits(): array
+    public function commits(): array
     {
         return array_values(array_filter(array_map(rtrim(...), explode("\n", $this->output)), static fn (string $line): bool => 1 === preg_match(self::COMMIT, $line)));
     }
