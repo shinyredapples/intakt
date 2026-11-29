@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\Infrastructure;
 
+use Intakt\Core\Build\Contract\PartLine;
 use Intakt\Core\Build\Contract\ReadinessGap;
 use Intakt\Core\Build\Contract\SizeTier;
 use Intakt\Core\Build\Contract\SizingRequest;
@@ -25,6 +26,7 @@ use Symfony\AI\Platform\Test\MockPlatformFactory;
 #[CoversClass(SizingPrompt::class)]
 #[CoversClass(SizingVerdict::class)]
 #[CoversClass(ReadinessGap::class)]
+#[CoversClass(PartLine::class)]
 #[UsesClass(SizingRequest::class)]
 #[UsesClass(SizeTier::class)]
 #[UsesClass(Fence::class)]
@@ -33,8 +35,9 @@ use Symfony\AI\Platform\Test\MockPlatformFactory;
 #[UsesClass(SplitPart::class)]
 final class SizingAgentTest extends KernelTestCase
 {
-    private const string PART_ONE = '"Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none"';
-    private const string PART_TWO = '"Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1"';
+    private const string LINE_ONE = 'Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none';
+    private const string PART_ONE = '{"line":"'.self::LINE_ONE.'"}';
+    private const string PART_TWO = '{"line":"Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1"}';
 
     /**
      * @var list<string>
@@ -52,7 +55,32 @@ final class SizingAgentTest extends KernelTestCase
     {
         $verdict = $this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,%s]}', self::PART_ONE, self::PART_TWO));
 
-        self::assertCount(2, $verdict->parts ?? []);
+        self::assertEquals([new PartLine(self::LINE_ONE), new PartLine('Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1')], $verdict?->parts);
+    }
+
+    public function testASplitAnswerWithAPartGivenAsABareLineIsNoVerdict(): void
+    {
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,"%s"]}', self::PART_ONE, self::LINE_ONE)));
+    }
+
+    public function testASplitAnswerWithAPartThatHoldsAFieldBesidesItsLineIsNoVerdict(): void
+    {
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,{"line":"%s","close":true}]}', self::PART_ONE, self::LINE_ONE)));
+    }
+
+    public function testASplitAnswerWithAPartThatNamesItsLineTwiceIsNoVerdict(): void
+    {
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,{"line":"x","line":"%s"}]}', self::PART_ONE, self::LINE_ONE)));
+    }
+
+    public function testASplitAnswerWithAnEmptyPartLineIsNoVerdict(): void
+    {
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,{"line":""}]}', self::PART_ONE)));
+    }
+
+    public function testASplitAnswerWithAPartLineOverAThousandCharactersIsNoVerdict(): void
+    {
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,{"line":"%s"}]}', self::PART_ONE, str_pad(self::LINE_ONE, 1001, 'x'))));
     }
 
     public function testASplitAnswerWithoutPartsIsNoVerdict(): void
@@ -67,7 +95,7 @@ final class SizingAgentTest extends KernelTestCase
 
     public function testASplitAnswerWithAPartOutOfTheLineFormIsNoVerdict(): void
     {
-        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,"Second part, no fields"]}', self::PART_ONE)));
+        self::assertNull($this->answerTo(sprintf('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":[%s,{"line":"Second part, no fields"}]}', self::PART_ONE)));
     }
 
     public function testASplitAnswerWithFivePartsIsNoVerdict(): void

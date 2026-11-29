@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\PhpLanguage;
 
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 
 // A composer.json and composer.lock pair built in steps, so each test states only what its change does.
@@ -117,10 +118,10 @@ final readonly class ComposerFiles
 
     public function files(): DependencyFiles
     {
-        return new DependencyFiles(array_filter([
-            'composer.json' => [] === $this->manifest ? null : json_encode($this->manifest, JSON_THROW_ON_ERROR),
-            'composer.lock' => [] === $this->lock ? null : json_encode($this->lock, JSON_THROW_ON_ERROR),
-        ], is_string(...)));
+        return new DependencyFiles(...array_filter([
+            [] === $this->manifest ? null : new DependencyFile('composer.json', json_encode($this->manifest, JSON_THROW_ON_ERROR)),
+            [] === $this->lock ? null : new DependencyFile('composer.lock', json_encode($this->lock, JSON_THROW_ON_ERROR)),
+        ]));
     }
 
     private function withRequirement(string $section, string $name, string $constraint): self
