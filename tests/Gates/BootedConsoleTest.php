@@ -29,9 +29,24 @@ final class BootedConsoleTest extends SandboxTestCase
         self::assertSame('debug:container printed no parameter list in JSON, so the parameters cannot be read: boom: kernel broke', $parameters);
     }
 
-    public function testARouteListPrintedAsAJsonListIsNoRouteList(): void
+    public function testARouteListPrintedAsAJsonListIsReadAsRoutesNamedByTheirOffsets(): void
     {
         $routes = $this->routesOf("<?php\necho '[{\"path\":\"/redirect\",\"defaults\":{}}]';\n");
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame(['0'], array_map(strval(...), array_keys($routes->all())));
+    }
+
+    public function testAJsonListWithAnElementThatIsNoRouteIsNoRouteList(): void
+    {
+        $routes = $this->routesOf("<?php\necho '[{\"path\":\"/redirect\",\"defaults\":{}},\"not a route\"]';\n");
+
+        self::assertSame('debug:router printed no route list in JSON, so the routes cannot be read', $routes);
+    }
+
+    public function testValidJsonThatIsNoArrayIsNoRouteListWithoutAnErrorLine(): void
+    {
+        $routes = $this->routesOf("<?php\necho 'null';\n");
 
         self::assertSame('debug:router printed no route list in JSON, so the routes cannot be read', $routes);
     }

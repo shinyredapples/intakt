@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\RouteNamesGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RouteNamesGate::class)]
@@ -381,6 +382,33 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('Route "123" is served by Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController, so it must be named "dashboard_show_board"', $run->findingsOf('routes'));
+    }
+
+    #[TestWith(['0'])]
+    #[TestWith(['123'])]
+    public function testABootedRouterReportsItsNumericRouteName(string $name): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->add('".$name."', '/demo')->controller('strlen');", $kernel);
+        self::assertStringContainsString("'strlen'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "'.$name.'" has a numeric name', $run->findingsOf('routes'));
+    }
+
+    public function testARouteListPrintedAsAJsonListFailsWithTheNumericNameFinding(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\necho in_array('debug:router', \$argv, true) ? '[{\"path\":\"/redirect\",\"defaults\":{}}]' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "0" has a numeric name', $run->findingsOf('routes'));
     }
 
     public function testATreeWithoutAConsoleFailsTheGate(): void

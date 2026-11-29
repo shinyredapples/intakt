@@ -53,10 +53,8 @@ final readonly class BootedConsole
             return $this->unreadable(self::NO_ROUTE_LIST, $result);
         }
 
-        // Because decoding to arrays reads a JSON list of routes like an object keyed 0, 1, ...; only an object names its routes, and Symfony prints a router without routes as [].
-        $named = [] === $listed || str_starts_with(ltrim($result->output), '{');
-
-        return ($named ? $this->routesFrom($listed) : null) ?? self::NO_ROUTE_LIST;
+        // Because Symfony prints a router whose names are 0, 1, ... as a JSON list, a list is read like an object keyed 0, 1, ..., and the rule refuses those numeric names.
+        return $this->routesFrom($listed) ?? self::NO_ROUTE_LIST;
     }
 
     /**
@@ -156,7 +154,8 @@ final readonly class BootedConsole
     {
         $line = $result->firstErrorLine();
 
-        return '' === $line ? $failure : $failure.': '.$line;
+        // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
+        return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;
     }
 
     /**
