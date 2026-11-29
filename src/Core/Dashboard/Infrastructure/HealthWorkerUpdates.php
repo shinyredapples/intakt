@@ -16,7 +16,7 @@ use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 // Pushed by the scheduler's consumer after a message, because it handles the watcher's tick every minute whether or not a review runs, so a forge outage or a repaired login reaches an open page while reviews are idle; the review workers never pay the reading, so it never holds up a round.
 final readonly class HealthWorkerUpdates
 {
-    // Symfony names the transport of each schedule "scheduler_" and the schedule's name.
+    // A prefix, because Symfony names the transport of each schedule "scheduler_" and the schedule's name.
     private const string SCHEDULER = 'scheduler_';
     private const string KEY = 'health-pushed';
     private const string LOCK = 'dashboard.health-push';

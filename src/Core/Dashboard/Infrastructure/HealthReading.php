@@ -26,7 +26,7 @@ final readonly class HealthReading
     private const string METRICS = 'Server metrics';
     private const string HUB = 'Hub';
     private const string FORGE = 'Forge';
-    // The board's infrastructure row shows the same server and forge reading with its figures.
+    // The board's row, because it shows the same server and forge reading with its figures.
     private const string INFRASTRUCTURE = '#infrastructure';
 
     public function __construct(
