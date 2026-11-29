@@ -1,222 +1,165 @@
-From 6371efc0fee8830178deed7247b335c3007a6dbb Mon Sep 17 00:00:00 2001
+From f1c057d6aaa778b6af5e6f94dab3a63e33e38642 Mon Sep 17 00:00:00 2001
 From: Intakt Builder <builder@localhost>
-Date: Sat, 21 Nov 2026 00:13:54 +0000
-Subject: [PATCH] Roll back the transaction when the database refuses to commit
- it
+Date: Sun, 29 Nov 2026 11:19:26 +0100
+Subject: [PATCH] Roll back the transaction when commit fails
 
 ---
- src/Connection.php                   |  26 +++++-
- tests/Functional/TransactionTest.php | 121 +++++++++++++++++++++++++++
- 2 files changed, 145 insertions(+), 2 deletions(-)
+ src/Driver/PDO/Connection.php                 | 10 +++
+ src/Driver/SQLite3/Connection.php             | 16 ++++-
+ .../ForeignKeyConstraintViolationsTest.php    |  4 --
+ tests/Functional/TransactionTest.php          | 62 +++++++++++++++++++
+ 4 files changed, 87 insertions(+), 5 deletions(-)
 
-diff --git a/src/Connection.php b/src/Connection.php
-index c024b9014..e5b7e16a0 100644
---- a/src/Connection.php
-+++ b/src/Connection.php
-@@ -972,13 +972,16 @@ class Connection implements ServerVersionProvider
-         }
- 
-         $shouldRollback = true;
-+        $isTopLevel     = $this->transactionNestingLevel === 1;
-         try {
-             $this->commit();
- 
-             $shouldRollback = false;
-         } catch (TheDriverException $t) {
-+            // commit() has ended a refused top-level transaction, but not the one around a refused savepoint release
-             $shouldRollback = ! (
--                $t instanceof TransactionRolledBack
-+                $isTopLevel
-+                || $t instanceof TransactionRolledBack
-                 || $t instanceof UniqueConstraintViolationException
-                 || $t instanceof ForeignKeyConstraintViolationException
-                 || $t instanceof DeadlockException
-@@ -1080,7 +1083,13 @@ class Connection implements ServerVersionProvider
-                 try {
-                     $connection->commit();
-                 } catch (Driver\Exception $e) {
--                    throw $this->convertException($e);
-+                    $exception = $this->convertException($e);
-+
-+                    if (! $exception instanceof ConnectionLost) {
-+                        $this->rollBackAfterFailedCommit($connection);
-+                    }
-+
-+                    throw $exception;
-                 }
-             } else {
-                 $this->releaseSavepoint($this->_getNestedTransactionSavePointName());
-@@ -1090,6 +1099,19 @@ class Connection implements ServerVersionProvider
+diff --git a/src/Driver/PDO/Connection.php b/src/Driver/PDO/Connection.php
+index b1faca1479d..92145623375 100644
+--- a/src/Driver/PDO/Connection.php
++++ b/src/Driver/PDO/Connection.php
+@@ -108,11 +108,21 @@ public function beginTransaction(): void
          }
      }
  
 +    /**
-+     * Ends the transaction if the database kept it open after refusing to commit it, as SQLite does when the
-+     * database is locked. A database that has already rolled the transaction back makes the rollback fail,
-+     * which is ignored.
++     * {@inheritDoc}
++     *
++     * If the commit fails, the transaction is rolled back.
 +     */
-+    private function rollBackAfterFailedCommit(DriverConnection $connection): void
-+    {
-+        try {
-+            $connection->rollBack();
-+        } catch (Driver\Exception) {
-+        }
-+    }
-+
-     /** @throws Exception */
-     private function updateTransactionStateAfterCommit(): void
+     public function commit(): void
      {
+         try {
+             $this->connection->commit();
+         } catch (PDOException $exception) {
++            try {
++                $this->connection->rollBack();
++            } catch (PDOException) {
++            }
++
+             throw Exception::new($exception);
+         }
+     }
+diff --git a/src/Driver/SQLite3/Connection.php b/src/Driver/SQLite3/Connection.php
+index 939161a91ae..097aa78336a 100644
+--- a/src/Driver/SQLite3/Connection.php
++++ b/src/Driver/SQLite3/Connection.php
+@@ -75,9 +75,23 @@ public function beginTransaction(): void
+         $this->exec('BEGIN');
+     }
+ 
++    /**
++     * {@inheritDoc}
++     *
++     * If the commit fails, the transaction is rolled back.
++     */
+     public function commit(): void
+     {
+-        $this->exec('COMMIT');
++        try {
++            $this->exec('COMMIT');
++        } catch (Exception $exception) {
++            try {
++                $this->exec('ROLLBACK');
++            } catch (Exception) {
++            }
++
++            throw $exception;
++        }
+     }
+ 
+     public function rollBack(): void
+diff --git a/tests/Functional/ForeignKeyConstraintViolationsTest.php b/tests/Functional/ForeignKeyConstraintViolationsTest.php
+index b5ef9d9f9da..7f5015777e3 100644
+--- a/tests/Functional/ForeignKeyConstraintViolationsTest.php
++++ b/tests/Functional/ForeignKeyConstraintViolationsTest.php
+@@ -172,10 +172,6 @@ public function testAutoCommitIsRestoredAfterCommitViolatesDeferredConstraint():
+     {
+         $this->skipIfDeferrableIsNotSupported();
+ 
+-        if (TestUtil::isDriverOneOf('pdo_oci')) {
+-            self::markTestIncomplete('PDO_OCI does not restore auto-commit mode after a failed commit');
+-        }
+-
+         $this->connection->beginTransaction();
+         $this->connection->executeStatement(sprintf('SET CONSTRAINTS "%s" DEFERRED', $this->constraintName));
+         $this->connection->executeStatement('INSERT INTO test_t1 VALUES (1)');
 diff --git a/tests/Functional/TransactionTest.php b/tests/Functional/TransactionTest.php
-index 89ffa5bca..fc500cf22 100644
+index 89ffa5bca0c..a9666c5c1da 100644
 --- a/tests/Functional/TransactionTest.php
 +++ b/tests/Functional/TransactionTest.php
-@@ -5,9 +5,13 @@ declare(strict_types=1);
- namespace Doctrine\DBAL\Tests\Functional;
+@@ -6,9 +6,14 @@
  
  use Doctrine\DBAL\Connection;
-+use Doctrine\DBAL\DriverManager;
  use Doctrine\DBAL\Exception\ConnectionLost;
 +use Doctrine\DBAL\Exception\DriverException;
-+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
  use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
++use Doctrine\DBAL\Platforms\OraclePlatform;
  use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 +use Doctrine\DBAL\Platforms\SQLitePlatform;
  use Doctrine\DBAL\Schema\Column;
++use Doctrine\DBAL\Schema\ForeignKeyConstraint;
++use Doctrine\DBAL\Schema\ForeignKeyConstraint\Deferrability;
  use Doctrine\DBAL\Schema\PrimaryKeyConstraint;
  use Doctrine\DBAL\Schema\Table;
-@@ -15,15 +19,132 @@ use Doctrine\DBAL\Tests\FunctionalTestCase;
- use Doctrine\DBAL\Tests\TestUtil;
- use Doctrine\DBAL\Types\Types;
+ use Doctrine\DBAL\Tests\FunctionalTestCase;
+@@ -70,6 +75,63 @@ function (): void {
+         );
+     }
  
-+use function array_map;
- use function func_get_args;
- use function restore_error_handler;
- use function set_error_handler;
- use function sprintf;
-+use function strval;
-+use function sys_get_temp_dir;
-+use function tempnam;
-+use function unlink;
- 
- use const E_WARNING;
- 
- class TransactionTest extends FunctionalTestCase
- {
-+    private ?Connection $writer = null;
-+
-+    private ?Connection $reader = null;
-+
-+    private ?string $path = null;
-+
-+    protected function tearDown(): void
++    public function testBeginTransactionAfterRefusedCommit(): void
 +    {
-+        $this->writer?->close();
-+        $this->writer = null;
-+        $this->reader?->close();
-+        $this->reader = null;
++        $platform = $this->connection->getDatabasePlatform();
 +
-+        if ($this->path !== null) {
-+            unlink($this->path);
-+            $this->path = null;
++        if (
++            ! $platform instanceof OraclePlatform
++            && ! $platform instanceof PostgreSQLPlatform
++            && ! $platform instanceof SQLitePlatform
++        ) {
++            self::markTestSkipped('Only databases supporting deferrable constraints are eligible for this test.');
 +        }
 +
-+        parent::tearDown();
-+    }
-+
-+    public function testRefusedCommit(): void
-+    {
-+        $writer = $this->createWriterLockedOutByReader();
-+        $writer->beginTransaction();
-+        $writer->insert('refused_commit', ['id' => 1]);
-+
-+        try {
-+            $writer->commit();
-+            self::fail('The commit was expected to be refused.');
-+        } catch (LockWaitTimeoutException) {
-+        }
-+
-+        self::assertFalse($writer->isTransactionActive());
-+
-+        $this->reader?->rollBack();
-+
-+        $writer->beginTransaction();
-+        $writer->insert('refused_commit', ['id' => 2]);
-+        $writer->commit();
-+
-+        self::assertSame(['2'], array_map(
-+            strval(...),
-+            $writer->fetchFirstColumn('SELECT id FROM refused_commit'),
-+        ));
-+    }
-+
-+    public function testTransactionalWithRefusedCommit(): void
-+    {
-+        $writer = $this->createWriterLockedOutByReader();
-+
-+        $this->expectException(LockWaitTimeoutException::class);
-+        $writer->transactional(static function (Connection $connection): void {
-+            $connection->insert('refused_commit', ['id' => 1]);
-+        });
-+    }
-+
-+    /**
-+     * Returns a connection to an SQLite database on which another connection holds a read transaction,
-+     * so SQLite refuses the returned connection's commit of a write with "database is locked".
-+     */
-+    private function createWriterLockedOutByReader(): Connection
-+    {
-+        if (! $this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
-+            self::markTestSkipped('Restricted to SQLite.');
-+        }
-+
-+        $path = tempnam(sys_get_temp_dir(), 'doctrine_refused_commit');
-+        self::assertIsString($path);
-+        $this->path = $path;
-+
-+        $params           = $this->connection->getParams();
-+        $params['memory'] = false;
-+        $params['path']   = $path;
-+
-+        $this->writer = DriverManager::getConnection($params, $this->connection->getConfiguration());
-+        $this->writer->executeStatement('PRAGMA busy_timeout = 0');
-+        $this->writer->executeStatement('CREATE TABLE refused_commit (id INTEGER PRIMARY KEY)');
-+
-+        $this->reader = DriverManager::getConnection($params, $this->connection->getConfiguration());
-+        $this->reader->beginTransaction();
-+        $this->reader->fetchOne('SELECT COUNT(*) FROM refused_commit');
-+
-+        return $this->writer;
-+    }
-+
-+    public function testTransactionalRollsBackAfterRefusedSavepointRelease(): void
-+    {
-+        if (! $this->connection->getDatabasePlatform()->supportsReleaseSavepoints()) {
-+            self::markTestSkipped('Restricted to platforms that release savepoints.');
-+        }
-+
-+        $this->dropAndCreateTable(new Table('refused_release', [
-+            Column::editor()->setUnquotedName('id')->setTypeName(Types::INTEGER)->create(),
-+        ]));
++        $this->dropAndCreateTable(
++            Table::editor()
++                ->setUnquotedName('refused_commit')
++                ->setColumns(
++                    Column::editor()
++                        ->setUnquotedName('id')
++                        ->setTypeName(Types::INTEGER)
++                        ->create(),
++                    Column::editor()
++                        ->setUnquotedName('parent_id')
++                        ->setTypeName(Types::INTEGER)
++                        ->create(),
++                )
++                ->setPrimaryKeyConstraint(
++                    PrimaryKeyConstraint::editor()
++                        ->setUnquotedColumnNames('id')
++                        ->create(),
++                )
++                ->setForeignKeyConstraints(
++                    ForeignKeyConstraint::editor()
++                        ->setUnquotedReferencingColumnNames('parent_id')
++                        ->setUnquotedReferencedTableName('refused_commit')
++                        ->setUnquotedReferencedColumnNames('id')
++                        ->setDeferrability(Deferrability::DEFERRED)
++                        ->create(),
++                )
++                ->create(),
++        );
 +
 +        $this->connection->beginTransaction();
++        $this->connection->insert('refused_commit', ['id' => 1, 'parent_id' => 2]);
 +
 +        try {
-+            $this->connection->transactional(static function (Connection $connection): void {
-+                $connection->insert('refused_release', ['id' => 1]);
-+                // makes the release in commit() fail, as the database does when it refuses one
-+                $connection->releaseSavepoint('DOCTRINE_2');
-+            });
-+            self::fail('The savepoint release was expected to be refused.');
++            $this->connection->commit();
++            self::fail('The commit should have been refused.');
 +        } catch (DriverException) {
 +        }
 +
-+        self::assertFalse($this->connection->isTransactionActive());
-+        self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM refused_release'));
++        $this->connection->beginTransaction();
++        $this->connection->insert('refused_commit', ['id' => 3, 'parent_id' => 3]);
++        $this->connection->commit();
++
++        self::assertEquals([3], $this->connection->fetchFirstColumn('SELECT id FROM refused_commit'));
 +    }
 +
-     public function testBeginTransactionFailure(): void
+     private function expectConnectionLoss(callable $scenario): void
      {
-         $this->expectConnectionLoss(static function (Connection $connection): void {
--- 
-2.47.3
-
+         $this->killCurrentSession();

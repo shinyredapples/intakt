@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -81,14 +82,86 @@ final class InstallCheckCommandTest extends TestCase
         self::assertFileDoesNotExist($this->directory.'/leaked');
     }
 
-    public function testARepositoryThatCannotBeClonedExitsTwoAndLeavesNoTemporaryFolder(): void
+    public function testARepositoryThatCannotBeClonedExitsTwoAndFilesItsOneFailedCouldNotRunStep(): void
     {
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/missing'], self::CHECKOUT, ['PATH' => $this->directory.':'.getenv('PATH'), 'TMPDIR' => $this->directory], null, 60);
-        $run->run();
+        $run = $this->installCheck(null, ['GITHUB_REPOSITORY' => 'example/repo', 'GH_TOKEN' => 'stand-in-'.bin2hex(random_bytes(8))]);
+        $steps = InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps;
 
         self::assertSame(2, $run->getExitCode());
-        self::assertStringContainsString('the install check could not run: git clone failed', $run->getErrorOutput());
+        self::assertEquals([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, $steps[0]->tail)], $steps);
+        self::assertSame('the install check could not run: '.$steps[0]->tail."\n", $run->getErrorOutput());
+        self::assertStringStartsWith('git clone failed: ', $steps[0]->tail);
+        self::assertStringContainsString('filed https://github.com/example/repo/issues/7', $run->getOutput());
         self::assertSame([], glob($this->directory.'/intakt-install-check-*'));
+    }
+
+    public function testACloneThatPrintsInvalidUtf8ExitsTwoAndStillWritesItsReport(): void
+    {
+        $this->cloneFailsWith("clone failed: \xff");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode(), $run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: clone failed: \u{FFFD}", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+    }
+
+    public function testACloneFailureThatEchoesATokenInItsAddressKeepsTheTokenOutOfTheReportAndTheOutput(): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access 'https://example.invalid/repo?token=".$token."/': URL rejected");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid/repo?[redacted]", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+    }
+
+    public function testACloneFailureThatEchoesAQueryWithASpaceKeepsAllOfItOutOfTheReportAndTheOutput(): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access 'https://example.invalid:99999/repo?token=prefix ".$token."/': URL rejected");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+    }
+
+    #[DataProvider('addressesWithAQuoteOrAnAtInACredential')]
+    public function testACloneFailureThatEchoesAQuoteOrAnAtInsideACredentialKeepsAllOfItOutOfTheReportAndTheOutput(string $before, string $after): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access '".$before.$token.$after."/': URL rejected");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function addressesWithAQuoteOrAnAtInACredential(): iterable
+    {
+        yield 'an apostrophe in a query' => ["https://example.invalid:99999/repo?token=prefix'", ''];
+        yield 'a double quote in a query' => ['https://example.invalid:99999/repo?token=prefix"', ''];
+        yield 'an apostrophe in a password' => ["https://user:prefix'", '@example.invalid/repo'];
+        yield 'a double quote in a password' => ['https://user:prefix"', '@example.invalid/repo'];
+        yield 'an @ in the query of an address without a path' => ['https://example.invalid:99999?token=prefix@', ''];
+    }
+
+    public function testAGitThatEchoesThePartOfAQueryAfterAnAtAsTheHostKeepsItOutOfTheReportAndTheOutput(): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access 'https://".$token."/': URL rejected: Port number was not a decimal number between 0 and 65535");
+
+        $run = $this->installCheck(null, [], 'https://example.invalid:99999?token=prefix@'.$token);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]/': URL rejected: Port number was not a decimal number between 0 and 65535", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
     }
 
     protected function setUp(): void
@@ -108,13 +181,24 @@ final class InstallCheckCommandTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
+    // Its raw bytes reach the check exactly as a real git's stderr would.
+    private function cloneFailsWith(string $message): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/git', '#!'.PHP_BINARY."\n<?php\nfwrite(STDERR, base64_decode('".base64_encode($message."\n")."'));\nexit(128);\n");
+        new Filesystem()->chmod($this->directory.'/git', 0o755);
+    }
+
     /**
      * @param array<string, string> $environment
      */
-    private function installCheck(string $command, array $environment): Process
+    private function installCheck(?string $command, array $environment, ?string $repository = null): Process
     {
-        new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/repository'], self::CHECKOUT, [
+        // Without a command no README is written, so the fake git cannot clone the repository.
+        if (null !== $command) {
+            new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
+        }
+
+        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $repository ?? $this->directory.'/repository'], self::CHECKOUT, [
             'PATH' => $this->directory.':'.getenv('PATH'),
             'TMPDIR' => $this->directory,
             'OPENAI_API_KEY' => $this->key,
@@ -128,6 +212,8 @@ final class InstallCheckCommandTest extends TestCase
         $run->run();
 
         if (1 === preg_match('/^logs and screenshots in (var\/install-check\/\S+)$/m', $run->getOutput(), $logs)) {
+            // The checkout is kept clean, so the report moves beside the fakes for the test to read.
+            new Filesystem()->copy(self::CHECKOUT.'/'.$logs[1].'/report.json', $this->directory.'/report.json');
             new Filesystem()->remove(self::CHECKOUT.'/'.$logs[1]);
         }
 

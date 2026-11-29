@@ -44,21 +44,19 @@ foreach (InstallCheck::KEYS as $name) {
     $keys[$name] = (string) getenv($name);
 }
 
-$report = null;
+$couldNotRun = false;
 
-// exit() skips a finally block, so the folder is removed before the could-not-run exit is taken.
 try {
     $report = new InstallCheck(new InstallProcessRunner(STEP_SECONDS)->__invoke(...), $temporary, $logs, $checkout, $keys)->run($arguments[0] ?? InstallCheck::REPOSITORY);
 } catch (InstallCheckCouldNotRun $stopped) {
     fwrite(STDERR, 'the install check could not run: '.$stopped->getMessage()."\n");
+    $couldNotRun = true;
+    $report = InstallReport::couldNotRun($stopped->getMessage());
 } finally {
     $files->remove($temporary);
 }
 
-if (!$report instanceof InstallReport) {
-    exit(2);
-}
-
+// dumpFile creates the logs folder, which a stop before the first step never made.
 $reportFile = $logs.'/report.json';
 $files->dumpFile($reportFile, $report->toJson());
 
@@ -94,6 +92,7 @@ if ('' === (string) getenv('GITHUB_REPOSITORY')) {
 }
 
 exit(match (true) {
+    $couldNotRun => 2,
     $report->hasFailed() => 1,
     !$reported => 2,
     default => 0,

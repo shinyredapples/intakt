@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\SizeTask;
 
 use Closure;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\Contract\PartLine;
 use Intakt\Core\Build\Contract\SizeTier;
 use Intakt\Core\Build\Contract\SizingRequest;
 use Intakt\Core\Build\Contract\SizingVerdict;
@@ -27,6 +28,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -58,6 +60,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(SizingVerdict::class)]
 #[UsesClass(SizingRequest::class)]
+#[UsesClass(PartLine::class)]
+#[UsesClass(Labels::class)]
 #[UsesClass(SizeTier::class)]
 #[UsesClass(BuildRun::class)]
 #[UsesClass(ParkedTasks::class)]
@@ -406,7 +410,7 @@ final class SplitTaskTest extends TestCase
         $vendor->method('size')->willReturnCallback(function (): SizingVerdict {
             ++$this->calls;
 
-            return new SizingVerdict(true, [], SizeTier::Split, 1200, 'Three changes.', self::PARTS);
+            return new SizingVerdict(true, [], SizeTier::Split, 1200, 'Three changes.', array_map(static fn (string $line): PartLine => new PartLine($line), self::PARTS));
         });
 
         return $vendor;
