@@ -58,6 +58,11 @@ final readonly class ProjectCards
         ), $this->namesOf($reviews));
     }
 
+    public function of(string $name): ?ProjectCard
+    {
+        return array_find($this->now(), static fn (ProjectCard $card): bool => $card->name === $name);
+    }
+
     /**
      * @return list<Review>
      */

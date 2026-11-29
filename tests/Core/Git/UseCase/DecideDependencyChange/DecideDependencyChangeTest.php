@@ -12,8 +12,10 @@ use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
 use Intakt\Plugin\PhpLanguage\Domain\GitHubCommit;
@@ -49,8 +51,10 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(SettingChanges::class)]
 #[UsesClass(TrustedPackages::class)]
 #[UsesClass(DependencyDecision::class)]
+#[UsesClass(DependencyFile::class)]
 #[UsesClass(DependencyFiles::class)]
 #[UsesClass(DependencyFinding::class)]
+#[UsesClass(NewPackage::class)]
 final class DecideDependencyChangeTest extends TestCase
 {
     private TemporaryRepository $repository;
@@ -66,7 +70,7 @@ final class DecideDependencyChangeTest extends TestCase
         $decision = $this->decide($head);
 
         self::assertEquals([new DependencyFinding('acme/tool', 'is not from a trusted vendor')], $decision->findings);
-        self::assertSame(['acme/tool'], $decision->newPackages);
+        self::assertSame(['acme/tool'], $this->packagesOf($decision));
     }
 
     public function testABranchBehindMainThatAddsATrustedPackageIsRoutine(): void
@@ -80,7 +84,7 @@ final class DecideDependencyChangeTest extends TestCase
         $decision = $this->decide($head);
 
         self::assertFalse($decision->needsOwner());
-        self::assertSame(['symfony/uid'], $decision->newPackages);
+        self::assertSame(['symfony/uid'], $this->packagesOf($decision));
     }
 
     public function testAHeadWithoutHistoryInCommonWithMainHasEveryPackageNew(): void
@@ -90,7 +94,7 @@ final class DecideDependencyChangeTest extends TestCase
         $this->repository->commitFile('README.md', 'orphan');
         $head = $this->commit(ComposerFiles::sample());
 
-        self::assertSame(['php', 'symfony/console'], $this->decide($head)->newPackages);
+        self::assertSame(['php', 'symfony/console'], $this->packagesOf($this->decide($head)));
     }
 
     public function testALockFileThatIsASymbolicLinkNeedsTheOwner(): void
@@ -164,8 +168,8 @@ final class DecideDependencyChangeTest extends TestCase
     private function commit(ComposerFiles $files): string
     {
         $head = '';
-        foreach ($files->files()->contents as $path => $contents) {
-            $head = $this->repository->commitFile($path, $contents);
+        foreach ($files->files()->files() as $file) {
+            $head = $this->repository->commitFile($file->path, $file->contents);
         }
 
         return $head;
@@ -177,5 +181,13 @@ final class DecideDependencyChangeTest extends TestCase
         $decide = new DecideDependencyChange(new ChangedPaths(new HardenedGit()), new RevisionFiles(new HardenedGit()), new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library']));
 
         return $decide->of($this->repository->path.'/.git', $head);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function packagesOf(DependencyDecision $decision): array
+    {
+        return array_map(static fn (NewPackage $package): string => $package->name, $decision->newPackages);
     }
 }

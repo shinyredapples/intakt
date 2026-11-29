@@ -346,6 +346,22 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         self::assertSame([], $rule->findingsIn($routes));
     }
 
+    public function testANumericRouteNameIsRejectedEvenWhenItsControllerResolvesOutsideTheIntaktNamespace(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('123', new Route('/board', ['_controller' => 'strlen']));
+
+        self::assertSame(['Route "123" has a numeric name, which PHP keeps as an integer array key: give it a name with letters, <module>_<use_case> for an Intakt controller.'], new RouteNamesFollowUseCases([], [], ['strlen'])->findingsIn($routes));
+    }
+
+    public function testANumericRouteNameWithoutAControllerIsRejected(): void
+    {
+        $routes = new RouteCollection();
+        $routes->add('123', new Route('/'));
+
+        self::assertCount(1, new RouteNamesFollowUseCases([], [], [])->findingsIn($routes));
+    }
+
     public function testARouteWithoutAControllerStringIsIgnored(): void
     {
         $routes = new RouteCollection();
