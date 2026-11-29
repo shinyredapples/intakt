@@ -50,9 +50,11 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits are meant to stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
 
-Planned: Intakt does not watch a running build for these limits yet, so today a build ends when its session's time runs out and keeps its commits the same way. You can already set the limits ([user manual](../reference/user-manual.md#the-build-limits)). Once the watch stops a build, the ledger line of its build job step names why: no progress, the runaway ceiling or the per-task total. It names why also when the job then fails at its end, for example because Docker failed, beside the same failure text as before.
+Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, only the Developer's own check counts as progress, so such a build stops about ten minutes after it passes its allowance. The ceiling and the per-task total are planned. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
-To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests and running checks cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
+The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed.
+
+To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
 ## What a build spent
 
