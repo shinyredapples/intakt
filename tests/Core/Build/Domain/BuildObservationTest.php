@@ -32,7 +32,7 @@ final class BuildObservationTest extends TestCase
 {
     public function testBothTokenFiguresComeFromTheCaller(): void
     {
-        $progress = $this->observation($this->figures('a', [], false, 999_999))->progress(1500, 2500);
+        $progress = $this->observation($this->figures('a', [], false))->progress(1500, 2500);
 
         self::assertSame([1500, 2500], [$progress->tokensUsed, $progress->taskTokensUsed]);
     }
@@ -48,9 +48,9 @@ final class BuildObservationTest extends TestCase
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
-        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 1000), $this->observation($this->figures('a', [], false, 0))->progress(50, 50));
+        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 1000), $this->observation($this->figures('a', [], false))->progress(50, 50));
 
-        $watch = $rule->observe($watch, $this->observation($this->figures('forged', ['testB' => 'x'], true, 0))->progress(100, 100));
+        $watch = $rule->observe($watch, $this->observation($this->figures('forged', ['testB' => 'x'], true))->progress(100, 100));
 
         self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
     }
@@ -59,23 +59,24 @@ final class BuildObservationTest extends TestCase
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
-        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 100), $this->observation($this->figures('a', [], false, 0))->progress(50, 50));
+        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 100), $this->observation($this->figures('a', [], false))->progress(50, 50));
 
-        $watch = $rule->observe($watch, $this->observation($this->figures('forged', [], true, 0))->progress(100, 100));
+        $watch = $rule->observe($watch, $this->observation($this->figures('forged', [], true))->progress(100, 100));
 
         self::assertSame(BuildStopCause::PerTaskTotal, $rule->stopCause($watch));
-    }
-
-    private function observation(UntrustedBuildFigures $untrusted): BuildObservation
-    {
-        return new BuildObservation(new TrustedBuildFigures(new MockClock('2026-11-28 10:00:00 UTC')->now()), $untrusted);
     }
 
     /**
      * @param array<string, string> $failingTests
      */
-    private function figures(string $fingerprint, array $failingTests, bool $checkRunning, int $reportedTokens = 0): UntrustedBuildFigures
+    private function figures(string $fingerprint, array $failingTests, bool $checkRunning): UntrustedBuildFigures
     {
-        return new UntrustedBuildFigures(SessionUsage::read(new BuildUsage($reportedTokens, 0, 0, 0)), $fingerprint, $failingTests, $checkRunning);
+        // A usage far past every limit, so a test passes only when the ceilings ignore it.
+        return new UntrustedBuildFigures(SessionUsage::read(new BuildUsage(999_999, 0, 0, 0)), $fingerprint, $failingTests, $checkRunning);
+    }
+
+    private function observation(UntrustedBuildFigures $untrusted): BuildObservation
+    {
+        return new BuildObservation(new TrustedBuildFigures(new MockClock('2026-11-28 10:00:00 UTC')->now()), $untrusted);
     }
 }

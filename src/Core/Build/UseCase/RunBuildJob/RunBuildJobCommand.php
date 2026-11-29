@@ -10,6 +10,7 @@ use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -88,7 +89,7 @@ final readonly class RunBuildJobCommand
         $usage = $observation->untrusted->usage;
         $io->writeln(sprintf(
             'builder\'s figures (untrusted): %s, content %s, %d failing tests, check running: %s',
-            null === $usage->usage ? 'tokens '.$usage->reading->value : $usage->usage->total().' tokens',
+            $usage->usage instanceof BuildUsage ? $usage->usage->total().' tokens' : 'tokens '.$usage->reading->value,
             '' === $observation->untrusted->contentFingerprint ? 'none' : $observation->untrusted->contentFingerprint,
             count($observation->untrusted->failingTests),
             $observation->untrusted->checkRunning ? 'yes' : 'no',
