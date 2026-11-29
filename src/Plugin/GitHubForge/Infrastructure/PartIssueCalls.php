@@ -35,24 +35,18 @@ final readonly class PartIssueCalls
      */
     public function read(string $path, array $query): IssueRead
     {
-        $options = ['auth_bearer' => $this->bearer(), 'query' => $query, 'headers' => ['Accept' => 'application/vnd.github+json']];
+        return $this->answered($path, ['query' => $query]);
+    }
 
-        try {
-            $response = $this->calls->asInstallation('GET', $path, $options);
-            $status = $response->getStatusCode();
-            $body = $response->getContent(false);
-            $links = $response->getHeaders(false)['link'] ?? [];
-            $answered = $response->getInfo('url');
-            $target = is_string($answered) ? $answered : $path;
-        } catch (ExceptionInterface $failure) {
-            throw $this->unreachable($failure::class);
-        }
-
-        if ($status < 200 || $status >= 300) {
-            throw new ForgeReadFailed(sprintf('GitHub answered %d to a read of %s.', $status, $path), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
-        }
-
-        return new IssueRead($body, $this->nextLinks->namesNext($links, $target));
+    // Follows no redirect, because GitHub answers an issue moved to another repository with a redirect to it, and what answers there is not the issue asked for.
+    /**
+     * @param array<string, int|string> $query
+     *
+     * @throws ForgeReadFailed
+     */
+    public function readInPlace(string $path, array $query): IssueRead
+    {
+        return $this->answered($path, ['query' => $query, 'max_redirects' => 0]);
     }
 
     /**
@@ -84,6 +78,33 @@ final readonly class PartIssueCalls
     public function created(string $path, array $payload): array
     {
         return $this->sent('POST', $path, $payload);
+    }
+
+    /**
+     * @param array<string, mixed> $asked
+     *
+     * @throws ForgeReadFailed
+     */
+    private function answered(string $path, array $asked): IssueRead
+    {
+        $options = ['auth_bearer' => $this->bearer(), 'headers' => ['Accept' => 'application/vnd.github+json'], ...$asked];
+
+        try {
+            $response = $this->calls->asInstallation('GET', $path, $options);
+            $status = $response->getStatusCode();
+            $body = $response->getContent(false);
+            $links = $response->getHeaders(false)['link'] ?? [];
+            $answered = $response->getInfo('url');
+            $target = is_string($answered) ? $answered : $path;
+        } catch (ExceptionInterface $failure) {
+            throw $this->unreachable($failure::class);
+        }
+
+        if ($status < 200 || $status >= 300) {
+            throw new ForgeReadFailed(sprintf('GitHub answered %d to a read of %s.', $status, $path), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
+        }
+
+        return new IssueRead($body, $this->nextLinks->namesNext($links, $target));
     }
 
     /**

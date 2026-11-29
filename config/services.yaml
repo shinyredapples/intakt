@@ -176,6 +176,11 @@ services:
         factory: ['@Intakt\Core\Outage\Infrastructure\ConfiguredProbes', 'connectivity']
     Intakt\Core\Outage\Contract\Connectivity: '@Intakt\Core\Outage\Infrastructure\ProbedConnectivity'
 
+    # Built by a factory, because a container parameter holds plain numbers and cannot hold the typed limits.
+    Intakt\Core\Review\Contract\ReviewSizeLimits:
+        factory: ['Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration', 'sizeLimits']
+        arguments: ['%intakt.review.size_limits%']
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
@@ -213,6 +218,8 @@ when@test:
         - { resource: '../tests/Core/Dashboard/services.yaml', ignore_errors: not_found }
         # Disk readings a test sets, and the disk check under a public test name, so a test proves the floors the container binds hold and release work.
         - { resource: '../tests/Core/Disk/services.yaml', ignore_errors: not_found }
+        # The Language contract under a public test name, so a test proves the PHP plugin the container wires before a command takes it.
+        - { resource: '../tests/Plugin/PhpLanguage/services.yaml', ignore_errors: not_found }
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector
