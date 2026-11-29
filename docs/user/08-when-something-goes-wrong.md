@@ -76,7 +76,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **What to do:**
   1. Open **Projects**, then **Health**. The broken count on Projects comes from the last check Intakt made in the background (opening Health does not update it), so it can be a minute or so old; before the first check it shows no count.
   2. Read the red rows first. Each gives the cause and since when it was first seen failing, and a fix when one is available. For the server and GitHub rows, **See it on the board** shows the board's server figures, also on a phone.
-  3. Fix it as the row says. The page refreshes by itself about once a minute; the row turns back once the part answers.
+  3. Fix it as the row says; the row turns back once the part answers. While at least one project is watched, the page refreshes by itself about once a minute. With no watched project, Health is fresh each time you load it, and the count on Projects updates with Intakt's next background job.
   4. A login you fixed turns grey, never green: the page makes no model call, so it cannot prove a login works. A login the AI vendor refused shows red while Intakt waits before trying it again; then it turns grey, and turns red again if the next try is refused too.
 
 ## The dashboard is slow

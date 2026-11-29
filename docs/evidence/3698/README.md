@@ -43,6 +43,6 @@ project Tab 10: <a> "Projects" /projects ring=2px solid   (breadcrumb)
   Enter opened /projects/health
   search opened: true, closed by Esc: true
   broken rows: ["Worker threads broken","Server metrics broken","Hub broken","Account login: work broken"]
-/projects/health Tab 13: <a> "See it on the board" /#infrastructure ring=2px solid
-  Enter opened /#infrastructure, infrastructure row present: true
+/projects/health Tab 13: <a> "See it on the board" /?board=1#infrastructure ring=2px solid
+  Enter opened /?board=1#infrastructure, infrastructure row present: true
 ```
