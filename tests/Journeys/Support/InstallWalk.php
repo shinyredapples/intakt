@@ -13,6 +13,7 @@ final readonly class InstallWalk
 {
     private const int TAIL_LINES = 40;
     private const string REDACTED = '[redacted]';
+    private const int SHORTEST_PART = 4;
     private const string SCHEME = '[a-z][a-z0-9+.-]*://';
     private const string TEARDOWN = 'teardown: stop the containers and remove their volume';
     private const string DEMO = 'demo: play the demo run to its verdict';
@@ -189,10 +190,8 @@ final readonly class InstallWalk
             }
         }
 
-        $text = str_replace($this->credentialPartsOfTheRepository(), self::REDACTED, $text);
-
         // Because intakt:demo prints the MCP owner token and git echoes an address with its credentials, and a credential may itself hold a quote, a space or an @, so no such character ends a match: a query or fragment is redacted to the end of its line, and the log goes into an artifact and an issue.
-        return (string) preg_replace(
+        $text = (string) preg_replace(
             [
                 '/(Bearer\s+)[^\s"\']+/',
                 // An @ after the first ? or # of an address without a path may end a password or sit in a query, so everything after the scheme goes.
@@ -205,6 +204,9 @@ final readonly class InstallWalk
             ['$1'.self::REDACTED, '$1'.self::REDACTED, '$1$2'.self::REDACTED, '$1$2'.self::REDACTED, '$1'.self::REDACTED.'@', '$1'.self::REDACTED.'@'],
             $text,
         );
+
+        // Last, because a part of the caller's own address may spell text the patterns match (Bearer, https), and replacing it first would hide another credential from them.
+        return str_replace($this->credentialPartsOfTheRepository(), self::REDACTED, $text);
     }
 
     // Git reads an address its own way (an @ in the query of an address without a path makes what follows the host it echoes), so no pattern finds the credential there: the parts of the caller's own address after its first ? or # are redacted by value, and with an @ there the parts of the authority too, the longest first.
@@ -217,8 +219,9 @@ final readonly class InstallWalk
             return [];
         }
 
-        $parts = [$address['rest'], ...$this->split($address['rest']), ...(str_contains($address['rest'], '@') ? $this->split($address['authority']) : [])];
-        $parts = array_values(array_unique(array_filter($parts, static fn (string $part): bool => '' !== $part)));
+        // A split part under 4 characters is skipped because it mangles unrelated output (an e, a 1) and protects no real credential; the whole rest always goes.
+        $parts = array_filter([...$this->split($address['rest']), ...(str_contains($address['rest'], '@') ? $this->split($address['authority']) : [])], static fn (string $part): bool => strlen($part) >= self::SHORTEST_PART);
+        $parts = array_values(array_unique(array_filter([$address['rest'], ...$parts], static fn (string $part): bool => '' !== $part)));
         usort($parts, static fn (string $one, string $other): int => strlen($other) <=> strlen($one));
 
         return $parts;

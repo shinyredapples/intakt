@@ -452,6 +452,37 @@ final class InstallCheckTest extends TestCase
         }
     }
 
+    #[DataProvider('shortRepositoryQueriesBesideAnotherCredential')]
+    public function testAShortPartOfTheRepositoryQueryDoesNotKeepAnotherCredentialFromRedaction(string $repository, string $echoed, string $secret): void
+    {
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run($repository);
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertStringNotContainsString($secret, $stopped->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function shortRepositoryQueriesBesideAnotherCredential(): iterable
+    {
+        yield 'a one-letter query value beside a bearer token' => ['https://example.invalid/repo?ref=e', 'Authorization: Bearer stand-in-abc', 'stand-in-abc'];
+        yield 'a query key named Bearer beside a bearer token' => ['https://example.invalid/repo?Bearer=1', 'Authorization: Bearer stand-in-abc', 'stand-in-abc'];
+        yield 'a query key named https beside another address with a password' => ['https://example.invalid/repo?https=1', 'fatal: unable to access https://user:stand-in-pass@other.invalid/x', 'stand-in-pass'];
+    }
+
+    public function testAShortRepositoryQueryIsStillRedactedWholeByValue(): void
+    {
+        try {
+            $this->check(['git clone --' => [128, 'fatal: port of a=1 rejected']])->run('https://example.invalid/repo?a=1');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame('git clone failed: fatal: port of [redacted] rejected', $stopped->getMessage());
+        }
+    }
+
     public function testARepositoryAddressWithoutAQueryOrFragmentHasNoPartRedactedByValue(): void
     {
         $echoed = "fatal: unable to access 'https://example.invalid:99999/repo/': URL rejected, port 99999 of example.invalid";
