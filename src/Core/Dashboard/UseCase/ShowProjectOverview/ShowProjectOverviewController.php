@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
-// The project page at a second address, for a name whose /projects/<name> is another page (new) or another project's overview; the greedy name takes everything before the last /overview.
+// A second address is needed because a project's /projects/<name> can be another page (new) or another project's overview; the greedy name takes everything before the last /overview, so every name reaches its own page here.
 final readonly class ShowProjectOverviewController
 {
     public function __construct(
