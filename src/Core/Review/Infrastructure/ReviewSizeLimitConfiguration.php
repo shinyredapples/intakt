@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
+use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Processor;
@@ -56,5 +57,13 @@ final class ReviewSizeLimitConfiguration implements ConfigurationInterface
         }
 
         return $limits;
+    }
+
+    /**
+     * @param array<string, int> $characters
+     */
+    public static function sizeLimits(array $characters): ReviewSizeLimits
+    {
+        return new ReviewSizeLimits(array_map(static fn (int $count): ReviewSizeLimit => new ReviewSizeLimit($count), $characters));
     }
 }

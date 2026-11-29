@@ -16,7 +16,7 @@ final class ReviewSizeLimitsTest extends TestCase
 {
     public function testTheConfiguredLimitOfAProjectIsReadAsATypedValue(): void
     {
-        $limit = new ReviewSizeLimits(['alpha' => 350000])->for('alpha');
+        $limit = new ReviewSizeLimits(['alpha' => new ReviewSizeLimit(350000)])->for('alpha');
 
         self::assertSame(350000, $limit->characters);
     }
