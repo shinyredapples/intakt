@@ -66,8 +66,11 @@ final readonly class RouteNamesFollowUseCases
     {
         $findings = [];
 
-        // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key.
-        foreach ($routes as $name => $route) {
+        // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key, whatever its docblock says.
+        /** @var array<int|string, Route> $all */
+        $all = $routes->all();
+
+        foreach ($all as $name => $route) {
             $finding = $this->findingFor((string) $name, $route);
 
             if (null !== $finding) {
