@@ -187,9 +187,9 @@ final readonly class IgnoredFilesGate implements Gate
      */
     private function attributeSources(Workspace $workspace, array $entries): string
     {
-        // Because check-attr --cached reads the .gitattributes of the index, every stage of each one is read as text; a gitlink has no blob to read, and a newline between them keeps one file's end and the next one's start from forming an assignment.
+        // Because check-attr --cached reads the .gitattributes of the index, every stage of each one is read as text; a gitlink has no blob to read, and a newline between them keeps one file's end and the next one's start from forming an assignment. Git skips a UTF-8 byte order mark at the start of an attributes file, so it is dropped there and a comment after it stays a comment.
         return implode("\n", array_map(
-            fn (array $entry): string => $this->stagedText($workspace, $entry['blob']),
+            fn (array $entry): string => (string) preg_replace('/\A\xEF\xBB\xBF/', '', $this->stagedText($workspace, $entry['blob'])),
             array_filter($entries, static fn (array $entry): bool => '160000' !== $entry['mode'] && 1 === preg_match('/(?:\A|\/)\.gitattributes\z/', $entry['path'])),
         ));
     }

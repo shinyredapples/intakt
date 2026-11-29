@@ -10,8 +10,8 @@ final readonly class GitignoreCheckout
     // Because check-attr prints no value holding a space, this marker never equals a real value.
     private const string AMBIGUOUS = 'switch or string';
 
-    // Because a string `ident=set` expands nothing and a string `text` or `crlf` of "set" or "unset" decides no line ends, yet check-attr prints each like the switch whose checkout differs.
-    private const array STRING_LOOKALIKES = ['ident' => ['set'], 'text' => ['set', 'unset'], 'crlf' => ['set', 'unset']];
+    // Because a string `ident=set` expands nothing and a string `text` or `crlf` of "set" or "unset" decides no line ends, yet check-attr prints each like the switch whose checkout differs; and the string `working-tree-encoding=unspecified` names an unknown charset, yet check-attr prints it like an absent attribute.
+    private const array STRING_LOOKALIKES = ['working-tree-encoding' => ['unspecified'], 'ident' => ['set'], 'text' => ['set', 'unset'], 'crlf' => ['set', 'unset']];
 
     /**
      * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
@@ -95,7 +95,7 @@ final readonly class GitignoreCheckout
         return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
-    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset (an ambiguous `unspecified` included) or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
     /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
@@ -107,7 +107,7 @@ final readonly class GitignoreCheckout
             return $blob;
         }
 
-        if (in_array($encoding, ['set', 'unset'], true)) {
+        if (in_array($encoding, ['set', 'unset', self::AMBIGUOUS], true)) {
             return null;
         }
 

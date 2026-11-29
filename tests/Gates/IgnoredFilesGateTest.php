@@ -825,6 +825,27 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([], $result->findings);
     }
 
+    public function testAnIdentEqualsSetInACommentAfterAByteOrderMarkLeavesACleanLatin1IdentCheckoutPassing(): void
+    {
+        $sandbox = $this->repositoryCheckingOutLatin1RulesUnder("\xEF\xBB\xBF# ident=set comment\n.gitignore text ident working-tree-encoding=ISO-8859-1\n", "# caf\xE9 \$Id\$\n*.log\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('', $sandbox->git('status', '--porcelain')->output, 'the checkout is clean');
+        self::assertSame([], $result->findings);
+    }
+
+    public function testAWorkingTreeEncodingThatIsTheStringUnspecifiedCountsAsDiffering(): void
+    {
+        $sandbox = $this->repositoryIgnoring("*.log\n");
+        $sandbox->write('.gitattributes', ".gitignore working-tree-encoding=unspecified\n");
+        $sandbox->git('add', '.gitattributes');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
     public function testAnIdentEqualsSetAssignedAfterAnotherAttributeStillFailsAnExpandedRuleWrittenOverIt(): void
     {
         $sandbox = $this->emptySandbox();
