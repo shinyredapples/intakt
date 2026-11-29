@@ -101,7 +101,7 @@ final readonly class TraitComposition
         $taken = [];
 
         foreach ($trait['taken'] as $method) {
-            $taken[strtolower($method['fact']['name'])] = new ComposedTraitMethod($method['fact'], $method['source']);
+            $taken[strtolower($method['fact']['name'])] = new ComposedTraitMethod($method['fact'], $method['source'], $method['named']);
         }
 
         return $taken;

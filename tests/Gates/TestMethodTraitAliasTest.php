@@ -1030,6 +1030,28 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertStringNotContainsString('AliasCase::testTry()', $findings);
     }
 
+    public function testAnAliasThatWinsTheSlotInAWrapperThatIsNotAnalyzedIsReportedAtTheAliasInTheWrapper(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('Attributed', "trait AttributedRequired { abstract protected function testGo(): void; }\ntrait AttributedProvided { public function testRuns(): void {} }\ntrait AttributedWrapper { use AttributedRequired, AttributedProvided { AttributedProvided::testRuns as public testGo; } }\n");
+
+        self::assertSame(
+            'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/AttributedWrapper.php:7 intakt.testMethodSentence Test method Intakt\Sample\AttributedWrapper::testGo()'.self::FINDING,
+            $findings,
+        );
+    }
+
+    public function testAnAliasInAWrapperThatAWrapperThatIsNotAnalyzedTakesIsReportedAtTheAliasInThatWrapper(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DeepAlias', "trait DeepAliasProvided { public function testRuns(): void {} }\ntrait DeepAliasInner { use DeepAliasProvided { testRuns as testGo; } }\ntrait DeepAliasWrapper { use DeepAliasInner; }\n");
+
+        self::assertSame(
+            'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/DeepAliasWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasInner::testGo()'.self::FINDING,
+            $findings,
+        );
+    }
+
     public function testAWrapperThatIsNotAnalyzedIsFoundWhenItSharesItsLineWithTheTraitsItUses(): void
     {
         $sandbox = $this->emptySandbox();

@@ -21,7 +21,7 @@ use PHPStan\Reflection\ClassReflection;
 /**
  * @phpstan-type Place array{string, int, string}
  * @phpstan-type MethodFact array{name: string, line: int, visibility: int, abstract: bool, marked: bool, provider: bool}
- * @phpstan-type TakenMethod array{fact: MethodFact, source: Place}
+ * @phpstan-type TakenMethod array{fact: MethodFact, source: Place, named: Place|null}
  * @phpstan-type UsedTrait array{name: string, file: string, methods: list<MethodFact>, taken: list<TakenMethod>}
  * @phpstan-type AliasRecord array{trait: string|null, method: string, name: string|null, visibility: int, line: int}
  * @phpstan-type Exclusion array{trait: string, method: string}
@@ -143,29 +143,13 @@ final readonly class TraitAliasCollector implements Collector
     private function takenFact(ClassReflection $trait, ReflectionMethod $method, array $adaptations): array
     {
         $declarer = $method->getBetterReflection()->getDeclaringClass();
+        $supplied = $this->supplier($trait, $method->getName(), $adaptations);
 
-        return ['fact' => ['visibility' => $this->exposedVisibility($trait, $method, $adaptations)] + $this->fact($trait, $method), 'source' => [(string) $declarer->getFileName(), (int) $method->getStartLine(), $declarer->getName()]];
-    }
-
-    // because BetterReflection gives a method that one block both aliases and hides the wrong visibility (upstream/phpstan-trait-alias-drops-visibility/): an alias takes its own modifier or the trait method's visibility, and an original name the last visibility-only adaptation that applies to the trait supplying it, since PHP applies a change that names the trait insteadof excludes to that trait's method only
-    /**
-     * @param Adaptations $adaptations
-     */
-    private function exposedVisibility(ClassReflection $wrapper, ReflectionMethod $method, array $adaptations): int
-    {
-        $name = $method->getName();
-        [$alias, $source] = $this->supplier($wrapper, $name, $adaptations);
-        $written = null === $alias ? $this->hiddenTo($adaptations, $name, $source) : $alias['visibility'];
-
-        if (0 !== $written) {
-            return $written;
-        }
-
-        if (!$source instanceof ClassReflection) {
-            return $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE;
-        }
-
-        return $this->visibilityIn($source, $alias['method'] ?? $name);
+        return [
+            'fact' => ['visibility' => $this->visibilityOf($method, $supplied, $adaptations)] + $this->fact($trait, $method),
+            'source' => [(string) $declarer->getFileName(), (int) $method->getStartLine(), $declarer->getName()],
+            'named' => $this->namedAt($trait, $method->getName(), $supplied),
+        ];
     }
 
     // because PHP takes the method from the trait the alias names (also when an insteadof excludes that trait's own name), or else from the first trait that brings the name and that no insteadof excludes, so a protected method insteadof sets aside does not hide the public one it selects, and binds a concrete method in place of an abstract one another trait brings first; because every alias that gives the name and every trait that brings it directly compete for that slot, a direct method is a candidate beside the aliases, in the order of the traits that bring them
@@ -210,6 +194,27 @@ final readonly class TraitAliasCollector implements Collector
         return array_values(array_filter($traits, static fn (ClassReflection $trait): bool => $trait->getNativeReflection()->hasMethod($adaptation['method'])));
     }
 
+    /**
+     * @param array{AliasRecord|null, ClassReflection|null} $supplied
+     * @param Adaptations                                   $adaptations
+     */
+    private function visibilityOf(ReflectionMethod $method, array $supplied, array $adaptations): int
+    {
+        $name = $method->getName();
+        [$alias, $source] = $supplied;
+        $written = null === $alias ? $this->hiddenTo($adaptations, $name, $source) : $alias['visibility'];
+
+        if (0 !== $written) {
+            return $written;
+        }
+
+        if (!$source instanceof ClassReflection) {
+            return $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE;
+        }
+
+        return $this->visibilityIn($source, $alias['method'] ?? $name);
+    }
+
     // because PHP lets the last visibility-only adaptation win and applies one that names a trait to that trait's method only, so a change of the trait insteadof excludes does not hide the method it selects
     /**
      * @param Adaptations $adaptations
@@ -235,6 +240,36 @@ final readonly class TraitAliasCollector implements Collector
         }
 
         return $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE;
+    }
+
+    // because BetterReflection gives a method that one block both aliases and hides the wrong visibility (upstream/phpstan-trait-alias-drops-visibility/): an alias takes its own modifier or the trait method's visibility, and an original name the last visibility-only adaptation that applies to the trait supplying it, since PHP applies a change that names the trait insteadof excludes to that trait's method only
+    /**
+     * @param Adaptations $adaptations
+     */
+    private function exposedVisibility(ClassReflection $wrapper, ReflectionMethod $method, array $adaptations): int
+    {
+        return $this->visibilityOf($method, $this->supplier($wrapper, $method->getName(), $adaptations), $adaptations);
+    }
+
+    // because the name a method has in the wrapper is given by the alias that wins its slot, the method is reported at that alias as the wrapper exposes it, the place the composition gives an analyzed wrapper's alias; a method the supplying trait itself takes from a wrapper that is not analyzed is followed into that trait's `use` blocks
+    /**
+     * @param array{AliasRecord|null, ClassReflection|null} $supplied
+     *
+     * @return Place|null
+     */
+    private function namedAt(ClassReflection $wrapper, string $name, array $supplied): ?array
+    {
+        [$alias, $source] = $supplied;
+
+        if (null !== $alias) {
+            return [(string) $wrapper->getFileName(), $alias['line'], $wrapper->getName()];
+        }
+
+        if (!$source instanceof ClassReflection || 0 === strcasecmp($source->getNativeReflection()->getMethod($name)->getBetterReflection()->getDeclaringClass()->getName(), $source->getName())) {
+            return null;
+        }
+
+        return $this->namedAt($source, $name, $this->supplier($source, $name, $this->adaptationsIn($source)));
     }
 
     /**
