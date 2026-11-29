@@ -6,13 +6,6 @@
 # Advice only: the orchestrator's hand-back check reads the bundle itself and decides, so nothing reads this script's result.
 set -u
 
-# Marked in the job's output while it runs, because the orchestrator's watch counts a running check as progress, so a long check is never idle time; outside a job there is no output to mark.
-if [ -n "${INTAKT_JOB_OUTPUT:-}" ]; then
-    running="$INTAKT_JOB_OUTPUT/check-running"
-    : > "$running" 2> /dev/null
-    trap 'rm -f -- "$running"' EXIT
-fi
-
 branch="${INTAKT_BUILD_BRANCH:-}"
 base="${INTAKT_BUILD_BASE:-}"
 if [ -z "$branch" ] || [ -z "$base" ]; then

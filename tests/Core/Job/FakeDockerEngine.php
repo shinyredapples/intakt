@@ -129,6 +129,12 @@ final class FakeDockerEngine
         $this->signals->windDownOnSignal($job);
     }
 
+    // A job that ends by itself just before the signal reaches the engine, which then answers 409 for a container that is no longer running.
+    public function endBeforeTheSignal(string $job): void
+    {
+        $this->signals->endBeforeTheSignal($job);
+    }
+
     /**
      * @return list<string>
      */

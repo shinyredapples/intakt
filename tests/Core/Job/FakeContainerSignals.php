@@ -12,6 +12,9 @@ final class FakeContainerSignals
     /** @var list<string> */
     private array $windingDown = [];
 
+    /** @var list<string> */
+    private array $endingFirst = [];
+
     /** @var array<string, list<string>> */
     private array $signals = [];
 
@@ -21,6 +24,11 @@ final class FakeContainerSignals
     public function windDownOnSignal(string $job): void
     {
         $this->windingDown[] = $job;
+    }
+
+    public function endBeforeTheSignal(string $job): void
+    {
+        $this->endingFirst[] = $job;
     }
 
     /**
@@ -48,6 +56,12 @@ final class FakeContainerSignals
 
         if (!is_string($signal)) {
             return null;
+        }
+
+        if (in_array($container->job, $this->endingFirst, true)) {
+            [$container->running, $container->exitCode] = [false, 0];
+
+            return new MockResponse(json_encode(['message' => 'container is not running'], JSON_THROW_ON_ERROR), ['http_code' => 409]);
         }
 
         $this->signals[$container->job][] = $signal;

@@ -120,10 +120,10 @@ final readonly class DockerEngine
         $this->send('POST', sprintf('containers/%s/kill', $container))->accepting(204, 409);
     }
 
-    // A 409 is accepted, because a container that stopped meanwhile has nothing left to wind down.
-    public function signal(string $container, string $signal): void
+    // False for a 409, because a container that stopped meanwhile has nothing left to wind down and so was never signalled.
+    public function signal(string $container, string $signal): bool
     {
-        $this->send('POST', sprintf('containers/%s/kill', $container), ['query' => ['signal' => $signal]])->accepting(204, 409);
+        return $this->send('POST', sprintf('containers/%s/kill', $container), ['query' => ['signal' => $signal]])->acceptedAs(204, 409);
     }
 
     // A 404 is accepted, because it means the container is gone already, which is what the removal wanted; v removes the anonymous volumes an image declares with it.

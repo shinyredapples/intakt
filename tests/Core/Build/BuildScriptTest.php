@@ -38,6 +38,7 @@ final class BuildScriptTest extends TestCase
     private string $prompt = '';
     private string $gates = '4';
     private string $preamble = '';
+    private string $toolTimeLimit = '1800';
     // False removes the variable, so a value the test run itself was started with never reaches the script.
     private string|false $inherited = false;
     // False for the same reason, because the test run itself may run inside a CLI session that sets both.
@@ -512,6 +513,72 @@ final class BuildScriptTest extends TestCase
         self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
     }
 
+    public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
+    {
+        // Two reports of 10 seconds each for every step the CLI records.
+        $this->timeout = 120;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            reported
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            reported
+            printf ' Notes  \n\n' > notes.txt
+            git commit --quiet -am 'style: space the note'
+            reported
+            printf 'Notes\nbuilt\n' > notes.txt
+            git commit --quiet -am 'feat: build the task'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$before, $noted, $spaced, $built] = array_pad($this->recordedReports(), 4, '');
+        self::assertSame(' idle', $before);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $noted);
+        self::assertSame($noted, $spaced);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $built);
+        self::assertNotSame($noted, $built);
+    }
+
+    public function testTheProgressReportSaysACommandRunsWhileACommandOfTheSessionRunsAndNoLongerOnceItEnded(): void
+    {
+        // Two reports of 10 seconds each for every step the CLI records.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            sleep 300 &
+            check=$!
+            reported
+            kill "$check"
+            wait "$check"
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' running', ' idle'], $this->recordedReports());
+    }
+
+    public function testTheProgressReportCountsNoProcessOfTheSessionOlderThanTheToolTimeLimitAsARunningCommand(): void
+    {
+        // Two reports of 10 seconds each for every step the CLI records.
+        $this->timeout = 90;
+        $this->toolTimeLimit = '1';
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            sleep 300 &
+            left=$!
+            reported
+            kill "$left"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' idle'], $this->recordedReports());
+    }
+
     public function testATermReachingTheWatchdogAfterItsKillWasSentStillCountsAsACut(): void
     {
         // The stand-in shell holds the watchdog after its kill until the build has sent its TERM, so the TERM always arrives inside the window between the kill and the exit.
@@ -558,11 +625,11 @@ final class BuildScriptTest extends TestCase
 
     public function testASessionLeaderKilledFromElsewhereAndNotYetReapedIsNotTakenForACutWhenItsChildOutlivesIt(): void
     {
-        // The CLI stops the build script so it cannot reap the leader, and then kills the leader. A helper resumes the script only once the leader and the watchdog are both zombies, because then the watchdog has decided, which forces the zombie order however late it runs. The helper finds them in the kernel's proc children file (/proc/<pid>/task/<pid>/children), so the test needs a kernel that provides it.
+        // The CLI stops the build script so it cannot reap the leader, and then kills the leader. A helper resumes the script only once two of its children are zombies, the leader and the watchdog (the progress report, its third child, runs on until the script ends it), because then the watchdog has decided, which forces the zombie order however late it runs. The helper finds them in the kernel's proc children file (/proc/<pid>/task/<pid>/children), so the test needs a kernel that provides it.
         $this->givenTheCli(<<<'SH'
             parent=$PPID
             sleep 30 &
-            setsid sh -c 'until (set -- $(cat "/proc/$1/task/$1/children"); [ $# -ge 2 ] && for c; do grep -q "^State:.Z" "/proc/$c/status" || exit 1; done); do sleep 0.05; done; kill -s CONT "$1"' helper "$parent" > /dev/null 2>&1 &
+            setsid sh -c 'until (z=0; for c in $(cat "/proc/$1/task/$1/children"); do ! grep -q "^State:.Z" "/proc/$c/status" || z=$((z + 1)); done; [ "$z" -ge 2 ]); do sleep 0.05; done; kill -s CONT "$1"' helper "$parent" > /dev/null 2>&1 &
             kill -s STOP "$parent"
             until grep -q '^State:.T' "/proc/$parent/status"; do sleep 0.01; done
             kill -s KILL $$
@@ -1990,6 +2057,34 @@ final class BuildScriptTest extends TestCase
             SH);
     }
 
+    // The CLI waits with shell builtins only, so it starts no process the report would count; each wait empties the report and waits for the next one twice,
+    // because the first report after the step may have been taken before it, and the one after that was taken once the first was written.
+    private function givenTheCliRecordsTheProgressReportAfter(string $steps): void
+    {
+        $this->givenTheCli(<<<SH
+            next_report() {
+                : > "\$INTAKT_JOB_OUTPUT/progress"
+                until { read -r fingerprint && read -r command; } < "\$INTAKT_JOB_OUTPUT/progress" 2> /dev/null; do :; done
+            }
+            reported() {
+                next_report
+                next_report
+                echo "\$fingerprint \$command" >> "\$RECORD/reports"
+            }
+            {$steps}
+            SH);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function recordedReports(): array
+    {
+        $recorded = file($this->history->folder.'/reports', FILE_IGNORE_NEW_LINES);
+
+        return false === $recorded ? [] : $recorded;
+    }
+
     private function thenTheJobEndedBeforeTheSessionBecauseOfItsTimeout(Process $run): void
     {
         self::assertSame(1, $run->getExitCode(), $this->outputFile('build.log'));
@@ -2137,7 +2232,7 @@ final class BuildScriptTest extends TestCase
     private function whenTheBuildRuns(string $branch, string $model, int $allowance = 600): Process
     {
         $run = new Process(
-            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, '1800'],
+            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit],
             $this->startFolder,
             $this->environment(),
             timeout: $this->timeout,

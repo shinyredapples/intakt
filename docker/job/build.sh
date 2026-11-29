@@ -304,6 +304,50 @@ if [ "$stopped" -eq 1 ]; then
     kill -s KILL -- "-$session" 2>/dev/null
 fi
 exec 5>&-
+# A report of the session's progress for the orchestrator's watch, written into the output at once and then every 10 seconds while the session runs, because the bundle exists only once the session ended.
+# Its first line fingerprints the content the branch changed since the session started (git's diff ignoring whitespace and blank lines, without its index and hunk lines, its whitespace removed and the lines left empty by that dropped, hashed by git hash-object), empty for no change of content;
+# its second says whether a command of the session runs: a process of the session other than the CLI itself, not a zombie and younger than the tool time limit,
+# so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
+# The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
+# In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is not written, and the report is replaced by a rename, so the orchestrator never reads one half written.
+# A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
+reporter=''
+if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
+    PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
+        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9"
+        report() {
+            "$timeout" -k 1 20 "$git" diff --no-ext-diff --no-textconv --no-color --no-renames --binary -w --ignore-blank-lines -U0 "$base" "refs/heads/$branch" -- > "$work/progress.diff" 2> /dev/null || return 1
+            "$awk" '\''!/^(index |@@)/ { gsub(/[[:space:]]+/, ""); if ($0 != "+" && $0 != "-") print }'\'' "$work/progress.diff" > "$work/progress.text" || return 1
+            fingerprint=""
+            if [ -s "$work/progress.text" ]; then
+                fingerprint="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/progress.text")" || return 1
+            fi
+            command=idle
+            now="$("$awk" '\''{ sub(/^.*\) /, ""); split($0, field, " "); print field[20] }'\'' /proc/self/stat)" || return 1
+            case "${now:-x}" in *[!0-9]*) return 1;; esac
+            for stat in /proc/[0-9]*/stat; do
+                pid="${stat#/proc/}"
+                [ "${pid%/stat}" != "$session" ] || continue
+                line=""
+                read -r line 2> /dev/null < "$stat" || [ -n "$line" ] || continue
+                set -f
+                set -- ${line##*) }
+                set +f
+                case "${20:-x}" in *[!0-9]*) continue;; esac
+                if [ "$1" != Z ] && [ "$4" = "$session" ] && [ $((now - ${20})) -lt $((limit * 100)) ]; then
+                    command=running
+                    break
+                fi
+            done
+            printf "%s\n%s\n" "$fingerprint" "$command" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"
+        }
+        while :; do
+            report
+            sleep 10
+        done
+    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" > /dev/null 2>&1 7<&- &
+    reporter=$!
+fi
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
 # It reports the cut by its exit status, not by a file, because the builder can write anywhere a file could be and so stop the kill or fake a cut.
 # A TERM ends it without a cut only before it sends the kill: it then ends its own group, its sleep and itself, with a status that is no cut;
@@ -325,6 +369,11 @@ while [ "$stopped" -eq 1 ] && kill -0 "$session" 2>/dev/null; do
 done
 # Taken now, because a stop that arrives after the session ended stopped nothing.
 session_stopped="$stopped"
+# The report ends with the session; before setsid has run the reporter has no group yet, and killing its process then ends it before it reported.
+if [ -n "$reporter" ]; then
+    kill -s KILL -- "-$reporter" 2>/dev/null || kill -s KILL "$reporter" 2>/dev/null
+    wait "$reporter" 2>/dev/null
+fi
 # Every command from here on is looked up in the system folders only, because the builder may have planted one of the same name in a folder of the PATH the job started with.
 PATH="$system_path"
 export PATH

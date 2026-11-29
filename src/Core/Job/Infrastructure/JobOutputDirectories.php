@@ -22,6 +22,10 @@ final readonly class JobOutputDirectories
     public const int MAX_BYTES = 16 * 1024 * 1024;
     public const int MAX_FILES = 1000;
 
+    private const int FILE_TYPE = 0o170000;
+
+    private const int REGULAR_FILE = 0o100000;
+
     public function __construct(
         #[Autowire('%kernel.project_dir%/var/jobs')]
         private string $root,
@@ -60,13 +64,13 @@ final readonly class JobOutputDirectories
                 throw JobOutputRefused::tooMany(self::MAX_FILES);
             }
 
-            $bytes += $this->sizeOf($entry);
-
-            if ($bytes > self::MAX_BYTES) {
+            if ($bytes + $this->sizeOf($entry) > self::MAX_BYTES) {
                 throw JobOutputRefused::tooLarge($entry->getFilename(), self::MAX_BYTES);
             }
 
-            $files[$entry->getFilename()] = $this->contentsOf($entry);
+            $contents = $this->contentsOf($entry, self::MAX_BYTES - $bytes);
+            $bytes += strlen($contents);
+            $files[$entry->getFilename()] = $contents;
         }
 
         ksort($files, SORT_STRING);
@@ -115,11 +119,57 @@ final readonly class JobOutputDirectories
         return $entry->getSize();
     }
 
-    private function contentsOf(SplFileInfo $entry): string
+    // Opened without waiting ('n') and read only when the opened file is the one the path names after the open, at most one byte past what is left, because a running job can put a link, a pipe or a growing file in the path's place after any check by its path.
+    private function contentsOf(SplFileInfo $entry, int $left): string
     {
-        $contents = file_get_contents($entry->getPathname());
+        $path = $entry->getPathname();
+        set_error_handler(static fn (): bool => true);
 
-        return false === $contents ? throw JobOutputRefused::unreadable($entry->getFilename()) : $contents;
+        try {
+            $handle = fopen($path, 'rbn');
+        } finally {
+            restore_error_handler();
+        }
+
+        if (false === $handle) {
+            throw JobOutputRefused::unreadable($entry->getFilename());
+        }
+
+        try {
+            return $this->checkedContentsOf($handle, $path, $entry->getFilename(), $left);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @param resource $handle
+     */
+    private function checkedContentsOf($handle, string $path, string $name, int $left): string
+    {
+        $opened = fstat($handle);
+        clearstatcache(true, $path);
+        $named = lstat($path);
+
+        if (false === $opened || false === $named || !$this->isRegular($opened) || !$this->isRegular($named) || $opened['dev'] !== $named['dev'] || $opened['ino'] !== $named['ino']) {
+            throw JobOutputRefused::notAPlainFile($name);
+        }
+
+        $contents = stream_get_contents($handle, $left + 1);
+
+        if (false === $contents) {
+            throw JobOutputRefused::unreadable($name);
+        }
+
+        return strlen($contents) > $left ? throw JobOutputRefused::tooLarge($name, self::MAX_BYTES) : $contents;
+    }
+
+    /**
+     * @param array<int|string, int> $stat
+     */
+    private function isRegular(array $stat): bool
+    {
+        return self::REGULAR_FILE === ($stat['mode'] & self::FILE_TYPE);
     }
 
     // A job can leave a folder without any permission, which would stop its own cleanup and every later sweep; chmod follows a link, so a link it left is never touched.

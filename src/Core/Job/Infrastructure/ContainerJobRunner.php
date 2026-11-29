@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Closure;
 use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
@@ -46,7 +47,9 @@ final readonly class ContainerJobRunner implements JobRunner
     {
         $this->orphans->removeAll($spec->id);
         $directory = $this->outputs->prepare($spec->id);
-        $look = $watcher instanceof JobWatcher ? fn (): bool => $this->windsDown($watcher, $directory) : null;
+        $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $directory): void {
+            $this->lookAt($watcher, $directory, $signal);
+        } : null;
 
         try {
             $ended = $this->containers->runToEnd($spec, $directory, $look);
@@ -60,12 +63,19 @@ final readonly class ContainerJobRunner implements JobRunner
     }
 
     // A running job's output that the runner would refuse is no look at all, because the job writes it and the refusal at its end still applies.
-    private function windsDown(JobWatcher $watcher, string $directory): bool
+    /**
+     * @param Closure(): bool $signal
+     */
+    private function lookAt(JobWatcher $watcher, string $directory, Closure $signal): void
     {
         try {
-            return $watcher->shouldWindDown($this->outputs->read($directory));
+            $soFar = $this->outputs->read($directory);
         } catch (JobOutputRefused) {
-            return false;
+            return;
+        }
+
+        if ($watcher->shouldWindDown($soFar) && $signal()) {
+            $watcher->signalled();
         }
     }
 

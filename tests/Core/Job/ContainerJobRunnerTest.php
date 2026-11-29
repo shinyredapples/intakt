@@ -355,13 +355,28 @@ final class ContainerJobRunnerTest extends TestCase
             return [0, false];
         });
 
-        $result = $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->watcherSaying(false, true));
+        $watcher = $this->watcherSaying(false, true);
+
+        $result = $this->whenJobRuns($this->longSpec('build-1'), watcher: $watcher);
 
         self::assertEquals(new JobEnd(JobCause::Exited, 0), $result->end);
+        self::assertSame(1, $watcher->signalledTimes);
         self::assertSame(['SIGUSR1'], $this->engine->signalsOf('build-1'));
         self::assertFalse($this->engine->wasKilled('build-1'));
         self::assertSame([[30, ['usage.log']], [60, ['usage.log']]], $this->looks);
         self::assertSame(['usage.log'], $this->namesOf($result->output));
+    }
+
+    public function testAWatchedJobThatEndedBeforeTheEngineTookItsSignalIsNotToldItWasSignalled(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->endBeforeTheSignal('build-1');
+        $watcher = $this->watcherSaying(true);
+
+        $result = $this->whenJobRuns($this->longSpec('build-1'), watcher: $watcher);
+
+        self::assertEquals(new JobEnd(JobCause::Exited, 0), $result->end);
+        self::assertSame([0, []], [$watcher->signalledTimes, $this->engine->signalsOf('build-1')]);
     }
 
     public function testAWatchedJobThatIsNeverAskedToWindDownRunsToItsDeadlineUnsignalled(): void
@@ -1067,6 +1082,9 @@ final class ContainerJobRunnerTest extends TestCase
     }
 
     // Its last answer repeats, so a test names only the looks it cares about; each look is recorded, because when the runner looked and what it saw is what the tests check.
+    /**
+     * @return JobWatcher&object{signalledTimes: int}
+     */
     private function watcherSaying(bool ...$answers): JobWatcher
     {
         $started = $this->engine->clock->now()->getTimestamp();
@@ -1078,6 +1096,8 @@ final class ContainerJobRunnerTest extends TestCase
              * @param list<bool>               $answers
              * @param Closure(JobOutput): void $record
              */
+            public int $signalledTimes = 0;
+
             public function __construct(private array $answers, private readonly Closure $record)
             {
             }
@@ -1087,6 +1107,11 @@ final class ContainerJobRunnerTest extends TestCase
                 ($this->record)($soFar);
 
                 return count($this->answers) > 1 ? array_shift($this->answers) : (bool) array_first($this->answers);
+            }
+
+            public function signalled(): void
+            {
+                ++$this->signalledTimes;
             }
         };
     }

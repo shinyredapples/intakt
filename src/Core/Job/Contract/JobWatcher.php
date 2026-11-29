@@ -9,4 +9,7 @@ interface JobWatcher
 {
     // The output as the job has written it so far, which the job can still change.
     public function shouldWindDown(JobOutput $soFar): bool;
+
+    // Told only once the engine took the signal for a job still running, because a job that ended between the look and the signal was never wound down.
+    public function signalled(): void;
 }

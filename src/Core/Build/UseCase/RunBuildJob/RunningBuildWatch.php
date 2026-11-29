@@ -28,24 +28,27 @@ final class RunningBuildWatch implements JobWatcher
         private readonly BuildJobObserver $observer,
     ) {
         // Started with the job, so a build that never shows progress is idle from its start.
-        $this->watch = $rule->startWatching($limits, new BuildProgress(0, 0, '', [], false));
+        // Only the no-progress stop, because the runaway ceiling and the per-task total may rest only on counts the builder cannot forge, and every count read here is the builder's to write;
+        // both are out of reach of any count, so a build past either of them still meets the idle limit instead of a cause the watch would not act on.
+        $this->watch = $rule->startWatching(
+            new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX),
+            new BuildProgress(0, 0, '', [], false),
+        );
     }
 
-    // Only the no-progress stop, because the runaway ceiling and the per-task total may rest only on counts the builder cannot forge, and every count read here is the builder's to write.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
 
-        if (BuildStopCause::NoProgress !== $this->rule->stopCause($this->watch)) {
-            return false;
-        }
-
-        $this->stops->record($this->job, BuildStopCause::NoProgress);
-
-        return true;
+        return BuildStopCause::NoProgress === $this->rule->stopCause($this->watch);
     }
 
-    // The build's own count for the task too, because it is a lower bound of the task's count across continuations.
+    // Recorded only now, because a job that ended by itself between the look and the signal was not stopped.
+    public function signalled(): void
+    {
+        $this->stops->record($this->job, BuildStopCause::NoProgress);
+    }
+
     private function progressIn(JobOutput $soFar): BuildProgress
     {
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');

@@ -15,6 +15,9 @@ use Psr\Clock\ClockInterface;
 // Reads the figures from the job's output, at the end and while the job runs, because the output is all a build job hands back: the session's failing tests never reach it.
 final readonly class BuildJobObserver
 {
+    // The content fingerprint (empty while the branch holds no change of content) and whether a command of the session runs, one line each.
+    private const string PROGRESS_REPORT = '/\A((?:[0-9a-f]{40}|[0-9a-f]{64})?)\n(running|idle)\n\z/';
+
     public function __construct(
         private ClockInterface $clock,
         private BundleTrees $trees,
@@ -32,13 +35,16 @@ final readonly class BuildJobObserver
         );
     }
 
-    // No fingerprint and no failing tests, because the bundle exists only once the session ended and the session's test results never reach the output; a check runs while the builder's check marks it.
+    // From the report build.sh keeps while the session runs, because the bundle exists only once the session ended; no failing tests, because the session's test results never reach the output.
+    // A report that is missing or not in its exact form shows no content and no command running, so a builder that breaks it only makes its own build look idle.
     #[NoDiscard]
     public function observeRunning(JobOutput $soFar, SessionUsage $usage): BuildObservation
     {
+        $matched = 1 === preg_match(self::PROGRESS_REPORT, $soFar->contents(RunBuildJob::PROGRESS) ?? '', $report);
+
         return new BuildObservation(
             new TrustedBuildFigures($this->clock->now()),
-            new UntrustedBuildFigures($usage, '', [], null !== $soFar->contents(RunBuildJob::CHECK_RUNNING)),
+            new UntrustedBuildFigures($usage, $matched ? $report[1] : '', [], $matched && 'running' === $report[2]),
         );
     }
 }

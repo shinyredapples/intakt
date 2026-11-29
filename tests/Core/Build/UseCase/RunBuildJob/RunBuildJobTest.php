@@ -520,7 +520,7 @@ final class RunBuildJobTest extends TestCase
     public function testABuildWhoseCheckRunsPastTheIdleLimitIsNotStopped(): void
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
-        $checking = [...$this->usageOf(42), RunBuildJob::CHECK_RUNNING => ''];
+        $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $checking], [300, $checking], [300, $checking], [300, $this->usageOf(42)]]);
 
@@ -531,7 +531,7 @@ final class RunBuildJobTest extends TestCase
     public function testABuildIdleAgainForTheIdleLimitAfterItsCheckEndedIsStopped(): void
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
-        $checking = [...$this->usageOf(42), RunBuildJob::CHECK_RUNNING => ''];
+        $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $checking], [300, $this->usageOf(42)], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
 
@@ -559,13 +559,56 @@ final class RunBuildJobTest extends TestCase
         self::assertNull($outcome->stopCause);
     }
 
-    public function testABuildPastItsCeilingIsNotStoppedByTheWatchBecauseItsCountsAreTheBuildersToWrite(): void
+    public function testABuildPastItsCeilingAndItsTaskTotalThatMakesNoProgressPastTheIdleLimitIsStillStoppedForNoProgress(): void
     {
-        $this->limits = new BuildLimits(10, 600, 20, 10000);
+        $this->limits = new BuildLimits(10, 600, 20, 30);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)], [600, $this->usageOf(42)]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[599, $this->usageOf(42)], [1, $this->usageOf(101)]]);
 
-        self::assertSame([false, false], $looks);
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testABuildOverItsAllowanceWhoseCommitsKeepChangingContentIsNotStopped(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $commit = fn (string $digit): array => [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[500, $commit('a')], [500, $commit('b')], [500, $commit('c')], [599, $commit('c')]]);
+
+        self::assertSame([false, false, false, false], $looks);
+        self::assertNull($outcome->stopCause);
+    }
+
+    public function testABuildIdleForTheIdleLimitAfterItsLastContentChangeIsStopped(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 64)."\nidle\n"];
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[500, $committed], [599, $committed], [1, $committed]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testAProgressReportNotInItsExactFormShowsNeitherContentNorACommandRunning(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $broken = [...$this->usageOf(42), RunBuildJob::PROGRESS => "running\n"];
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[300, $broken], [300, [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('A', 40)."\nrunning\n"]]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testAStopTheEngineDidNotTakeBecauseTheJobHadEndedLeavesNoCause(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], signalTaken: false);
+
+        self::assertSame([true], $looks);
         self::assertNull($outcome->stopCause);
     }
 
@@ -898,21 +941,24 @@ final class RunBuildJobTest extends TestCase
         return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $outputTokens)];
     }
 
-    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; the job then ends with its commits bundled, as build.sh does after a stop.
+    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled, as build.sh does after a stop.
     /**
      * @param list<array{int, array<string, string>}> $looks
      *
      * @return array{BuildJobOutcome, list<bool>}
      */
-    private function whenTheWatchLooks(array $looks): array
+    private function whenTheWatchLooks(array $looks, bool $signalTaken = true): array
     {
         $answers = [];
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, &$answers): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, $signalTaken, &$answers): JobResult {
             self::assertInstanceOf(JobWatcher::class, $watcher);
             foreach ($looks as [$seconds, $files]) {
                 $this->clock->sleep($seconds);
-                $answers[] = $watcher->shouldWindDown(OutputFiles::of($files));
+                $answers[] = $windDown = $watcher->shouldWindDown(OutputFiles::of($files));
+                if ($windDown && $signalTaken) {
+                    $watcher->signalled();
+                }
             }
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n"]));

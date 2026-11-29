@@ -73,6 +73,8 @@ use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
+use Intakt\Core\HandBack\Contract\HandBackRefusal;
+use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -84,7 +86,6 @@ use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
-use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
@@ -95,7 +96,8 @@ use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
-use Intakt\Tests\Core\Job\OutputFiles;
+use Intakt\Tests\Core\Build\WatchedBuildScriptRunner;
+use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -347,32 +349,38 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertSame(['build_job', 'failed', 'no_progress'], $this->lastBuildJobRowOfAStoppedJobThatAsks());
     }
 
-    public function testABuildJobItsWatchStopsForNoProgressPastTheIdleLimitIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
+    public function testABuildScriptItsWatchStopsForNoProgressPastTheIdleLimitHandsBackItsCommitAndIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
     {
-        new Filesystem()->remove([$this->folder.'/output/'.RunBuildJob::QUESTION, $this->folder.'/output/'.RunBuildJob::BUNDLE]);
         // The 42 tokens pass the allowance and stay below the ceiling, because only a build over its allowance is stopped for no progress and the stop must be the idle limit's.
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
-        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
-        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, $usage);
-        $scripted = new ScriptedJobRunner($this->folder.'/output');
-        $looks = [];
-        $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($scripted, $usage, &$looks): JobResult {
-            self::assertInstanceOf(JobWatcher::class, $watcher);
-            foreach ([300, 300] as $seconds) {
-                $this->clock->sleep($seconds);
-                $looks[] = $watcher->shouldWindDown(OutputFiles::of([RunBuildJob::USAGE => $usage]));
-            }
+        $history = new BuildHistory();
+        $runner = new WatchedBuildScriptRunner($history, <<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\n' > PR.md
+            exec sleep 120
+            SH, $this->clock, 300);
 
-            return $scripted->run($spec);
-        });
+        // Refused, because what the hand-back check makes of the bundle is not this test's; the bundle itself is read below.
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
 
-        (void) $this->buildTask(runner: $runner)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+        try {
+            (void) $this->buildTask(runner: $runner, checks: $checks)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
-        self::assertSame([false, true], $looks);
-        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+            self::assertSame([false, false, true], $runner->looks);
+            self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));
+            $history->inMirror('fetch', '--quiet', $history->folder.'/output/'.RunBuildJob::BUNDLE, 'refs/heads/task:refs/heads/fetched');
+            self::assertSame('built', $history->inMirror('show', 'refs/heads/fetched:built.txt'));
+        } finally {
+            $history->remove();
+        }
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%'");
         self::assertIsString($payload);
-        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}', $payload);
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,', $payload);
     }
 
     protected function setUp(): void
@@ -421,7 +429,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         return [$row['step'], $row['outcome'], $row['stop_cause']];
     }
 
-    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null): BuildTask
+    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
     {
         $reads = self::createStub(IssueReads::class);
         $reads->method('readOpen')->willReturn($task ?? Issues::task(7));
@@ -437,7 +445,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas), $checkout, $routing, $builds, new HandBackCheck($checkout, self::createStub(HandBackChecks::class), $files), new PrePushCheck(self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck(self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
     }
 
     private function question(): string

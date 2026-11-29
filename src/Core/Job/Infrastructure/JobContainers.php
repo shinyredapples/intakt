@@ -36,9 +36,9 @@ final readonly class JobContainers
     ) {
     }
 
-    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look answers whether the running job should wind down, because only the caller can tell.
+    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look decides at each look whether to signal the running job to wind down, because only the caller can tell.
     /**
-     * @param (Closure(): bool)|null $look
+     * @param (Closure(Closure(): bool): void)|null $look
      */
     public function runToEnd(JobSpec $spec, string $outputDirectory, ?Closure $look = null): ContainerEnd
     {
@@ -66,7 +66,7 @@ final readonly class JobContainers
 
     // The log is read before the container is removed, because the engine keeps it only as long as the container.
     /**
-     * @param (Closure(): bool)|null $look
+     * @param (Closure(Closure(): bool): void)|null $look
      */
     private function runInContainer(JobSpec $spec, JobContainerRequest $request, ?Closure $look): ContainerEnd
     {
@@ -84,7 +84,7 @@ final readonly class JobContainers
 
     // The state decides, never the wait's answer, because the engine answers a wait that failed on its side with 200 while the job still runs.
     /**
-     * @param (Closure(): bool)|null $look
+     * @param (Closure(Closure(): bool): void)|null $look
      */
     private function awaitEnd(string $container, DateTimeImmutable $deadline, ?Closure $look): JobEnd
     {
@@ -120,15 +120,13 @@ final readonly class JobContainers
         return new JobEnd($state->memoryKilled ? JobCause::MemoryKilled : JobCause::Exited, $state->exitCode);
     }
 
-    // Signalled again at every look that asks for it, because a signal that reached the job before its command could act on it would otherwise be lost.
+    // Signalled again at every look that asks for it, because a signal that reached the job before its command could act on it would otherwise be lost; the look gets the signal to send, so it learns whether the engine took it.
     /**
-     * @param Closure(): bool $look
+     * @param Closure(Closure(): bool): void $look
      */
     private function lookAt(string $container, Closure $look): void
     {
-        if ($look()) {
-            $this->engine->signal($container, self::WIND_DOWN_SIGNAL);
-        }
+        $look(fn (): bool => $this->engine->signal($container, self::WIND_DOWN_SIGNAL));
     }
 
     // Classified from the state after the kill, because memory can kill the job in the last pause, and an exit code of a container still running was never confirmed.
