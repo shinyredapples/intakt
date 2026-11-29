@@ -114,14 +114,22 @@ test('the search overlay is checked with Team typed, so its Pages group shows th
 });
 
 // The overlay as search.js leaves it: the field, the results (busy while a newer question waits) and the answer's groups with their links.
+// A page is a path drawn at 120 by 32 px, or { path, width, height, visibility } for a link that is not drawn.
+function link(page) {
+    const { path, width = 120, height = 32, visibility = 'visible' } = typeof page === 'string' ? { path: page } : page;
+
+    return { href: 'http://localhost:7780' + path, visibility, getBoundingClientRect: () => ({ width, height }) };
+}
+
 function searchView({ typed, busy = false, pages = [] }) {
     const group = {
         querySelector: (selector) => (selector === '.grp' ? { textContent: ' Pages ' } : null),
-        querySelectorAll: (selector) => (selector === 'a[href]' ? pages.map((page) => ({ href: 'http://localhost:7780' + page })) : []),
+        querySelectorAll: (selector) => (selector === 'a[href]' ? pages.map(link) : []),
     };
     const results = { hasAttribute: (name) => name === 'aria-busy' && busy };
 
     return {
+        getComputedStyle: (element) => ({ visibility: element.visibility }),
         document: {
             querySelector: (selector) => ({ '#search-q': { value: typed }, '#search-results': results })[selector] ?? null,
             querySelectorAll: (selector) => (selector === '#search-results [role="group"]' ? [group] : []),
@@ -164,7 +172,7 @@ test('the newest answer without the Team row in Pages is a failed search run, no
 
     await openSearch(searchPage([searchView({ typed: 'Team', busy: true, pages: ['/team'] }), searchView({ typed: 'Team', pages: ['/trends'] })]), 'Team', errors);
 
-    assert.deepEqual(errors, ['the search for "Team" answered without a link to /team in its Pages group']);
+    assert.deepEqual(errors, ['the search for "Team" answered without a shown link to /team in its Pages group']);
     assert.equal(failed([run({ page: 'search', errors })]), true);
 });
 
@@ -179,6 +187,12 @@ test('a search that never settles is a failed search run, not a stopped check', 
 test('the Pages row must link to the typed page, not merely contain its letters', () => {
     assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: ['/team'] })), true);
     assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: ['/teams', '/trends'] })), false);
+});
+
+test('a Team link in the Pages group that is not drawn does not count', () => {
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', visibility: 'hidden' }] })), false);
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', width: 0, height: 0 }] })), false);
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', width: 0, height: 0 }, '/team'] })), true);
 });
 
 test('every page is checked in both themes at 1440, 1920 and 390 wide', () => {

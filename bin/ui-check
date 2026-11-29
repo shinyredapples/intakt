@@ -125,7 +125,7 @@ async function openSearch(page, query, errors) {
 
     return;
   }
-  if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a link to /${query.toLowerCase()} in its Pages group`);
+  if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a shown link to /${query.toLowerCase()} in its Pages group`);
 }
 
 // True once the field holds the whole query and the newest answer has replaced the busy results.
@@ -135,9 +135,16 @@ function searchSettled(typed, view = globalThis) {
   return view.document.querySelector('#search-q')?.value === typed && results !== null && !results.hasAttribute('aria-busy');
 }
 
+// A link counts only when it is drawn, the same test as measureFloors, because a row left in the DOM but hidden is no answer the owner sees.
 function pagesRowShown(label, view = globalThis) {
+  const shown = (link) => {
+    const box = link.getBoundingClientRect();
+
+    return box.width > 1 && box.height > 1 && view.getComputedStyle(link).visibility !== 'hidden';
+  };
+
   return [...view.document.querySelectorAll('#search-results [role="group"]')].some(
-    (group) => group.querySelector('.grp')?.textContent.trim() === 'Pages' && [...group.querySelectorAll('a[href]')].some((link) => new URL(link.href).pathname === '/' + label.toLowerCase()),
+    (group) => group.querySelector('.grp')?.textContent.trim() === 'Pages' && [...group.querySelectorAll('a[href]')].some((link) => new URL(link.href).pathname === '/' + label.toLowerCase() && shown(link)),
   );
 }
 
