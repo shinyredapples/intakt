@@ -804,6 +804,40 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([], $result->findings);
     }
 
+    public function testAddingTheBufferedLastCharacterGitDoesNotWriteUnderBig5HkscsFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "foo\u{00CA}");
+        $sandbox->commitAll('chore: commit a rule without a line end');
+        $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding=BIG5-HKSCS\n");
+        $sandbox->write('foo', "tracked\n");
+        $sandbox->git('add', '--force', '--', '.gitattributes', 'foo');
+        $sandbox->git('commit', '--quiet', '--message', 'chore: track the path the checked-out rule excludes');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+        $checkedOut = (string) file_get_contents($sandbox->root.'/.gitignore');
+        $excludedByCheckout = $sandbox->git('check-ignore', '--no-index', '--', 'foo')->exitCode;
+        $sandbox->write('.gitignore', "foo\x88\x66");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame('foo', $checkedOut, 'git writes no buffered last character');
+        self::assertSame(0, $excludedByCheckout, 'the clean checkout excludes the tracked path');
+        self::assertSame(1, $sandbox->git('check-ignore', '--no-index', '--', 'foo')->exitCode, 'the edited rules no longer exclude it');
+        self::assertContains($this->differsFromIndex('.gitignore'), $result->findings);
+    }
+
+    public function testABig5HkscsGitignoreWhoseLastCharacterIsFollowedByALineEndPasses(): void
+    {
+        $sandbox = $this->repositoryCheckingOutRulesIn('BIG5-HKSCS', "foo\x88\x66\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("foo\x88\x66\n", file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame([], $result->findings);
+    }
+
     public function testAWorkingTreeEncodingThatIsTheStringSetCountsAsDiffering(): void
     {
         $sandbox = $this->repositoryIgnoring("*.log\n");

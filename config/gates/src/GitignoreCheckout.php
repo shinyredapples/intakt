@@ -30,8 +30,8 @@ final readonly class GitignoreCheckout
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous. Git skips a line whose first non-blank character is `#` and splits the rest at blanks, so only such a blank-delimited word counts; the pattern word counts too, so a false hit only fails closed.
         return array_map(
-            static fn (array $values): array => array_merge($values, array_fill_keys(
-                array_keys(array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true) && 1 === preg_match('/^(?![ \t\r]*#).*(?<![^ \t\r\n])'.preg_quote($name.'='.$values[$name], '/').'(?![^ \t\r\n])/m', $attributeSources), ARRAY_FILTER_USE_BOTH)),
+            fn (array $values): array => array_merge($values, array_fill_keys(
+                array_keys(array_filter($this->lookalikesOf($values), static fn (array $lookalikes, string $name): bool => 1 === preg_match('/^(?![ \t\r]*#).*(?<![^ \t\r\n])'.preg_quote($name.'='.$values[$name], '/').'(?![^ \t\r\n])/m', $attributeSources), ARRAY_FILTER_USE_BOTH)),
                 self::AMBIGUOUS,
             )),
             $attributes,
@@ -95,7 +95,7 @@ final readonly class GitignoreCheckout
         return array_any($parts, static fn (string $part): bool => str_contains($part, '$')) ? null : implode('$Id: '.$blob.' $', $parts);
     }
 
-    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset (an ambiguous `unspecified` included) or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess.
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset (an ambiguous `unspecified` included) or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess. A text that does not end in an LF counts as differing too, because git does not flush the converter at the end, so a charset that holds a last character back for a possible combining mark (BIG5-HKSCS, TCVN) drops it, while PHP's iconv writes it; an LF after it always forces it out.
     /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
@@ -118,7 +118,7 @@ final readonly class GitignoreCheckout
         [$charset, $mark] = 1 === preg_match('/\Autf-?16le-bom\z/i', $encoding) ? ['UTF-16LE', "\xFF\xFE"] : [$encoding, ''];
         $text = $this->lineEnded($blob, $attributes, $charset);
 
-        if (null === $text) {
+        if (null === $text || !str_ends_with($text, "\n")) {
             return null;
         }
 
