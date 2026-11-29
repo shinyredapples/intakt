@@ -563,3 +563,24 @@ test('a last setup step that redirects to a page answered HTTP 404 fails the fir
         server.close();
     }
 });
+
+test('a review page that reloads at the same address and answers HTTP 500 with the verdict fails the first journey at step 4', async () => {
+    const pages = demoSite();
+    const arrive = '<h2>Changes needed</h2><a href="/reviews/r1/record#f1">The check changed from <code>amount &gt;= 100</code> to <code>amount &gt; 100</code>.</a>';
+    pages['/reviews/r1'] = '<!doctype html><html lang="en"><head><title>Review</title></head><body><main><h1>Review of sample-change in sample</h1></main>'
+        + `<script>if (sessionStorage.getItem('loaded') === null) { sessionStorage.setItem('loaded', 'yes'); setTimeout(() => location.reload(), 300); } else { document.querySelector('main').insertAdjacentHTML('beforeend', ${JSON.stringify(arrive)}); }</script></body></html>`;
+
+    const result = await runJourney(routedSite(pages, { '/reviews/r1': [200, 500] }), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure.step, 'wait for the verdict of the demo run');
+    assert.equal(result.failure.error, 'the review page http://localhost/reviews/r1 reported HTTP 500 after the match');
+});
+
+test('the first journey passes when the review page changes its fragment after it loaded', async () => {
+    const pages = demoSite();
+    pages['/reviews/r1'] = pages['/reviews/r1'].replace('<section id="later"></section>', '<section id="later"></section><script>location.hash = \'top\';</script>');
+
+    const result = await runJourney(routedSite(pages), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure, null);
+});

@@ -294,7 +294,16 @@ function recordStatus(trail, address, code) {
 
 // A report counts for the latest arrival at an address only when it came after that arrival, as a page that left and pushed the address again without a render shows nothing the earlier report vouched for.
 function reportedSinceArrival(trail, address) {
-  return (trail.reportedAfter.get(address) ?? -1) > trail.visits.lastIndexOf(address);
+  return (trail.reportedAfter.get(address) ?? -1) > latestArrival(trail, address);
+}
+
+// An arrival is a visit after the page was at another address: a fragment change, a replace of the same address and a reload stay on the page, so they keep its report (a reload's document reports again).
+function latestArrival(trail, address) {
+  for (let at = trail.visits.length - 1; at >= 0; at--) {
+    if (trail.visits[at] === address && (at === 0 || trail.visits[at - 1] !== address)) return at;
+  }
+
+  return -1;
 }
 
 function withoutFragment(address) {
@@ -357,6 +366,10 @@ function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS) {
       // Turbo names the address it is on again after a page load, so only another address counts as a move.
       if ([...trail.visits.slice(visits), withoutFragment(page.url())].some((where) => where !== review)) {
         throw new Error(`the page moved on to ${originAndPath(page.url())} while ${originAndPath(review)} was looked at`);
+      }
+      // A reload at the same address is no move, so the review page's latest report must still be a success, or the match may be on an error page.
+      if (!isSuccess(trail.statuses.get(review))) {
+        throw new Error(`the review page ${originAndPath(review)} reported ${status(trail.statuses.get(review))} after the match`);
       }
     },
   };
