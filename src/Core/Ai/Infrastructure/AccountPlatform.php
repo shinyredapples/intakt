@@ -184,9 +184,13 @@ final readonly class AccountPlatform implements PlatformInterface
         return null === $seconds ? null : max(1, min(AccountCooldowns::LONGEST_SECONDS, $seconds));
     }
 
-    // A pinned router provider's 429 cools only the pin, so the account's other router providers and models, a pinned fallback among them, stay free (issue #2861); the account cools instead only when the pin could not be saved, so a 429 is never followed by a call at once. A failing write is logged and never costs the caller the provider's 429.
-    private function coolDownLimited(?int $retryAfter): void
+    // A pinned router provider's 429 cools only the pin, so the account's other router providers and models, a pinned fallback among them, stay free (issue #2861); the account cools instead only when the pin could not be saved, so a 429 is never followed by a call at once. A reset of zero or less waits the same second as a header of zero, because both stores save no window for it and the call could then report no wait at all. A failing write is logged and never costs the caller the provider's 429.
+    private function coolDownLimited(?int $reset): void
     {
+        $retryAfter = null === $reset ? null : max(1, $reset);
+        // Noted before either store is written, because a pinned call whose windows were not saved still has to wait what the limit named (AccountFailoverPlatform::typed()).
+        $this->failures->limitedUntil($this->account, $this->clock->now()->getTimestamp() + min(AccountCooldowns::LONGEST_SECONDS, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
+
         if ($this->coolDownPinned($retryAfter)) {
             return;
         }

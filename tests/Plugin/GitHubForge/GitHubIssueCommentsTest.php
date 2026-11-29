@@ -31,8 +31,8 @@ final class GitHubIssueCommentsTest extends TestCase
         $comments = $issue->comments()->of(ScriptedIssue::task());
 
         self::assertCount(102, $comments);
-        self::assertEquals(new IssueComment('owner', true, true, false, 'approve abc'), $comments[100]);
-        self::assertEquals(new IssueComment('intakt[bot]', false, false, true, 'The request.'), $comments[101]);
+        self::assertEquals(new IssueComment('owner', true, true, false, 'approve abc', '2026-11-25T10:00:00Z'), $comments[100]);
+        self::assertEquals(new IssueComment('intakt[bot]', false, false, true, 'The request.', '2026-11-25T10:00:00Z'), $comments[101]);
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues/7/comments?per_page=100&page=2', $issue->requests);
     }
 
@@ -43,7 +43,7 @@ final class GitHubIssueCommentsTest extends TestCase
 
         $comments = $issue->comments()->of(ScriptedIssue::task());
 
-        self::assertEquals([new IssueComment('owner', false, false, false, 'approve abc')], $comments);
+        self::assertEquals([new IssueComment('owner', false, false, false, 'approve abc', '2026-11-25T10:00:00Z')], $comments);
     }
 
     public function testAnIssueWithMoreCommentsThanThirtyFullPagesFailsTheRead(): void

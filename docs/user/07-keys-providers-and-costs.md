@@ -46,9 +46,23 @@ A project never names a model per reviewer. It maps three tiers to a provider an
 
 Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel) says which file that is).
 
+## When a build runs long
+
+A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits are meant to stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
+
+Planned: Intakt does not watch a running build for these limits yet, so today a build ends when its session's time runs out and keeps its commits the same way. You can already set the limits ([user manual](../reference/user-manual.md#the-build-limits)). Once the watch stops a build, the ledger line of its build job step names why: no progress, the runaway ceiling or the per-task total. It names why also when the job then fails at its end, for example because Docker failed, beside the same failure text as before.
+
+## What a build spent
+
+A build finished, and you want to know how many tokens it used. A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
+
+1. After each build, Intakt reads that file in a separate, locked-down process and writes the token counts into the build's ledger line.
+2. The file is the build's to write, so a file that is too big, or holds no counts or broken ones, gets a reason instead of a number, never a zero.
+3. To check a kept file yourself, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
+
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools, not the account. The reviewer moves on at once to the next free account, or to a fallback of the same model at another router provider. A limit that arrives while the answer is read ends that call first; the next call uses the free account. With neither, it moves to the first free substitute, in the order listed: another model on the same provider, or a model from another provider. Only a fallback pinned to another router provider goes before a substitute listed earlier. When you named substitutes and all of them are out, the review ends blocked. When you named none, it waits out the reset time and is not retried every minute.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools, not the account. The reviewer moves on at once to the next free account, or to a fallback of the same model at another router provider. A limit that arrives while the answer is read ends that call first; the next call uses the free account. With neither, it moves to the first free substitute, in the order listed: another model on the same provider, or a model from another provider. Only a fallback pinned to another router provider goes before a substitute listed earlier. When you named substitutes and all of them are out, the review ends blocked. When you named none, it waits out the reset time and is not retried every minute.
 
 ## Reading the cost
 

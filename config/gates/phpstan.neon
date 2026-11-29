@@ -157,6 +157,30 @@ services:
         tags:
             - phpstan.rules.rule
     -
+        class: Intakt\Gates\PhpStan\TestMethodSentenceRule
+        arguments:
+            root: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule
+    -
+        class: Intakt\Gates\PhpStan\TestMethodCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Intakt\Gates\PhpStan\TestProviderCollector
+        tags:
+            - phpstan.collector
+    -
+        class: Intakt\Gates\PhpStan\TraitAliasCollector
+        arguments:
+            - @defaultAnalysisParser
+        tags:
+            - phpstan.collector
+    -
+        class: Intakt\Gates\PhpStan\TraitMethodLineCollector
+        tags:
+            - phpstan.collector
+    -
         class: Intakt\Gates\PhpStan\NoServiceLocatorRule
         arguments:
             root: %currentWorkingDirectory%
@@ -164,6 +188,12 @@ services:
             - phpstan.rules.rule
     -
         class: Intakt\Gates\PhpStan\NoRequiredAttributeRule
+        arguments:
+            root: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule
+    -
+        class: Intakt\Gates\PhpStan\NarrowCatchRule
         arguments:
             root: %currentWorkingDirectory%
         tags:
