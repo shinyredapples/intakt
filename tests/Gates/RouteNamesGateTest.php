@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\BootedConsole;
 use Intakt\Gates\RouteNamesGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RouteNamesGate::class)]
+#[UsesClass(BootedConsole::class)]
 final class RouteNamesGateTest extends SandboxTestCase
 {
     private const string FIXTURE = 'routes-misnamed';
@@ -351,6 +354,33 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('debug:router printed no route list in JSON', $run->findingsOf('routes'));
+    }
+
+    public function testAConsoleThatPrintsNoJsonFailsTheGateWithItsErrorLine(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"boom: kernel broke\\n\");\necho 'not json';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWithANumericNameIsJudgedByTheNamingRule(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', "<?php\nnamespace Intakt\\Core\\Dashboard\\UseCase\\ShowBoard;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('/board', name: '123')]\nfinal class ShowBoardController\n{\n    public function __invoke(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('board');\n    }\n}\n");
+        $sandbox->write('vendor/autoload.php', '<?php $loader = require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\nreturn \$loader;\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->import(__DIR__.'/Controller.php', 'attribute');", $kernel);
+        self::assertStringContainsString("'attribute'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "123" is served by Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController, so it must be named "dashboard_show_board"', $run->findingsOf('routes'));
     }
 
     public function testATreeWithoutAConsoleFailsTheGate(): void
