@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use Generator;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\Response\ResponseStream;
+use Symfony\Contracts\HttpClient\ChunkInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
@@ -48,11 +51,15 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         // A list, because a generator read once to tell whose responses these are would reach the chosen client empty.
         $responses = $responses instanceof ResponseInterface ? [$responses] : [...$responses];
 
-        if ('' === $this->directory || !$this->isScripted($responses)) {
+        if ('' === $this->directory) {
             return $this->inner->stream($responses, $timeout);
         }
 
-        return $this->scripted->stream($responses, $timeout);
+        // Each part through the client that made it, by the same address rule request() routes by, because a client's stream can read only its own responses.
+        $real = array_values(array_filter($responses, fn (ResponseInterface $response): bool => $this->isTheReviewServer((string) $response->getInfo('url'))));
+        $scripted = array_values(array_filter($responses, fn (ResponseInterface $response): bool => !in_array($response, $real, true)));
+
+        return new ResponseStream($this->bothStreams($scripted, $real, $timeout));
     }
 
     // The scripted client takes the options too, so a scripted request is sent with the same defaults (a base_uri, headers) the real one would be.
@@ -80,13 +87,16 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         return '' !== $this->reviewServer && str_starts_with($url, rtrim($this->reviewServer, '/').'/');
     }
 
-    // Only scripted answers go to the scripted stream, because a review server answer comes from the real client, whose stream alone can read it.
     /**
-     * @param array<ResponseInterface> $responses
+     * @param list<ResponseInterface> $scripted
+     * @param list<ResponseInterface> $real
+     *
+     * @return Generator<ResponseInterface, ChunkInterface>
      */
-    private function isScripted(array $responses): bool
+    private function bothStreams(array $scripted, array $real, ?float $timeout): Generator
     {
-        return array_all($responses, static fn (mixed $response): bool => $response instanceof MockResponse);
+        yield from $this->scripted->stream($scripted, $timeout);
+        yield from $this->inner->stream($real, $timeout);
     }
 
     private function answer(): MockResponse

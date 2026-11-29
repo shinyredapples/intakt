@@ -11,6 +11,8 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 #[CoversClass(ScriptedHttpClient::class)]
 #[UsesClass(ScriptDirectory::class)]
@@ -180,6 +182,24 @@ final class ScriptedHttpClientTest extends TestCase
         }
 
         self::assertSame("data: one\n\n", $chunks);
+    }
+
+    public function testAStreamOverScriptedAndReviewServerResponsesReadsEachPartThroughItsOwnClient(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $review = new MockHttpClient(new MockResponse('real'))->request('POST', self::REVIEW_SERVER.'/mcp/review');
+        $real = $this->createMock(HttpClientInterface::class);
+        $real->method('request')->willReturn($review);
+        $real->expects($this->once())->method('stream')->with([$review], null)->willReturnCallback(static fn (array $responses): ResponseStreamInterface => new MockHttpClient()->stream($responses));
+        $client = new ScriptedHttpClient($real, new MockClock(), $this->path, self::REVIEW_SERVER);
+        $responses = [$client->request('POST', 'https://localhost/v1/messages'), $client->request('POST', self::REVIEW_SERVER.'/mcp/review')];
+        $chunks = [];
+
+        foreach ($client->stream($responses) as $chunk) {
+            $chunks[] = $chunk->getContent();
+        }
+
+        self::assertSame(['scripted', 'real'], array_values(array_filter($chunks, static fn (string $content): bool => '' !== $content)));
     }
 
     protected function setUp(): void
