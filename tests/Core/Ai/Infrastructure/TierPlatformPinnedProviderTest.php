@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierRequest;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
@@ -46,6 +47,7 @@ use Throwable;
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(AccountFailoverPlatform::class)]
 #[UsesClass(ModelWaits::class)]
+#[UsesClass(RouterPolicy::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]
@@ -71,6 +73,8 @@ final class TierPlatformPinnedProviderTest extends TestCase
     private const array FALLBACK = ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/model:other-router'];
 
     private const array ALIAS = ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/model'];
+
+    private const array POLICY = ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/model:Fastest'];
 
     private const array OTHER_MODEL = ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/other:free-router'];
 
@@ -198,6 +202,16 @@ final class TierPlatformPinnedProviderTest extends TestCase
         $this->pins->coolDown($this->pin(), 120);
 
         $answering = $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::SUBSTITUTE, self::ALIAS])->answering('demo', Tier::Strong);
+
+        self::assertSame([Provider::Anthropic, 'other'], [$answering->provider, $answering->model]);
+    }
+
+    // Written `Fastest` because RouterPolicy::isNamedBy() ignores letter case, and the policy keeps its place because the router may send it to the provider whose pin cools.
+    public function testARoutingPolicyOfTheOwnModelKeepsItsListedPlaceAfterAnEarlierSubstitute(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+
+        $answering = $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::SUBSTITUTE, self::POLICY])->answering('demo', Tier::Strong);
 
         self::assertSame([Provider::Anthropic, 'other'], [$answering->provider, $answering->model]);
     }
