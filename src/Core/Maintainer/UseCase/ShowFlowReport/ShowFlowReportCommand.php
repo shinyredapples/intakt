@@ -151,12 +151,6 @@ final readonly class ShowFlowReportCommand
         }
     }
 
-    // Down to four decimals and never rounded up, because the line says "more than" the setting, and 0.9999 rounded up to 100% would claim more than any share can be.
-    private function threshold(float $share): string
-    {
-        return sprintf('%s%%', floor($share * 1_000_000 + 1e-6) / 10_000);
-    }
-
     private function shareLine(PriorityShare $share): string
     {
         return sprintf('  %s: %d (%s)', $share->priority->value, $share->openTasks, $this->percent($share->share));
@@ -165,5 +159,11 @@ final readonly class ShowFlowReportCommand
     private function percent(float $share): string
     {
         return sprintf('%s%%', round($share * 100, 1));
+    }
+
+    // Down to four decimals and never rounded up, because the line says "more than" the setting, and 0.9999 rounded up to 100% would claim more than any share can be.
+    private function threshold(float $share): string
+    {
+        return sprintf('%s%%', floor($share * 1_000_000 + 1e-6) / 10_000);
     }
 }

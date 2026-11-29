@@ -53,11 +53,12 @@ final readonly class OpenWorkOfPlan
         $waitsOf = $this->trustedWaitsOf($project);
         $repository = $this->repositories->nameOf($project);
         $pullRequestOf = array_map(static fn (BranchPullRequest $pull): int => $pull->number, $this->pullRequests->reworksOf($project, $plan, $plan->openTasks()));
+        $standsFor = static fn (int $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting, $number, $pullRequestOf);
         $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
             $issue->number(),
             $issue->title(),
             $this->priorityOf($issue->priority()),
-            $this->tasksTheWaitsStandFor($issue, $plan, $waitsOf($issue), $pullRequestOf),
+            $this->tasksTheWaitsStandFor($issue, $waitsOf($issue), $standsFor),
             $this->changesOf($repository, isset($pullRequestOf[$issue->number()]) ? [$pullRequestOf[$issue->number()]] : []),
         ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
@@ -144,14 +145,14 @@ final readonly class OpenWorkOfPlan
     }
 
     /**
-     * @param list<int>       $waits
-     * @param array<int, int> $pullRequestOf
+     * @param list<int>                    $waits
+     * @param Closure(int, int): list<int> $standsFor
      *
      * @return list<int>
      */
-    private function tasksTheWaitsStandFor(QueuedIssue $issue, IntakePlan $plan, array $waits, array $pullRequestOf): array
+    private function tasksTheWaitsStandFor(QueuedIssue $issue, array $waits, Closure $standsFor): array
     {
-        $targets = array_merge([], ...array_map(static fn (int $number): array => $plan->tasksAWaitStandsFor($issue->number(), $number, $pullRequestOf), $waits));
+        $targets = array_merge([], ...array_map(static fn (int $number): array => $standsFor($issue->number(), $number), $waits));
 
         return array_values(array_unique($targets));
     }

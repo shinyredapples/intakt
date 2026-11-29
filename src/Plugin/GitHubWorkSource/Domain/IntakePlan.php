@@ -41,9 +41,9 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // An open pull request stands for the tasks it is the pull request of, because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A task never waits on itself.
+    // An open pull request stands for the tasks it is the pull request of (`$pullRequestOf` maps each task with one to it), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A task never waits on itself.
     /**
-     * @param array<int, int> $pullRequestOf the open pull request of each task that has one
+     * @param array<int, int> $pullRequestOf
      *
      * @return list<int>
      */
