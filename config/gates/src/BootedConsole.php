@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Closure;
+use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use JsonException;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
@@ -76,7 +77,7 @@ final readonly class BootedConsole
     }
 
     /**
-     * @return array<string, string>|string
+     * @return array<int|string, string>|string
      */
     public function classOfService(): array|string
     {
@@ -88,10 +89,8 @@ final readonly class BootedConsole
         }
 
         [$definitions, $aliases] = $listed;
-        // Because a visible alias may point at a hidden definition and the other way round, both listings are joined before aliases are resolved.
-        $classes = $this->definedClasses($definitions);
 
-        return $classes + $this->aliasedClasses($aliases, $classes);
+        return RouteNamesFollowUseCases::classOfServiceFrom(['definitions' => $definitions, 'aliases' => $aliases]) ?? [];
     }
 
     /**
@@ -239,45 +238,5 @@ final readonly class BootedConsole
         }
 
         return [$definitions, $aliases];
-    }
-
-    /**
-     * @param array<mixed> $definitions
-     *
-     * @return array<string, string>
-     */
-    private function definedClasses(array $definitions): array
-    {
-        $classes = [];
-
-        foreach ($definitions as $id => $definition) {
-            if (is_array($definition) && is_string($definition['class'] ?? null)) {
-                $classes[(string) $id] = $definition['class'];
-            }
-        }
-
-        return $classes;
-    }
-
-    /**
-     * @param array<mixed>          $aliases
-     * @param array<string, string> $classes
-     *
-     * @return array<string, string>
-     */
-    private function aliasedClasses(array $aliases, array $classes): array
-    {
-        $aliased = [];
-
-        // Because the compiled container points every alias straight at a definition, even one declared as an alias of an alias.
-        foreach ($aliases as $id => $alias) {
-            $target = is_array($alias) ? ($alias['service'] ?? null) : null;
-
-            if (is_string($target) && isset($classes[$target])) {
-                $aliased[(string) $id] = $classes[$target];
-            }
-        }
-
-        return $aliased;
     }
 }

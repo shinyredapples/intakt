@@ -15,12 +15,35 @@ final readonly class RouteNamesFollowUseCases
     private OwnControllers $controllers;
 
     /**
-     * @param array<string, string> $classOfService
-     * @param list<string>          $reflectedClasses
+     * @param array<int|string, string> $classOfService
+     * @param list<string>              $reflectedClasses
      */
-    public function __construct(array $classOfService, array $reflectedClasses = [])
+    public function __construct(array $classOfService, array $reflectedClasses)
     {
         $this->controllers = new OwnControllers($classOfService, $reflectedClasses);
+    }
+
+    /**
+     * @return array<int|string, string>|null
+     */
+    public static function classOfServiceFrom(mixed ...$listings): ?array
+    {
+        $definitions = [];
+        $aliases = [];
+
+        foreach ($listings as $listed) {
+            if (!is_array($listed) || !is_array($listed['definitions'] ?? null) || !is_array($listed['aliases'] ?? [])) {
+                return null;
+            }
+
+            $definitions += $listed['definitions'];
+            $aliases += $listed['aliases'] ?? [];
+        }
+
+        // Because a visible alias may point at a hidden definition and the other way round, both listings are joined before aliases are resolved.
+        $classes = self::definedClasses($definitions);
+
+        return $classes + self::aliasedClasses($aliases, $classes);
     }
 
     /**
@@ -52,6 +75,47 @@ final readonly class RouteNamesFollowUseCases
     public function ownControllerClassesIn(RouteCollection $routes): array
     {
         return $this->controllers->classesIn($routes);
+    }
+
+    /**
+     * @param array<mixed> $definitions
+     *
+     * @return array<int|string, string>
+     */
+    private static function definedClasses(array $definitions): array
+    {
+        $classes = [];
+
+        // Because JSON decoding turns a numeric service ID such as "123" into an integer key, which still names a service.
+        foreach ($definitions as $id => $definition) {
+            if (is_array($definition) && is_string($definition['class'] ?? null)) {
+                $classes[$id] = $definition['class'];
+            }
+        }
+
+        return $classes;
+    }
+
+    /**
+     * @param array<mixed>              $aliases
+     * @param array<int|string, string> $classes
+     *
+     * @return array<int|string, string>
+     */
+    private static function aliasedClasses(array $aliases, array $classes): array
+    {
+        $aliased = [];
+
+        // Because the compiled container points every alias straight at a definition, even one declared as an alias of an alias.
+        foreach ($aliases as $id => $alias) {
+            $target = is_array($alias) ? ($alias['service'] ?? null) : null;
+
+            if (is_string($target) && isset($classes[$target])) {
+                $aliased[$id] = $classes[$target];
+            }
+        }
+
+        return $aliased;
     }
 
     private function findingFor(string $name, string $controller): ?string

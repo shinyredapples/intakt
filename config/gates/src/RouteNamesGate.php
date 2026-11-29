@@ -51,7 +51,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $controllers = new RouteNamesFollowUseCases($classOfService)->ownControllerClassesIn($routes);
+        $controllers = new RouteNamesFollowUseCases($classOfService, [])->ownControllerClassesIn($routes);
         $reflectedClasses = [] === $controllers ? [] : $this->reflectedClassesOf($console, $controllers);
 
         if (null === $reflectedClasses) {

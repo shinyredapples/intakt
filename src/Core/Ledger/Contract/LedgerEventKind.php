@@ -18,6 +18,7 @@ enum LedgerEventKind: string
     case AccountCooledDown = 'account_cooled_down';
     case AccountErrorReported = 'account_error_reported';
     case AccountPicked = 'account_picked';
+    case AccountHandedOff = 'account_handed_off';
     case HeadPending = 'head_pending';
     case HeadRed = 'head_red';
     case RoundQueued = 'round_queued';

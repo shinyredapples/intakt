@@ -10,7 +10,7 @@ use DateTimeImmutable;
 final readonly class ParkedQuestion
 {
     /**
-     * @param non-empty-list<string> $choices
+     * @param non-empty-list<ParkedChoice> $choices
      */
     public function __construct(
         public string $question,
