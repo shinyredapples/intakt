@@ -28,6 +28,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Workflow\WorkflowInterface;
@@ -104,7 +105,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertEquals([9, 8], $this->heldBySlots());
     }
 
-    // Forced order: another writer holds SQLite's write lock at slot 1's first claim and has let go at its second pick.
+    // Forced order: another writer holds SQLite's write lock at slot 1's first claim and has let go at its second pick, because a lock wait says nothing about who holds the task and must not pass it over.
     #[TestWith(['WAL'], 'write-ahead log')]
     #[TestWith(['DELETE'], 'rollback journal')]
     public function testASlotRefusedByAnotherWriterAsksForTheSamePickAgainAndTakesIt(string $journal): void
@@ -112,10 +113,13 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->open('pdo_sqlite', $journal);
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
-            match (++$picks) {
-                1 => $this->holdTheWriteLock(),
-                default => $this->second->isTransactionActive() && $this->second->rollBack(),
-            };
+            if (1 === ++$picks) {
+                $this->holdTheWriteLock();
+
+                return;
+            }
+
+            $this->letTheSecondConnectionGo();
         });
 
         $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
@@ -149,35 +153,27 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     }
 
     // Forced order: on the rollback journal a reader lets slot 1 write and refuses only its COMMIT, which SQLite then keeps open. The reader is gone at the second pick, and the slot must start a new transaction for it.
+    /**
+     * @param 'pdo_sqlite'|'sqlite3' $driver
+     */
     #[TestWith(['pdo_sqlite'], 'PDO driver')]
     #[TestWith(['sqlite3'], 'native driver')]
+    #[RequiresPhpExtension('sqlite3')]
     public function testASlotWhoseCommitAReaderRefusedRollsBackAndTakesItsTaskAtTheNextPick(string $driver): void
     {
-        if ('sqlite3' === $driver && !extension_loaded('sqlite3')) {
-            self::markTestSkipped('The sqlite3 extension is not loaded.');
-        }
-
         $this->open($driver, 'DELETE');
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
-            if (1 !== ++$picks && $this->second->isTransactionActive()) {
-                $this->second->rollBack();
-            }
+            ++$picks;
+            $this->letTheSecondConnectionGo();
         });
-        $reads = function (): void {
-            if (!$this->second->isTransactionActive()) {
-                $this->second->beginTransaction();
-                $this->second->fetchOne('SELECT COUNT(*) FROM build_slot');
-            }
-        };
-        $readOnce = static function () use (&$reads): void {
-            [$read, $reads] = [$reads, null];
-            if (null !== $read) {
-                $read();
+        $readAtTheFirstPick = function () use (&$picks): void {
+            if (1 === $picks) {
+                $this->holdAReadOpen();
             }
         };
 
-        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $readOnce)(new FillBuildSlot('demo', 1));
+        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $readAtTheFirstPick)(new FillBuildSlot('demo', 1));
 
         self::assertSame(2, $picks);
         self::assertEquals([7], $this->heldBySlots());
@@ -194,6 +190,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     }
 
     // No busy timeout, so a refusal that an install waits out is reported at once: one process cannot wait for itself.
+    /**
+     * @param 'pdo_sqlite'|'sqlite3' $driver
+     */
     private function open(string $driver, string $journal): void
     {
         $this->file = (string) tempnam(sys_get_temp_dir(), 'lane');
@@ -204,6 +203,14 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
         new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class)]);
+    }
+
+    private function alwaysPicking(Task $task): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturn(WorkPick::picked($task));
+
+        return $source;
     }
 
     private function handlerOn(Connection $connection, WorkSource $source, ?Closure $beforeTheStartIsChecked = null): FillBuildSlotHandler
@@ -224,12 +231,25 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), $manager, $interleaved, 2);
     }
 
-    private function alwaysPicking(Task $task): WorkSource
+    /**
+     * @return list<mixed>
+     */
+    private function heldBySlots(): array
     {
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturn(WorkPick::picked($task));
+        return $this->first->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
+    }
 
-        return $source;
+    private function holdTheWriteLock(): void
+    {
+        $this->second->beginTransaction();
+        $this->second->executeStatement('INSERT INTO build_slot (number) VALUES (9)');
+    }
+
+    private function letTheSecondConnectionGo(): void
+    {
+        if ($this->second->isTransactionActive()) {
+            $this->second->rollBack();
+        }
     }
 
     private function pickingSeven(Closure $atEachPick): WorkSource
@@ -244,18 +264,10 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         return $source;
     }
 
-    private function holdTheWriteLock(): void
+    private function holdAReadOpen(): void
     {
         $this->second->beginTransaction();
-        $this->second->executeStatement('INSERT INTO build_slot (number) VALUES (9)');
-    }
-
-    /**
-     * @return list<mixed>
-     */
-    private function heldBySlots(): array
-    {
-        return $this->first->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
+        $this->second->fetchOne('SELECT COUNT(*) FROM build_slot');
     }
 
     private function managerOn(Connection $connection): EntityManagerInterface

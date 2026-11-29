@@ -45,28 +45,35 @@ final readonly class FillBuildSlotHandler
         }
 
         $this->slots->open($command->slot);
+        $this->fillAgainWhenRefused($command);
+    }
+
+    // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot starts again with a fresh read and gets the same pick, a bounded number of times before Messenger retries the message.
+    private function fillAgainWhenRefused(FillBuildSlot $command): void
+    {
+        for ($refusals = 1;; ++$refusals) {
+            try {
+                $this->fill($command);
+
+                return;
+            } catch (RetryableException $refused) {
+                if (self::CLAIMS_REFUSED_AT_MOST === $refusals) {
+                    throw $refused;
+                }
+            }
+        }
+    }
+
+    private function fill(FillBuildSlot $command): void
+    {
         $passedOver = $this->tasks->notWaiting($command->project);
-        $refusals = 0;
 
         while ($this->slots->isFree($command->slot)) {
             $task = $this->workSource->nextWork($command->project, WorkerState::Free, $passedOver)->task;
 
             // A source that offers a passed-over task again would loop for ever, so the slot stays free instead.
-            if (!$task instanceof Task || in_array($task->number, $passedOver, true)) {
+            if (!$task instanceof Task || in_array($task->number, $passedOver, true) || $this->claimed($command, $task)) {
                 return;
-            }
-
-            try {
-                if ($this->claimed($command, $task)) {
-                    return;
-                }
-            } catch (RetryableException $refused) {
-                // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot asks for the same pick again with a fresh read, a bounded number of times before Messenger retries the message.
-                if (self::CLAIMS_REFUSED_AT_MOST === ++$refusals) {
-                    throw $refused;
-                }
-
-                continue;
             }
 
             $passedOver[] = $task->number;

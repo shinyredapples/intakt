@@ -60,17 +60,16 @@ final readonly class BuildSlots
         $outer = $this->connection->getTransactionNestingLevel();
         $this->connection->beginTransaction();
         try {
-            return $claim() && $this->committed();
+            if (!$claim()) {
+                return false;
+            }
+
+            $this->connection->commit();
+
+            return true;
         } finally {
             $this->leaveNothingOpenAbove($outer);
         }
-    }
-
-    private function committed(): true
-    {
-        $this->connection->commit();
-
-        return true;
     }
 
     // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended: left open, it would hold the slot and the write lock for every later call on the connection.

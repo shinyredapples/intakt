@@ -166,7 +166,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->heldBySlots());
     }
 
-    // 32768 is the first number a small integer column refuses on PostgreSQL.
+    // Slot 32768, because it is the first number a small integer column refuses on PostgreSQL and the configuration sets no such limit.
     public function testASlotNumberedAboveASmallIntegerTakesATask(): void
     {
         $handler = new FillBuildSlotHandler(
