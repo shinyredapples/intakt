@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -113,7 +114,7 @@ final class InstallCheckCommandTest extends TestCase
 
         self::assertSame(2, $run->getExitCode());
         self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
-        self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid/repo?[redacted]': URL rejected", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+        self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid/repo?[redacted]", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
     }
 
     public function testACloneFailureThatEchoesAQueryWithASpaceKeepsAllOfItOutOfTheReportAndTheOutput(): void
@@ -125,6 +126,30 @@ final class InstallCheckCommandTest extends TestCase
 
         self::assertSame(2, $run->getExitCode());
         self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+    }
+
+    #[DataProvider('addressesWithAQuoteOrAnAtInACredential')]
+    public function testACloneFailureThatEchoesAQuoteOrAnAtInsideACredentialKeepsAllOfItOutOfTheReportAndTheOutput(string $before, string $after): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access '".$before.$token.$after."/': URL rejected");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function addressesWithAQuoteOrAnAtInACredential(): iterable
+    {
+        yield 'an apostrophe in a query' => ["https://example.invalid:99999/repo?token=prefix'", ''];
+        yield 'a double quote in a query' => ['https://example.invalid:99999/repo?token=prefix"', ''];
+        yield 'an apostrophe in a password' => ["https://user:prefix'", '@example.invalid/repo'];
+        yield 'a double quote in a password' => ['https://user:prefix"', '@example.invalid/repo'];
+        yield 'an @ in the query of an address without a path' => ['https://example.invalid:99999?token=prefix@', ''];
     }
 
     protected function setUp(): void

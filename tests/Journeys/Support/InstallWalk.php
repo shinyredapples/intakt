@@ -188,16 +188,18 @@ final readonly class InstallWalk
             }
         }
 
-        // Because intakt:demo prints the MCP owner token and git echoes an address with its credentials, quoted, so a quoted address is redacted up to its closing quote and a space or hash cannot end the match early, and the log goes into an artifact and an issue.
+        // Because intakt:demo prints the MCP owner token and git echoes an address with its credentials, and a credential may itself hold a quote, a space or an @, so no such character ends a match: a query or fragment is redacted to the end of its line, and the log goes into an artifact and an issue.
         return (string) preg_replace(
             [
                 '/(Bearer\s+)[^\s"\']+/',
-                '~([\'"]'.self::SCHEME.')[^\'"\n/]*@~i',
-                '~([\'"]'.self::SCHEME.'[^\'"\n?#]*)([?#])[^\'"\n]*~i',
-                '~(?<![\'"])(\b'.self::SCHEME.')[^\s/]*@~i',
-                '~(?<![\'"])(\b'.self::SCHEME.'[^\s?#]*)([?#])\S*~i',
+                // An @ after the first ? or # of an address without a path may end a password or sit in a query, so everything after the scheme goes.
+                '~('.self::SCHEME.')[^\n/?#]*[?#][^\n/]*@[^\n]*~i',
+                '~([\'"]'.self::SCHEME.'[^\n?#]*)([?#])[^\n]*~i',
+                '~(?<![\'"])(\b'.self::SCHEME.'[^\s?#]*)([?#])[^\n]*~i',
+                '~([\'"]'.self::SCHEME.')[^\n/?#]*@~i',
+                '~(?<![\'"])(\b'.self::SCHEME.')[^\s/?#]*@~i',
             ],
-            ['$1'.self::REDACTED, '$1'.self::REDACTED.'@', '$1$2'.self::REDACTED, '$1'.self::REDACTED.'@', '$1$2'.self::REDACTED],
+            ['$1'.self::REDACTED, '$1'.self::REDACTED, '$1$2'.self::REDACTED, '$1$2'.self::REDACTED, '$1'.self::REDACTED.'@', '$1'.self::REDACTED.'@'],
             $text,
         );
     }

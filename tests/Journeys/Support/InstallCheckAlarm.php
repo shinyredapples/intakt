@@ -142,9 +142,10 @@ final readonly class InstallCheckAlarm
         return [] === $numbers ? null : min($numbers);
     }
 
+    // A report that still holds a could-not-run step contradicts itself, so it is no proof that the missing steps are gone.
     private function installedEverything(InstallReport $report): bool
     {
-        return $this->ranAnInstallStep($report)
+        return $this->reachedTheInstall($report)
             && !array_any($report->steps, static fn (InstallStepResult $step): bool => str_starts_with($step->name, self::INSTALL) && InstallStatus::Failed === $step->status);
     }
 
