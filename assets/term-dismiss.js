@@ -25,7 +25,7 @@ export function dismissTermTips(page) {
     });
     // A pushed morph copies the server's attributes, which never carry the client's dismissal, so a tip closed with Escape would reopen while its term keeps focus; the morph keeps it instead (#3160).
     page.addEventListener('turbo:before-morph-attribute', (event) => {
-        if (event.detail?.attributeName === DISMISSED && event.detail?.mutationType === 'removed' && event.target?.matches?.(TERM)) {
+        if (event.detail?.attributeName === DISMISSED && event.detail?.mutationType === 'remove' && event.target?.matches?.(TERM)) {
             event.preventDefault();
         }
     });

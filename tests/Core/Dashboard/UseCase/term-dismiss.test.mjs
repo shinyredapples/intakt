@@ -89,7 +89,7 @@ test('a pushed morph keeps a dismissed term dismissed', () => {
     const { listeners, term, inside } = pageWithATerm();
     listeners.keydown({ key: 'Escape', target: inside });
     term.matches = (selector) => selector === '.term';
-    const removal = morph(term, 'data-dismissed', 'removed');
+    const removal = morph(term, 'data-dismissed', 'remove');
 
     listeners['turbo:before-morph-attribute'](removal.event);
 
@@ -99,7 +99,7 @@ test('a pushed morph keeps a dismissed term dismissed', () => {
 test('a pushed morph still changes a term\'s other attributes', () => {
     const { listeners, term } = pageWithATerm();
     term.matches = (selector) => selector === '.term';
-    const update = morph(term, 'aria-label', 'removed');
+    const update = morph(term, 'aria-label', 'remove');
 
     listeners['turbo:before-morph-attribute'](update.event);
 
@@ -110,7 +110,7 @@ test('a pushed morph removes data-dismissed from what is not a term', () => {
     const { listeners } = pageWithATerm();
     const other = new FakeElement();
     other.matches = () => false;
-    const removal = morph(other, 'data-dismissed', 'removed');
+    const removal = morph(other, 'data-dismissed', 'remove');
 
     listeners['turbo:before-morph-attribute'](removal.event);
 
