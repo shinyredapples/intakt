@@ -33,7 +33,7 @@ final readonly class ModelWaits
     // By PinnedProvider's parse, so a pin is read the one way the tier's same-model check reads it (`deepinfra` in `moonshotai/Kimi-K3.1-Pro:deepinfra`).
     public function routerProviderOf(string|Model $model): ?string
     {
-        return PinnedProvider::parts($model instanceof Model ? $model->getName() : $model)[1] ?? null;
+        return PinnedProvider::pinnedBy($model instanceof Model ? $model->getName() : $model);
     }
 
     // Per account the longer of its own window and its pinned provider's, each read once from its store. A wait is 0 only for an account that had neither when read, so a caller that finds no free account always has a wait of at least a second, whatever ended or started between two reads.

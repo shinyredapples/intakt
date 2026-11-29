@@ -12,7 +12,14 @@ final class EveryAccountCoolingDown extends RuntimeException
     public function __construct(
         Provider $provider,
         public readonly int $secondsUntilAnAccountIsFree,
+        public readonly bool $isInAStore = true,
     ) {
         parent::__construct(sprintf('Every account of provider "%s" is cooling down.', $provider->value));
+    }
+
+    // A wait no account or pin window holds, because the stores refused the save or the window ended meanwhile: whoever reads the stores next sees the account free, so the catcher alone knows how long to wait.
+    public static function inNoStore(Provider $provider, int $seconds): self
+    {
+        return new self($provider, $seconds, false);
     }
 }

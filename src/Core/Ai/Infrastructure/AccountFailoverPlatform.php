@@ -302,7 +302,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         // Every free account was sent to and limited, so no window stands: a pin ended between its save and this read, or a store saved none (issue #3975). A pinned call then waits the shortest time its limits named, never a flat second, because a store that keeps refusing saves would otherwise let the caller send again every second against a longer reset. An unpinned call keeps the failover's error.
         $named = null === $routerProvider ? null : $this->shortestWaitNamed($waits, $failures);
 
-        return null === $named ? $everyAccountFailed : new EveryAccountCoolingDown($this->provider, $named);
+        return null === $named ? $everyAccountFailed : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
 
     // Through ModelWaits, because tier selection must read the same values that decide which accounts are free and how long the call waits.

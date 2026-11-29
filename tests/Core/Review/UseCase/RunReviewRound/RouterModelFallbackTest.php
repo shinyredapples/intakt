@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewTools;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
@@ -40,6 +41,7 @@ use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMovesToAnotherAccount;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AccountLimitedVendor;
@@ -58,9 +60,11 @@ use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Cache\CacheItemInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
@@ -98,6 +102,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]
 #[UsesClass(PinnedProvider::class)]
+#[UsesClass(RouterPolicy::class)]
 #[UsesClass(Account::class)]
 final class RouterModelFallbackTest extends KernelTestCase
 {
@@ -165,12 +170,38 @@ final class RouterModelFallbackTest extends KernelTestCase
         self::assertSame([self::OTHER_MODEL], $this->catchUpModels());
     }
 
+    // Forced order: no store saves a window, so the selection still reads the pin as free and would send to it again at once; the reviewer waits what the limit named, then makes one request.
+    public function testAPinned429NoStoreHoldsIsWaitedForInsteadOfSentAgainAtOnce(): void
+    {
+        $refusing = new class extends ArrayAdapter {
+            #[Override]
+            public function save(CacheItemInterface $item): bool
+            {
+                return false;
+            }
+        };
+        $this->useStores($refusing);
+        $this->fixture->start(1);
+
+        try {
+            $this->fixture->deliver($this->fixture->bus->messages[0], $this->vendor());
+            self::fail('The reviewer did not wait.');
+        } catch (ReviewerRateLimited $limited) {
+            self::assertSame([60_000, [self::PINNED]], [$limited->getRetryDelay(), $this->sent]);
+        }
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
-        // The fixture's stopped clock, because a slow database engine could otherwise let a second pass before the pin's wait is read.
-        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory($this->fixture->clock), new ArrayAdapter(), new LockFactory(new InMemoryStore()), $this->fixture->clock, $this->fixture->ledger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->fixture->clock, new LockFactory(new InMemoryStore()));
+        $this->useStores(new ArrayAdapter());
+    }
+
+    // The fixture's stopped clock, because a slow database engine could otherwise let a second pass before the pin's wait is read.
+    private function useStores(ArrayAdapter $pool): void
+    {
+        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory($this->fixture->clock), $pool, new LockFactory(new InMemoryStore()), $this->fixture->clock, $this->fixture->ledger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
+        $this->pins = new PinnedProviderCooldownWindows($pool, $this->fixture->clock, new LockFactory(new InMemoryStore()));
     }
 
     /**

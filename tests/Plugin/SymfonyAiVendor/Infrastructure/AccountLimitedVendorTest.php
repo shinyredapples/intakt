@@ -165,6 +165,20 @@ final class AccountLimitedVendorTest extends TestCase
         self::assertInstanceOf(VendorAccountOut::class, $out);
     }
 
+    // Tier selection reads the stores, so it would pick the limited model again at once: a wait no store holds is waited for here, also with substitutes, while a stored one is left to the selection.
+    public function testAWaitNoStoreHoldsIsWaitedForEvenWhenTheTierHasSubstitutes(): void
+    {
+        $unstored = new ProviderRateLimited(120, EveryAccountCoolingDown::inNoStore(Provider::OpenAiCompatible, 120));
+        $stored = new ProviderRateLimited(120, new EveryAccountCoolingDown(Provider::OpenAiCompatible, 120));
+
+        $waits = $this->failureOf($this->vendor($this->failing($unstored), $this->waiting(0), $this->tierWithSubstitutes()));
+        $moves = $this->failureOf($this->vendor($this->failing($stored), $this->waiting(0), $this->tierWithSubstitutes()));
+
+        self::assertInstanceOf(ProviderRateLimited::class, $waits);
+        self::assertSame(120, $waits->retryAfterSeconds);
+        self::assertInstanceOf(VendorAccountOut::class, $moves);
+    }
+
     public function testARejectedKeyWithNoOtherAccountOrSubstituteIsTheReviewersFailure(): void
     {
         $rejected = new ProviderRejectedTheKey(new RuntimeException('401'));

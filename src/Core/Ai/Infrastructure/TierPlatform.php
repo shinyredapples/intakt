@@ -13,7 +13,6 @@ use Intakt\Core\Ai\Contract\EveryProviderOut;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Ai\Contract\ResolvedModel;
-use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierRequest;
@@ -124,9 +123,9 @@ final readonly class TierPlatform implements TierInvoker
     // Only a fallback that names another router provider moves up; a routing policy (`:fastest`) keeps its listed place, because the router may send it to the provider whose pin cools.
     private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
-        $pinned = PinnedProvider::parts($model->model)[1] ?? null;
+        $pinned = PinnedProvider::pinnedBy($model->model);
 
-        return null !== $pinned && !RouterPolicy::isNamedBy($pinned) && $pinned !== (PinnedProvider::parts($own->model)[1] ?? null) && $this->isFallbackOfTheOwnModel($own, $model);
+        return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
     }
 
     // Another model on the own provider is a substitute. A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.

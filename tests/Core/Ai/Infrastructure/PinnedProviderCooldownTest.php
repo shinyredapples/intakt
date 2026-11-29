@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
@@ -48,6 +49,7 @@ use Throwable;
 #[CoversClass(ModelWaits::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]
 #[UsesClass(PinnedProvider::class)]
+#[UsesClass(RouterPolicy::class)]
 #[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(SendFailures::class)]
@@ -96,6 +98,29 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertInstanceOf(EveryAccountCoolingDown::class, $whileCooling);
         self::assertSame([60, 0, 'fallback'], [$limited->secondsUntilAnAccountIsFree, $accounts->secondsUntilFree(new Account(Provider::OpenAiCompatible, Account::DEFAULT)), $fallback]);
         self::assertSame([self::PINNED, self::FALLBACK], $requests);
+    }
+
+    // Issue #2861: the router may send a policy's call to any of its providers, so its 429 cools the account, and neither an unpinned alias nor a pinned fallback on it goes back to the provider that refused.
+    public function testA429OfARoutingPolicyCoolsTheAccountLikeAnUnpinnedModel(): void
+    {
+        $requests = [];
+        $router = $this->answering(static function (string|Model $model) use (&$requests): never {
+            $requests[] = $model instanceof Model ? $model->getName() : $model;
+
+            throw new RateLimitExceededException(60);
+        });
+        $accounts = new AccountWindowsOnAClock($this->clock, [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], $accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+
+        $waits = [];
+        foreach ([self::UNPINNED.':Fastest', self::UNPINNED, self::FALLBACK] as $model) {
+            $out = $this->failureOf(static fn (): object => $platform->invoke($model, 'Review.'));
+            self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+            $waits[] = $out->secondsUntilAnAccountIsFree;
+        }
+
+        self::assertSame([[60, 60, 60], [self::UNPINNED.':Fastest']], [$waits, $requests]);
+        self::assertSame(0, $this->pins->secondsUntilFree($this->pinned(Account::DEFAULT, 'Fastest')));
     }
 
     public function testA429WithoutARetryAfterCoolsThePinForTheDefaultMinute(): void
@@ -383,7 +408,7 @@ final class PinnedProviderCooldownTest extends TestCase
         $out = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([1, 120], [$requests, $out->secondsUntilAnAccountIsFree]);
+        self::assertSame([1, 120, false], [$requests, $out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
     // Forced order: two pinned accounts fail with limits of 300 and 45 seconds and no window is saved, so the wait is the shorter one, after which an account can take the retry.
