@@ -6,21 +6,38 @@ namespace Intakt\Tests\Journeys\Support;
 
 use RuntimeException;
 use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\Process\Process;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 // The dashboard on a port of its own, because a reviewer reads the change through its /mcp/review and the dashboard refuses any host name or port but the one DASHBOARD_PORT names, which the instance's own server does not listen on.
 final readonly class ReviewServer
 {
     private const string ROOT = __DIR__.'/../../..';
     private const int BOOT_SECONDS = 20;
+    // The board's own page title (templates/dashboard/board.html.twig), because an open port alone may belong to another program.
+    private const string BOARD_TITLE = '<title>Board - Intakt</title>';
 
     private function __construct(private Process $process, public int $port)
     {
     }
 
+    // Once more on a fresh port, because another program can take the free port between freePort() and the server's bind.
     public static function start(): self
     {
-        $port = self::freePort();
+        try {
+            return self::startOn(self::freePort());
+        } catch (ReviewServerExited) {
+            return self::startOn(self::freePort());
+        }
+    }
+
+    // Started only once its own process still runs and the port answers with the board, so a port another program holds never counts.
+    /**
+     * @throws ReviewServerExited
+     */
+    public static function startOn(int $port): self
+    {
         // E in variables_order, because without it the runtime would never see the instance's environment (as in bin/instance's built-in server).
         $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', '127.0.0.1:'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
         $process->start();
@@ -29,11 +46,11 @@ final readonly class ReviewServer
         $until = $clock->now()->modify(sprintf('+%d seconds', self::BOOT_SECONDS));
 
         while ($clock->now() < $until) {
-            $socket = @fsockopen('127.0.0.1', $port, $code, $message, 0.2);
+            if (!$process->isRunning()) {
+                throw new ReviewServerExited($port, $process->getErrorOutput().$process->getOutput());
+            }
 
-            if (false !== $socket) {
-                fclose($socket);
-
+            if ($server->answersWithTheBoard()) {
                 return $server;
             }
 
@@ -42,7 +59,7 @@ final readonly class ReviewServer
 
         $server->stop();
 
-        throw new RuntimeException('The dashboard did not listen on port '.$port.': '.$process->getErrorOutput());
+        throw new RuntimeException('The dashboard did not answer on port '.$port.': '.$process->getErrorOutput());
     }
 
     public function address(): string
@@ -67,5 +84,16 @@ final readonly class ReviewServer
         fclose($socket);
 
         return $port;
+    }
+
+    private function answersWithTheBoard(): bool
+    {
+        try {
+            $response = HttpClient::create()->request('GET', $this->address().'/', ['timeout' => 1.0, 'max_duration' => 2.0]);
+
+            return 200 === $response->getStatusCode() && str_contains($response->getContent(false), self::BOARD_TITLE);
+        } catch (TransportExceptionInterface) {
+            return false;
+        }
     }
 }
