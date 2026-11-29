@@ -8,13 +8,13 @@ use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 
 final class RegistrationGate implements RunsTheChangesCode
 {
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
         register_shutdown_function(static function (): void {
-            $read = ['routes' => []];
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $read = ['functions' => array_values(array_filter($names, function_exists(...))), 'routes' => []];
             $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader(%3$s);
             foreach (array_filter($names, class_exists(...)) as $spelled) {
                 $class = new ReflectionClass($spelled)->getName();
@@ -74,32 +74,38 @@ final class RegistrationGate implements RunsTheChangesCode
             return $classOfService;
         }
 
-        $attributeRoutes = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [])->controllerClassesIn($routes), $console);
+        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], [])->namesToReadIn($routes), $console);
 
-        if (is_string($attributeRoutes)) {
-            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: '.$attributeRoutes;
+        if (is_string($read)) {
+            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: '.$read;
         }
 
-        return new RoutesUseTheirAttributes($classOfService, $attributeRoutes)->findingsIn($routes);
+        return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'])->findingsIn($routes);
     }
 
     /**
-     * @param list<string> $classes
+     * @param list<string> $names
      *
-     * @return array<mixed>|string
+     * @return array{routes: array<mixed>, functions: list<string>}|string
      */
-    private function attributeRoutesOf(array $classes, BootedConsole $console): array|string
+    private function attributeRoutesOf(array $names, BootedConsole $console): array|string
     {
-        if ([] === $classes) {
-            return [];
+        if ([] === $names) {
+            return ['routes' => [], 'functions' => []];
         }
 
-        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $classes);
+        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $names);
 
         if (is_string($answer)) {
             return $answer;
         }
 
-        return is_array($answer['routes'] ?? null) ? $answer['routes'] : 'the answer holds no routes';
+        $functions = $answer['functions'] ?? null;
+
+        if (!is_array($functions) || !array_is_list($functions) || !array_all($functions, static fn (mixed $function): bool => is_string($function))) {
+            return 'the answer holds no list of functions';
+        }
+
+        return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
     }
 }

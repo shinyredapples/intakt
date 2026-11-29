@@ -79,6 +79,21 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_by_service" (path /from-service) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $sandbox->write('src/Kernel.php', str_replace("'probe.show'", "'fixture_vendor_endpoint'", (string) file_get_contents($kernel)));
+        $console = $sandbox->root.'/bin/console';
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', "function fixture_vendor_endpoint(): string\n{\n    return 'vendor';\n}\n\$input = new ArgvInput();", (string) file_get_contents($console)));
+        $sandbox->write('config/routes/vendor.yaml', "vendor_function:\n    path: /vendor\n    controller: fixture_vendor_endpoint\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertStringContainsString("'fixture_vendor_endpoint'", (string) file_get_contents($kernel));
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
     public function testAConfigRouteOfAVendorControllerPassesTheGate(): void
     {
         $sandbox = $this->attributeSandbox();

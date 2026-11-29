@@ -14,28 +14,34 @@ final readonly class RoutesUseTheirAttributes
     /**
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
+     * @param list<string>              $functions
      */
-    public function __construct(private array $classOfService, private array $attributeRoutes)
+    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions)
     {
     }
 
     /**
      * @return list<string>
      */
-    public function controllerClassesIn(RouteCollection $routes): array
+    public function namesToReadIn(RouteCollection $routes): array
     {
-        $classes = [];
+        $names = [];
 
-        // Because a class alias outside the Intakt\ namespace may name an application class, every controller goes to the booted console, which answers with the class each name reflects to.
+        // Because a class alias outside the Intakt\ namespace may name an application class, every controller goes to the booted console, which answers with the class each name reflects to; a name without a method goes there as spelled too, since it may name a function.
         foreach ($routes as $route) {
-            $controller = $this->controllerIn($route->getDefault('_controller'));
+            $spelled = $route->getDefault('_controller');
+            $controller = $this->controllerIn($spelled);
 
             if (null !== $controller) {
-                $classes[] = $controller[0];
+                $names[] = $controller[0];
+            }
+
+            if (is_string($spelled) && !str_contains($spelled, '::')) {
+                $names[] = $spelled;
             }
         }
 
-        return array_values(array_unique($classes));
+        return array_values(array_unique($names));
     }
 
     /**
@@ -61,7 +67,8 @@ final readonly class RoutesUseTheirAttributes
             $controller = $controller[0].'::'.$controller[1];
         }
 
-        if (!is_string($controller)) {
+        // Because Symfony calls a name that is a function before it looks up a service of that ID, such a route serves no class.
+        if (!is_string($controller) || in_array($controller, $this->functions, true)) {
             return null;
         }
 
