@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use Generator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +22,7 @@ use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 #[UsesClass(KeptScript::class)]
 #[UsesClass(ProcParents::class)]
 #[UsesClass(ProcessEntry::class)]
+#[UsesClass(RequestUrl::class)]
 final class ScriptedHttpClientTest extends TestCase
 {
     private const string REVIEW_SERVER = 'http://localhost:7780';
@@ -213,6 +215,54 @@ final class ScriptedHttpClientTest extends TestCase
         }
 
         self::assertSame(['scripted', 'real'], array_values(array_filter($chunks, static fn (string $content): bool => '' !== $content)));
+    }
+
+    public function testTwoResponsesAGeneratorYieldsUnderOneKeyAreBothStreamed(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+        $responses = (static function () use ($client): Generator {
+            yield 'same' => $client->request('POST', 'https://localhost/v1/messages');
+            yield 'same' => $client->request('POST', self::REVIEW_SERVER.'/mcp/review');
+        })();
+        $chunks = '';
+
+        foreach ($client->stream($responses) as $chunk) {
+            $chunks .= $chunk->getContent();
+        }
+
+        self::assertSame('scriptedreal', $chunks);
+    }
+
+    public function testARelativeUrlUnderABaseUriOfTheReviewServerGoesToTheRealClientAndIsStreamedThroughIt(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+        $response = $client->withOptions(['base_uri' => self::REVIEW_SERVER])->request('POST', '/mcp/review');
+        $chunks = '';
+
+        foreach ($client->stream([$response]) as $chunk) {
+            $chunks .= $chunk->getContent();
+        }
+
+        self::assertSame('real', $chunks);
+        self::assertSame([], new ScriptDirectory($this->path, new MockClock())->calls());
+    }
+
+    public function testARelativeUrlWithABaseUriGivenWithTheRequestGoesToTheRealClient(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+
+        self::assertSame('real', $client->request('POST', 'mcp/review', ['base_uri' => self::REVIEW_SERVER.'/'])->getContent());
+    }
+
+    public function testARelativeUrlUnderAnotherBaseUriIsScripted(): void
+    {
+        new ScriptDirectory($this->path, new MockClock())->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $client = new ScriptedHttpClient(new MockHttpClient(new MockResponse('real')), new MockClock(), $this->path, self::REVIEW_SERVER);
+
+        self::assertSame('scripted', $client->withOptions(['base_uri' => 'https://localhost/'])->request('POST', '/mcp/review')->getContent());
     }
 
     protected function setUp(): void

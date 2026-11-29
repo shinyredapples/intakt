@@ -15,12 +15,16 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 use Symfony\Contracts\Service\ResetInterface;
+use WeakMap;
 
 // The test environment's HTTP client: with a script directory it answers every call but those to the review server from the armed script after holding it for the script's weight and for as long as the journey holds the calls, so a consumer's model calls overlap measurably and reach no provider while its reviewers still read the change; without one it is the real client.
 final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInterface
 {
     private MockHttpClient $scripted;
 
+    /**
+     * @param WeakMap<ResponseInterface, true> $madeByTheScript
+     */
     public function __construct(
         private HttpClientInterface $inner,
         private ClockInterface $clock,
@@ -28,48 +32,62 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         private string $reviewServer,
         private KeptScript $kept = new KeptScript(),
         ?MockHttpClient $scripted = null,
+        private ?string $baseUri = null,
+        private WeakMap $madeByTheScript = new WeakMap(),
     ) {
         $this->scripted = $scripted ?? new MockHttpClient($this->answer(...));
     }
 
+    // By the address the request really goes to, its URL resolved against the base_uri, because a relative URL under a base_uri of the review server is a review-server call too.
     /**
      * @param array<mixed> $options
      */
     #[Override]
     public function request(string $method, string $url, array $options = []): ResponseInterface
     {
-        if ('' === $this->directory || $this->isTheReviewServer($url)) {
+        $base = $options['base_uri'] ?? $this->baseUri;
+
+        if ('' === $this->directory || $this->isTheReviewServer(RequestUrl::of($url, is_string($base) ? $base : null))) {
             return $this->inner->request($method, $url, $options);
         }
 
-        return $this->scripted->request($method, $url, $options);
+        $response = $this->scripted->request($method, $url, $options);
+        $this->madeByTheScript[$response] = true;
+
+        return $response;
     }
 
     #[Override]
     public function stream(ResponseInterface|iterable $responses, ?float $timeout = null): ResponseStreamInterface
     {
-        // A list, because a generator read once to tell whose responses these are would reach the chosen client empty.
-        $responses = $responses instanceof ResponseInterface ? [$responses] : [...$responses];
+        // A list without the keys, because a generator read once to tell whose responses these are would reach the chosen client empty, and two responses it yields under one key would overwrite each other.
+        $list = [];
 
-        if ('' === $this->directory) {
-            return $this->inner->stream($responses, $timeout);
+        foreach ($responses instanceof ResponseInterface ? [$responses] : $responses as $response) {
+            $list[] = $response;
         }
 
-        // Each part through the client that made it, by the same address rule request() routes by, because a client's stream can read only its own responses.
-        $real = array_values(array_filter($responses, fn (ResponseInterface $response): bool => is_string($url = $response->getInfo('url')) && $this->isTheReviewServer($url)));
-        $scripted = array_values(array_filter($responses, fn (ResponseInterface $response): bool => !in_array($response, $real, true)));
+        if ('' === $this->directory) {
+            return $this->inner->stream($list, $timeout);
+        }
+
+        // Each part through the client that made it, as request() recorded it, because a client's stream can read only its own responses.
+        $scripted = array_values(array_filter($list, fn (ResponseInterface $response): bool => isset($this->madeByTheScript[$response])));
+        $real = array_values(array_filter($list, fn (ResponseInterface $response): bool => !isset($this->madeByTheScript[$response])));
 
         return new ResponseStream($this->bothStreams($scripted, $real, $timeout));
     }
 
-    // The scripted client takes the options too, so a scripted request is sent with the same defaults (a base_uri, headers) the real one would be.
+    // The scripted client takes the options too, so a scripted request is sent with the same defaults (a base_uri, headers) the real one would be; the record of scripted responses is shared, so any of the clients streams them right.
     /**
      * @param array<mixed> $options
      */
     #[Override]
     public function withOptions(array $options): static
     {
-        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->reviewServer, $this->kept, $this->scripted->withOptions($options));
+        $base = $options['base_uri'] ?? $this->baseUri;
+
+        return new self($this->inner->withOptions($options), $this->clock, $this->directory, $this->reviewServer, $this->kept, $this->scripted->withOptions($options), is_string($base) ? $base : null, $this->madeByTheScript);
     }
 
     // Passed on to the real client, since this decorator took over its kernel.reset tag; the kept script is left alone on purpose.
@@ -81,7 +99,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         }
     }
 
-    // By the address prefix, because the reviewer's MCP client sends absolute URLs under REVIEW_MCP_BASE_URL and a model call never goes there.
+    // By the address prefix, because the reviewer's MCP client calls under REVIEW_MCP_BASE_URL and a model call never goes there.
     private function isTheReviewServer(string $url): bool
     {
         return '' !== $this->reviewServer && str_starts_with($url, rtrim($this->reviewServer, '/').'/');
