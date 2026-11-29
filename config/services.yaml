@@ -175,6 +175,11 @@ services:
         factory: ['@Intakt\Core\Outage\Infrastructure\ConfiguredProbes', 'connectivity']
     Intakt\Core\Outage\Contract\Connectivity: '@Intakt\Core\Outage\Infrastructure\ProbedConnectivity'
 
+    # Built by a factory, because a container parameter holds plain numbers and cannot hold the typed limits.
+    Intakt\Core\Review\Contract\ReviewSizeLimits:
+        factory: ['Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration', 'sizeLimits']
+        arguments: ['%intakt.review.size_limits%']
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 

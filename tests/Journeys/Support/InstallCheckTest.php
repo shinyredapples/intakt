@@ -6,6 +6,7 @@ namespace Intakt\Tests\Journeys\Support;
 
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
@@ -104,7 +105,7 @@ final class InstallCheckTest extends TestCase
     {
         $home = $this->directory.'/home';
         new Filesystem()->mkdir($home);
-        $walk = new InstallWalk($this->shellButNoContainers(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem());
+        $walk = new InstallWalk($this->shellButNoContainers(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem(), '/some/repository');
 
         $report = $walk->through($home, ['mkdir -p intakt/subdir && cd intakt/subdir', 'test -d ../subdir && test "$(pwd)" = "$(cd '.escapeshellarg($home).' && pwd)/intakt/subdir"']);
 
@@ -268,7 +269,7 @@ final class InstallCheckTest extends TestCase
     {
         $home = $this->directory.'/home';
         new Filesystem()->mkdir($home);
-        $walk = new InstallWalk($this->composeOnlyBesideItsFile(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem());
+        $walk = new InstallWalk($this->composeOnlyBesideItsFile(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem(), '/some/repository');
 
         $report = $walk->through($home, ['mkdir -p intakt && touch intakt/compose.yaml && cd intakt', 'docker compose up -d --wait', 'cd .. && false']);
 
@@ -356,6 +357,186 @@ final class InstallCheckTest extends TestCase
         $failing = new InstallReport([new InstallStepResult('install: docker compsoe up -d --wait', InstallStatus::Failed, 'typo')]);
 
         self::assertSame("filed https://github.com/example/repo/issues/7\nclosed #3 (".InstallReport::COULD_NOT_RUN.')', $this->alarm($failing, [['number' => 3, 'body' => $open]]));
+    }
+
+    public function testAReportThatReachedNoInstallStepLeavesTheCouldNotRunIssueOpen(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]];
+
+        foreach ([[], [new InstallStepResult('teardown: stop the containers and remove their volume', InstallStatus::Skipped, 'no clone was made')]] as $steps) {
+            self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport($steps), $open));
+            self::assertSame([], $this->github);
+        }
+    }
+
+    public function testAReportThatStillHoldsTheCouldNotRunStepBesideAnInstallStepDoesNotCloseItsIssue(): void
+    {
+        $report = new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, 'stopped'), new InstallStepResult('install: ls', InstallStatus::Passed, '')]);
+
+        self::assertSame('updated #3', $this->alarm($report, [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]]));
+    }
+
+    public function testAReportWhoseOnlyInstallStepWasSkippedClosesNeitherTheCouldNotRunIssueNorAMissingStepsIssue(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"], ['number' => 4, 'body' => $this->markerOf('install: #2')."\nboom"]];
+
+        self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport([new InstallStepResult('install: printf hello', InstallStatus::Skipped, '')]), $open));
+        self::assertSame([], $this->github);
+    }
+
+    public function testAReportedCouldNotRunStepThatClaimsToHavePassedClosesNothing(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]];
+
+        self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')]), $open));
+        self::assertSame([], $this->github);
+    }
+
+    public function testAQuotedAddressHasItsWholeQueryFragmentAndPasswordRedactedEvenWithSpacesOrAHashInThem(): void
+    {
+        $output = "fatal: unable to access 'https://example.invalid:99999/repo?token=prefix stand-in-query/': URL rejected\n"
+            ."fatal: repository 'https://example.invalid/repo#stand-in-fragment' not found\n"
+            ."https://user:stand-in-user#stand-in-pass@example.invalid/repo\n"
+            .'see https://example.invalid/repo#stand-in-bare for more';
+
+        try {
+            $this->check(['git clone --' => [128, $output]])->run('/some/repository');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid:99999/repo?[redacted]\n"
+                ."fatal: repository 'https://example.invalid/repo#[redacted]\n"
+                ."https://[redacted]\n"
+                .'see https://example.invalid/repo#[redacted]', $stopped->getMessage());
+        }
+    }
+
+    #[DataProvider('addressesWithAQuoteOrAnAtInACredential')]
+    public function testAQuoteOrAnAtInsideACredentialOfAnAddressDoesNotEndItsRedaction(string $echoed, string $expected): void
+    {
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run('/some/repository');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertStringNotContainsString('stand-in', $stopped->getMessage());
+            self::assertSame('git clone failed: '.$expected, $stopped->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function addressesWithAQuoteOrAnAtInACredential(): iterable
+    {
+        yield 'an apostrophe in a quoted query' => ["fatal: unable to access 'https://example.invalid:99999/repo?token=prefix'stand-in-query/': URL rejected", "fatal: unable to access 'https://example.invalid:99999/repo?[redacted]"];
+        yield 'a double quote in a quoted query' => ["fatal: unable to access 'https://example.invalid:99999/repo?token=prefix\"stand-in-query/': URL rejected", "fatal: unable to access 'https://example.invalid:99999/repo?[redacted]"];
+        yield 'an apostrophe in a double-quoted fragment' => ['fatal: repository "https://example.invalid/repo#prefix\'stand-in-fragment" not found', 'fatal: repository "https://example.invalid/repo#[redacted]'];
+        yield 'a quote in a query whose closing quote is missing' => ["fatal: unable to access 'https://example.invalid/repo?token=prefix\"stand-in-query", "fatal: unable to access 'https://example.invalid/repo?[redacted]"];
+        yield 'a quote in an unquoted query' => ["cloning https://example.invalid/repo?token=prefix'stand-in-query failed", 'cloning https://example.invalid/repo?[redacted]'];
+        yield 'an apostrophe in a quoted password' => ["fatal: unable to access 'https://user:stand-in'stand-in-pass@example.invalid/repo/': URL rejected", "fatal: unable to access 'https://[redacted]@example.invalid/repo/': URL rejected"];
+        yield 'a double quote in a quoted password' => ["fatal: unable to access 'https://user:stand-in\"stand-in-pass@example.invalid/repo/': URL rejected", "fatal: unable to access 'https://[redacted]@example.invalid/repo/': URL rejected"];
+        yield 'a quote in an unquoted password' => ["cloning https://user:stand-in'stand-in-pass@example.invalid/repo failed", 'cloning https://[redacted]@example.invalid/repo failed'];
+        yield 'an @ in the query of a quoted address without a path' => ["fatal: unable to access 'https://example.invalid:99999?token=prefix@stand-in-query/': URL rejected", "fatal: unable to access 'https://[redacted]"];
+        yield 'an @ in the query of an unquoted address without a path' => ['cloning https://example.invalid?token=prefix@stand-in-query failed', 'cloning https://[redacted]'];
+        yield 'an @ in the query of an address with a path' => ["fatal: unable to access 'https://example.invalid/repo?token=prefix@stand-in-query/': URL rejected", "fatal: unable to access 'https://example.invalid/repo?[redacted]"];
+    }
+
+    public function testThePartsOfTheRepositoryAddressAfterItsQueryMarkAreRedactedWhereverGitEchoesThem(): void
+    {
+        $echoed = "fatal: unable to access 'https://stand-in-query/': URL rejected, port 99999 of example.invalid, stand-in-prefix";
+
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run('https://example.invalid:99999?token=stand-in-prefix@stand-in-query');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]/': URL rejected, port [redacted] of [redacted], [redacted]", $stopped->getMessage());
+        }
+    }
+
+    #[DataProvider('shortRepositoryQueriesBesideAnotherCredential')]
+    public function testAShortPartOfTheRepositoryQueryDoesNotKeepAnotherCredentialFromRedaction(string $repository, string $echoed, string $secret): void
+    {
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run($repository);
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertStringNotContainsString($secret, $stopped->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function shortRepositoryQueriesBesideAnotherCredential(): iterable
+    {
+        yield 'a one-letter query value beside a bearer token' => ['https://example.invalid/repo?ref=e', 'Authorization: Bearer stand-in-abc', 'stand-in-abc'];
+        yield 'a query key named Bearer beside a bearer token' => ['https://example.invalid/repo?Bearer=1', 'Authorization: Bearer stand-in-abc', 'stand-in-abc'];
+        yield 'a query key named https beside another address with a password' => ['https://example.invalid/repo?https=1', 'fatal: unable to access https://user:stand-in-pass@other.invalid/x', 'stand-in-pass'];
+    }
+
+    public function testAShortRepositoryQueryIsStillRedactedWholeByValue(): void
+    {
+        try {
+            $this->check(['git clone --' => [128, 'fatal: port of a=1 rejected']])->run('https://example.invalid/repo?a=1');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame('git clone failed: fatal: port of [redacted] rejected', $stopped->getMessage());
+        }
+    }
+
+    public function testARepositoryAddressWithoutAQueryOrFragmentHasNoPartRedactedByValue(): void
+    {
+        $echoed = "fatal: unable to access 'https://example.invalid:99999/repo/': URL rejected, port 99999 of example.invalid";
+
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run('https://example.invalid:99999/repo');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame('git clone failed: '.$echoed, $stopped->getMessage());
+        }
+    }
+
+    public function testAReportWithAPassedInstallStepAndACouldNotRunStepMarkedPassedLeavesTheCouldNotRunIssueOpen(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"], ['number' => 4, 'body' => $this->markerOf('install: #2')."\nboom"]];
+        $report = new InstallReport([new InstallStepResult('install: printf hello', InstallStatus::Passed, ''), new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')]);
+
+        self::assertSame('no install step failed: nothing filed', $this->alarm($report, $open));
+        self::assertSame([], $this->github);
+    }
+
+    public function testARunWhoseInstallStepsAllPassedClosesTheCouldNotRunIssueAndAMissingStepsIssue(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"], ['number' => 4, 'body' => $this->markerOf('install: #2')."\nboom"]];
+
+        self::assertSame('closed #3 ('.InstallReport::COULD_NOT_RUN.")\nclosed #4 (a step this run no longer has)", $this->alarm(new InstallReport([new InstallStepResult('install: printf hello', InstallStatus::Passed, '')]), $open));
+    }
+
+    public function testAStepTailWithInvalidUtf8StillEncodesToAReportThatReadsBack(): void
+    {
+        $report = new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, "clone failed: \xff")]);
+
+        self::assertSame("clone failed: \u{FFFD}", InstallReport::fromJson($report->toJson())->steps[0]->tail);
+    }
+
+    public function testCredentialsInAnAddressTheCloneEchoesAreRedactedFromItsMessage(): void
+    {
+        $output = "fatal: unable to access 'https://user:stand-in-pass@example.invalid/repo.git?token=stand-in-query/'\nssh://deploy:stand-in-ssh@example.invalid/repo";
+
+        try {
+            $this->check(['git clone --' => [128, $output]])->run('/some/repository');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]@example.invalid/repo.git?[redacted]\nssh://[redacted]@example.invalid/repo", $stopped->getMessage());
+        }
+    }
+
+    public function testAnAddressWithoutCredentialsKeepsItsWholeSpellingInTheLog(): void
+    {
+        $line = 'fatal: repository https://example.invalid/owner/repo.git/ not found, try git@example.invalid:owner/repo.git';
+
+        $report = $this->check(['docker compose up -d --wait' => [1, $line]])->run('/some/repository');
+
+        self::assertStringContainsString($line, $report->steps[1]->tail);
     }
 
     public function testASecondFailureOfTheSameStepUpdatesTheOpenIssue(): void
