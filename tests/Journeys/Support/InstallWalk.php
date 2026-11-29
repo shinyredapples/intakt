@@ -188,8 +188,7 @@ final readonly class InstallWalk
             }
         }
 
-        // Because intakt:demo prints the MCP owner token in its connect line, and git echoes an address with its user, password, query and fragment, and the log goes into an artifact and an issue.
-        // Git quotes the address it echoes, so a quoted one is redacted up to its closing quote, which keeps a space or a hash in a credential from ending the match early; a password reaches up to the last @.
+        // Because intakt:demo prints the MCP owner token and git echoes an address with its credentials, quoted, so a quoted address is redacted up to its closing quote and a space or hash cannot end the match early, and the log goes into an artifact and an issue.
         return (string) preg_replace(
             [
                 '/(Bearer\s+)[^\s"\']+/',
