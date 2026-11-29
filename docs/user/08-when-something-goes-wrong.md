@@ -76,7 +76,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **What to do:**
   1. Open **Projects**, then **Health**.
   2. Read the red rows first: each gives the cause, since when it was first seen failing and what to do. For the server and GitHub rows, **See it on the board** shows the board's server figures.
-  3. Fix it as the row says. The page refreshes by itself about once a minute; the row turns back once the part answers. A login you fixed turns grey, never green: the page makes no model call, so it cannot prove a login works.
+  3. Fix it as the row says. The page refreshes by itself about once a minute; the row turns back once the part answers. A login the vendor refused stays red until a review's call on it gets an answer, and then turns grey, never green: the page makes no model call, so it cannot prove a login works. The red count beside **Health** on the Projects page is the one of the last check, at most about a minute old.
 
 ## The dashboard is slow
 
