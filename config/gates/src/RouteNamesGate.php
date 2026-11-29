@@ -25,7 +25,7 @@ final class RouteNamesGate implements RunsTheChangesCode
                 $declared['functions'][] = new ReflectionFunction($name)->getName();
             }
             foreach (array_filter($names, class_exists(...)) as $name) {
-                $declared['classes'][] = new ReflectionClass($name)->getName();
+                $declared['classes'][] = [$name, new ReflectionClass($name)->getName()];
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
         });
@@ -155,7 +155,7 @@ final class RouteNamesGate implements RunsTheChangesCode
      * @param list<string>                $controllers
      * @param array<string, string|false> $environment
      *
-     * @return array{classes: list<string>, functions: list<string>}|null
+     * @return array{classes: array<array-key, string>, functions: list<string>}|null
      */
     private function reflectedNamesOf(Workspace $workspace, array $controllers, array $environment): ?array
     {
@@ -182,10 +182,35 @@ final class RouteNamesGate implements RunsTheChangesCode
             $scratch->discard();
         }
 
-        $classes = $this->namesIn($declared, 'classes');
+        $classes = $this->declaredClassesIn($declared);
         $functions = $this->namesIn($declared, 'functions');
 
         return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
+    }
+
+    /**
+     * @return array<array-key, string>|null
+     */
+    private function declaredClassesIn(mixed $declared): ?array
+    {
+        $pairs = is_array($declared) ? ($declared['classes'] ?? null) : null;
+
+        if (!is_array($pairs) || !array_is_list($pairs)) {
+            return null;
+        }
+
+        $classes = [];
+
+        // Because the hook sends [used name, declared name] pairs, a numeric class alias such as "123" never becomes a JSON object key that decodes to an integer.
+        foreach ($pairs as $pair) {
+            if (!is_array($pair) || !is_string($pair[0] ?? null) || !is_string($pair[1] ?? null)) {
+                return null;
+            }
+
+            $classes[$pair[0]] = $pair[1];
+        }
+
+        return $classes;
     }
 
     /**

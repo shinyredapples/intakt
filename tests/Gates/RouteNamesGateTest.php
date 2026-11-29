@@ -213,6 +213,64 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteServedThroughAClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', self::CASING_CONTROLLER."class_alias(FixtureController::class, 'Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController');\n");
+        $sandbox->write('vendor/autoload.php', '<?php require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_route_alias', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController::__invoke')", $kernel);
+        self::assertStringContainsString('RouteAlias\FixtureController::__invoke', $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_alias" is served by Intakt\Core\Dashboard\UseCase\RouteAlias\FixtureController, an alias of the class Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('name the route "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughANumericClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Intakt\Core\Dashboard\UseCase\RouteCasing; final class FixtureController { public function __invoke() {} }');
+            class_alias('Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', '123');
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_alias":{"path":"/demo","defaults":{"_controller":"123::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_alias" is served by 123, an alias of the class Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('name the route "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughAnIntaktAliasOfAClassDeclaredOutsideIntaktFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Outside\Probe; final class FixtureController { public function __invoke() {} }');
+            class_alias('Outside\Probe\FixtureController', 'Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController');
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_casing":{"path":"/demo","defaults":{"_controller":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteCasing\\\\FixtureController::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_casing" is served by Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController, an alias of the class Outside\Probe\FixtureController', $run->findingsOf('routes'));
+    }
+
     public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void
     {
         $sandbox = $this->kernelSandbox();
