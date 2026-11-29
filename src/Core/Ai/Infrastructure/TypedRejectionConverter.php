@@ -100,7 +100,7 @@ final class TypedRejectionConverter implements ResultConverterInterface
      */
     private function rest(Generator $deltas): Generator
     {
-        // A stream that ended without any chunk is already finished by the first read, and PHP refuses to delegate to a finished generator.
+        // Nothing to hand on, because the first read already finished a stream that ended without any chunk and PHP refuses to delegate to a finished generator.
         if (!$deltas->valid()) {
             return;
         }
