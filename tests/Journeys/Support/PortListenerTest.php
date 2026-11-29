@@ -58,6 +58,32 @@ final class PortListenerTest extends TestCase
         self::assertNull(new PortListener()->boundBy($port, posix_getpid(), 1));
     }
 
+    public function testAnIpv6LoopbackListenerOnTheSamePortNumberIsNotListeningOnTheIpv4Loopback(): void
+    {
+        $socket = stream_socket_server('tcp://[::1]:0');
+        self::assertNotFalse($socket, 'This test needs the IPv6 loopback.');
+        $port = (int) array_last(explode(':', (string) stream_socket_get_name($socket, false)));
+
+        try {
+            self::assertNull(new PortListener()->boundBy($port, 1, posix_getpid()));
+        } finally {
+            fclose($socket);
+        }
+    }
+
+    public function testAWildcardIpv4ListenerIsNotListeningOnTheIpv4LoopbackItself(): void
+    {
+        $socket = stream_socket_server('tcp://0.0.0.0:0');
+        self::assertNotFalse($socket);
+        $port = (int) array_last(explode(':', (string) stream_socket_get_name($socket, false)));
+
+        try {
+            self::assertNull(new PortListener()->boundBy($port, 1, posix_getpid()));
+        } finally {
+            fclose($socket);
+        }
+    }
+
     public function testWithoutReadableTablesNoPortIsListenedOn(): void
     {
         self::assertNull(new PortListener(__DIR__.'/missing-proc')->boundBy(80, posix_getpid(), 1));

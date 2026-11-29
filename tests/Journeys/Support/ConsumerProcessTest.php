@@ -340,6 +340,29 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
     }
 
+    public function testAStoppedShellReparentedAfterTheConsumerDiedIsStillContinued(): void
+    {
+        $signals = [];
+        $reads = 0;
+        $process = self::createStub(Process::class);
+        $process->method('getPid')->willReturn(self::CONSUMER);
+        // Running at the line's read only, because the consumer dies once its shell is stopped, and the shell then reads as a child of init with its own start time.
+        $process->method('isRunning')->willReturnCallback(static function () use (&$reads): bool {
+            return 0 === $reads++;
+        });
+        $entryOf = static function (int $pid) use (&$signals): ?ProcessEntry {
+            return match ($pid) {
+                200 => new ProcessEntry(150, self::START),
+                150 => new ProcessEntry(in_array([150, SIGSTOP], $signals, true) ? 1 : self::CONSUMER, self::START),
+                default => null,
+            };
+        };
+        $consumer = new ConsumerProcess($process, new MockClock(), $entryOf, $this->stopped(), $this->recording($signals));
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [150, SIGCONT]], $signals);
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $this->stopped());

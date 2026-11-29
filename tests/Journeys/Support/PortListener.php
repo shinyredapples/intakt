@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
-// Who listens on a local TCP port, read from Linux's /proc (the socket's inode in net/tcp and net/tcp6, then the process's open files), so a journey can tell its own server from another program that holds the port.
+// Who listens on a TCP port of the IPv4 loopback address, read from Linux's /proc (the socket's inode in net/tcp, then the process's open files), so a journey can tell its own server from another program that holds the address it binds.
 final readonly class PortListener
 {
+    public const string ADDRESS = '127.0.0.1';
+
     // "0A", because that is how /proc/net/tcp spells a listening socket.
     private const string LISTEN = '0A';
+
+    // ADDRESS as /proc/net/tcp spells it (hex, in the host's byte order), because only a socket on that exact address is one the journey's server could have bound; one on the same port number of another address (the IPv6 loopback, a wildcard) is not, and a program on such an address that keeps the server from binding makes its process exit instead.
+    private const string LOOPBACK = '0100007F';
 
     public function __construct(
         private string $proc = '/proc',
@@ -32,16 +37,9 @@ final readonly class PortListener
      */
     private function listeningOn(int $port): array
     {
-        $inodes = [];
-
-        foreach (['tcp', 'tcp6'] as $table) {
-            // Silenced, because a system without IPv6 has no tcp6 table.
-            $lines = @file($this->proc.'/net/'.$table, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-
-            foreach (array_slice(false === $lines ? [] : $lines, 1) as $line) {
-                $inodes[] = $this->listeningInode($line, $port);
-            }
-        }
+        // Silenced, because a system without /proc has no table, which reads as nothing listening.
+        $lines = @file($this->proc.'/net/tcp', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $inodes = array_map(fn (string $line): ?string => $this->listeningInode($line, $port), array_slice(false === $lines ? [] : $lines, 1));
 
         return array_values(array_filter($inodes, is_string(...)));
     }
@@ -51,7 +49,7 @@ final readonly class PortListener
     {
         $fields = preg_split('/\s+/', trim($line));
         $local = explode(':', is_array($fields) ? $fields[1] ?? '' : '');
-        $listens = 2 === count($local) && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '');
+        $listens = 2 === count($local) && self::LOOPBACK === $local[0] && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '');
 
         return $listens ? $fields[9] ?? null : null;
     }

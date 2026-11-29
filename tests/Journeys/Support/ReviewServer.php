@@ -39,7 +39,7 @@ final readonly class ReviewServer
     public static function startOn(int $port): self
     {
         // E in variables_order, because without it the runtime would never see the instance's environment (as in bin/instance's built-in server).
-        $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', '127.0.0.1:'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
+        $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', PortListener::ADDRESS.':'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
         $process->start();
         $server = new self($process, $port);
         $listener = new PortListener();
@@ -71,9 +71,10 @@ final readonly class ReviewServer
         throw new RuntimeException('The dashboard did not answer on port '.$port.': '.$process->getErrorOutput());
     }
 
+    // The address the server binds, not localhost, because localhost may resolve to the IPv6 loopback first, where another program may listen on the same port number.
     public function address(): string
     {
-        return 'http://localhost:'.$this->port;
+        return 'http://'.PortListener::ADDRESS.':'.$this->port;
     }
 
     public function stop(): void
@@ -83,7 +84,7 @@ final readonly class ReviewServer
 
     private static function freePort(): int
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0', $code, $message);
+        $socket = stream_socket_server('tcp://'.PortListener::ADDRESS.':0', $code, $message);
 
         if (false === $socket) {
             throw new RuntimeException('No free port: '.$message);

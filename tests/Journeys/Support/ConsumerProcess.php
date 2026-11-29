@@ -207,15 +207,14 @@ final class ConsumerProcess
         return $this->readsAsStopped($process);
     }
 
-    // From the bottom up, each only while it is still the process that was stopped: the consumer while its Process has not reaped it, a process below it while it keeps its parent and start time, because a PID that was reaped in between may already belong to an unrelated process.
+    // From the bottom up, each only while it is still the process that was stopped: the consumer while its Process has not reaped it, a process below it while it keeps its start time, because a PID that was reaped in between may already belong to an unrelated process, which started later; not its parent, because a stopped shell whose consumer died is handed to init (or a subreaper) and still needs its SIGCONT.
     /**
      * @param list<array{int, ?ProcessEntry}> $stopped
      */
     private function continueStopped(array $stopped): void
     {
         foreach (array_reverse($stopped) as [$process, $entry]) {
-            $now = null === $entry ? null : ($this->entryOf)($process);
-            $same = null === $entry ? $this->process->isRunning() : $now?->parent === $entry->parent && $now->start === $entry->start;
+            $same = null === $entry ? $this->process->isRunning() : ($this->entryOf)($process)?->start === $entry->start;
 
             if ($same) {
                 ($this->send)($process, SIGCONT);
