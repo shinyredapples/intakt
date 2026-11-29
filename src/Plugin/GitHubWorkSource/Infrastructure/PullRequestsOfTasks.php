@@ -80,20 +80,6 @@ final readonly class PullRequestsOfTasks
         return $pullRequests;
     }
 
-    /**
-     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
-     *
-     * @return Closure(BranchPullRequest): bool
-     */
-    private function countsFor(int $task, IntakePlan $plan, Closure $historyOf): Closure
-    {
-        return function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
-            $history = $historyOf($pull);
-
-            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $history) || $this->notTheTasks($task, $pull, $plan));
-        };
-    }
-
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.
     /**
      * @return list<BranchPullRequest>
@@ -143,6 +129,20 @@ final readonly class PullRequestsOfTasks
         usort($candidates, static fn (BranchPullRequest $a, BranchPullRequest $b): int => $a->number <=> $b->number);
 
         return $candidates;
+    }
+
+    /**
+     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
+     *
+     * @return Closure(BranchPullRequest): bool
+     */
+    private function countsFor(int $task, IntakePlan $plan, Closure $historyOf): Closure
+    {
+        return function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
+            $history = $historyOf($pull);
+
+            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $history) || $this->notTheTasks($task, $pull, $plan));
+        };
     }
 
     // The author is asked first, because the history of one whose author has no write access need not be read; its history is the one the branch listing showed, so an edit since fails the read instead of passing unchecked.
