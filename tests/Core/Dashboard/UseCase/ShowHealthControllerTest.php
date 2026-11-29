@@ -91,7 +91,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('Sign in again and copy the new auth.json to var/codex/logins/work/auth.json.', $row->text());
     }
 
-    // Mirrors the state the AI module routes by: once the cooldown ends the module calls the login again, and a new refusal marks it broken again.
+    // Idle, because Health mirrors the state the AI module routes by: once the cooldown ends the module calls the login again, and a new refusal marks it broken again.
     public function testALoginWhoseRefusalCooldownEndedReadsAsKeptAndNotWaitingOutARefusal(): void
     {
         $cooldowns = self::getContainer()->get(AccountCooldowns::class);
