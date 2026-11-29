@@ -106,7 +106,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->pushedCardsAfterAReviewerStarted();
 
-        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->shellUpdates(), $page);
+        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->projectPageUpdates(), $page);
         self::assertSame('Running', $shown->filter('[data-project="alpha"] .state')->text());
         self::assertCount(1, $shown->filter('[data-project="alpha"] .dot.ok'));
     }
@@ -121,7 +121,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->watcherLedger()->headFailed(new HeadFailure('alpha', new OpenChange(new ChangeId('7'), new CommitId(str_repeat('a', 40)), $at), 'the checks timed out'), 2, $at);
         $this->dispatcher()->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), 'scheduler_default'));
 
-        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->shellUpdates(), $page);
+        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->projectPageUpdates(), $page);
         self::assertSame('Failing: the checks timed out', $shown->filter('[data-project="alpha"] .failing')->text());
     }
 
@@ -131,7 +131,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->dispatcher()->dispatch(new WatcherLineRecorded(LedgerEventKind::HeadFailed));
 
-        self::assertSame([], $this->shellUpdates());
+        self::assertSame([], $this->projectPageUpdates());
     }
 
     public function testATickThatFailedAfterAWatcherLinePushesTheCards(): void
@@ -141,7 +141,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->dispatcher()->dispatch(new WatcherLineRecorded(LedgerEventKind::HeadHandedOver));
         $this->dispatcher()->dispatch(new WorkerMessageFailedEvent(new Envelope(new stdClass()), 'scheduler_default', new RuntimeException('forge down')));
 
-        self::assertCount(1, $this->shellUpdates());
+        self::assertCount(1, $this->projectPageUpdates());
         // Expected because Messenger's own listener logs every failed message.
         self::assertLoggedError('critical', 'Error thrown while handling message stdClass. Removing from transport after 0 retries. Error: "forge down"');
     }
@@ -153,7 +153,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->dispatcher()->dispatch(new WatcherLineRecorded(LedgerEventKind::BootResultComputed));
         $this->dispatcher()->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), 'scheduler_default'));
 
-        self::assertSame([], $this->shellUpdates());
+        self::assertSame([], $this->projectPageUpdates());
     }
 
     public function testALineNotedBeforeTheServicesWereResetPushesNoCards(): void
@@ -165,7 +165,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $updates->reset();
         $this->dispatcher()->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), 'scheduler_default'));
 
-        self::assertSame([], $this->shellUpdates());
+        self::assertSame([], $this->projectPageUpdates());
     }
 
     public function testTheNextTickWithoutAWatcherLinePushesNoCardsAgain(): void
@@ -175,7 +175,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->dispatcher()->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), 'scheduler_default'));
 
-        self::assertCount(1, $this->shellUpdates());
+        self::assertCount(1, $this->projectPageUpdates());
     }
 
     public function testThePushedCardsAreTheOnesAPageLoadedAfterwardsShows(): void
@@ -197,7 +197,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->pushedCardsAfterAReviewerStarted();
 
-        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->shellUpdates(), $page);
+        $shown = new StreamedPage()->afterTopic(DashboardTopics::SHELL, $this->projectPageUpdates(), $page);
         self::assertCount(1, $shown->filter('[data-project="alpha"]'));
         self::assertCount(1, $shown->filter('main a[href="/setup"]'));
     }
@@ -208,7 +208,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->roundUpdates()->roundChanged(Uuid::fromString(self::ROUND), new RoundProgress(1, 1, true));
 
-        self::assertCount(1, $this->shellUpdates());
+        self::assertCount(1, $this->projectPageUpdates());
     }
 
     public function testAWorkerThatFindsTheLockHeldReturnsWithoutPublishing(): void
@@ -245,7 +245,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertSame(
             [['alpha'], ['alpha', 'beta']],
-            array_map(static fn (Update $update): array => new Crawler($update->getData())->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $this->shellUpdates()),
+            array_map(static fn (Update $update): array => new Crawler($update->getData())->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $this->projectPageUpdates()),
         );
     }
 
@@ -375,7 +375,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->roundUpdates()->toolCalled(Uuid::fromString(self::ROUND), 'security', 'read_file');
 
-        self::assertSame([], $this->shellUpdates());
+        self::assertSame([], $this->projectPageUpdates());
     }
 
     #[Override]
@@ -415,7 +415,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->roundUpdates()->reviewerStarted(Uuid::fromString(self::ROUND), 'security');
 
-        $last = array_last($this->shellUpdates());
+        $last = array_last($this->projectPageUpdates());
         self::assertNotNull($last, 'Nothing was published on the shell topic.');
 
         return new Crawler($last->getData());
@@ -486,7 +486,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
     /**
      * @return list<Update>
      */
-    private function shellUpdates(): array
+    private function projectPageUpdates(): array
     {
         return array_values(array_filter(
             $this->published,

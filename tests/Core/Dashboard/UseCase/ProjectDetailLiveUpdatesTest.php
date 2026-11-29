@@ -73,7 +73,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
         $this->ledger->startReviewer(self::ROUND, 'security');
         $this->roundUpdates()->reviewerStarted(Uuid::fromString(self::ROUND), 'security');
 
-        $shown = new StreamedPage()->afterTopic(DashboardTopics::projectPage('project-'.hash('sha256', 'alpha')), $this->shellUpdates(), $page);
+        $shown = new StreamedPage()->afterTopic(DashboardTopics::projectPage('project-'.hash('sha256', 'alpha')), $this->projectPageUpdates(), $page);
         self::assertSame('Running', $shown->filter('[data-project="alpha"] .state')->text());
     }
 
@@ -82,7 +82,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
         $this->ledger->startReviewer(self::ROUND, 'security');
         $this->roundUpdates()->reviewerStarted(Uuid::fromString(self::ROUND), 'security');
-        $pushed = new Crawler(array_last($this->shellUpdates())?->getData() ?? '');
+        $pushed = new Crawler(array_last($this->projectPageUpdates())?->getData() ?? '');
 
         $loaded = $this->browser->request('GET', '/projects/alpha');
 
@@ -136,7 +136,7 @@ final class ProjectDetailLiveUpdatesTest extends DashboardPageTestCase
     /**
      * @return list<Update>
      */
-    private function shellUpdates(): array
+    private function projectPageUpdates(): array
     {
         return array_values(array_filter(
             $this->published,

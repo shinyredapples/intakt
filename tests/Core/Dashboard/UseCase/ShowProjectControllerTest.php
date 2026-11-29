@@ -62,6 +62,26 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertSame($name, $page->filter('h1')->text());
     }
 
+    public function testAProjectNameWithASlashHasAPage(): void
+    {
+        $this->ledger->startRound('round-1', 'owner/repo');
+
+        $page = $this->browser->request('GET', '/projects/owner/repo');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('owner/repo', $page->filter('h1')->text());
+    }
+
+    public function testTheListLinksAProjectNameWithASlashToItsPage(): void
+    {
+        $this->ledger->startRound('round-1', 'owner/repo');
+
+        $page = $this->browser->request('GET', '/projects');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('/projects/owner/repo', $page->filter('[data-project="owner/repo"] a:contains("Open project page")')->attr('href'));
+    }
+
     public function testTheProjectPageListsTheTiersOfTheProject(): void
     {
         $this->ledger->startRound('round-1', 'alpha');

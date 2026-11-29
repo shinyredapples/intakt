@@ -21,8 +21,8 @@ final readonly class ShowProjectController
     ) {
     }
 
-    // A fixed segment such as the Health page's can be routed first because the name takes one path segment only.
-    #[Route('/projects/{name}', name: DashboardRoutes::SHOW_PROJECT, requirements: ['name' => '[^/]+'], methods: ['GET'])]
+    // The name may hold slashes (owner/repo), so it takes the rest of the path; fixed routes under /projects are matched first.
+    #[Route('/projects/{name}', name: DashboardRoutes::SHOW_PROJECT, requirements: ['name' => '.+'], methods: ['GET'])]
     public function __invoke(Request $request, string $name): Response
     {
         $project = $this->cards->of($name) ?? throw new NotFoundHttpException('No such project.');
