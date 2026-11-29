@@ -69,6 +69,15 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the token is missing or wrong, or writes are off.
 - **What to do:** on the demo, export `INTAKT_MCP_TOKEN` again ([chapter 5](05-let-your-agent-drive.md)). On your own install, set `MCP_OWNER_ACCESS=mcp_tool_write` and `MCP_OWNER_TOKEN` in `.env.local`.
 
+## You want to know which part of Intakt is failing
+
+- **What you see:** reviews stall, or the Projects page shows a red count beside **Health**.
+- **Why:** a part of Intakt itself is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
+- **What to do:**
+  1. Open **Projects**, then **Health**.
+  2. Read the red rows first: each gives the cause, since when it was first seen failing and what to do.
+  3. Fix it as the row says, then reload; the row turns back to working once the part answers.
+
 ## The dashboard is slow
 
 - **What you see:** pages take seconds to load.

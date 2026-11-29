@@ -1,0 +1,23 @@
+{#- The summary and the pieces, from one partial so a pushed update never differs from a page loaded after it. -#}
+<div id="health-pieces">
+<p class="health-sum"><span class="dot {{ health.brokenCount > 0 ? 'broken' : 'ok' }}" aria-hidden="true"></span> <span>{{ health.brokenCount }} broken. {{ health.workingCount }} working. {{ health.idleCount }} idle.</span></p>
+<div class="list health">
+    {% for piece in health.pieces %}
+    <article class="hrow{% if piece.isBroken %} broken{% endif %}">
+        <span class="dot {{ piece.state.value }}" aria-hidden="true"></span>
+        <div class="body">
+            <h2>{{ piece.name }}{% if piece.isBroken %} <span class="red">broken</span>{% endif %}</h2>
+            {% if piece.isBroken %}
+            <dl class="kv">
+                <dt>Cause</dt><dd>{{ piece.detail }}</dd>
+                {% if piece.since is not null %}<dt>Since</dt><dd>First seen failing {{ piece.since|date('j M H:i', 'UTC') }} UTC</dd>{% endif %}
+                {% if piece.fix is not null %}<dt>To fix</dt><dd>{{ piece.fix }}</dd>{% endif %}
+            </dl>
+            {% else %}
+            <p class="muted">{{ piece.state.value == 'ok' ? 'Working. ' : '' }}{{ piece.detail }}</p>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</div>
+</div>

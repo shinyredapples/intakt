@@ -1,0 +1,2 @@
+{#- The sub-tab's broken count, with a stable id so a pushed update replaces it on the Projects page and the Health page alike. -#}
+<span id="health-count">{% if broken > 0 %}<span class="count health-count">{{ broken }} broken</span>{% endif %}</span>
