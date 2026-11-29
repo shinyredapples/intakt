@@ -5,34 +5,57 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Maintainer;
 
 use DateTimeImmutable;
+use DateTimeZone;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Domain\BugPart;
+use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\ParkedTaskRecord;
+use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
+use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\HandOver;
-use Intakt\Core\Maintainer\Contract\OverdueMilestone;
+use Intakt\Core\Maintainer\Contract\Holder;
 use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Core\Maintainer\Domain\FlowReport;
 use Intakt\Core\Maintainer\UseCase\ShowFlowReport\ShowFlowReportCommand;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
+use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
+use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
+use Intakt\Plugin\GitHubForge\Contract\TaskParts;
+use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
+use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakeRules;
 use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
-use Intakt\Plugin\WorkSource\Contract\Holder;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
+use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
-use Intakt\Plugin\WorkSource\Contract\Wait;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedIssueReads;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedPullRequestBranches;
+use Intakt\Tests\Plugin\GitHubWorkSource\RecordedTaskCloses;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -42,36 +65,73 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 
-// Over the real work source on recorded forge answers and a SQLite database, so the figures printed are the ones the stored rows give.
+// Over the real work source on recorded forge answers and a SQLite database holding the parked questions, so the figures printed are the ones a running install gives.
 #[CoversClass(ShowFlowReportCommand::class)]
 #[CoversClass(GitHubWorkSource::class)]
+#[CoversClass(OpenWorkOfPlan::class)]
+#[CoversClass(IntakePlan::class)]
 #[UsesClass(FlowReport::class)]
 #[UsesClass(HandOver::class)]
-#[UsesClass(OverdueMilestone::class)]
+#[UsesClass(Holder::class)]
 #[UsesClass(PriorityShare::class)]
 #[UsesClass(OpenWork::class)]
 #[UsesClass(OpenTask::class)]
-#[UsesClass(Wait::class)]
+#[UsesClass(Milestone::class)]
+#[UsesClass(StoredParkedQuestions::class)]
+#[UsesClass(RecordedSplitUmbrellas::class)]
 #[UsesClass(CompleteListing::class)]
 #[UsesClass(PullRequestsOfTasks::class)]
+#[UsesClass(UmbrellaClosing::class)]
 #[UsesClass(IntakeStore::class)]
 #[UsesClass(EligibilityLabels::class)]
 #[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(IntakeRules::class)]
 final class ShowFlowReportCommandTest extends KernelTestCase
 {
+    private const float THIRD = 1 / 3;
+
     private IntakeStore $store;
+    private Connection $connection;
     private RecordedIssueReads $reads;
     private BufferingLogger $logger;
+    private InMemoryLedger $ledger;
 
-    public function testTheCommandPrintsAllThreeFiguresFromFixtureTasks(): void
+    /** @var array<int, list<WrittenComment>> */
+    private array $comments = [];
+
+    /** @var list<OpenMilestone> */
+    private array $milestones = [];
+
+    /** @var array<string, bool> */
+    private array $writers = ['ana' => true, 'lee' => true, 'intakt[bot]' => true, 'mallory' => false];
+
+    /** @var array<string, ReviewStatus> */
+    private array $rounds = [];
+
+    public function testAHandOverHoldsAThreeLevelUmbrellaChainAndNotAPartLineAnUntrustedAccountCommented(): void
     {
         $this->reads->lists([
-            Issues::task(1, ['intakt', 'status:waiting-on-you', 'priority:urgent'], ['due' => '2026-11-01T08:00:00Z']),
-            Issues::task(2, ['intakt', 'priority:urgent'], ['body' => 'Waits for #1', 'due' => '2026-11-01T08:00:00Z']),
-            Issues::task(3, ['intakt'], ['body' => 'Waits for #2']),
-            Issues::task(4, ['intakt', 'status:parked'], ['due' => '2027-01-01T08:00:00Z']),
+            Issues::task(1, ['intakt', 'priority:urgent']),
+            Issues::task(2, ['intakt', 'priority:urgent']),
+            Issues::task(3),
+            Issues::task(4, ['intakt'], ['body' => 'Waits for #3']),
+            Issues::task(5),
+            Issues::task(6),
         ]);
+        $this->umbrellas(2, 3, 5);
+        $this->comments = [
+            2 => [new WrittenComment('ana', "Part 1 of 2:\nWaits for #1")],
+            3 => [new WrittenComment('intakt[bot]', 'Waits for #2')],
+            5 => [new WrittenComment('mallory', 'Waits for #1')],
+        ];
+        $this->milestones = [
+            new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [1, 2, 99]),
+            new OpenMilestone(11, 'v2', $this->moment('2026-11-01'), [3]),
+            new OpenMilestone(12, 'Later', $this->moment('2027-01-01'), [4]),
+            new OpenMilestone(9, 'v0', $this->moment('2026-10-01'), []),
+        ];
+        $this->park(1);
+        $this->park(6);
 
         $tester = $this->show('alpha', $this->source());
 
@@ -79,18 +139,84 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertSame(<<<'TEXT'
             Flow report of project alpha:
             Hand-overs by what they hold:
-              #1 Task 1: waits on a person, holds 2 open tasks
-              #4 Task 4: waits on a session, holds 0 open tasks
+              #1 Task 1: parked on a question for a session, holds 3 open tasks
+              #6 Task 6: parked on a question for a session, holds 0 open tasks
             Overdue milestones with open work:
-              due 2026-11-01: 2 open tasks
+              v1 (#10, due 2026-11-01): 2 open tasks
+              v2 (#11, due 2026-11-01): 1 open tasks
+              v0 (#9, due 2026-10-01): no open item, one to close (the owner decides)
             Priority mix of the open tasks:
-              urgent: 2 (50%)
+              urgent: 2 (33.3%)
               high: 0 (0%)
-              normal: 2 (50%)
+              normal: 4 (66.7%)
               low: 0 (0%)
-              finding for the session: more than a third of the open tasks are urgent
 
             TEXT, $tester->getDisplay());
+    }
+
+    public function testAWaitLineInACommentOfATaskThatIsNoUmbrellaAddsNothingAndCostsNoRead(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2)]);
+        $this->comments = [2 => [new WrittenComment('ana', 'Waits for #1')]];
+        $this->park(1);
+
+        $display = $this->show('alpha', $this->source(static fn (): never => throw new ForgeReadFailed('read')))->getDisplay();
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $display);
+    }
+
+    public function testAWaitByAWriterWhoHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #1', 'author' => 'lee'])]);
+        $this->park(1);
+        $source = $this->source();
+        self::assertStringContainsString('holds 1 open tasks', $this->show('alpha', $source)->getDisplay());
+
+        $this->writers['lee'] = false;
+        $this->reads->listsUnchanged();
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show('alpha', $source)->getDisplay());
+    }
+
+    public function testAWaitOnATrustedOpenPullRequestCountsAgainstTheTaskItCloses(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1')]);
+        $this->park(1);
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show('alpha', $this->source())->getDisplay());
+    }
+
+    public function testAWaitOnAPullRequestByAnUntrustedAccountCountsForNoTask(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'mallory')]);
+        $this->park(1);
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show('alpha', $this->source())->getDisplay());
+    }
+
+    public function testATaskWhosePullRequestsStoredRoundWaitsOnYouIsAHandOverToAPerson(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #1']), Issues::pullRequest(3, 'Fixes #1')]);
+        $this->rounds = ['https://github.com/acme/alpha/pull/3' => ReviewStatus::WaitingOnYou];
+
+        self::assertStringContainsString("Hand-overs by what they hold:\n  #1 Task 1: its review waits on you, holds 1 open tasks\n", $this->show('alpha', $this->source())->getDisplay());
+    }
+
+    public function testAStatusLabelWithoutTheStoredStateMakesNoHandOver(): void
+    {
+        $this->reads->lists([Issues::task(1, ['intakt', 'status:waiting-on-you']), Issues::task(2, ['intakt', 'status:parked']), Issues::pullRequest(3, 'Fixes #1')]);
+        $this->rounds = ['https://github.com/acme/alpha/pull/3' => ReviewStatus::InReview];
+
+        self::assertStringContainsString("Hand-overs by what they hold:\n  no task waits on a session or a person\n", $this->show('alpha', $this->source())->getDisplay());
+    }
+
+    public function testMoreUrgentTasksThanTheOwnersThresholdIsPrintedAsAFindingAndNoLabelChanges(): void
+    {
+        $this->reads->lists([Issues::task(1, ['intakt', 'priority:urgent']), Issues::task(2), Issues::task(3), Issues::task(4)]);
+
+        $display = $this->show('alpha', $this->source(), 0.2)->getDisplay();
+
+        self::assertStringContainsString("  urgent: 1 (25%)\n  high: 0 (0%)\n  normal: 3 (75%)\n  low: 0 (0%)\n  finding for the session: more than 20% of the open tasks are urgent (maintainer.urgent_share)\n", $display);
     }
 
     public function testAnEmptyListingSaysThereIsNothingInEachFigure(): void
@@ -99,49 +225,44 @@ final class ShowFlowReportCommandTest extends KernelTestCase
 
         $display = $this->show('alpha', $this->source())->getDisplay();
 
-        self::assertStringContainsString("  no task waits on a session or a person\n", $display);
+        self::assertStringContainsString("Hand-overs by what they hold:\n  no task waits on a session or a person\n", $display);
         self::assertStringContainsString("Overdue milestones with open work:\n  none\n", $display);
-        self::assertStringContainsString("  no open task\n", $display);
+        self::assertStringContainsString("Priority mix of the open tasks:\n  no open task\n", $display);
     }
 
-    public function testAnEmptyMilestonePastItsDueDateIsPrintedAsOneToClose(): void
+    public function testACommentThatCannotBeReadPrintsNoReportAndFails(): void
     {
-        $source = self::createStub(WorkSource::class);
-        $source->method('openWork')->willReturn(new OpenWork([], [new DateTimeImmutable('2026-10-31')]));
+        $this->reads->lists([Issues::task(1)]);
+        $this->umbrellas(1);
+        $source = $this->source(static fn (): never => throw new ForgeReadFailed('GitHub answered 502 to a read of the comments.'));
 
-        $display = $this->show('alpha', $source)->getDisplay();
+        $tester = $this->show('alpha', $source);
 
-        self::assertStringContainsString("  2026-10-31: no open task, one to close (the owner decides)\n", $display);
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame('', $tester->getDisplay());
+        self::assertStringContainsString('could not be read in full, so no report is shown', preg_replace('/\s+/', ' ', $tester->getErrorOutput()) ?? '');
+        self::assertStringContainsString('GitHub answered 502 to a read of the comments.', $this->loggedWarnings());
     }
 
-    public function testATitleHoldingControlCharactersIsPrintedWithoutThem(): void
-    {
-        $source = self::createStub(WorkSource::class);
-        $source->method('openWork')->willReturn(new OpenWork([new OpenTask(7, "Fix \e[2J\u{9B}x\u{202E}y", TaskPriority::Normal, null, Holder::Person, [])], []));
-
-        $display = $this->show('alpha', $source)->getDisplay();
-
-        self::assertStringContainsString("  #7 Fix  [2J x y: waits on a person, holds 0 open tasks\n", $display);
-    }
-
-    public function testAListingThatCameBackShortFromTheWorkSourceFailsWithoutAReport(): void
+    public function testAListingThatCameBackShortPrintsNoReportAndWritesTheErrorToStandardError(): void
     {
         $tester = $this->show('alpha', $this->source());
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame('', $tester->getDisplay());
+        self::assertStringContainsString('could not be read in full, so no report is shown', preg_replace('/\s+/', ' ', $tester->getErrorOutput()) ?? '');
     }
 
-    public function testAShortListingPrintsNoReportAndFails(): void
+    public function testATitleHoldingControlCharactersIsPrintedWithoutThem(): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('openWork')->willReturn(null);
+        $source->method('openWork')->willReturn(new OpenWork([new OpenTask(7, "Fix \e[2J\u{9B}x\u{202E}y", TaskPriority::Normal, [])], []));
+        $parked = self::createStub(ParkedQuestions::class);
+        $parked->method('tasksOf')->willReturn([7]);
 
-        $tester = $this->show("alpha\u{9B}", $source);
+        $display = $this->show('alpha', $source, self::THIRD, $parked)->getDisplay();
 
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame('', $tester->getDisplay());
-        self::assertStringContainsString('came back short, so no report is shown', preg_replace('/\s+/', ' ', $tester->getErrorOutput()) ?? '');
+        self::assertStringContainsString("  #7 Fix  [2J x y: parked on a question for a session, holds 0 open tasks\n", $display);
     }
 
     protected function setUp(): void
@@ -150,8 +271,10 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         EmptyDatabase::rowsIn(self::getContainer());
         $this->store = new IntakeStore($entities);
+        $this->connection = $entities->getConnection();
         $this->reads = new RecordedIssueReads();
         $this->logger = new BufferingLogger();
+        $this->ledger = new InMemoryLedger();
     }
 
     protected function tearDown(): void
@@ -160,7 +283,25 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function source(): GitHubWorkSource
+    private function moment(string $day): DateTimeImmutable
+    {
+        return new DateTimeImmutable($day.'T08:00:00', new DateTimeZone('UTC'));
+    }
+
+    private function park(int $task): void
+    {
+        $record = new ParkedTaskRecord('alpha', $task, BuildQuestion::forMissingBugParts([BugPart::When]), $this->moment('2026-11-19'), null);
+        $this->connection->insert(ParkedTaskRecord::TABLE, $record->row(), ParkedTaskRecord::rowTypes());
+    }
+
+    private function umbrellas(int ...$tasks): void
+    {
+        foreach ($tasks as $task) {
+            $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, sprintf('{"project":"alpha","task":"%d","run":"r1","parts":[],"labels":[]}', $task), 'split-'.$task));
+        }
+    }
+
+    private function source(?callable $commentRead = null): GitHubWorkSource
     {
         $histories = self::createStub(IssueHistories::class);
         $histories->method('of')->willReturnCallback(function (string $project, int $number): IssueHistory {
@@ -169,20 +310,37 @@ final class ShowFlowReportCommandTest extends KernelTestCase
             return new IssueHistory($listed->author, array_map(static fn (string $label): LabelApplication => new LabelApplication($label, 'ana'), [...$listed->labels]), $listed->body, $listed->labels);
         });
         $accounts = self::createStub(SteeringAccounts::class);
-        $accounts->method('steers')->willReturn(true);
+        $accounts->method('steers')->willReturnCallback(fn (string $project, string $account): bool => $this->writers[$account] ?? false);
+        $comments = self::createStub(IssueCommentReads::class);
+        $comments->method('writtenOn')->willReturnCallback($commentRead ?? fn (string $project, int $number): array => $this->comments[$number] ?? []);
+        $milestones = self::createStub(MilestoneReads::class);
+        $milestones->method('openOf')->willReturnCallback(fn (): array => $this->milestones);
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn('acme/alpha');
         $references = new IssueReferences();
-        $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', 'intakt')), $references, $this->logger);
+        $umbrellas = new RecordedSplitUmbrellas($this->ledger);
+        $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', 'intakt')), $references, $this->logger, $umbrellas);
+        $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
+        $openWork = new OpenWorkOfPlan($histories, $accounts, $references, $comments, $milestones, $umbrellas, $repositories);
+        $closing = new UmbrellaClosing($umbrellas, self::createStub(TaskParts::class), new RecordedTaskCloses(), $this->logger);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references), $this->logger);
+        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing);
     }
 
-    private function show(string $project, WorkSource $source): CommandTester
+    private function show(string $project, WorkSource $source, float $urgentShare = self::THIRD, ?ParkedQuestions $parked = null): CommandTester
     {
+        $rounds = self::createStub(LatestRoundStatus::class);
+        $rounds->method('of')->willReturnCallback(fn (string $project, string $change): ?ReviewStatus => $this->rounds[$change] ?? null);
         $application = new Application();
-        $application->addCommand(new ShowFlowReportCommand($source, new MockClock('2026-11-20 10:00:00')));
+        $application->addCommand(new ShowFlowReportCommand($source, $parked ?? new StoredParkedQuestions($this->connection), $rounds, new MockClock('2026-11-20 10:00:00'), $urgentShare));
         $tester = new CommandTester($application->find('intakt:maintainer:flow-report'));
         $tester->execute(['project' => $project], ['capture_stderr_separately' => true]);
 
         return $tester;
+    }
+
+    private function loggedWarnings(): string
+    {
+        return implode("\n", array_map(static fn (array $record): string => (string) $record[2]['reason'], array_filter($this->logger->cleanLogs(), static fn (array $record): bool => 'warning' === $record[0] && isset($record[2]['reason']))));
     }
 }

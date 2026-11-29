@@ -10,7 +10,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
-use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
 use Intakt\Plugin\GitHubWorkSource\Domain\ClosedUmbrellas;
 use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
@@ -21,13 +20,9 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
-use Intakt\Plugin\WorkSource\Contract\Holder;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
-use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\Task;
-use Intakt\Plugin\WorkSource\Contract\TaskPriority;
-use Intakt\Plugin\WorkSource\Contract\Wait;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
@@ -43,6 +38,7 @@ final readonly class GitHubWorkSource implements WorkSource
         private IssueReferences $references,
         private IntakeStore $store,
         private PullRequestsOfTasks $pullRequests,
+        private OpenWorkOfPlan $openWork,
         private LoggerInterface $logger,
         private UmbrellaClosing $umbrellas,
     ) {
@@ -82,7 +78,7 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, [...$plan->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $plan->held)]);
+        $reworks = $this->reworksOrNone($project, $plan, $plan->openTasks());
         if (null === $reworks) {
             return WorkQueue::incomplete();
         }
@@ -93,7 +89,7 @@ final readonly class GitHubWorkSource implements WorkSource
         );
     }
 
-    // Taken from the plan, because its tasks are the eligible ones written and last edited by an account with write access, so each wait line in their text is trusted. Milestones without an open item are not in the stored rows, so none is reported empty.
+    // Null when any read fails, like a short listing, because a report counted over part of the waits would hold the wrong number of tasks behind a hand-over.
     public function openWork(string $project): ?OpenWork
     {
         $plan = $this->listing->planOf($project);
@@ -101,9 +97,13 @@ final readonly class GitHubWorkSource implements WorkSource
             return null;
         }
 
-        $issues = [...$plan->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $plan->held)];
+        try {
+            return $this->openWork->of($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked|ItemNotAsPlanned $failure) {
+            $this->logger->warning('The open work of project {project} could not be read, so no report is made: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
-        return new OpenWork(array_map($this->openTaskOf(...), $issues), []);
+            return null;
+        }
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
@@ -265,24 +265,5 @@ final readonly class GitHubWorkSource implements WorkSource
     private function taskOf(QueuedIssue $issue, array $reworks): Task
     {
         return new Task($issue->number(), $issue->title(), $reworks[$issue->number()] ?? null);
-    }
-
-    // The holder comes from status labels an account with write access applied last, because Intakt's mirror of a row is what says who it waits on.
-    private function openTaskOf(QueuedIssue $issue): OpenTask
-    {
-        $holder = match (true) {
-            $issue->hasVouchedLabel(WorkLabels::STATUS_WAITING_ON_YOU) => Holder::Person,
-            $issue->hasVouchedLabel(WorkLabels::STATUS_PARKED) => Holder::Session,
-            default => Holder::Nothing,
-        };
-
-        return new OpenTask(
-            $issue->number(),
-            $issue->title(),
-            TaskPriority::from($issue->priority()->value),
-            $issue->milestoneDue(),
-            $holder,
-            array_map(static fn (int $target): Wait => new Wait($target, $issue->isTrusted()), $issue->waitsFor()),
-        );
     }
 }

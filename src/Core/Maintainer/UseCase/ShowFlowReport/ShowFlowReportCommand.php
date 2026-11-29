@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace Intakt\Core\Maintainer\UseCase\ShowFlowReport;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Maintainer\Contract\HandOver;
-use Intakt\Core\Maintainer\Contract\OverdueMilestone;
+use Intakt\Core\Maintainer\Contract\Holder;
+use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Core\Maintainer\Domain\FlowReport;
-use Intakt\Plugin\WorkSource\Contract\Holder;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\ReviewStatus;
+use Intakt\Plugin\WorkSource\Contract\Milestone;
+use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
@@ -18,17 +23,20 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 #[AsCommand(name: 'intakt:maintainer:flow-report', description: 'Print the flow figures of a project: hand-overs by what they hold, overdue milestones with open work and the priority mix')]
 final readonly class ShowFlowReportCommand
 {
     private const string UNICODE_CONTROLS = '/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u';
-    // More than a third urgent is the default, because the owner's config holds no value for it yet.
-    private const float URGENT_THRESHOLD = 1 / 3;
 
     public function __construct(
         private WorkSource $workSource,
+        private ParkedQuestions $parked,
+        private LatestRoundStatus $rounds,
         private ClockInterface $clock,
+        #[Autowire(param: MaintainerServices::URGENT_SHARE)]
+        private float $urgentShare,
     ) {
     }
 
@@ -36,12 +44,12 @@ final readonly class ShowFlowReportCommand
     {
         $work = $this->workSource->openWork($project);
         if (!$work instanceof OpenWork) {
-            $io->getErrorStyle()->error(sprintf('The listing of project %s came back short, so no report is shown; the log says why.', $this->printable($project)));
+            $io->getErrorStyle()->error(sprintf('The open work of project %s could not be read in full, so no report is shown; the log says why.', $this->printable($project)));
 
             return Command::FAILURE;
         }
 
-        $report = FlowReport::of($work, DateTimeImmutable::createFromInterface($this->clock->now()), self::URGENT_THRESHOLD);
+        $report = FlowReport::of($work, $this->holdersOf($project, $work), DateTimeImmutable::createFromInterface($this->clock->now()));
 
         $this->printLine($io, sprintf('Flow report of project %s:', $project));
         $this->printHandOvers($io, $report);
@@ -49,6 +57,27 @@ final readonly class ShowFlowReportCommand
         $this->printPriorityMix($io, $report);
 
         return Command::SUCCESS;
+    }
+
+    // A task that waits on both is listed once, on a person, because the people on its pull request act first.
+    /**
+     * @return array<int, Holder>
+     */
+    private function holdersOf(string $project, OpenWork $work): array
+    {
+        $holders = array_fill_keys($this->parked->tasksOf($project), Holder::Session);
+        foreach ($work->tasks as $task) {
+            if ($this->waitsOnAPerson($project, $task)) {
+                $holders[$task->number] = Holder::Person;
+            }
+        }
+
+        return $holders;
+    }
+
+    private function waitsOnAPerson(string $project, OpenTask $task): bool
+    {
+        return array_any($task->changes, fn (string $change): bool => ReviewStatus::WaitingOnYou === $this->rounds->of($project, $change));
     }
 
     private function printable(string $line): string
@@ -77,30 +106,33 @@ final readonly class ShowFlowReportCommand
 
     private function handOverLine(HandOver $handOver): string
     {
-        $holder = Holder::Person === $handOver->task->holder ? 'a person' : 'a session';
+        $holder = match ($handOver->holder) {
+            Holder::Session => 'parked on a question for a session',
+            Holder::Person => 'its review waits on you',
+        };
 
-        return sprintf('#%d %s: waits on %s, holds %d open tasks', $handOver->task->number, $handOver->task->title, $holder, $handOver->openTasksBehind);
+        return sprintf('#%d %s: %s, holds %d open tasks', $handOver->task->number, $handOver->task->title, $holder, $handOver->openTasksBehind);
     }
 
     private function printOverdueMilestones(SymfonyStyle $io, FlowReport $report): void
     {
         $this->printLine($io, 'Overdue milestones with open work:');
-        if ([] === $report->overdueMilestones) {
+        if ([] === $report->overdueMilestones && [] === $report->milestonesToClose) {
             $io->writeln('  none');
         }
 
         foreach ($report->overdueMilestones as $milestone) {
-            $this->printLine($io, sprintf('  %s: %d open tasks', $this->dayOf($milestone), $milestone->openTasks));
+            $this->printLine($io, sprintf('  %s: %d open tasks', $this->milestoneName($milestone), count($milestone->openTasks)));
         }
 
-        foreach ($report->milestonesToClose as $due) {
-            $this->printLine($io, sprintf('  %s: no open task, one to close (the owner decides)', $due->format('Y-m-d')));
+        foreach ($report->milestonesToClose as $milestone) {
+            $this->printLine($io, sprintf('  %s: no open item, one to close (the owner decides)', $this->milestoneName($milestone)));
         }
     }
 
-    private function dayOf(OverdueMilestone $milestone): string
+    private function milestoneName(Milestone $milestone): string
     {
-        return 'due '.$milestone->due->format('Y-m-d');
+        return sprintf('%s (#%d, due %s)', $milestone->title, $milestone->number, $milestone->due?->format('Y-m-d') ?? '');
     }
 
     private function printPriorityMix(SymfonyStyle $io, FlowReport $report): void
@@ -114,13 +146,18 @@ final readonly class ShowFlowReportCommand
             $this->printLine($io, $this->shareLine($share));
         }
 
-        if ($report->tooManyUrgent) {
-            $io->writeln('  finding for the session: more than a third of the open tasks are urgent');
+        if ($report->hasTooManyUrgent($this->urgentShare)) {
+            $this->printLine($io, sprintf('  finding for the session: more than %s of the open tasks are urgent (maintainer.urgent_share)', $this->percent($this->urgentShare)));
         }
     }
 
     private function shareLine(PriorityShare $share): string
     {
-        return sprintf('  %s: %d (%d%%)', $share->priority->value, $share->openTasks, round($share->share * 100));
+        return sprintf('  %s: %d (%s)', $share->priority->value, $share->openTasks, $this->percent($share->share));
+    }
+
+    private function percent(float $share): string
+    {
+        return sprintf('%s%%', round($share * 100, 1));
     }
 }

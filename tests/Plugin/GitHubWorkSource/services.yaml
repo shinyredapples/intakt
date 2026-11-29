@@ -15,3 +15,7 @@ services:
     test.intakt.task_closes:
         alias: Intakt\Tests\Plugin\GitHubWorkSource\RecordedTaskCloses
         public: true
+    # The comments and milestones intakt:maintainer:flow-report reads, from the same recording.
+    Intakt\Tests\Plugin\GitHubWorkSource\RecordedFlowAnswers: ~
+    Intakt\Plugin\GitHubForge\Contract\IssueCommentReads: '@Intakt\Tests\Plugin\GitHubWorkSource\RecordedFlowAnswers'
+    Intakt\Plugin\GitHubForge\Contract\MilestoneReads: '@Intakt\Tests\Plugin\GitHubWorkSource\RecordedFlowAnswers'

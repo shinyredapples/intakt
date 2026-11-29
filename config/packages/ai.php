@@ -34,6 +34,8 @@ use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
+use Intakt\Core\Maintainer\Contract\MaintainerServices;
+use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\PanelConfiguration;
@@ -177,6 +179,12 @@ return static function (ContainerConfigurator $container): void {
     unset($contents['disk']);
     /** @var array{disk: array{min_free_bytes: int, min_free_inodes: int}} $diskSettings */
     $diskSettings = new Processor()->processConfiguration(new DiskConfiguration(), [$disk]);
+
+    // The Maintainer's thresholds are the owner's for the installation too, so they sit beside the projects.
+    $maintainer = array_key_exists('maintainer', $contents) ? ['maintainer' => $contents['maintainer']] : [];
+    unset($contents['maintainer']);
+    /** @var array{maintainer: array{urgent_share: float}} $maintainerSettings */
+    $maintainerSettings = new Processor()->processConfiguration(new MaintainerConfiguration(), [$maintainer]);
 
     /** @var array{projects: array<string, array{tiers: array<string, array{provider: string, model: non-empty-string, substitutes: list<array{provider: string, model: non-empty-string}>}>}>, accounts: array<string, list<string>>, codex?: array{model: non-empty-string, effort: string}} $configuration */
     $configuration = new Processor()->processConfiguration(new ProjectsConfiguration(), [$contents]);
@@ -381,6 +389,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(DiskServices::MIN_FREE_BYTES, $diskSettings['disk']['min_free_bytes']);
     $container->parameters()->set(DiskServices::MIN_FREE_INODES, $diskSettings['disk']['min_free_inodes']);
     $container->parameters()->set(GitHubForgeServices::RESERVE_PERCENT, $githubSettings['github']['reserve_percent']);
+    $container->parameters()->set(MaintainerServices::URGENT_SHARE, $maintainerSettings['maintainer']['urgent_share']);
     // A Domain class carries no container attributes, so its ceilings are bound here; the scan builds BudgetGuard around it for the start guard.
     $container->services()->set(CeilingStartGuard::class)
         ->autowire()

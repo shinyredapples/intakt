@@ -10,6 +10,7 @@ final readonly class HandOver
 {
     public function __construct(
         public OpenTask $task,
+        public Holder $holder,
         public int $openTasksBehind,
     ) {
     }

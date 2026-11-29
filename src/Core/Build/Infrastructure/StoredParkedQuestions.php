@@ -34,6 +34,17 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         return false === $row ? null : $this->questionIn($row);
     }
 
+    public function tasksOf(string $project): array
+    {
+        $tasks = $this->connection->fetchFirstColumn(
+            sprintf('SELECT task FROM %s WHERE project = ? ORDER BY task', ParkedTaskRecord::TABLE),
+            [$project],
+            [ParameterType::STRING],
+        );
+
+        return array_map(intval(...), $tasks);
+    }
+
     /**
      * @param array<string, mixed> $row
      */
