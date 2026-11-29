@@ -32,7 +32,7 @@ final readonly class ReviewServer
         }
     }
 
-    // Started only once its own process still runs and the port answers with the board, so a port another program holds never counts.
+    // Started only once its own process still runs, bound the port's listening socket itself and the port answers with the board, so a port another program holds never counts, also not while the server is still starting; a port held by another program ends the start at once, because the server's own bind can only fail there.
     /**
      * @throws ReviewServerExited
      */
@@ -42,6 +42,7 @@ final readonly class ReviewServer
         $process = new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', '127.0.0.1:'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
         $process->start();
         $server = new self($process, $port);
+        $listener = new PortListener();
         $clock = new MonotonicClock();
         $until = $clock->now()->modify(sprintf('+%d seconds', self::BOOT_SECONDS));
 
@@ -50,7 +51,15 @@ final readonly class ReviewServer
                 throw new ReviewServerExited($port, $process->getErrorOutput().$process->getOutput());
             }
 
-            if ($server->answersWithTheBoard()) {
+            $bound = $listener->boundBy($port, (int) $process->getPid(), getmypid());
+
+            if (false === $bound) {
+                $server->stop();
+
+                throw new ReviewServerExited($port, 'another program listens on the port. '.$process->getErrorOutput());
+            }
+
+            if (true === $bound && $server->answersWithTheBoard()) {
                 return $server;
             }
 
