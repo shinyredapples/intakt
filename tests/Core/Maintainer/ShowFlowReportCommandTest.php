@@ -344,14 +344,8 @@ final class ShowFlowReportCommandTest extends KernelTestCase
 
     private function loggedWarnings(): string
     {
-        $reasons = [];
-        foreach ($this->logger->cleanLogs() as $record) {
-            $context = $record[2] ?? null;
-            if ('warning' === ($record[0] ?? null) && is_array($context) && is_string($context['reason'] ?? null)) {
-                $reasons[] = $context['reason'];
-            }
-        }
+        $warnings = array_filter($this->logger->cleanLogs(), static fn (mixed $record): bool => is_array($record) && 'warning' === $record[0]);
 
-        return implode("\n", $reasons);
+        return implode("\n", array_filter(array_column(array_column($warnings, 2), 'reason'), is_string(...)));
     }
 }

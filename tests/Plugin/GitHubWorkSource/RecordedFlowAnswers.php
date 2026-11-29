@@ -10,13 +10,14 @@ use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
+use UnexpectedValueException;
 
 // Answers the comment and milestone reads of intakt:maintainer:flow-report from the recording BUILD_RECORDING names, so the report runs on an install without GitHub: an item's `recorded_comments` are its comments, and each `milestone` an item carries is an open milestone holding the items that carry it, and an item's `recorded_milestones` are open milestones that may hold no item.
 final readonly class RecordedFlowAnswers implements IssueCommentReads, MilestoneReads
 {
     public function writtenOn(string $project, int $number): array
     {
-        $item = array_find($this->recordedItems(), static fn (array $item): bool => $number === ($item['number'] ?? null)) ?? [];
+        $item = array_find($this->recordedItems(), static fn (array $item): bool => $number === $item['number']) ?? [];
 
         return array_map(static fn (array $comment): WrittenComment => new WrittenComment($comment['user']['login'], $comment['body']), $item['recorded_comments'] ?? []);
     }
@@ -26,7 +27,7 @@ final readonly class RecordedFlowAnswers implements IssueCommentReads, Milestone
         $milestones = [];
         foreach ($this->recordedItems() as $item) {
             foreach ($item['recorded_milestones'] ?? [] as $empty) {
-                $milestones[$empty['number']] ??= new OpenMilestone($empty['number'], $empty['title'], new DateTimeImmutable($empty['due_on'], new DateTimeZone('UTC')), []);
+                $milestones[$empty['number']] ??= new OpenMilestone($empty['number'], $empty['title'], $this->moment($empty['due_on']), []);
             }
 
             $milestone = $item['milestone'] ?? null;
@@ -34,12 +35,23 @@ final readonly class RecordedFlowAnswers implements IssueCommentReads, Milestone
                 continue;
             }
 
-            $due = null === $milestone['due_on'] ? null : new DateTimeImmutable($milestone['due_on'], new DateTimeZone('UTC'));
+            $due = null === $milestone['due_on'] ? null : $this->moment($milestone['due_on']);
             $before = $milestones[$milestone['number']]->openItems ?? [];
             $milestones[$milestone['number']] = new OpenMilestone($milestone['number'], $milestone['title'], $due, [...$before, $item['number']]);
         }
 
         return array_values($milestones);
+    }
+
+    // In GitHub's spelling of a due date, so the recording reads as the forge answers.
+    private function moment(string $due): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $due, new DateTimeZone('UTC'));
+        if (false === $moment) {
+            throw new UnexpectedValueException(sprintf('The recording names the due date "%s" outside GitHub\'s spelling.', $due));
+        }
+
+        return $moment;
     }
 
     /**
