@@ -123,6 +123,17 @@ final class BundleTreesTest extends TestCase
         self::assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $before);
     }
 
+    public function testTwoTipsWhoseFilesFitAloneButNotTogetherGiveTheEmptyFingerprint(): void
+    {
+        $this->history->commitDeepFiles(50, 200, 'Nest files deeply');
+        $this->history->startBranch('second', 'main');
+        $this->history->commitDeepFiles(50, 200, 'Nest the same files on a second tip');
+
+        self::assertNotSame('', $this->fingerprintOf($this->history->bundle('task', '^main')));
+        self::assertNotSame('', $this->fingerprintOf($this->history->bundle('second', '^main')));
+        self::assertSame('', $this->fingerprintOf($this->history->bundle('task', 'second', '^main')));
+    }
+
     public function testAThinBundleWhoseBasesOutgrowTheScratchLimitGivesTheEmptyFingerprint(): void
     {
         $base = random_bytes(72 * 1024 * 1024);

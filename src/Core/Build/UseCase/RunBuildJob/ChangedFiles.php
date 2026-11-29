@@ -53,7 +53,7 @@ final readonly class ChangedFiles
     /**
      * @param list<array{string, string, string}> $files
      */
-    public function roomLeft(array $files, int $room = self::ROOM): int
+    public function roomLeft(array $files, int $room): int
     {
         foreach ($files as [$path]) {
             $room -= self::ENTRY_BYTES + strlen($path);
@@ -118,7 +118,6 @@ final readonly class ChangedFiles
         return 1 === preg_match(self::ENTRY, $line, $entry) ? array_slice($entry, 1) : [];
     }
 
-    // A pointer's side reads as no file, so a tracked file turned into a pointer still shows its content removed.
     /**
      * @param list<array<int, string>> $files
      *
@@ -128,6 +127,7 @@ final readonly class ChangedFiles
     {
         $kept = [];
         foreach ($files as [$path, $modeBefore, $modeAfter, $before, $after]) {
+            // A pointer's side reads as no file, so a tracked file turned into a pointer still shows its content removed.
             if (self::SUBMODULE !== $modeBefore || self::SUBMODULE !== $modeAfter) {
                 $kept[] = [$path, $this->blobOf($modeBefore, $before), $this->blobOf($modeAfter, $after)];
             }
