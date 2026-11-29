@@ -375,6 +375,38 @@ final class InstallCheckTest extends TestCase
         self::assertSame('updated #3', $this->alarm($report, [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]]));
     }
 
+    public function testAReportWhoseOnlyInstallStepWasSkippedClosesNeitherTheCouldNotRunIssueNorAMissingStepsIssue(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"], ['number' => 4, 'body' => $this->markerOf('install: #2')."\nboom"]];
+
+        self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport([new InstallStepResult('install: printf hello', InstallStatus::Skipped, '')]), $open));
+        self::assertSame([], $this->github);
+    }
+
+    public function testAReportedCouldNotRunStepThatClaimsToHavePassedClosesNothing(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]];
+
+        self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')]), $open));
+        self::assertSame([], $this->github);
+    }
+
+    public function testAQuotedAddressHasItsWholeQueryFragmentAndPasswordRedactedEvenWithSpacesOrAHashInThem(): void
+    {
+        $output = "fatal: unable to access 'https://example.invalid:99999/repo?token=prefix stand-in-query/': URL rejected\n"
+            ."fatal: repository 'https://example.invalid/repo#stand-in-fragment' not found\n"
+            .'https://user:pa#stand-in-pass@example.invalid/repo and https://example.invalid/repo#stand-in-bare';
+
+        try {
+            $this->check(['git clone --' => [128, $output]])->run('/some/repository');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid:99999/repo?[redacted]': URL rejected\n"
+                ."fatal: repository 'https://example.invalid/repo#[redacted]' not found\n"
+                .'https://[redacted]@example.invalid/repo and https://example.invalid/repo#[redacted]', $stopped->getMessage());
+        }
+    }
+
     public function testAStepTailWithInvalidUtf8StillEncodesToAReportThatReadsBack(): void
     {
         $report = new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, "clone failed: \xff")]);
@@ -390,7 +422,7 @@ final class InstallCheckTest extends TestCase
             $this->check(['git clone --' => [128, $output]])->run('/some/repository');
             self::fail('the check should not have run');
         } catch (InstallCheckCouldNotRun $stopped) {
-            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]@example.invalid/repo.git?[redacted]\nssh://[redacted]@example.invalid/repo", $stopped->getMessage());
+            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]@example.invalid/repo.git?[redacted]'\nssh://[redacted]@example.invalid/repo", $stopped->getMessage());
         }
     }
 

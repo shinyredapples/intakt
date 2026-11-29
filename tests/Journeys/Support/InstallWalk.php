@@ -13,6 +13,7 @@ final readonly class InstallWalk
 {
     private const int TAIL_LINES = 40;
     private const string REDACTED = '[redacted]';
+    private const string SCHEME = '[a-z][a-z0-9+.-]*://';
     private const string TEARDOWN = 'teardown: stop the containers and remove their volume';
     private const string DEMO = 'demo: play the demo run to its verdict';
     private const string UI = 'ui-check: every page';
@@ -187,10 +188,17 @@ final readonly class InstallWalk
             }
         }
 
-        // Because intakt:demo prints the MCP owner token in its connect line, and git echoes an address with its user, password and query, and the log goes into an artifact and an issue.
+        // Because intakt:demo prints the MCP owner token in its connect line, and git echoes an address with its user, password, query and fragment, and the log goes into an artifact and an issue.
+        // Git quotes the address it echoes, so a quoted one is redacted up to its closing quote, which keeps a space or a hash in a credential from ending the match early; a password reaches up to the last @.
         return (string) preg_replace(
-            ['/(Bearer\s+)[^\s"\']+/', '~(\b[a-z][a-z0-9+.-]*://)[^\s/?#]*@~i', '~(\b[a-z][a-z0-9+.-]*://[^\s?#]*)\?\S*~i'],
-            ['$1'.self::REDACTED, '$1'.self::REDACTED.'@', '$1?'.self::REDACTED],
+            [
+                '/(Bearer\s+)[^\s"\']+/',
+                '~([\'"]'.self::SCHEME.')[^\'"\n/]*@~i',
+                '~([\'"]'.self::SCHEME.'[^\'"\n?#]*)([?#])[^\'"\n]*~i',
+                '~(?<![\'"])(\b'.self::SCHEME.')[^\s/]*@~i',
+                '~(?<![\'"])(\b'.self::SCHEME.'[^\s?#]*)([?#])\S*~i',
+            ],
+            ['$1'.self::REDACTED, '$1'.self::REDACTED.'@', '$1$2'.self::REDACTED, '$1'.self::REDACTED.'@', '$1$2'.self::REDACTED],
             $text,
         );
     }
