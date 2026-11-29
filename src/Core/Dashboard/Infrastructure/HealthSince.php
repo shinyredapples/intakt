@@ -37,7 +37,7 @@ final readonly class HealthSince
             return $piece->since($kept);
         }
 
-        if (!$piece->isBroken() && null === $kept) {
+        if (!$piece->isBroken() && !$kept instanceof DateTimeImmutable) {
             return $piece;
         }
 

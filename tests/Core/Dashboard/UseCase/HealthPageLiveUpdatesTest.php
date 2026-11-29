@@ -26,7 +26,6 @@ use Intakt\Tests\Journeys\Support\StreamedPage;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Psr\Log\NullLogger;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\ErrorHandler\BufferingLogger;
