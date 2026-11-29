@@ -120,7 +120,7 @@ Some AI companies are routers: Hugging Face, for example, passes each call on to
 When the router provider says "too many calls" (a rate limit), Intakt pauses it on that account: for as long as the answer asked, for one minute when it gave no time, never longer than a day and never shorter than a second (a zero or past time waits one second). While the pause lasts, Intakt sends that router provider no call from that account, from any worker on this computer. The account itself does not pause: its other router providers, and its models that name none, can be called at once. Only when Intakt cannot save the pause does the account pause instead.
 
 What happens to the call then:
-- When another account of the same company is free, the call goes there at once. If the limit arrives while the answer is already being read, that call ends and the next one uses the free account.
+- When another account of the same company is free, the call goes there at once, also when the limit arrives while the answer is being read, as long as no part of the answer has arrived yet.
 - When you listed a fallback, the same model at another router provider, and it is free, it answers at once.
 - When neither is free and you named other substitutes, the first substitute that can answer reviews in its place. When none of them can answer either, the review ends blocked, with the reason on it.
 - Without a named substitute, the reviewer waits until an account can take the call again, which is never before the router provider's pause on it ends.
