@@ -29,7 +29,7 @@ final readonly class ReleaseBuildSlotHandler
     ) {
     }
 
-    // The fill is queued also when the slot no longer holds the task: a consumer killed after the release committed and before the fill was queued leaves the slot free, and only the release delivered again queues its fill.
+    // The fill is queued also when the slot no longer holds the task, because a consumer killed after the release committed and before the fill was queued leaves the slot free, and only the release delivered again queues its fill.
     public function __invoke(ReleaseBuildSlot $command): void
     {
         $this->slots->inOneTransaction(fn (): bool => $this->parkTheTaskFreeingItsSlot($command));

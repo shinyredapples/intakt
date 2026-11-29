@@ -74,7 +74,7 @@ final readonly class BuildSlots
             [Types::STRING, Types::INTEGER],
         );
 
-        return false === $number ? null : (int) $number;
+        return is_numeric($number) ? (int) $number : null;
     }
 
     // Committed only when the change answers true, so a slot written before its task was read is given back when the task cannot move. The change's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.

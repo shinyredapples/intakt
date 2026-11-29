@@ -140,6 +140,34 @@ final class KilledLaneConsumerTest extends KernelTestCase
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
 
+    // Both handlers ask can() inside their transaction, after the slot's row is written and before the task moves, so the kill lands between the two writes.
+    private function killedAtTheStartCheck(): WorkflowInterface
+    {
+        $killed = self::createStub(WorkflowInterface::class);
+        $killed->method('can')->willReturnCallback(static function (): bool {
+            posix_kill(posix_getpid(), SIGKILL);
+
+            return false;
+        });
+
+        return $killed;
+    }
+
+    private function fillOn(EntityManagerInterface $manager, int $slot, WorkflowInterface $workflow): void
+    {
+        $order = [new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', 42, 'feat/8-rework'), new Task(9, 'Task 9', null, null)];
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($order, $slot): WorkPick {
+            // Slot 2 asks for the rework first, so the slot the test leaves alone holds a branch of a pull request.
+            $wanted = 2 === $slot ? [$order[1], $order[0], $order[2]] : $order;
+            $next = array_find($wanted, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        $this->handlerFor($manager, $source, $workflow)(new FillBuildSlot('demo', $slot));
+    }
+
     // Ended by another signal when the forced point is never reached, because such a consumer must neither pass as killed there nor run the rest of the tests.
     /**
      * @param Closure(EntityManagerInterface): void $consume
@@ -165,29 +193,31 @@ final class KilledLaneConsumerTest extends KernelTestCase
         self::assertSame(SIGKILL, pcntl_wtermsig($status));
     }
 
-    private function fillOn(EntityManagerInterface $manager, int $slot, WorkflowInterface $workflow): void
+    /**
+     * @return array<int, int>
+     */
+    private function heldBySlots(): array
     {
-        $order = [new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', 42, 'feat/8-rework'), new Task(9, 'Task 9', null, null)];
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($order, $slot): WorkPick {
-            // Slot 2 asks for the rework first, so the slot the test leaves alone holds a branch of a pull request.
-            $wanted = 2 === $slot ? [$order[1], $order[0], $order[2]] : $order;
-            $next = array_find($wanted, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+        $held = [];
+        foreach ($this->connection()->fetchAllKeyValue('SELECT b.number, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number') as $slot => $task) {
+            self::assertIsNumeric($task);
+            $held[(int) $slot] = (int) $task;
+        }
 
-            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
-        });
-
-        $this->handlerFor($manager, $source, $workflow)(new FillBuildSlot('demo', $slot));
+        return $held;
     }
 
-    private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
+    private function placeOf(int $number): string
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, 2);
+        $place = $this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]);
+        self::assertIsString($place);
+
+        return $place;
     }
 
-    private function releaseOn(EntityManagerInterface $manager, WorkflowInterface $workflow, MessageBusInterface $bus): void
+    private function manager(): EntityManagerInterface
     {
-        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus)(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
+        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function workflow(): WorkflowInterface
@@ -198,29 +228,20 @@ final class KilledLaneConsumerTest extends KernelTestCase
         return $workflow;
     }
 
-    // Both handlers ask can() inside their transaction, after the slot's row is written and before the task moves, so the kill lands between the two writes.
-    private function killedAtTheStartCheck(): WorkflowInterface
+    private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        $killed = self::createStub(WorkflowInterface::class);
-        $killed->method('can')->willReturnCallback(static function (): bool {
-            posix_kill(posix_getpid(), SIGKILL);
-
-            return false;
-        });
-
-        return $killed;
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, 2);
     }
 
-    private function killedAtDispatch(): MessageBusInterface
+    /**
+     * @return array<string, mixed>
+     */
+    private function rowOfSlot(int $number): array
     {
-        $killed = self::createStub(MessageBusInterface::class);
-        $killed->method('dispatch')->willReturnCallback(static function (object $message): Envelope {
-            posix_kill(posix_getpid(), SIGKILL);
+        $row = $this->connection()->fetchAssociative('SELECT * FROM build_slot WHERE number = ?', [$number]);
+        self::assertIsArray($row);
 
-            return new Envelope($message);
-        });
-
-        return $killed;
+        return $row;
     }
 
     private function recordingBus(): MessageBusInterface
@@ -235,37 +256,25 @@ final class KilledLaneConsumerTest extends KernelTestCase
         return $bus;
     }
 
-    private function placeOf(int $number): string
+    private function releaseOn(EntityManagerInterface $manager, WorkflowInterface $workflow, MessageBusInterface $bus): void
     {
-        return (string) $this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]);
+        new ReleaseBuildSlotHandler(new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, $bus)(new ReleaseBuildSlot('demo', 1, 7, self::REASON));
     }
 
-    /**
-     * @return array<int, int>
-     */
-    private function heldBySlots(): array
+    private function killedAtDispatch(): MessageBusInterface
     {
-        return array_map(intval(...), $this->connection()->fetchAllKeyValue('SELECT b.number, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'));
-    }
+        $killed = self::createStub(MessageBusInterface::class);
+        $killed->method('dispatch')->willReturnCallback(static function (object $message): Envelope {
+            posix_kill(posix_getpid(), SIGKILL);
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function rowOfSlot(int $number): array
-    {
-        $row = $this->connection()->fetchAssociative('SELECT * FROM build_slot WHERE number = ?', [$number]);
-        self::assertIsArray($row);
+            return new Envelope($message);
+        });
 
-        return $row;
+        return $killed;
     }
 
     private function connection(): Connection
     {
         return $this->manager()->getConnection();
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }

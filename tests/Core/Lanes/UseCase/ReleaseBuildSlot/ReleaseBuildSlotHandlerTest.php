@@ -203,7 +203,10 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     private function placeOf(int $number): string
     {
-        return (string) $this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]);
+        $place = $this->connection()->fetchOne('SELECT state FROM lane_task WHERE task = ?', [$number]);
+        self::assertIsString($place);
+
+        return $place;
     }
 
     private function whyWaits(int $number): ?string
@@ -218,7 +221,13 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
      */
     private function heldBySlots(): array
     {
-        return array_map(intval(...), $this->connection()->fetchAllKeyValue('SELECT b.number, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'));
+        $held = [];
+        foreach ($this->connection()->fetchAllKeyValue('SELECT b.number, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number') as $slot => $task) {
+            self::assertIsNumeric($task);
+            $held[(int) $slot] = (int) $task;
+        }
+
+        return $held;
     }
 
     /**
