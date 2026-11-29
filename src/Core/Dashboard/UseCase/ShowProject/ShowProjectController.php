@@ -22,7 +22,7 @@ final readonly class ShowProjectController
     }
 
     // The name may hold slashes (owner/repo), so it takes the path up to the fixed last segment, which keeps a project named like a fixed page under /projects (new) apart from that page.
-    #[Route('/projects/{name}/overview',name: DashboardRoutes::SHOW_PROJECT, requirements: ['name' => '.+'], methods: ['GET'])]
+    #[Route('/projects/{name}/overview', name: DashboardRoutes::SHOW_PROJECT, requirements: ['name' => '.+'], methods: ['GET'])]
     public function __invoke(Request $request, string $name): Response
     {
         $project = $this->cards->of($name) ?? throw new NotFoundHttpException('No such project.');
