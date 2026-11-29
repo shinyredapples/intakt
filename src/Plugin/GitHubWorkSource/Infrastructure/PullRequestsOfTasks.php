@@ -46,17 +46,52 @@ final readonly class PullRequestsOfTasks
         $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
         $reworks = [];
         foreach ($tasks as $task) {
-            $found = array_find($this->candidatesOf($task->number(), $plan, $open), function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
-                $history = $historyOf($pull);
-
-                return $history instanceof IssueHistory && ($this->closesNow($task->number(), $pull, $history) || $this->notTheTasks($task->number(), $pull, $plan));
-            });
+            $found = array_find($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
             if ($found instanceof BranchPullRequest) {
                 $reworks[$task->number()] = $found;
             }
         }
 
         return $reworks;
+    }
+
+    // Every open pull request of each task by the same rule as its rework, lowest number first, because a wait on any of them waits on the task, as the queue holds it.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array<int, list<int>>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    public function allOf(string $project, IntakePlan $plan, array $tasks): array
+    {
+        $open = $this->allOpenOf($project, $plan);
+        $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
+        $pullRequests = [];
+        foreach ($tasks as $task) {
+            $found = array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
+            if ([] !== $found) {
+                $pullRequests[$task->number()] = array_values(array_map(static fn (BranchPullRequest $pull): int => $pull->number, $found));
+            }
+        }
+
+        return $pullRequests;
+    }
+
+    /**
+     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
+     *
+     * @return Closure(BranchPullRequest): bool
+     */
+    private function countsFor(int $task, IntakePlan $plan, Closure $historyOf): Closure
+    {
+        return function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
+            $history = $historyOf($pull);
+
+            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $history) || $this->notTheTasks($task, $pull, $plan));
+        };
     }
 
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.

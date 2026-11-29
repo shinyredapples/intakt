@@ -8,7 +8,6 @@ use Closure;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -52,14 +51,14 @@ final readonly class OpenWorkOfPlan
     {
         $waitsOf = $this->trustedWaitsOf($project);
         $repository = $this->repositories->nameOf($project);
-        $pullRequestOf = array_map(static fn (BranchPullRequest $pull): int => $pull->number, $this->pullRequests->reworksOf($project, $plan, $plan->openTasks()));
-        $standsFor = static fn (int $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting, $number, $pullRequestOf);
+        $pullRequestsOf = $this->pullRequests->allOf($project, $plan, $plan->openTasks());
+        $standsFor = static fn (int $waiting, int $number): array => $plan->tasksAWaitStandsFor($waiting, $number, $pullRequestsOf);
         $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
             $issue->number(),
             $issue->title(),
             $this->priorityOf($issue->priority()),
             $this->tasksTheWaitsStandFor($issue, $waitsOf($issue), $standsFor),
-            $this->changesOf($repository, isset($pullRequestOf[$issue->number()]) ? [$pullRequestOf[$issue->number()]] : []),
+            $this->changesOf($repository, array_slice($pullRequestsOf[$issue->number()] ?? [], 0, 1)),
         ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
 

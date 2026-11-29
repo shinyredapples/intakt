@@ -45,6 +45,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
+use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
@@ -59,6 +60,7 @@ use Intakt\Tests\Plugin\GitHubWorkSource\RecordedTaskCloses;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
@@ -201,6 +203,16 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($this->source())->getDisplay());
     }
 
+    public function testAWaitOnTheSecondTrustedPullRequestClosingATaskCountsAgainstThatTaskAsTheQueueHoldsIt(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #4']), Issues::pullRequest(3, 'Fixes #1'), Issues::pullRequest(4, 'Fixes #1')]);
+        $this->park(1);
+        $source = $this->source();
+
+        self::assertSame([2], array_map(static fn (HeldTask $held): int => $held->task->number, $source->queue('alpha')->held()));
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($source)->getDisplay());
+    }
+
     public function testAWaitOnAPullRequestWhoseAuthorHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
     {
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'lee')]);
@@ -256,13 +268,26 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertStringContainsString("  urgent: 1 (25%)\n  high: 0 (0%)\n  normal: 3 (75%)\n  low: 0 (0%)\n  finding for the session: more than 20% of the open tasks are urgent (maintainer.urgent_share)\n", $display);
     }
 
-    public function testTheFindingNamesTheConfiguredShareWithoutRoundingItUp(): void
+    #[DataProvider('configuredShares')]
+    public function testTheFindingNamesTheConfiguredShareCutToFourDecimalsWithoutRoundingItUp(float $share, string $printed): void
     {
         $this->reads->lists([Issues::task(1, ['intakt', 'priority:urgent'])]);
 
-        $display = $this->show($this->source(), 0.9999)->getDisplay();
+        $display = $this->show($this->source(), $share)->getDisplay();
 
-        self::assertStringContainsString('finding for the session: more than 99.99% of the open tasks are urgent', $display);
+        self::assertStringContainsString(sprintf('finding for the session: more than %s of the open tasks are urgent', $printed), $display);
+    }
+
+    /**
+     * @return iterable<string, array{float, string}>
+     */
+    public static function configuredShares(): iterable
+    {
+        yield 'just below a four-decimal step' => [0.99999899999999, '99.9998%'];
+        yield 'just below one' => [0.99999999999999, '99.9999%'];
+        yield 'two decimals' => [0.9999, '99.99%'];
+        yield 'one third' => [1 / 3, '33.3333%'];
+        yield 'a whole percent' => [0.2, '20%'];
     }
 
     public function testAnEmptyListingSaysThereIsNothingInEachFigure(): void

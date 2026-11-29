@@ -161,9 +161,18 @@ final readonly class ShowFlowReportCommand
         return sprintf('%s%%', round($share * 100, 1));
     }
 
-    // Down to four decimals and never rounded up, because the line says "more than" the setting, and 0.9999 rounded up to 100% would claim more than any share can be.
+    // Cut to four decimals and never rounded, because the line says "more than" the setting and any rounding up claims more than the owner set; the point moves in the share's shortest text, because multiplying by 100 or formatting with a fixed precision rounds (0.9999 times 100 is 99.98999...).
     private function threshold(float $share): string
     {
-        return sprintf('%s%%', floor($share * 1_000_000 + 1e-6) / 10_000);
+        $text = var_export($share, true);
+        if (str_contains($text, 'E')) {
+            $text = sprintf('%.20F', $share);
+        }
+        [$whole, $fraction] = [...explode('.', $text), ''];
+        $fraction = str_pad($fraction, 6, '0');
+        $percent = ltrim($whole.substr($fraction, 0, 2), '0');
+        $kept = rtrim(substr($fraction, 2, 4), '0');
+
+        return sprintf('%s%s%%', '' === $percent ? '0' : $percent, '' === $kept ? '' : '.'.$kept);
     }
 }
