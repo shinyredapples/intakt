@@ -137,13 +137,13 @@
             <figure class="multiple">
                 <figcaption class="sub-h">{{ _self.hint('Passes', 'Counted by the day each pass started (UTC).', 'per-day') }} {{ include('dashboard/components/figure_kind.html.twig', {kind: kinds.Counted, at: 'per-day-passes'}, with_context = false) }}</figcaption>
                 <p class="takeaway sr-only">{{ perDay.roundsTakeaway }}</p>
-                {{ include('dashboard/components/bar_chart.html.twig', {name: 'Review passes per day', bars: perDay.roundBars, top: perDay.roundsTop}, with_context = false) }}
+                {{ include('dashboard/components/bar_chart.html.twig', {name: 'Review passes per day', bars: perDay.roundBars, top: perDay.roundsTop, idPrefix: 'chart-per-day-passes'}, with_context = false) }}
             </figure>
             {% if costDrawn %}
             <figure class="multiple">
                 <figcaption class="sub-h">Cost (USD) {{ include('dashboard/components/figure_kind.html.twig', {kind: kinds.Estimated, at: 'trends-per-day'}, with_context = false) }}</figcaption>
                 <p class="takeaway sr-only">{{ perDay.costTakeaway }}</p>
-                {{ include('dashboard/components/bar_chart.html.twig', {name: 'Estimated cost per day in US dollars', bars: perDay.costBars, top: perDay.costTop, divisor: perDay.costDivisor}, with_context = false) }}
+                {{ include('dashboard/components/bar_chart.html.twig', {name: 'Estimated cost per day in US dollars', bars: perDay.costBars, top: perDay.costTop, divisor: perDay.costDivisor, idPrefix: 'chart-per-day-cost'}, with_context = false) }}
             </figure>
             {% endif %}
         </div>
