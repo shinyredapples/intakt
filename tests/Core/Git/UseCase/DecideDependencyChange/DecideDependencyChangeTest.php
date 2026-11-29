@@ -55,17 +55,6 @@ final class DecideDependencyChangeTest extends TestCase
 {
     private TemporaryRepository $repository;
 
-    protected function setUp(): void
-    {
-        $this->repository = new TemporaryRepository();
-        $this->commit(ComposerFiles::sample());
-    }
-
-    protected function tearDown(): void
-    {
-        $this->repository->remove();
-    }
-
     public function testABranchBehindMainIsAskedOnlyAboutThePackageItAdds(): void
     {
         $this->repository->checkoutNewBranch('feat/tool');
@@ -139,6 +128,17 @@ final class DecideDependencyChangeTest extends TestCase
         $this->expectException(CommitNameRefused::class);
 
         $this->decide('main');
+    }
+
+    protected function setUp(): void
+    {
+        $this->repository = new TemporaryRepository();
+        $this->commit(ComposerFiles::sample());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->repository->remove();
     }
 
     private function commit(ComposerFiles $files): string

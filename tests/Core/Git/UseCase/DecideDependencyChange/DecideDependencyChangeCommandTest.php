@@ -66,21 +66,6 @@ final class DecideDependencyChangeCommandTest extends TestCase
 
     private TemporaryRepository $repository;
 
-    protected function setUp(): void
-    {
-        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
-        mkdir($this->mirrors);
-        $this->repository = new TemporaryRepository();
-        $this->repository->commitFile('composer.json', '{"require": {"symfony/console": "^8.0"}}');
-        $this->repository->checkoutNewBranch('feat/side');
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->mirrors);
-        $this->repository->remove();
-    }
-
     public function testTheCommandListsTheNewPackagesAndWhyTheOwnerIsNeeded(): void
     {
         $head = $this->repository->commitFile('composer.json', '{"require": {"symfony/console": "^8.0", "acme/tool": "^1.0"}}');
@@ -124,6 +109,21 @@ final class DecideDependencyChangeCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringNotContainsString('decision:', $tester->getDisplay());
+    }
+
+    protected function setUp(): void
+    {
+        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
+        mkdir($this->mirrors);
+        $this->repository = new TemporaryRepository();
+        $this->repository->commitFile('composer.json', '{"require": {"symfony/console": "^8.0"}}');
+        $this->repository->checkoutNewBranch('feat/side');
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->mirrors);
+        $this->repository->remove();
     }
 
     private function whenTheCommandRuns(string $head, string $project = 'alpha'): CommandTester
