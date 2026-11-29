@@ -33,6 +33,8 @@ final class HighlightFragmentsTest extends SandboxTestCase
 
     private const string UNORDERED_SHORT_LOCK = 'docs/highlights.d/20-lock-done.md and docs/highlights.d/90-lock.md set row "Lock" of section "Tooling" at one place in the first-parent history (one commit or merge added them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
+    private const string LOCK_DONE_ROWS = "| Gates | done | T1 (#1) |\n| Lock | done | T2 (#2022) |\n\n";
+
     private Sandbox $sandbox;
 
     public function testRowsGoUnderTheTableHeaderAndItemsUnderTheirHeading(): void
@@ -111,25 +113,93 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertStringContainsString("|---|---|---|\n| Clock | done | T2 (#900) |\n\n", $this->assembled()->text);
     }
 
-    public function testAMainFastForwardedToABranchThatMergedMainRefusesTwoFragmentsForOneRow(): void
+    public function testAMainFastForwardedToABranchThatMergedMainKeepsMainsLaterFragment(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
         $this->sandbox->git('branch', 'train');
-        $this->mergeFragment('2832-lock.md', "## Tooling\n| Lock | planned | T2 (#2832) |\n", 'main');
-        $this->mergeFragment('2022-lock-done.md', "## Tooling\n| Lock | done | T2 (#2022) |\n", 'main');
+        $this->mergeLockFragmentsIntoMain();
         $this->sandbox->git('checkout', '--quiet', 'train');
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'main');
         $this->sandbox->git('checkout', '--quiet', 'main');
+
+        $before = $this->assembled();
+        $pageBefore = $this->pageFromTheHighlightsCommand();
         $this->sandbox->git('merge', '--quiet', '--ff-only', 'train');
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString(self::LOCK_DONE_ROWS, $before->text);
+        self::assertSame($before->text, $after->text);
+        self::assertSame($before->text, $pageBefore);
+        self::assertSame($after->text, $this->pageFromTheHighlightsCommand());
+    }
+
+    public function testAFragmentAMergeOfMainAddsItselfAppliesAfterTheFragmentsMainBroughtIn(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeLockFragmentsIntoMain();
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->commitFragment('7-lock-final.md', "## Tooling\n| Lock | final | T2 (#7) |\n");
+
+        $assembly = $this->assembled();
+
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("| Gates | done | T1 (#1) |\n| Lock | final | T2 (#7) |\n\n", $assembly->text);
+    }
+
+    public function testABranchFragmentAddedBeforeItsMergeOfMainAppliesBeforeMainsFragments(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeLockFragmentsIntoMain();
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->commitFragment('7-lock-final.md', "## Tooling\n| Lock | final | T2 (#7) |\n");
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'main');
+
+        $assembly = $this->assembled();
+
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString(self::LOCK_DONE_ROWS, $assembly->text);
+    }
+
+    public function testTwoFragmentsOneCommitOfTheMergedParentAddedStillFailAfterTheMerge(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->sandbox->write('docs/highlights.d/2832-lock.md', "## Tooling\n| Lock | planned | T2 (#2832) |\n");
+        $this->commitFragment('2022-lock-done.md', "## Tooling\n| Lock | done | T2 (#2022) |\n");
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'main');
+
+        self::assertSame([self::UNORDERED_LOCK], $this->assembled()->findings);
+    }
+
+    public function testAMergedParentGitCannotReadFailsTheAssembly(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeLockFragmentsIntoMain();
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->commitFragment('7-lock-final.md', "## Tooling\n| Lock | final | T2 (#7) |\n");
+        $tree = trim($this->sandbox->git('rev-parse', 'HEAD^2^{tree}')->output);
+        unlink($this->sandbox->root.'/.git/objects/'.substr($tree, 0, 2).'/'.substr($tree, 2));
 
         $assembly = $this->assembled();
 
         self::assertSame('', $assembly->text);
-        self::assertSame([self::UNORDERED_LOCK], $assembly->findings);
+        self::assertStringStartsWith('cannot read the history of docs/highlights.d/: ', $assembly->findings[0] ?? '');
     }
 
-    public function testANestedMergeThatBringsTwoFragmentsForOneRowFailsTheAssembly(): void
+    public function testANestedMergeInsideTheMergedParentOrdersItsFragmentsByThatParentsHistory(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
@@ -145,11 +215,11 @@ final class HighlightFragmentsTest extends SandboxTestCase
 
         $assembly = $this->assembled();
 
-        self::assertSame('', $assembly->text);
-        self::assertSame([self::UNORDERED_LOCK], $assembly->findings);
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("| Other | done | T5 (#5) |\n| Lock | done | T2 (#2022) |\n\n", $assembly->text);
     }
 
-    public function testAFragmentAMergeRestoresNextToAnotherForTheSameRowFailsTheAssembly(): void
+    public function testAFragmentAMergeRestoresAppliesAfterTheOneItsMergedParentBroughtIn(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
@@ -161,7 +231,10 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'side');
         $this->commitFragment('2832-lock.md', "## Tooling\n| Lock | planned | T2 (#2832) |\n");
 
-        self::assertSame([self::UNORDERED_LOCK], $this->assembled()->findings);
+        $assembly = $this->assembled();
+
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("| Gates | done | T1 (#1) |\n| Lock | planned | T2 (#2832) |\n\n", $assembly->text);
     }
 
     public function testAMergeThatKeepsAFragmentMainDeletedNextToItsReplacementFailsTheAssembly(): void
@@ -722,5 +795,26 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->commitFragment($name, $rows);
         $this->sandbox->git('checkout', '--quiet', $into);
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'issue-'.$name);
+    }
+
+    private function mergeLockFragmentsIntoMain(): void
+    {
+        $this->mergeFragment('2832-lock.md', "## Tooling\n| Lock | planned | T2 (#2832) |\n", 'main');
+        $this->mergeFragment('2022-lock-done.md', "## Tooling\n| Lock | done | T2 (#2022) |\n", 'main');
+    }
+
+    // The command is what writes the page people read, so it has to agree with the gate on the same history.
+    private function pageFromTheHighlightsCommand(): string
+    {
+        if (!is_file($this->sandbox->root.'/bin/highlights')) {
+            $this->sandbox->write('bin/highlights', (string) file_get_contents(__DIR__.'/../../bin/highlights'));
+            $this->sandbox->symlink('vendor', (string) realpath(__DIR__.'/../../vendor'));
+        }
+
+        $run = $this->sandbox->run(PHP_BINARY, 'bin/highlights');
+
+        self::assertSame(0, $run->exitCode, $run->errors);
+
+        return (string) file_get_contents($this->sandbox->root.'/docs/highlights.md');
     }
 }

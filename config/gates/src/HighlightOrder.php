@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// A place is the position of the first-parent commit that added a fragment, because only that line says which change reached the branch later.
+// A place is the position of the first-parent commit that added a fragment (within a merge, of the commit on its merged parent's first-parent line), because only that line says which change reached the branch later.
 final readonly class HighlightOrder
 {
     private const int UNCOMMITTED = PHP_INT_MAX;
