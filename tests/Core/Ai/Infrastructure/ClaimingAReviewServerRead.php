@@ -17,7 +17,7 @@ use Symfony\AI\Platform\Test\MockModelCatalog;
 use Symfony\AI\Platform\TokenUsage\TokenUsageExtractorInterface;
 use Throwable;
 
-// An account whose raw answer says whether the CLI read through the review server, as a subscription CLI's events do, and that can fail when the answer is read; Symfony AI's mock platform answers with no such events.
+// Needed because Symfony AI's mock platform answers with no review server events, while a subscription CLI's raw answer says whether it read through the server and can fail when the answer is read.
 final readonly class ClaimingAReviewServerRead implements PlatformInterface, ResultConverterInterface
 {
     public function __construct(private bool $read, private ?Throwable $failure = null)

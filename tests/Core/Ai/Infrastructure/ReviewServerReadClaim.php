@@ -9,7 +9,7 @@ use Intakt\Core\Ai\Contract\ReviewServerReads;
 use Override;
 use Symfony\AI\Platform\Result\RawResultInterface;
 
-// A raw answer that only says whether the CLI read through the review server, as its events do.
+// Holds no data, because the approval check reads only whether the CLI's events show a read through the review server.
 final readonly class ReviewServerReadClaim implements RawResultInterface, ReviewServerReads
 {
     public function __construct(private bool $read)

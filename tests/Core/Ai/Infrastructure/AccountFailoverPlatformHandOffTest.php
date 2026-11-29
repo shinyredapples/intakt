@@ -94,6 +94,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
     private MockClock $clock;
     private ReadingsInMemory $readings;
     private PicksInMemory $picks;
+    private AccountCooldowns $cooldowns;
 
     public function testACallLimitedWhenTheFirstRankedAccountsAnswerIsReadAnswersFromTheSecondWithoutWaitingForTheReset(): void
     {
@@ -242,7 +243,9 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
     public function testAPickSkippedForAKeyAnotherWorkerRejectedRightBeforeItSentRecordsNoHandOff(): void
     {
-        $answer = $this->platformCoolingTo($this->cooledAfterTheFirstRead(rejected: true), $this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
+        $this->cooledAfterTheFirstRead(rejected: true);
+
+        $answer = $this->platform($this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
 
         self::assertSame('default', $answer->asText());
         self::assertSame([], $this->picks->handOffs);
@@ -250,7 +253,9 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
     public function testAPickSkippedForATemporaryFailureOfAnotherWorkerRightBeforeItSentRecordsNoLimitHandOff(): void
     {
-        $answer = $this->platformCoolingTo($this->cooledAfterTheFirstRead(rejected: false), $this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
+        $this->cooledAfterTheFirstRead(rejected: false);
+
+        $answer = $this->platform($this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
 
         self::assertSame('default', $answer->asText());
         self::assertSame([], $this->picks->handOffs);
@@ -261,6 +266,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $this->clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $this->readings = new ReadingsInMemory($this->clock);
         $this->picks = new PicksInMemory();
+        $this->cooldowns = new NoCooldowns();
         $this->readings->record(new WindowReading($this->account(Account::DEFAULT), UsageWindow::Weekly, new Usage(60.0, $this->clock->now()->modify('+2 days'))));
         $this->readings->record(new WindowReading($this->account('team'), UsageWindow::Weekly, new Usage(60.0, $this->clock->now()->modify('+3 hours'))));
     }
@@ -277,23 +283,18 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
     private function platformRecordingTo(AccountPicks $picks, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
     {
-        return $this->platformOf($picks, new NoCooldowns(), $team, $default);
-    }
-
-    private function platformCoolingTo(AccountCooldowns $cooldowns, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
-    {
-        return $this->platformOf($this->picks, $cooldowns, $team, $default);
-    }
-
-    private function platformOf(AccountPicks $picks, AccountCooldowns $cooldowns, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
-    {
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $picks, $this->clock);
 
-        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $default, 'team' => $team], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $picks);
+        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $default, 'team' => $team], $this->cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $picks);
     }
 
-    // The team account is free when the call ranks it and cooling down when it is read again right before it sends, as when another worker's call cooled it in between.
-    private function cooledAfterTheFirstRead(bool $rejected): AccountCooldowns
+    private function reviewServer(): ReviewServerAccess
+    {
+        return new ReviewServerAccess('intakt', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
+    }
+
+    // Free when the call ranks the team account and cooling down when it is read again right before it sends, because that is how another worker's call that cooled it in between looks to this one.
+    private function cooledAfterTheFirstRead(bool $rejected): void
     {
         $reads = 0;
         $cooldowns = self::createStub(AccountCooldowns::class);
@@ -303,13 +304,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $cooldowns->method('isRejected')->willReturnCallback(static function (Account $account) use (&$reads, $rejected): bool {
             return $rejected && 'team' === $account->name && $reads >= 2;
         });
-
-        return $cooldowns;
-    }
-
-    private function reviewServer(): ReviewServerAccess
-    {
-        return new ReviewServerAccess('intakt', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
+        $this->cooldowns = $cooldowns;
     }
 
     private function account(string $name): Account
