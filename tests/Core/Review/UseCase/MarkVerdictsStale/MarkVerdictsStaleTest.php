@@ -30,6 +30,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 
 #[Group('persistence')]
 #[CoversClass(MarkVerdictsStaleHandler::class)]
@@ -82,6 +83,20 @@ final class MarkVerdictsStaleTest extends KernelTestCase
 
         self::assertSame([true, true, false], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$first, $again, $moved]));
         self::assertEquals([new PublishVerdict($first), new PublishVerdict($again)], $commands->messages);
+    }
+
+    public function testAPublicationThatFailsLeavesNoLaterRoundOnTheHeadCurrent(): void
+    {
+        $original = $this->fixture->startAtHead('7', str_repeat('a', 40));
+        $later = $this->fixture->startAtHead('7', str_repeat('a', 40));
+
+        try {
+            new MarkVerdictsStaleHandler($this->fixture->transactions(), new FailingPublications())(new MarkVerdictsStale($original));
+            self::fail('The publication did not fail.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame([true, true], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$original, $later]));
     }
 
     public function testAnUnknownRoundCannotBeMarkedStale(): void

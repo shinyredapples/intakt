@@ -64,7 +64,7 @@ final readonly class HolderReReviews
         }
     }
 
-    // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after a rejection kept in an earlier round on this head, because that rejection started this head's re-review already and holding the finding again is its answer.
+    // Null without a head or a source, because the round is then read from no repository; on a head whose verdicts were withdrawn, because the new round's approval would stand in for the withdrawn one; and after a rejection the escalation handler settled in an earlier round on this head, because that rejection started this head's re-review already and holding the finding again is its answer (a rejection the judging reused started nothing).
     private function nextRoundAfter(ReviewRound $round): ?StartReviewAtHead
     {
         $head = $this->headOf($round);
@@ -100,7 +100,7 @@ final readonly class HolderReReviews
         return null;
     }
 
-    // Once per rejection on the head, not once per round, because an ordinary earlier round, such as one started again from the dashboard, never showed its reviewers the reasons.
+    // At most once per head, counted from rejections the escalation handler settled, not from rounds, because an ordinary earlier round, such as one started again from the dashboard, and a rejection the judging reused never started a re-review.
     private function reReviewed(ReviewRound $round): bool
     {
         $earlier = array_values(array_map(static fn (ReviewRound $other): string => $other->id()->toRfc4122(), array_filter($this->rounds->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number() && $other->sharesHeadWith($round))));
@@ -117,12 +117,21 @@ final readonly class HolderReReviews
             $class = self::KEPT[$recorded->event->kind->value] ?? null;
             $kept = null === $class ? null : $this->payloads->of($recorded, $class);
 
-            if (($kept instanceof EscalationVerdictKept || $kept instanceof EscalationVerdictReused) && EscalationOutcome::Rejected === $kept->outcome && in_array($kept->round, $rounds, true)) {
+            if ($this->settledByTheHandler($kept) && EscalationOutcome::Rejected === $kept->outcome && in_array($kept->round, $rounds, true)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // A reuse only when the escalation handler recorded it, because a rejection the judging reused queues nothing and starts no round, so it used up no re-review.
+    /**
+     * @phpstan-assert-if-true EscalationVerdictKept|EscalationVerdictReused $kept
+     */
+    private function settledByTheHandler(?object $kept): bool
+    {
+        return $kept instanceof EscalationVerdictKept || ($kept instanceof EscalationVerdictReused && true === $kept->settledQueued);
     }
 
     // With the labels of the rejected round, because they steer its panel and a re-review must not get a weaker one.

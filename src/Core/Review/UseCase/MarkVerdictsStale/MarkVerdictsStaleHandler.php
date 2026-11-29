@@ -27,10 +27,18 @@ final readonly class MarkVerdictsStaleHandler
         $round = $this->rounds->stored($command->roundId);
 
         // The round before its later rounds are listed, because a re-review opened before the mark is then in the list, and one opened after it finds the round marked and asks for this withdrawal again.
+        $marked = [$round->id()];
         $this->mark($round->id());
 
         foreach ($this->rounds->laterOnItsHead($round) as $later) {
             $this->mark($later);
+            $marked[] = $later;
+        }
+
+        // Published only after every round is marked, because a publish that throws must not leave a later round on the head counting while the watcher waits to retry.
+        foreach ($marked as $markedRound) {
+            // Published again after every mark, also one already made, because the round's approval may already stand on the forge, and the watcher keeps a head due until both succeed, so its next tick marks the round again.
+            $this->commands->dispatch(new PublishVerdict($markedRound->toRfc4122()));
         }
     }
 
@@ -39,8 +47,5 @@ final readonly class MarkVerdictsStaleHandler
         $this->rounds->withLockedRound($round, static function (ReviewRound $locked): void {
             $locked->markVerdictsStale();
         });
-
-        // Published again after every mark, also one already made, because the round's approval may already stand on the forge, and the watcher keeps a head due until both succeed, so its next tick marks the round again.
-        $this->commands->dispatch(new PublishVerdict($round->toRfc4122()));
     }
 }

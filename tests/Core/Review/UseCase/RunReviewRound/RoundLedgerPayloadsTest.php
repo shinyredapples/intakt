@@ -523,6 +523,11 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame('{"round":"'.self::ROUND.'","finding":"F1","key":"abc","outcome":"confirmed","verdict_round":"r1"}', $this->written(new EscalationVerdictReused(self::ROUND, 'F1', 'abc', EscalationOutcome::Confirmed, 'r1')));
     }
 
+    public function testAnEscalationVerdictReusedByTheEscalationHandlerSaysItSettledAQueuedEscalation(): void
+    {
+        self::assertSame('{"round":"'.self::ROUND.'","finding":"F1","key":"abc","outcome":"rejected","verdict_round":"r1","settled_queued":true}', $this->written(new EscalationVerdictReused(self::ROUND, 'F1', 'abc', EscalationOutcome::Rejected, 'r1', settledQueued: true)));
+    }
+
     public function testAnEscalationVerdictKeptIsWrittenWithItsRoundFindingKeyOutcomeAndReasons(): void
     {
         self::assertSame('{"round":"'.self::ROUND.'","finding":"F1","key":"abc","outcome":"rejected","reasons":"The retry delivers it."}', $this->written(new EscalationVerdictKept(self::ROUND, 'F1', 'abc', EscalationOutcome::Rejected, 'The retry delivers it.')));

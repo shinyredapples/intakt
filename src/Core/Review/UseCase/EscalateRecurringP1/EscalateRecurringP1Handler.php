@@ -100,7 +100,7 @@ final readonly class EscalateRecurringP1Handler
 
     private function reuse(EscalateRecurringP1 $command, KeptVerdict $kept): void
     {
-        $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round));
+        $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round, settledQueued: true));
     }
 
     // Asked again under the round's lock, because the key's lock can expire during a long strong-tier call and a redelivery of the same message may then have settled the round and key already.
