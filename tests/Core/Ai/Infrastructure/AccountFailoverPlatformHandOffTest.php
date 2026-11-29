@@ -8,10 +8,16 @@ use Closure;
 use DateTimeImmutable;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ReviewServerAccess;
+use Intakt\Core\Ai\Contract\ReviewServerReads;
+use Intakt\Core\Ai\Contract\ReviewTools;
 use Intakt\Core\Ai\Infrastructure\AccountCall;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
+use Intakt\Core\Ai\Infrastructure\AnsweringRawResult;
+use Intakt\Core\Ai\Infrastructure\StartedStreamMetadata;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
@@ -60,7 +66,11 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(TypedRejectionConverter::class)]
 #[CoversClass(AccountCall::class)]
 #[CoversClass(SendFailures::class)]
+#[CoversClass(AnsweringRawResult::class)]
+#[CoversClass(StartedStreamMetadata::class)]
 #[UsesClass(AccountPlatform::class)]
+#[UsesClass(ReviewServerAccess::class)]
+#[UsesClass(ReviewTools::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(ModelWaits::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
@@ -188,6 +198,64 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         self::assertSame([], $this->picks->handOffs);
     }
 
+    public function testALimitReadFromAStreamBeforeItsFirstChunkMovesTheCallToTheNextRankedAccount(): void
+    {
+        $limited = $this->answering(static fn (): StreamResult => new StreamResult((static function (): Generator {
+            yield from [];
+
+            throw new RateLimitExceededException(3600);
+        })()));
+        $sends = 0;
+        $continuing = $this->answering(static function () use (&$sends): StreamResult {
+            ++$sends;
+
+            return new StreamResult((static function (): Generator {
+                yield new TextDelta('continued');
+            })());
+        });
+
+        $deltas = iterator_to_array($this->platform($limited, $continuing)->invoke('big', 'Review.')->asStream(), false);
+
+        self::assertEquals([new TextDelta('continued')], $deltas);
+        self::assertSame(1, $sends);
+        self::assertEquals([new AccountHandOff($this->account('team'), HandOffCause::Limit, $this->account(Account::DEFAULT), $this->clock->now())], $this->picks->handOffs);
+    }
+
+    public function testAReviewServerReadOfTheLimitedAccountIsNotCreditedToTheAnswer(): void
+    {
+        $answer = $this->platform(new ClaimingAReviewServerRead(true, new RateLimitExceededException(3600)), new ClaimingAReviewServerRead(false))->invoke('big', 'Review.');
+        $answer->asText();
+        $raw = $answer->getRawResult();
+
+        self::assertTrue(!$raw instanceof ReviewServerReads || !$raw->readThrough($this->reviewServer()));
+    }
+
+    public function testAReviewServerReadOfTheContinuingAccountIsCreditedToTheAnswer(): void
+    {
+        $answer = $this->platform(new ClaimingAReviewServerRead(false, new RateLimitExceededException(3600)), new ClaimingAReviewServerRead(true))->invoke('big', 'Review.');
+        $answer->asText();
+        $raw = $answer->getRawResult();
+
+        self::assertInstanceOf(ReviewServerReads::class, $raw);
+        self::assertTrue($raw->readThrough($this->reviewServer()));
+    }
+
+    public function testAPickSkippedForAKeyAnotherWorkerRejectedRightBeforeItSentRecordsNoHandOff(): void
+    {
+        $answer = $this->platformCoolingTo($this->cooledAfterTheFirstRead(rejected: true), $this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
+
+        self::assertSame('default', $answer->asText());
+        self::assertSame([], $this->picks->handOffs);
+    }
+
+    public function testAPickSkippedForATemporaryFailureOfAnotherWorkerRightBeforeItSentRecordsNoLimitHandOff(): void
+    {
+        $answer = $this->platformCoolingTo($this->cooledAfterTheFirstRead(rejected: false), $this->answering('team'), $this->answering('default'))->invoke('big', 'Review.');
+
+        self::assertSame('default', $answer->asText());
+        self::assertSame([], $this->picks->handOffs);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
@@ -209,9 +277,39 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
     private function platformRecordingTo(AccountPicks $picks, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
     {
+        return $this->platformOf($picks, new NoCooldowns(), $team, $default);
+    }
+
+    private function platformCoolingTo(AccountCooldowns $cooldowns, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
+    {
+        return $this->platformOf($this->picks, $cooldowns, $team, $default);
+    }
+
+    private function platformOf(AccountPicks $picks, AccountCooldowns $cooldowns, PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
+    {
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $picks, $this->clock);
 
-        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $default, 'team' => $team], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $picks);
+        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $default, 'team' => $team], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $picks);
+    }
+
+    // The team account is free when the call ranks it and cooling down when it is read again right before it sends, as when another worker's call cooled it in between.
+    private function cooledAfterTheFirstRead(bool $rejected): AccountCooldowns
+    {
+        $reads = 0;
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$reads): int {
+            return 'team' === $account->name && ++$reads >= 2 ? 60 : 0;
+        });
+        $cooldowns->method('isRejected')->willReturnCallback(static function (Account $account) use (&$reads, $rejected): bool {
+            return $rejected && 'team' === $account->name && $reads >= 2;
+        });
+
+        return $cooldowns;
+    }
+
+    private function reviewServer(): ReviewServerAccess
+    {
+        return new ReviewServerAccess('intakt', 'http://localhost/mcp', 'round-credential', new ReviewTools('read_file'));
     }
 
     private function account(string $name): Account

@@ -70,7 +70,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $read = $this->modelWaits->withEnds($routerProvider);
         $waits = $read->waits;
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
-        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; that move is recorded as a hand-off once the answer is read.
+        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
         $this->recordPick($decision, $read);
         $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
         if ([] === $free) {
@@ -232,11 +232,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->typedWhenRead($answer, $free, $call);
     }
 
-    // Only a call that left its picked account for a limit, or for the wait read again right before that account sent, is recorded, because the limit is the cause this hand-off covers (T81); a call answered by its picked account did not move.
+    // Only a call that left its picked account for a limit it was answered with is recorded, because the limit is the cause this hand-off covers (T81); a pick skipped by the wait read again right before it sent records none, because the shared cooldowns cannot tell another worker's limit from its rejected key or temporary failure. A call answered by its picked account did not move.
     private function recordHandOff(Account $picked, DeferredResult $answer, SendFailures $failures): void
     {
         $took = $this->accountThatAnswered($answer);
-        if ($took->key() === $picked->key() || ($failures->wasTried($picked) && !$failures->wasLimited($picked))) {
+        if ($took->key() === $picked->key() || !$failures->wasLimited($picked)) {
             return;
         }
 
@@ -343,7 +343,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             fn (): Throwable => $this->rejectedWhenRead($answer, $call->failures, $call->routerProvider),
             fn (RateLimitExceededException $limit): DeferredResult => $this->continued($limit, $free, $call),
         );
-        $typed = new DeferredResult($converter, $answer->getRawResult(), $call->options);
+        $typed = new DeferredResult($converter, new AnsweringRawResult($converter), $call->options);
         $typed->getMetadata()->set($answer->getMetadata()->all());
         $typed->onConvert(static function (ResultInterface $result) use ($typed, $converter): ResultInterface {
             $account = $converter->answering()->getMetadata()->get(Account::METADATA);
