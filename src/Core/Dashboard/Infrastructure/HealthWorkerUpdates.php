@@ -12,8 +12,9 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Event\AbstractWorkerMessageEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
-// Pushed by the scheduler's consumer after a message, because it handles the watcher's tick every minute whether or not a review runs, so a forge outage or a repaired login reaches an open page while reviews are idle; the review workers never pay the reading, so it never holds up a round.
+// Pushed by the scheduler's consumer after a message and on its idle loop, because that consumer runs whether or not a review runs or a project is watched, so a forge outage or a repaired login reaches an open page while reviews are idle; the review workers never pay the reading, so it never holds up a round.
 final readonly class HealthWorkerUpdates
 {
     // A prefix, because Symfony names the transport of each schedule "scheduler_" and the schedule's name.
@@ -36,7 +37,24 @@ final readonly class HealthWorkerUpdates
     #[AsEventListener(WorkerMessageFailedEvent::class)]
     public function afterMessage(AbstractWorkerMessageEvent $event): void
     {
-        if (!str_starts_with($event->getReceiverName(), self::SCHEDULER)) {
+        if (str_starts_with($event->getReceiverName(), self::SCHEDULER)) {
+            $this->pushedOnce();
+        }
+    }
+
+    // Also on each idle loop, because with no project watched the watcher's schedule holds no tick and retention comes only every ten minutes, while Health is open before any project is set up.
+    #[AsEventListener(WorkerRunningEvent::class)]
+    public function whileRunning(WorkerRunningEvent $event): void
+    {
+        if (array_any($event->getWorker()->getMetadata()->getTransportNames(), static fn (string $name): bool => str_starts_with($name, self::SCHEDULER))) {
+            $this->pushedOnce();
+        }
+    }
+
+    // Looked at before the lock is tried, because the idle loop asks about every second and almost always finds the minute's push made.
+    private function pushedOnce(): void
+    {
+        if ($this->pushes->hasItem(self::KEY)) {
             return;
         }
 

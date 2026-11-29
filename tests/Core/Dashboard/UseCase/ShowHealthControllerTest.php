@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\ListedAccounts;
 use Intakt\Core\Ai\Contract\Provider;
@@ -14,6 +15,7 @@ use Intakt\Core\Dashboard\Domain\Health;
 use Intakt\Core\Dashboard\Domain\HealthPiece;
 use Intakt\Core\Dashboard\Domain\PieceState;
 use Intakt\Core\Dashboard\Infrastructure\AccountLoginPieces;
+use Intakt\Core\Dashboard\Infrastructure\HealthObservations;
 use Intakt\Core\Dashboard\Infrastructure\HealthReading;
 use Intakt\Core\Dashboard\Infrastructure\HealthSince;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
@@ -28,6 +30,7 @@ use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Cache\CacheItemPoolInterface;
@@ -39,6 +42,7 @@ use Symfony\Component\Lock\LockFactory;
 #[CoversClass(HealthSince::class)]
 #[CoversClass(AccountLoginPieces::class)]
 #[CoversClass(HealthPiece::class)]
+#[CoversClass(HealthObservations::class)]
 #[UsesClass(Health::class)]
 #[UsesClass(PieceState::class)]
 #[UsesClass(LivePageRendering::class)]
@@ -85,6 +89,22 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('Sign in again and copy the new auth.json to var/codex/logins/work/auth.json.', $row->text());
     }
 
+    public function testALoginRefusedBeforeItsCooldownEndedStaysBrokenUntilALaterCallIsAnswered(): void
+    {
+        $cooldowns = self::getContainer()->get(AccountCooldowns::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        $account = new Account(Provider::Codex, 'work');
+        $cooldowns->coolDownRejected($account);
+        $pool = self::getContainer()->get(AiServices::ACCOUNT_COOLDOWNS);
+        self::assertInstanceOf(CacheItemPoolInterface::class, $pool);
+        $pool->deleteItem('account-cooldown-rejected-'.$account->key());
+
+        $row = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken');
+
+        self::assertCount(1, $row);
+        self::assertStringContainsString('The vendor refused this login on its last call.', $row->text());
+    }
+
     public function testABrokenServerPieceLinksToItsFiguresOnTheBoard(): void
     {
         $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
@@ -92,8 +112,42 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $link = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .side-actions a');
 
         self::assertCount(1, $link);
-        self::assertSame('/#infrastructure', $link->attr('href'));
+        self::assertSame('/?board=1#infrastructure', $link->attr('href'));
         self::assertSame('See it on the board', $link->text());
+    }
+
+    // A phone opens Waiting on you or its newest review instead of the board, unless the link asks for the board.
+    public function testTheBoardLinkOpensTheBoardOnAPhoneToo(): void
+    {
+        $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
+        $href = (string) $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .side-actions a')->attr('href');
+
+        $this->browser->request('GET', $href, server: ['HTTP_SEC_CH_UA_MOBILE' => '?1']);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#infrastructure');
+    }
+
+    public function testTheProjectsPageShowsTheLastObservedBrokenCountWithoutReadingTheServer(): void
+    {
+        $this->loginless = ['work'];
+        $this->reading()->now();
+        $this->server = self::createStub(ServerStatus::class);
+        $this->server->method('read')->willThrowException(new LogicException('The Projects page read the server.'));
+
+        $projects = $this->browser->request('GET', '/projects');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('Health 1 broken', $projects->filter('.subtabs a:not([aria-current])')->text());
+    }
+
+    public function testTheProjectsPageShowsNoBrokenCountBeforeAnyObservation(): void
+    {
+        $this->loginless = ['work'];
+
+        $projects = $this->browser->request('GET', '/projects');
+
+        self::assertSame('Health', $projects->filter('.subtabs a:not([aria-current])')->text());
     }
 
     public function testABrokenLoginHasNoBoardLinkBecauseTheBoardDoesNotShowLogins(): void
@@ -175,8 +229,10 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $this->loginless = ['work'];
         $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
 
-        $health = $this->browser->request('GET', '/projects/health');
+        // The reading stands in for the scheduler's push, read before any request because the kernel resets the in-memory pools before each later one.
+        $this->reading()->now();
         $projects = $this->browser->request('GET', '/projects');
+        $health = $this->browser->request('GET', '/projects/health');
 
         self::assertSame('Health 2 broken', $health->filter('.subtabs a[aria-current=page]')->text());
         self::assertSame('Health 2 broken', $projects->filter('.subtabs a:not([aria-current])')->text());
@@ -231,6 +287,8 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
 
         self::assertSelectorTextContains('.subtabs a[aria-current=page]', 'Health');
         self::assertCount(1, $page->filter('#health-pieces'));
+        // The project page of the round's project has a breadcrumb; Health has none.
+        self::assertCount(0, $page->filter('nav.crumbs'));
     }
 
     public function testTheHealthPageRendersItsPiecesWithoutLiveUpdatesWhenNoHubIsConfigured(): void

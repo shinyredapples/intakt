@@ -9,6 +9,8 @@ final readonly class DashboardRoutes
 {
     public const string PREFIX = 'dashboard_';
     public const string SHOW_BOARD = self::PREFIX.'show_board';
+    // The query flag that opens the board itself on a phone, which otherwise lands on Waiting on you.
+    public const string BOARD_FLAG = 'board';
     public const string RUN_SETUP = self::PREFIX.'run_setup';
     public const string LIST_PROJECTS = self::PREFIX.'list_projects';
     public const string SHOW_PROJECT = self::PREFIX.'show_project';

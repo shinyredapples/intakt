@@ -36,6 +36,7 @@ final readonly class HealthReading
         private Redactor $redactor,
         private HealthSince $since,
         private UrlGeneratorInterface $urls,
+        private HealthObservations $observations,
     ) {
     }
 
@@ -43,12 +44,12 @@ final readonly class HealthReading
     {
         $verdict = $this->forge->latest();
 
-        return new Health([
+        return $this->observations->observed(new Health([
             ...array_map($this->tracked(...), $this->serverPieces()),
             // A check still running says nothing about the forge, so it neither starts nor ends the forge's failure clock.
             $verdict instanceof ForgeConnectionVerdict ? $this->tracked($this->forgePiece($verdict)) : HealthPiece::idle(self::FORGE, 'Checking now.'),
             ...array_map($this->tracked(...), $this->logins->now()),
-        ]);
+        ]));
     }
 
     // Redacted because a cause or a fix quotes an exception or an answer from outside, which can carry a credential, as the board does.
@@ -80,7 +81,8 @@ final readonly class HealthReading
 
     private function onTheBoard(HealthPiece $piece): HealthPiece
     {
-        return $piece->detailedAt($this->urls->generate(DashboardRoutes::SHOW_BOARD).self::INFRASTRUCTURE);
+        // With the board flag, because a phone would otherwise land on Waiting on you and never reach the row.
+        return $piece->detailedAt($this->urls->generate(DashboardRoutes::SHOW_BOARD, [DashboardRoutes::BOARD_FLAG => 1]).self::INFRASTRUCTURE);
     }
 
     /**

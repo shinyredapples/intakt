@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\UseCase\ListProjects;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
-use Intakt\Core\Dashboard\Infrastructure\HealthReading;
+use Intakt\Core\Dashboard\Infrastructure\HealthObservations;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Symfony\Component\HttpFoundation\Request;
@@ -17,7 +17,7 @@ final readonly class ListProjectsController
     public function __construct(
         private ProjectCards $cards,
         private LivePageRendering $pages,
-        private HealthReading $health,
+        private HealthObservations $health,
     ) {
     }
 
@@ -26,7 +26,7 @@ final readonly class ListProjectsController
     {
         return new Response($this->pages->render($request, 'dashboard/projects.html.twig', [
             'projects' => $this->cards->now(),
-            'broken' => $this->health->now()->brokenCount(),
+            'broken' => $this->health->lastBrokenCount(),
         ]));
     }
 }

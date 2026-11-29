@@ -36,7 +36,8 @@ final readonly class AccountLoginPieces
 
         return match (true) {
             !$this->logins->hasLogin($account->name) => HealthPiece::broken($name, 'The account has no usable Codex login.', 'Copy its auth.json to '.$file.'.'),
-            $this->cooldowns->isRejected($account) => HealthPiece::broken($name, 'The vendor refused this login on its last call.', 'Sign in again and copy the new auth.json to '.$file.'.'),
+            // Not only while the cooldown runs, because its end only lets a retry through and proves nothing about the login.
+            $this->cooldowns->isRefusedSinceLastAnswer($account) => HealthPiece::broken($name, 'The vendor refused this login on its last call.', 'Sign in again and copy the new auth.json to '.$file.'. It shows as refused until a review\'s call on it is answered.'),
             default => HealthPiece::idle($name, 'A login is kept and no call refused it. Health makes no call itself; bin/console intakt:codex:probe '.$account->name.' proves it with one call.'),
         };
     }

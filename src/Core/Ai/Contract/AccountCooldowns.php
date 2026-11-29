@@ -29,6 +29,9 @@ interface AccountCooldowns
 
     public function isRejected(Account $account): bool;
 
+    // Past the rejection's cooldown too, because the cooldown only paces the retries: the refusal stands until an answer to a call sent after it.
+    public function isRefusedSinceLastAnswer(Account $account): bool;
+
     // False for a provider without accounts, because then nothing was rejected.
     public function isEveryAccountRejected(Provider $provider): bool;
 

@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Domain\Health;
 use Intakt\Core\Dashboard\Domain\HealthPiece;
 use Intakt\Core\Dashboard\Domain\PieceState;
 use Intakt\Core\Dashboard\Infrastructure\AccountLoginPieces;
+use Intakt\Core\Dashboard\Infrastructure\HealthObservations;
 use Intakt\Core\Dashboard\Infrastructure\HealthReading;
 use Intakt\Core\Dashboard\Infrastructure\HealthSince;
 use Intakt\Core\Dashboard\Infrastructure\HealthWorkerUpdates;
@@ -37,12 +38,17 @@ use Symfony\Component\Mercure\Update;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
+use Symfony\Component\Messenger\Worker;
 
 #[CoversClass(HealthWorkerUpdates::class)]
 #[CoversClass(LiveHealth::class)]
 #[UsesClass(ShowHealthController::class)]
 #[UsesClass(HealthReading::class)]
 #[UsesClass(HealthSince::class)]
+#[UsesClass(HealthObservations::class)]
 #[UsesClass(AccountLoginPieces::class)]
 #[UsesClass(Health::class)]
 #[UsesClass(HealthPiece::class)]
@@ -120,6 +126,21 @@ final class HealthPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame([], $this->healthUpdates());
     }
 
+    // With no project watched the watcher's schedule is empty and retention runs every ten minutes, so only the idle consumer's loop pushes each minute.
+    public function testAnIdleSchedulerConsumerPushesTheHealthWithoutAnyTick(): void
+    {
+        $this->whileIdle('scheduler_watcher', 'scheduler_retention');
+
+        self::assertCount(1, $this->healthUpdates());
+    }
+
+    public function testAnIdleReviewWorkerPushesNoHealth(): void
+    {
+        $this->whileIdle('async');
+
+        self::assertSame([], $this->healthUpdates());
+    }
+
     public function testAConfiguredHubThatCannotBeReachedLeavesThePageAndTheTickWorking(): void
     {
         $this->unreachable = true;
@@ -175,6 +196,13 @@ final class HealthPageLiveUpdatesTest extends DashboardPageTestCase
     private function afterAMessageOf(string $receiver): void
     {
         $this->dispatcher()->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), $receiver));
+    }
+
+    private function whileIdle(string ...$receivers): void
+    {
+        $worker = new Worker(array_fill_keys($receivers, self::createStub(ReceiverInterface::class)), self::createStub(MessageBusInterface::class));
+
+        $this->dispatcher()->dispatch(new WorkerRunningEvent($worker, true));
     }
 
     private function dispatcher(): EventDispatcherInterface
