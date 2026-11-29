@@ -40,6 +40,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         $this->refuseMalformedHead($head, $archive);
         $branch = $head->head->branch;
         $lock = $this->lockedBranch($head);
+        $pushed = false;
 
         try {
             $git = $this->git->authenticatedBy($credential);
@@ -50,10 +51,17 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
             }
 
             $this->refuseUncreated($head, $this->pushOutcome($git, $archive, $this->pushArguments($head, $remote)));
-            $this->refuseOtherTip($head, static fn (): ?string => $git->remoteTip($archive, $remote, $branch));
+            $pushed = true;
+            // A direct call, no closure: a trace prints a closure's captured variables, and the remote may hold a credential.
+            $tip = $git->remoteTip($archive, $remote, $branch);
+        } catch (BranchNotPushed $refused) {
+            // Only the read after a push that created the branch fails after it, and only that read's failure knows nothing of the push.
+            throw $pushed ? $refused->after(RemoteWrite::Created) : $refused;
         } finally {
             $this->release($lock);
         }
+
+        $this->refuseOtherTip($head, $tip);
     }
 
     private function archiveOf(ArchivedHead $head): string
@@ -149,23 +157,6 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         }
     }
 
-    // The read after the push as a call, so a failure of that read says the branch was created.
-    /**
-     * @param callable(): ?string $tipOfRemote
-     */
-    private function refuseOtherTip(ArchivedHead $head, callable $tipOfRemote): void
-    {
-        try {
-            $tip = $tipOfRemote();
-        } catch (BranchNotPushed $unread) {
-            throw $unread->after(RemoteWrite::Created);
-        }
-
-        if ($tip !== $head->head->commit) {
-            throw BranchNotPushed::because(sprintf('the remote branch %s is not at the archived head after the push', $head->head->branch), write: RemoteWrite::Created);
-        }
-    }
-
     // A release that fails is left to the lock's time to live, because the restore's own outcome, landed or failed, is what its caller needs.
     private function release(LockInterface $lock): void
     {
@@ -173,6 +164,13 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
             $lock->release();
         } catch (ExceptionInterface) {
             return;
+        }
+    }
+
+    private function refuseOtherTip(ArchivedHead $head, ?string $tip): void
+    {
+        if ($tip !== $head->head->commit) {
+            throw BranchNotPushed::because(sprintf('the remote branch %s is not at the archived head after the push', $head->head->branch), write: RemoteWrite::Created);
         }
     }
 }

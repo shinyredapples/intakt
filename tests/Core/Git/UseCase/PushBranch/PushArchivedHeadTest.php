@@ -196,6 +196,30 @@ final class PushArchivedHeadTest extends TestCase
         self::assertSame($this->topicHead, $this->git($this->forge->path, 'rev-parse', 'refs/heads/topic'));
     }
 
+    public function testNoRemoteIsInTheTraceOfAFailedReadAfterThePush(): void
+    {
+        $this->archiveTopicAndDeleteItOnTheForge();
+        $mark = escapeshellarg($this->root.'/read');
+        $programs = new ProgramOnPath();
+        $programs->runFirstOn('git', 'ls-remote', sprintf('test ! -e %s || exit 9; touch %s', $mark, $mark));
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+        // A name only this call knows, because the test case's own properties are in the trace too.
+        $remote = $this->root.'/token-in-the-address.git';
+        symlink($this->forge->path, $remote);
+
+        try {
+            $this->restorer()->push($this->head('topic', $this->topicHead), $remote);
+            self::fail('A push that cannot be confirmed must not count as a restore.');
+        } catch (BranchNotPushed $unread) {
+            self::assertSame(RemoteWrite::Created, $unread->write);
+            self::assertStringNotContainsString('token-in-the-address', print_r($unread->getTrace(), true));
+            self::assertStringNotContainsString('token-in-the-address', print_r($unread->getPrevious()?->getTrace() ?? [], true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+            $programs->remove();
+        }
+    }
+
     public function testAPushThatLandedOnAnotherHeadThanTheBranchShowsSaysThatTheBranchWasCreated(): void
     {
         $this->archiveTopicAndDeleteItOnTheForge();
