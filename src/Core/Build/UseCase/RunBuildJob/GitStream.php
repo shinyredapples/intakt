@@ -16,6 +16,7 @@ final readonly class GitStream
 
     private const int PIECE = 65536;
 
+    // Another number of seconds comes only from the deadline tests, so they run in about a second.
     public function __construct(private int $seconds = self::SECONDS)
     {
     }
@@ -37,23 +38,22 @@ final readonly class GitStream
             return null;
         }
 
+        $deadline = hrtime(true) + $this->seconds * 1_000_000_000;
         $process = @proc_open($this->commandOf($call), [$file, ['pipe', 'w'], ['file', '/dev/null', 'w']], $pipes, $call->directory, $this->environmentOf($call));
 
         if (false === $process) {
             return null;
         }
 
-        $pieces = $this->piecesOf($pipes[1]);
-        $read = $reader($pieces);
-        $whole = null !== $read && !$pieces->valid() && true === $pieces->getReturn();
+        try {
+            $pieces = $this->piecesOf($pipes[1], $deadline);
+            $read = $reader($pieces);
+            $whole = null !== $read && !$pieces->valid() && true === $pieces->getReturn();
 
-        if (!$whole) {
-            proc_terminate($process, 9);
+            return $whole && $this->succeeded($process, $deadline) ? $read : null;
+        } finally {
+            $this->end($process, $pipes[1]);
         }
-
-        fclose($pipes[1]);
-
-        return 0 === proc_close($process) && $whole ? $read : null;
     }
 
     // Through env, because proc_open leaves a variable with an empty value out, and git refuses a missing GIT_CONFIG_VALUE.
@@ -62,7 +62,7 @@ final readonly class GitStream
      */
     private function commandOf(GitCall $call): array
     {
-        $empty = array_keys([...$call->environment], '', true);
+        $empty = array_keys([...getenv(), ...$call->environment], '', true);
 
         return ['/usr/bin/env', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
     }
@@ -80,10 +80,9 @@ final readonly class GitStream
      *
      * @return Generator<int, string, mixed, bool>
      */
-    private function piecesOf($output): Generator
+    private function piecesOf($output, int $deadline): Generator
     {
         stream_set_blocking($output, false);
-        $deadline = hrtime(true) + $this->seconds * 1_000_000_000;
 
         while (!feof($output)) {
             $ready = [$output];
@@ -104,5 +103,39 @@ final readonly class GitStream
     private function microsecondsUntil(int $deadline): int
     {
         return max(0, intdiv($deadline - hrtime(true), 1000));
+    }
+
+    // Asked until the deadline, because the end of the output is not the end of the command.
+    /**
+     * @param resource $process
+     */
+    private function succeeded($process, int $deadline): bool
+    {
+        do {
+            $status = proc_get_status($process);
+
+            if (!$status['running']) {
+                return 0 === $status['exitcode'];
+            }
+
+            usleep(1000);
+        } while (0 < $this->microsecondsUntil($deadline));
+
+        return false;
+    }
+
+    // Killed only while it runs, because the number of a process that ended may already be another one's.
+    /**
+     * @param resource $process
+     * @param resource $output
+     */
+    private function end($process, $output): void
+    {
+        if (proc_get_status($process)['running']) {
+            proc_terminate($process, 9);
+        }
+
+        fclose($output);
+        proc_close($process);
     }
 }

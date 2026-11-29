@@ -11,6 +11,8 @@ use Intakt\Core\Git\Contract\GitEnvironment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(GitStream::class)]
 #[UsesClass(GitCall::class)]
@@ -20,7 +22,7 @@ final class GitStreamTest extends TestCase
 {
     public function testOutputPrintedFasterThanItIsReadArrivesWholeInBoundedPieces(): void
     {
-        $lengths = new GitStream()->read($this->call('head -c 67108864 /dev/zero'), '', $this->lengths(...)) ?? [];
+        $lengths = new GitStream()->read($this->call('exec dd if=/dev/zero bs=4096 count=16384'), '', $this->lengths(...)) ?? [];
 
         self::assertSame(67108864, array_sum($lengths));
         self::assertSame([], array_filter($lengths, static fn (int $length): bool => $length > 65536));
@@ -77,6 +79,44 @@ final class GitStreamTest extends TestCase
         self::assertLessThan(10, intdiv(hrtime(true) - $started, 1_000_000_000));
     }
 
+    public function testACommandThatClosesItsOutputAndRunsOnStopsAtTheDeadline(): void
+    {
+        $started = hrtime(true);
+
+        self::assertNull(new GitStream(1)->read($this->call('echo done; exec >&-; exec sleep 60'), '', $this->joined(...)));
+        self::assertLessThan(10, intdiv(hrtime(true) - $started, 1_000_000_000));
+    }
+
+    public function testACommandThatClosesItsOutputAndEndsInTimeGivesItsOutput(): void
+    {
+        self::assertSame("done\n", new GitStream()->read($this->call('echo done; exec >&-; sleep 0.2'), '', $this->joined(...)));
+    }
+
+    public function testAReaderThatThrowsLeavesNoCommandRunning(): void
+    {
+        $marker = sys_get_temp_dir().'/intakt-git-stream-'.bin2hex(random_bytes(6));
+        $thrown = null;
+
+        try {
+            new GitStream()->read($this->call('echo one; sleep 1; : > '.escapeshellarg($marker)), '', static function (iterable $output): string {
+                foreach ($output as $piece) {
+                    throw new RuntimeException('The reader fails on '.trim($piece));
+                }
+
+                return 'none';
+            });
+        } catch (RuntimeException $failure) {
+            $thrown = $failure->getMessage();
+        }
+
+        usleep(1_500_000);
+        $written = is_file($marker);
+        new Filesystem()->remove($marker);
+
+        self::assertSame('The reader fails on one', $thrown);
+        self::assertFalse($written);
+    }
+
     public function testInputLongerThanAPipeHoldsReachesTheCommandWhole(): void
     {
         $input = str_repeat("0123456789abcdef\n", 20000);
@@ -98,6 +138,22 @@ final class GitStreamTest extends TestCase
         }
 
         self::assertSame("kept-set-gone\n", $printed);
+    }
+
+    public function testAnInheritedVariableWithAnEmptyValueStaysEmptyAndAnUnsetOneIsGone(): void
+    {
+        putenv('INTAKT_STREAM_EMPTY=');
+        putenv('INTAKT_STREAM_UNSET=');
+
+        try {
+            $environment = GitEnvironment::of()->unsetting('INTAKT_STREAM_UNSET');
+            $printed = new GitStream()->read(new GitCall(new GitCommand('/bin/sh', '-c', 'echo "${INTAKT_STREAM_EMPTY-gone}-${INTAKT_STREAM_UNSET-gone}"'), '/', $environment), '', $this->joined(...));
+        } finally {
+            putenv('INTAKT_STREAM_EMPTY');
+            putenv('INTAKT_STREAM_UNSET');
+        }
+
+        self::assertSame("-gone\n", $printed);
     }
 
     public function testAVariableWithAnEmptyValueReachesTheCommandAsEmptyNotAsUnset(): void
