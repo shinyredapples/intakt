@@ -25,7 +25,7 @@ A tile appears only when there is a figure for it, never as a made-up 0. Point a
 ## The charts answer three questions
 
 1. **Which reviewer finds what?** *Catches by reviewer* has one small chart per reviewer role, with a bar per urgency. The number in brackets counts the findings only that reviewer reported. This is the answer to your colleague.
-2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out, because Intakt then put every P1 and P2 on the to-fix list itself and left the P3 findings unmarked, which is not a rejection. Passes from before Intakt wrote this down are left out too.
+2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
 3. **How busy were you?** *Passes and cost per day* appears once reviews ran on 3 or more days.
 
 Each chart carries a chip that says whether its figures are counted or estimated.
@@ -41,17 +41,9 @@ At the bottom of Trends, **Up next** lists the review rounds the board shows und
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".
 
-Click a round to open its review page. A queued pull request has no link until its round starts, because its review page does not exist before that. When nothing is going on, Up next says "Nothing running or queued.".
+Click a round to open its review page. A queued pull request gets its link once its round starts. When nothing is going on, Up next says "Nothing running or queued.".
 
-## Trends keeps itself current
-
-Leave Trends open while a review runs. You do not need to reload it:
-
-1. A round that opens, or a reviewer that starts, moves it in **Up next**.
-2. When the owl decides a round, the tiles and the charts count it. The headline shows the published bench run, so it stays as it is.
-3. While the demo plays back, the tiles, the charts and Up next move with each step of it.
-
-With the demo left out, the page keeps leaving it out. Without live updates the page stays as you opened it: reload it to see newer rounds.
+Trends keeps itself current. **Up next** moves as rounds open and reviewers start, and the tiles and charts count a round once the owl decides it, also while the demo plays back. The headline stays. Without live updates, reload the page.
 
 ## History: what changed and who changed it
 

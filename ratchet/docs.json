@@ -283,7 +283,6 @@
       "81396d3e56eba8e1": 1511,
       "86f77937319ea61a": 579,
       "89c3155ae1c3782e": 361,
-      "91f12a8f9ef03770": 520,
       "9beb46c3ee3df54b": 362,
       "9de77f6618365392": 183,
       "a21a45d6b891b278": 1208,
@@ -1510,7 +1509,6 @@
       "1596914c9bc18029": 104,
       "16c8290273a8739c": 270,
       "19fd49b5b25a8d4a": 93,
-      "1c97c00780387a74": 886,
       "28969fdbb9f3cc9b": 104,
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
@@ -2022,7 +2020,6 @@
       "497273cdcbcbfb45": 96,
       "4a312a9ac75b65ef": 283,
       "4a4382e5f6d65124": 89,
-      "4a8bc3f68aa99088": 290,
       "4bc84a081b5a027d": 83,
       "4bca897213c32913": 245,
       "4c89dcbb35f5dd78": 2384,
@@ -2306,7 +2303,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14814,
+    "docs/guide/a-tour-of-the-dashboard.md": 14810,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2253,
@@ -2319,7 +2316,7 @@
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4962,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1518,
-    "docs/user/06-trends-and-status.md": 1669,
+    "docs/user/06-trends-and-status.md": 1662,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1504,
     "docs/user/README.md": 2518
