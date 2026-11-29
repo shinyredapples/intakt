@@ -52,7 +52,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - Typed objects across module boundaries, never arrays; array shapes only inside a module.
 - `DateTimeImmutable` in UTC, `hrtime()` for elapsed time.
 - A handler that ignores its message names it with `handles:` and takes no parameter, because Rector removes an unused one.
-- Routes, commands, listeners and MCP tools use Symfony's attributes; route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
+- Routes, commands, listeners and MCP tools use Symfony's attributes (the listener half is enforced by `bin/check` (`architecture`), which refuses `EventSubscriberInterface` in `src/`); route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
 - Logging, Doctrine mapping and the dependency policy: see [Conventions](docs/architecture/conventions.md).
 
 ## Tests
@@ -69,7 +69,8 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 
 ## Symfony AI
 
-- Use every component fully, behind Intakt's small vendor contract, at exactly pinned versions.
+- Use every component fully, behind Intakt's small vendor contract.
+- Symfony AI packages (`symfony/ai-*`) are required at exact versions in `composer.json` (no `^`, `~`, `*` or ranges): enforced by `bin/check` (`ai-pins`).
 - Test doubles: `MockPlatformFactory` with `ScriptedResponse`, or `RecordingProvider` with a redacted `HttpCassette`; the in-memory Store for retrieval. Message stores come from the Agent component (there is no Chat component).
 - A likely library bug becomes a minimal reproduction and draft report in `upstream/<name>/`; never posted without the owner.
 

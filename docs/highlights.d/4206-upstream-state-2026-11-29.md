@@ -1,0 +1,3 @@
+## Found in the beta
+| Platform: `#[NotNull]` on a promoted nullable property leaves `null` in the schema type | in progress | #3570, #4206, `upstream/ai-platform-not-null-promoted-property/` | already reported as [symfony/ai#3034](https://github.com/symfony/ai/issues/3034), fixed in the open pull request [symfony/ai#3053](https://github.com/symfony/ai/pull/3053) by another author (checked 2026-11-29); nothing filed; `reproduce.php` runs again once #3053 is merged |
+| Validator: `WordCount` counts punctuation marks as words | in progress | #3570, #4206, `upstream/validator-word-count-counts-punctuation/` | draft, not filed; no duplicate found (checked 2026-11-29); still fails at v8.2.0-BETA2, and branch `8.2` f7f3f28b counts the same way; recheck needed before filing |

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase\ShowTeam;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountCredentials;
@@ -14,6 +15,11 @@ use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\AccountHandOff;
+use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\HandOffCause;
+use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -35,6 +41,7 @@ use Intakt\Core\Review\Contract\PathGlob;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -61,6 +68,9 @@ use ReflectionProperty;
 #[UsesClass(RoutingRules::class)]
 #[UsesClass(PathGlob::class)]
 #[UsesClass(BuildRoutingNotConfigured::class)]
+#[UsesClass(AccountPick::class)]
+#[UsesClass(LeftOutAccount::class)]
+#[UsesClass(AccountHandOff::class)]
 final class TeamRosterTest extends TestCase
 {
     public function testAnAccountIsListedOnceInTheOnePoolView(): void
@@ -68,6 +78,59 @@ final class TeamRosterTest extends TestCase
         $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'));
 
         self::assertSame(['claude_code.default'], $this->accountKeys($team));
+    }
+
+    public function testTheRosterCarriesTheLastPickOfEachProviderWithListedAccounts(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->record(new AccountPick(Provider::ClaudeCode, new Account(Provider::ClaudeCode, 'default'), [], new DateTimeImmutable('2026-11-28T11:00:00+00:00')));
+        $picks->record(new AccountPick(Provider::ClaudeCode, null, [new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, null)], new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), $picks);
+
+        self::assertCount(1, $team->picks);
+        self::assertNull($team->picks[0]->picked);
+        self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:00+00:00'), $team->picks[0]->at);
+    }
+
+    public function testAProviderWithoutListedAccountsShowsNoPick(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->record(new AccountPick(Provider::Codex, new Account(Provider::Codex, 'default'), [], new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        self::assertSame([], $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), $picks)->picks);
+    }
+
+    public function testTheRosterCarriesTheLastHandOffOfEachProviderWithListedAccounts(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'default'), HandOffCause::Limit, new Account(Provider::ClaudeCode, 'team'), new DateTimeImmutable('2026-11-28T11:00:00+00:00')));
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'team'), HandOffCause::TemporaryFailure, new Account(Provider::ClaudeCode, 'default'), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default', 'team'), $picks);
+
+        self::assertCount(1, $team->handOffs);
+        self::assertSame('team', $team->handOffs[0]->left->name);
+        self::assertSame(HandOffCause::TemporaryFailure, $team->handOffs[0]->cause);
+    }
+
+    public function testAProviderWithoutListedAccountsShowsNoHandOff(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::Codex, 'default'), HandOffCause::Limit, new Account(Provider::ClaudeCode, 'default'), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        self::assertSame([], $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), $picks)->handOffs);
+    }
+
+    public function testTheAccountStateStaysBesideThePick(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->record(new AccountPick(Provider::ClaudeCode, new Account(Provider::ClaudeCode, 'team'), [new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::CoolingDown, null)], new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default', 'team')->rejected('claude_code.default'), $picks);
+
+        self::assertSame(AccountState::Rejected, $team->accounts[0]->state);
+        self::assertSame(LeftOutCause::CoolingDown, $team->picks[0]->leftOut[0]->cause);
     }
 
     public function testEachListedAccountOfEachProviderIsListedInTheOwnersOrder(): void
@@ -124,11 +187,11 @@ final class TeamRosterTest extends TestCase
         self::assertSame(AccountState::Rejected, $team->accounts[0]->state);
     }
 
-    public function testTheRosterExposesNoResetTimeAndNoCeilingValue(): void
+    public function testTheAccountRowsExposeNoResetTimeAndNoCeilingValueAndOnlyThePicksCarryResets(): void
     {
         $fields = [...$this->publicFields(TeamAccount::class), ...$this->publicFields(Team::class)];
 
-        self::assertSame(['account', 'state', 'roles', 'accounts'], $fields);
+        self::assertSame(['account', 'state', 'roles', 'accounts', 'picks', 'handOffs'], $fields);
     }
 
     public function testTheDeveloperRoleListsTheProviderOfTheDefaultTier(): void
@@ -227,7 +290,7 @@ final class TeamRosterTest extends TestCase
         return array_map(static fn (TeamRole $role): string => $role->name, $account->roles);
     }
 
-    private function teamOf(GivenInstall $install): Team
+    private function teamOf(GivenInstall $install, PicksInMemory $picks = new PicksInMemory()): Team
     {
         $listed = self::createStub(ListedAccounts::class);
         $listed->method('of')->willReturnCallback(static fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $install->accounts[$provider->value] ?? []));
@@ -237,7 +300,7 @@ final class TeamRosterTest extends TestCase
         $cooldowns->method('isCoolingDown')->willReturnCallback(static fn (Account $account): bool => in_array($account->key(), $install->coolingDown, true));
         $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => in_array($account->key(), $install->rejected, true));
 
-        return new TeamRoster($listed, $credentials, $cooldowns, new ConfiguredBuildRouting($install->routing, new ModelRouting()), $this->tiers($install), $this->panels($install))->now();
+        return new TeamRoster($listed, $credentials, $cooldowns, new ConfiguredBuildRouting($install->routing, new ModelRouting()), $this->tiers($install), $this->panels($install), $picks)->now();
     }
 
     private function tiers(GivenInstall $install): TierResolver
