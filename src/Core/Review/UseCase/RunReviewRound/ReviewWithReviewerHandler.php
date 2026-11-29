@@ -114,16 +114,6 @@ final readonly class ReviewWithReviewerHandler
         }
     }
 
-    // Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process; the head comes from the round's identity, because the job checks its checkout against it.
-    private function jobReviewOf(RoundReviewer $reviewer): ?JobReview
-    {
-        if (!$this->engine->isConfigured()) {
-            return null;
-        }
-
-        return new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName());
-    }
-
     private function diffFor(ReviewLane $lane, string $diff): string
     {
         return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
@@ -138,6 +128,16 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->rounds->openFindingsOf($round);
 
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
+    }
+
+    // Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process; the head comes from the round's identity, because the job checks its checkout against it.
+    private function jobReviewOf(RoundReviewer $reviewer): ?JobReview
+    {
+        if (!$this->engine->isConfigured()) {
+            return null;
+        }
+
+        return new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName());
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
