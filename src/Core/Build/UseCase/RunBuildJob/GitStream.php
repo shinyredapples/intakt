@@ -57,43 +57,31 @@ final readonly class GitStream
         }
     }
 
-    // Through env, because proc_open leaves out a variable with an empty value or a name PHP reads as a number, and git refuses a missing GIT_CONFIG_VALUE.
+    // Through env, because proc_open leaves out a variable with an empty value, and git refuses a missing GIT_CONFIG_VALUE.
     /**
      * @return list<string>
      */
     private function commandOf(GitCall $call): array
     {
-        $assignments = [];
-        foreach ($this->variablesOf($call) as $name => $value) {
-            if (is_int($name) || '' === $value) {
-                $assignments[] = $name.'='.$value;
-            }
-        }
+        $empty = array_keys($this->environmentOf($call), '', true);
 
-        return ['/usr/bin/env', '--', ...$assignments, ...$call->command];
+        return ['/usr/bin/env', '--', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
     }
 
-    /**
-     * @return array<string>
-     */
-    private function variablesOf(GitCall $call): array
-    {
-        return array_filter(array_replace(getenv(), iterator_to_array($call->environment)), is_string(...));
-    }
-
+    // Without names that are numbers, because proc_open reads them as no names, and git reads none of them.
     /**
      * @return array<string, string>
      */
     private function environmentOf(GitCall $call): array
     {
-        $named = [];
-        foreach ($this->variablesOf($call) as $name => $value) {
-            if (is_string($name)) {
-                $named[$name] = $value;
+        $variables = [];
+        foreach (array_replace(getenv(), iterator_to_array($call->environment)) as $name => $value) {
+            if (is_string($name) && is_string($value)) {
+                $variables[$name] = $value;
             }
         }
 
-        return $named;
+        return $variables;
     }
 
     /**

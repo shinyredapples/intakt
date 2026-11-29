@@ -179,7 +179,7 @@ final class GitStreamTest extends TestCase
         self::assertSame("done\n", $printed);
     }
 
-    public function testInheritedVariablesWhoseNamesAreNumbersKeepTheirNamesAndValues(): void
+    public function testInheritedVariablesWhoseNamesAreNumbersAreLeftOut(): void
     {
         putenv('95821=');
         putenv('95822=kept');
@@ -192,7 +192,7 @@ final class GitStreamTest extends TestCase
             putenv('95822');
         }
 
-        self::assertSame('["","kept"]', $printed);
+        self::assertSame('[false,false]', $printed);
     }
 
     public function testAVariableWithAnEmptyValueReachesTheCommandAsEmptyNotAsUnset(): void
