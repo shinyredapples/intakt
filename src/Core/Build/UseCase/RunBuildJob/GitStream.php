@@ -76,7 +76,7 @@ final readonly class GitStream
     {
         $variables = [];
         foreach (array_replace(getenv(), iterator_to_array($call->environment)) as $name => $value) {
-            if (is_string($name) && is_string($value)) {
+            if (!is_numeric($name) && is_string($value)) {
                 $variables[$name] = $value;
             }
         }
