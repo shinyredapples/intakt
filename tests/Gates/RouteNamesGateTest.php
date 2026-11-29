@@ -327,6 +327,28 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('could not be reflected', $run->findingsOf('routes'));
     }
 
+    public function testARouteWhoseClassIsDeclaredWhileALaterRoutesClassLoadsIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            spl_autoload_register(static function (string $name): void {
+                if ('Intakt\Core\Dashboard\UseCase\RouteOther\Second' === $name) {
+                    eval('namespace Intakt\Core\Dashboard\UseCase\RouteOther; final class Second { public function __invoke() {} }');
+                    eval('namespace Intakt\Core\Dashboard\UseCase\RouteCasing; final class First { public function __invoke() {} }');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_casing":{"path":"/first","defaults":{"_controller":"intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteCasing\\\\First::__invoke"}},"dashboard_route_other":{"path":"/second","defaults":{"_controller":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteOther\\\\Second::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->passed('routes'), $run->output());
+    }
+
     public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

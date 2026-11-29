@@ -15,7 +15,7 @@ final class RouteNamesGate implements RunsTheChangesCode
     // Because the shipped routes are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
 
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service.
+    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service; classes are read only after every name was autoloaded, since loading a later route's class may declare an earlier route's under another spelling.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
@@ -25,7 +25,8 @@ final class RouteNamesGate implements RunsTheChangesCode
             foreach (array_filter($names, function_exists(...)) as $name) {
                 $declared['functions'][] = new ReflectionFunction($name)->getName();
             }
-            foreach (array_filter($names, class_exists(...)) as $name) {
+            array_map(class_exists(...), $names);
+            foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $name) {
                 $declared['classes'][] = [$name, new ReflectionClass($name)->getName()];
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
