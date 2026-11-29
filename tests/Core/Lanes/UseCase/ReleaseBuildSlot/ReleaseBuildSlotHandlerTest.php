@@ -146,6 +146,18 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         self::assertNull($this->whyWaits(7));
     }
 
+    // Sixteen random bytes are no valid UUID, so the id the ORM writes back differs and its update matches no row, as any flush that stores nothing would.
+    public function testATaskWhoseParkIsNotStoredKeepsItsSlot(): void
+    {
+        $this->connection()->executeStatement("INSERT INTO lane_task (id, project, task, state) VALUES (randomblob(16), 'demo', 7, 'building')");
+        $this->connection()->executeStatement("INSERT INTO build_slot (number, task, project, branch) SELECT 1, id, 'demo', 'issue/7' FROM lane_task WHERE task = 7");
+
+        $this->release(1, 7, 'The project image does not build.');
+
+        self::assertEquals([1 => 7], $this->heldBySlots());
+        self::assertSame('building', $this->placeOf(7));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());

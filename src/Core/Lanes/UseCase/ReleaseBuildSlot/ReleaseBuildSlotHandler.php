@@ -6,6 +6,7 @@ namespace Intakt\Core\Lanes\UseCase\ReleaseBuildSlot;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Domain\LaneTask;
+use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
@@ -52,6 +53,12 @@ final readonly class ReleaseBuildSlotHandler
         $laneTask->recordWhyItWaits($command->reason);
         $this->manager->flush();
 
-        return true;
+        return $this->theParkIsStored($command);
+    }
+
+    // Read back, because a flush that matched no row raises nothing, and committing then would leave the task building with no slot, where no fill ever picks it again.
+    private function theParkIsStored(ReleaseBuildSlot $command): bool
+    {
+        return LaneTaskState::Parked->value === $this->tasks->storedPlaceOf($command->project, $command->task);
     }
 }
