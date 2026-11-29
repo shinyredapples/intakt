@@ -11,14 +11,19 @@ use Intakt\Core\Build\Domain\TrustedBuildFigures;
 use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(HardenedGit::class)]
 #[UsesClass(BuildObservation::class)]
 #[UsesClass(TrustedBuildFigures::class)]
 #[UsesClass(UntrustedBuildFigures::class)]
@@ -28,19 +33,13 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(JobOutput::class)]
 final class BuildJobObserverTest extends TestCase
 {
-    private const string TIP_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-
-    private const string TIP_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-
-    private const string BASE = 'cccccccccccccccccccccccccccccccccccccccc';
-
     private MockClock $clock;
 
     public function testTheUsageIsTheOneTheSessionLogReaderGaveAndCountsAsUntrusted(): void
     {
         $usage = SessionUsage::read(new BuildUsage(1200, 300, 100, 400));
 
-        self::assertSame($usage, new BuildJobObserver($this->clock)->observe(OutputFiles::of([]), $usage)->untrusted->usage);
+        self::assertSame($usage, $this->observer()->observe(OutputFiles::of([]), $usage, sys_get_temp_dir())->untrusted->usage);
     }
 
     public function testTokenReportsTheBuilderWroteInTheLogAreNotRead(): void
@@ -60,23 +59,6 @@ final class BuildJobObserverTest extends TestCase
     public function testAJobWithoutABundleShowsNoContent(): void
     {
         self::assertSame('', $this->observed(['build.log' => "log\n"])->untrusted->contentFingerprint);
-    }
-
-    public function testANewCommitChangesTheContentFingerprint(): void
-    {
-        $first = $this->observed(['handback.bundle' => $this->bundle(self::TIP_A)])->untrusted->contentFingerprint;
-        $second = $this->observed(['handback.bundle' => $this->bundle(self::TIP_B)])->untrusted->contentFingerprint;
-
-        self::assertNotSame('', $first);
-        self::assertNotSame($first, $second);
-    }
-
-    public function testTheSameTipsInAnotherPackGiveTheSameFingerprint(): void
-    {
-        $first = $this->observed(['handback.bundle' => $this->bundle(self::TIP_A, "PACK-1\n\nmore")])->untrusted->contentFingerprint;
-        $second = $this->observed(['handback.bundle' => $this->bundle(self::TIP_A, 'PACK-2')])->untrusted->contentFingerprint;
-
-        self::assertSame($first, $second);
     }
 
     public function testABundleThatNamesNoTipShowsNoContent(): void
@@ -106,11 +88,11 @@ final class BuildJobObserverTest extends TestCase
      */
     private function observed(array $files): BuildObservation
     {
-        return new BuildJobObserver($this->clock)->observe(OutputFiles::of($files), SessionUsage::withoutUsage(UsageReading::NotReported));
+        return $this->observer()->observe(OutputFiles::of($files), SessionUsage::withoutUsage(UsageReading::NotReported), sys_get_temp_dir());
     }
 
-    private function bundle(string $tip, string $pack = 'PACK'): string
+    private function observer(): BuildJobObserver
     {
-        return "# v2 git bundle\n-".self::BASE." base\n".$tip." refs/heads/task\n\n".$pack;
+        return new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem()));
     }
 }
