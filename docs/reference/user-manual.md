@@ -539,7 +539,9 @@ Paragraphs and pages that were already too long are listed in `ratchet/docs.json
 
 A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
 
-When a listed entry is no longer needed, the gate asks you to remove it. A listed paragraph or page that got shorter than its listed count must have that count lowered to its current number of words.
+Cutting words from a listed paragraph changes its hash too: remove its old entry, which the gate then reports as no longer needed, and the shortened paragraph must meet the limit.
+
+When a listed entry is no longer needed, the gate asks you to remove it. A listed paragraph or page that got shorter than its listed count must have that count lowered to its current number of words. A page that got shorter but is still over the limit keeps its entry with the lower count.
 
 ## GitHub's test merge and the `commits` gate
 
