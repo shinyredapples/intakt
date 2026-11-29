@@ -240,7 +240,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
 
     private function platformRankedBy(AccountCooldowns $cooldowns, AccountRanking $ranking): AccountFailoverPlatform
     {
-        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $this->picks);
     }
 
     private function answering(string $name): PlatformInterface

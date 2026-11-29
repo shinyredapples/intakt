@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\RankedAccounts;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -37,7 +38,7 @@ final class RejectedBeforeInvokeTest extends TestCase
         $cooldowns->method('secondsUntilFree')->willReturnOnConsecutiveCalls(0, 60);
         $cooldowns->method('isRejected')->willReturn(true);
         $ranking = new RecordingRanking();
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, new MockClock(), new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, new MockClock(), new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
         self::assertSame(0, $platform->secondsUntilFree('model'));
         $this->expectException(EveryKeyRejected::class);
