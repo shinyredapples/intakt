@@ -23,7 +23,7 @@ final class GitStreamTest extends TestCase
         $lengths = new GitStream()->read($this->call('head -c 67108864 /dev/zero'), '', $this->lengths(...)) ?? [];
 
         self::assertSame(67108864, array_sum($lengths));
-        self::assertLessThanOrEqual(65536, max($lengths));
+        self::assertSame([], array_filter($lengths, static fn (int $length): bool => $length > 65536));
     }
 
     public function testACommandThatFailsAfterItPrintedGivesNothing(): void
