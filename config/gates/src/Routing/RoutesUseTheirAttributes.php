@@ -73,12 +73,6 @@ final readonly class RoutesUseTheirAttributes
         return [str_starts_with($class, '\\') ? substr($class, 1) : $class, $method];
     }
 
-    // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-    private function isOwn(string $class): bool
-    {
-        return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
-    }
-
     private function findingFor(string $name, Route $route): ?string
     {
         $controller = $this->controllerIn($route->getDefault('_controller'));
@@ -89,30 +83,50 @@ final readonly class RoutesUseTheirAttributes
 
         [$target, $method] = $controller;
         $read = $this->attributeRoutes[$target] ?? null;
+        $class = $this->classIn($read);
 
         // Because a name the console cannot load as a class is a vendor's function or service unless it is spelled in the Intakt\ namespace, only then does its route fail closed.
-        if (null === $read && !$this->isOwn($target)) {
-            return null;
+        if (null === $class) {
+            return null === $read && !$this->isOwn($target) ? null : $this->unloadable($name, $route, $target);
         }
 
-        $class = is_array($read) && is_string($read['class'] ?? null) ? $read['class'] : null;
-        $declared = is_array($read) && is_array($read['routes'] ?? null) ? $read['routes'] : null;
+        // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
+        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->registeredInConfig($name, $route, $class.'::'.$method) : null;
+    }
 
-        if (null === $class || null === $declared) {
-            return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $target);
-        }
+    private function classIn(mixed $read): ?string
+    {
+        return is_array($read) && is_string($read['class'] ?? null) && is_array($read['routes'] ?? null) ? $read['class'] : null;
+    }
 
-        if (!$this->isOwn($class)) {
-            return null;
-        }
+    // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
+    private function isOwn(string $class): bool
+    {
+        return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
+    }
+
+    private function unloadable(string $name, Route $route, string $target): string
+    {
+        return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $target);
+    }
+
+    private function isDeclaredIn(mixed $read, string $name, Route $route): bool
+    {
+        $declared = is_array($read) && is_array($read['routes'] ?? null) ? $read['routes'] : [];
+        $method = $this->controllerIn($route->getDefault('_controller'))[1] ?? null;
 
         foreach ($declared as $attribute) {
-            if ($this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method)) {
-                return null;
+            if (null !== $method && $this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method)) {
+                return true;
             }
         }
 
-        return sprintf('Route "%s" (path %s) of %s::%s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(%s, name: %s)] on that controller and remove the route from config.', $name, $route->getPath(), $class, $method, var_export($route->getPath(), true), var_export($name, true));
+        return false;
+    }
+
+    private function registeredInConfig(string $name, Route $route, string $controller): string
+    {
+        return sprintf('Route "%s" (path %s) of %s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(%s, name: %s)] on that controller and remove the route from config.', $name, $route->getPath(), $controller, var_export($route->getPath(), true), var_export($name, true));
     }
 
     private function declares(mixed $attribute, string $name, string $path): bool
