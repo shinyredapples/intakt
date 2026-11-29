@@ -115,7 +115,7 @@ final class PortListenerTest extends TestCase
      */
     private function proc(array $addresses, int $port): string
     {
-        $this->scratch = $proc = (string) getenv('TMPDIR').'/port-listener-'.bin2hex(random_bytes(6));
+        $this->scratch = $proc = sys_get_temp_dir().'/intakt-port-listener-'.bin2hex(random_bytes(6));
         $files = new Filesystem();
         $header = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
         $tables = ['tcp' => [$header], 'tcp6' => [$header]];
