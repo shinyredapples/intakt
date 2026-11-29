@@ -75,11 +75,11 @@ final readonly class ReviewersAgree
     }
 
     /**
-     * @return list<string>|null null when a finding has no reliable key
+     * @return list<string>|null
      */
     private function keysOf(Verdict $verdict): ?array
     {
-        // Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
+        // Null when a finding has no reliable key. Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
         $keys = [];
         foreach ($verdict->findings as $finding) {
             $words = $this->words($finding->text);
