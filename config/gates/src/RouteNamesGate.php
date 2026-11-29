@@ -6,6 +6,7 @@ namespace Intakt\Gates;
 
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use JsonException;
+use stdClass;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -177,7 +178,7 @@ final class RouteNamesGate implements RunsTheChangesCode
             file_put_contents($list, json_encode($controllers, JSON_THROW_ON_ERROR));
             file_put_contents($hook, sprintf(self::REFLECT_AT_SHUTDOWN, var_export($list, true), var_export($answer, true)));
             $booted = $workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hook, $workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $environment);
-            $declared = $booted->succeeded() && is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+            $declared = $booted->succeeded() && is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
         } finally {
             $scratch->discard();
         }
@@ -188,12 +189,24 @@ final class RouteNamesGate implements RunsTheChangesCode
         return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
     }
 
+    // Because decoding JSON objects as arrays turns {"0": a, "1": b} into the list [a, b], the answer keeps its objects, so only a JSON array counts as a pair.
+    private function answerFrom(string $json): ?stdClass
+    {
+        try {
+            $answer = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        return $answer instanceof stdClass ? $answer : null;
+    }
+
     /**
      * @return array<array-key, string>|null
      */
-    private function declaredClassesIn(mixed $declared): ?array
+    private function declaredClassesIn(?stdClass $declared): ?array
     {
-        $pairs = is_array($declared) ? ($declared['classes'] ?? null) : null;
+        $pairs = $declared?->classes ?? null;
 
         if (!is_array($pairs) || !array_is_list($pairs)) {
             return null;
@@ -203,7 +216,7 @@ final class RouteNamesGate implements RunsTheChangesCode
 
         // Because the hook sends [used name, declared name] pairs, a numeric class alias such as "123" never becomes a JSON object key that decodes to an integer.
         foreach ($pairs as $pair) {
-            if (!is_array($pair) || !is_string($pair[0] ?? null) || !is_string($pair[1] ?? null)) {
+            if (!is_array($pair) || !array_is_list($pair) || 2 !== count($pair) || !is_string($pair[0]) || !is_string($pair[1])) {
                 return null;
             }
 
@@ -216,9 +229,9 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @return list<string>|null
      */
-    private function namesIn(mixed $declared, string $kind): ?array
+    private function namesIn(?stdClass $declared, string $kind): ?array
     {
-        $names = is_array($declared) ? ($declared[$kind] ?? null) : null;
+        $names = $declared?->{$kind} ?? null;
 
         if (!is_array($names) || !array_is_list($names)) {
             return null;

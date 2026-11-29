@@ -356,7 +356,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases([], [self::ROUTE_ALIAS => self::ROUTE_CASING], []);
 
         self::assertSame(
-            ['Route "dashboard_route_alias" is served by '.self::ROUTE_ALIAS.', an alias of the class '.self::ROUTE_CASING.': name the declared class as the controller, and name the route "dashboard_route_casing" (<module>_<use_case>).'],
+            ['Route "dashboard_route_alias" is served by '.self::ROUTE_ALIAS.', an alias of the class '.self::ROUTE_CASING.': name the declared class in the route or its service definition, and name the route "dashboard_route_casing" (<module>_<use_case>).'],
             $rule->findingsIn($routes),
         );
     }
@@ -367,7 +367,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases([], [self::ROUTE_ALIAS => self::ROUTE_CASING], []);
 
         self::assertSame(
-            ['Route "dashboard_route_casing" is served by '.self::ROUTE_ALIAS.', an alias of the class '.self::ROUTE_CASING.': name the declared class as the controller.'],
+            ['Route "dashboard_route_casing" is served by '.self::ROUTE_ALIAS.', an alias of the class '.self::ROUTE_CASING.': name the declared class in the route or its service definition.'],
             $rule->findingsIn($routes),
         );
     }
@@ -387,7 +387,7 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases([], [self::ROUTE_CASING => 'Outside\Probe\FixtureController'], []);
 
         self::assertSame(
-            ['Route "dashboard_route_casing" is served by '.self::ROUTE_CASING.', an alias of the class Outside\Probe\FixtureController: name the declared class as the controller.'],
+            ['Route "dashboard_route_casing" is served by '.self::ROUTE_CASING.', an alias of the class Outside\Probe\FixtureController: name the declared class in the route or its service definition.'],
             $rule->findingsIn($routes),
         );
     }
@@ -406,6 +406,14 @@ final class RouteNamesFollowUseCasesTest extends TestCase
         $rule = new RouteNamesFollowUseCases([], ['Outside\Probe\LegacyController' => 'Outside\Probe\FixtureController'], []);
 
         self::assertSame([], $rule->findingsIn($routes));
+    }
+
+    public function testAnOutsideControllerWrittenWithTwoLeadingBackslashesStaysUnresolvedEvenWhenTheConsoleLoadsIt(): void
+    {
+        $routes = $this->routes(['legacy_profiler' => '\\\\Outside\Probe\FixtureController::__invoke']);
+        $rule = new RouteNamesFollowUseCases([], ['\Outside\Probe\FixtureController' => 'Outside\Probe\FixtureController'], []);
+
+        self::assertStringContainsString('which names no service or class the booted console can load', implode("\n", $rule->findingsIn($routes)));
     }
 
     public function testARouteWithoutAControllerStringIsIgnored(): void

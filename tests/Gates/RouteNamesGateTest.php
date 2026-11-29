@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\RouteNamesGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[CoversClass(RouteNamesGate::class)]
 final class RouteNamesGateTest extends SandboxTestCase
@@ -269,6 +270,61 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('Route "dashboard_route_casing" is served by Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController, an alias of the class Outside\Probe\FixtureController', $run->findingsOf('routes'));
+    }
+
+    public function testARouteNamingAnOutsideClassWithTwoLeadingBackslashesFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Outside\Probe; final class FixtureController { public function __invoke() {} }');
+            echo in_array('debug:router', $argv, true)
+                ? json_encode(['legacy_profiler' => ['path' => '/demo', 'defaults' => ['_controller' => '\\\\Outside\Probe\FixtureController::__invoke']]])
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('which names no service or class the booted console can load', $run->findingsOf('routes'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedClassEntries(): iterable
+    {
+        yield 'three names' => ['[["Alias","FixtureController","extra"]]'];
+        yield 'an object with keys 0 and 1' => ['[{"0":"Alias","1":"FixtureController"}]'];
+        yield 'a number as the declared name' => ['[["Alias",17]]'];
+    }
+
+    #[DataProvider('malformedClassEntries')]
+    public function testAReflectionAnswerWhoseClassEntryIsNotAPairOfTwoNamesFailsTheGate(string $entries): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', sprintf(<<<'PHP'
+            <?php
+            final class FixtureController { public function __invoke() {} }
+            // Because this shutdown function is registered after the gate's hook, it replaces the hook's answer.
+            register_shutdown_function(static function (): void {
+                $answer = dirname((string) ini_get('auto_prepend_file')).'/declared.json';
+                if (is_file($answer)) {
+                    file_put_contents($answer, '{"classes":%s,"functions":[]}');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"health":{"path":"/demo","defaults":{"_controller":"FixtureController::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP, $entries));
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('could not be reflected', $run->findingsOf('routes'));
     }
 
     public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void

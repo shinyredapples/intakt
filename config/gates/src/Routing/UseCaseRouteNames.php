@@ -67,6 +67,6 @@ final readonly class UseCaseRouteNames
         $expected = $this->expectedNameOf($declaredClass);
         $rename = null === $expected || $expected === $name ? '' : sprintf(', and name the route "%s" (<module>_<use_case>)', $expected);
 
-        return sprintf('Route "%s" is served by %s, an alias of the class %s: name the declared class as the controller%s.', $name, $usedClass, $declaredClass, $rename);
+        return sprintf('Route "%s" is served by %s, an alias of the class %s: name the declared class in the route or its service definition%s.', $name, $usedClass, $declaredClass, $rename);
     }
 }

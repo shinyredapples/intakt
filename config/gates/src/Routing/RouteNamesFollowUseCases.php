@@ -32,7 +32,10 @@ final readonly class RouteNamesFollowUseCases
 
         // Because a service definition or a route may spell its class in another case than the class declares, or name it through a class alias, and may name a class that cannot be loaded, only the reflected name counts; PHP keeps a numeric name such as "123" as an integer key, so it is cast back.
         foreach ($reflectedClasses as $used => $declared) {
-            $declaredClasses[strtolower((string) $used)] = $declared;
+            // Because PHP loads a class under a name with a leading backslash too, the hook resolves one the gate keeps unresolved: a name still starting with a backslash after the one dropped is not canonical.
+            if (!str_starts_with((string) $used, '\\')) {
+                $declaredClasses[strtolower((string) $used)] = $declared;
+            }
         }
 
         $this->declaredClasses = $declaredClasses;
