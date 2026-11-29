@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Order\Infrastructure;
+
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+#[AsEventListener(event: 'order.placed', method: 'onPlaced', priority: 10)]
+final readonly class LogPlacedOrders
+{
+    public function onPlaced(): void
+    {
+    }
+}

@@ -54,6 +54,11 @@ final class DashboardLedger implements Ledger
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && $subject === $recorded->event->subject)));
     }
 
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        return array_last([...$this->readOfKindAbout($kind, $subject)]);
+    }
+
     public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
@@ -236,6 +241,26 @@ final class DashboardLedger implements Ledger
             'act' => ['F1'],
             'follow_ups' => [],
             'findings' => [['id' => 'F1', 'severity' => 'P1', 'text' => $text, 'merged' => [], 'file' => 'src/A.php', 'line' => 7]],
+        ]);
+    }
+
+    public function judgeToFixWithTitleAndKind(string $round, string $title, string $kind): void
+    {
+        $this->add(LedgerEventKind::JudgeDone, [
+            'round' => $round,
+            'act' => ['F1'],
+            'follow_ups' => [],
+            'findings' => [['id' => 'F1', 'severity' => 'P1', 'text' => 'The total is off by one. It drops the last item.', 'merged' => [], 'file' => 'src/A.php', 'line' => 7, 'title' => $title, 'kind' => $kind]],
+        ]);
+    }
+
+    public function judgeToFixWithoutPlace(string $round, string $text): void
+    {
+        $this->add(LedgerEventKind::JudgeDone, [
+            'round' => $round,
+            'act' => ['F1'],
+            'follow_ups' => [],
+            'findings' => [['id' => 'F1', 'severity' => 'P2', 'text' => $text, 'merged' => []]],
         ]);
     }
 
