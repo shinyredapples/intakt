@@ -1163,5 +1163,5 @@ a.lane:hover { background: var(--tint-2); }
 .hrow h2 .red { font: 500 var(--t15)/1.3 var(--f-body); }
 .hrow .kv { max-width: 760px; overflow-wrap: anywhere; }
 .hrow p { margin: 0; overflow-wrap: anywhere; }
-.side-actions { display: flex; flex-direction: column; gap: var(--s8); align-items: stretch; }
-@media (max-width: 760px) { .hrow { grid-template-columns: auto minmax(0, 1fr); } .side-actions { grid-column: 1 / -1; } .side-actions .btn { width: 100%; } .hrow .kv { grid-template-columns: 1fr; gap: var(--s4); } .hrow .kv dd { margin-bottom: var(--s8); } }
+.hrow-actions { display: flex; flex-direction: column; gap: var(--s8); align-items: stretch; }
+@media (max-width: 760px) { .hrow { grid-template-columns: auto minmax(0, 1fr); } .hrow-actions { grid-column: 1 / -1; } .hrow-actions .btn { width: 100%; } .hrow .kv { grid-template-columns: 1fr; gap: var(--s4); } .hrow .kv dd { margin-bottom: var(--s8); } }

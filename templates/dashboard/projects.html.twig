@@ -10,6 +10,6 @@
     </div>
     {{ include('dashboard/_projects_setup.html.twig', {projects: projects}, with_context = false) }}
 </div>
-{{ include('dashboard/_projects_subtabs.html.twig', {current: 'projects', broken: broken}, with_context = false) }}
+{{ include('dashboard/_projects_subtabs.html.twig', {current: 'projects', broken: broken ?? null}, with_context = false) }}
 {{ include('dashboard/_project_cards.html.twig', {projects: projects}, with_context = false) }}
 {% endblock %}

@@ -112,7 +112,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
     {
         $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
 
-        $link = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .side-actions a');
+        $link = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .hrow-actions a');
 
         self::assertCount(1, $link);
         self::assertSame('/?board=1#infrastructure', $link->attr('href'));
@@ -123,7 +123,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
     public function testTheBoardLinkOpensTheBoardOnAPhoneToo(): void
     {
         $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
-        $href = (string) $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .side-actions a')->attr('href');
+        $href = (string) $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .hrow-actions a')->attr('href');
 
         $this->browser->request('GET', $href, server: ['HTTP_SEC_CH_UA_MOBILE' => '?1']);
 
@@ -162,7 +162,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/projects/health');
 
         self::assertCount(1, $page->filter('.hrow.broken'));
-        self::assertCount(0, $page->filter('.side-actions'));
+        self::assertCount(0, $page->filter('.hrow-actions'));
     }
 
     public function testAForgeFixCarryingACredentialIsShownRedacted(): void
