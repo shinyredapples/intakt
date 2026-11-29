@@ -29,6 +29,7 @@ Building Intakt led to 13 fixes (12 pull requests) merged upstream in Symfony, S
 | symfony/ai | [Failed streamed tool run reports no usage](ai-agent-streamed-tool-call-cut-stream/) | [comment on #2617](https://github.com/symfony/ai/pull/2617#issuecomment-6876304595) Intakt's, reported |
 | symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | draft, not filed |
 | symfony/symfony | [`WordCount` counts punctuation marks as words](validator-word-count-counts-punctuation/) | draft, not filed |
+| symfony/ai | [Codex: unreachable `event_msg` tool call parsing](codex-unreachable-event-msg/) | ready to file (checked 2026-11-29) |
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | ready to file (checked 2026-11-28) |
 | PHPStan | [Readonly type kept after `clone with`](phpstan-clone-with-readonly-constructor-type/) | [phpstan#14838](https://github.com/phpstan/phpstan/issues/14838) already reported |
 | FrankenPHP | [`php-cli` crashes on SIGTERM](frankenphp-messenger-consume-sigterm/) | [frankenphp#2479](https://github.com/php/frankenphp/issues/2479) already reported, still fails on 1.14.0 (checked 2026-11-22) |
