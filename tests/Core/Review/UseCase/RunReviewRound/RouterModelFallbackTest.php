@@ -80,7 +80,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 
-// Through the real vendor stack down to an in-memory router, so the fallback is proven end to end (issues #2825 and #2816): the tier's pinned router provider answers HTTP 429, and the same reviewer starts again at once on the pinned fallback of the same provider.
+// Through the real vendor stack down to an in-memory router, so the fallback is proven end to end (issue #2825): the tier's pinned router provider answers HTTP 429, and the same reviewer starts again at once on the pinned fallback of the same provider.
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(AccountLimitedVendor::class)]
