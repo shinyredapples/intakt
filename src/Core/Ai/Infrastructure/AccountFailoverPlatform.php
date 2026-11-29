@@ -301,12 +301,13 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return [] === $named ? null : min([...$named, ...$stored]);
     }
 
-    // A 429 read from the answer has already cooled its pin (AccountPlatform), so with no account left the call ends with that wait at once and the first redelivery already waits for it, instead of the provider's 429, which Symfony AI's bridge reads without its Retry-After (issue #2861). With an account still free the 429 stays as it is.
+    // A 429 read from the answer has already cooled its pin (AccountPlatform), so with no account left to start (by the same ranking as invoke()) the call ends with that wait at once and the first redelivery already waits for it, instead of the provider's 429, which Symfony AI's bridge reads without its Retry-After (issue #2861). With an account still free the 429 stays as it is.
     private function limitedWhenRead(RateLimitExceededException $limited, SendFailures $failures, ?string $routerProvider): Throwable
     {
         $waits = $this->waits($routerProvider);
+        $ranked = $this->startable($waits);
 
-        return in_array(0, $waits, true) ? $limited : $this->outOfAccounts($waits, $failures);
+        return [] !== $ranked->inOrder ? $limited : $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
     }
 
     // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.

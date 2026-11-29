@@ -49,6 +49,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -195,7 +196,7 @@ final class RouterModelFallbackTest extends KernelTestCase
     {
         $listed = array_map(static fn (string $model): array => ['provider' => Provider::OpenAiCompatible->value, 'model' => $model], $substitutes);
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => Provider::OpenAiCompatible->value, 'model' => self::PINNED, 'substitutes' => $listed]]]], []);
-        $router = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->router()], $this->cooldowns, $this->fixture->clock, new NullLogger(), $this->pins);
+        $router = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->router()], $this->cooldowns, $this->fixture->clock, new NullLogger(), $this->pins, new OwnersOrderRanking());
         $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::OpenAiCompatible->value => static fn (): PlatformInterface => $router]), $this->cooldowns, new NullLogger());
         $reviewer = new ReviewerAgent(new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser()), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $servers = self::createStub(ReviewServerAccesses::class);

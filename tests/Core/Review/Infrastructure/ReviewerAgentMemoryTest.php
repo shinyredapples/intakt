@@ -38,7 +38,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Infrastructure\Repository\ReviewCheckout;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
@@ -81,7 +81,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictParser::class)]
 #[UsesClass(ReviewerToolboxFactory::class)]
 #[UsesClass(StrictVerdictConverter::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 #[UsesClass(StoreProjectMemory::class)]
 #[UsesClass(StoreMemoryIndex::class)]
 #[UsesClass(MemoryDocuments::class)]
