@@ -80,14 +80,18 @@ async function projectPage(browser, address) {
   const page = await browser.newPage();
   try {
     await page.goto(address + '/projects');
-    const links = await page.$$eval('a[href]', (anchors) => anchors.map((anchor) => new URL(anchor.href).pathname));
-    const project = links.find((link) => /^\/projects\/.+\/overview$/.test(link));
-    if (project === undefined) throw new Error('no project on ' + address + '/projects, so the page of a project cannot be checked: add a project first');
-
-    return { name: 'project', path: project };
+    return projectPageOf(await page.$$eval('a.pdetail[href]', (anchors) => anchors.map((anchor) => new URL(anchor.href).pathname)), address);
   } finally {
     await page.close();
   }
+}
+
+// A project's address is its name under /projects, or that with /overview when the plain address is taken, so the card's "Open project page" link (a.pdetail) is followed rather than an address pattern.
+function projectPageOf(links, address) {
+  const project = links.find((link) => /^\/projects\/.+$/.test(link));
+  if (project === undefined) throw new Error('no project on ' + address + '/projects, so the page of a project cannot be checked: add a project first');
+
+  return { name: 'project', path: project };
 }
 
 function jobsFor(pages) {
@@ -219,7 +223,7 @@ function failed(runs) {
   return runs.some((run) => run.errors.length > 0 || run.floors.length > 0 || run.violations.some((violation) => FAILING_IMPACTS.includes(violation.impact)));
 }
 
-module.exports = { PAGES, jobsFor, measureFloors, report, failed };
+module.exports = { PAGES, jobsFor, measureFloors, report, failed, projectPageOf };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(
