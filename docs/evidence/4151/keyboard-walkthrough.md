@@ -149,13 +149,13 @@ const { execSync } = require('child_process');
     };
     const rows = () => p.evaluate(() => [...document.querySelectorAll('.ledger tbody tr')].filter((r) => getComputedStyle(r).display !== 'none').length + ' rows shown');
     const state = () => p.evaluate(() => { const a = document.activeElement; return 'aria-pressed=' + a.getAttribute('aria-pressed') + ', ' + [...document.querySelectorAll('.ledger tbody tr')].filter((r) => getComputedStyle(r).display !== 'none').length + ' rows shown'; });
-    const fresh = () => p.waitForFunction(() => !document.documentElement.hasAttribute('data-turbo-preview') && document.querySelector('turbo-mercure-stream-source, .ledger, main')).then(() => p.waitForTimeout(1500));
     await p.goto(addr + '/', { waitUntil: 'networkidle' });
     const phone = w < 761;
     const picker = phone ? '#history-project' : '#projfilter';
     await tabTo('History');
     await p.keyboard.press('Enter');
-    await p.waitForURL('**/history', { waitUntil: 'commit' }); await fresh();
+    await p.waitForURL('**/history', { waitUntil: 'commit' });
+    await p.waitForFunction(() => !document.documentElement.hasAttribute('data-turbo-preview') && document.querySelector('turbo-mercure-stream-source, .ledger, main')); await p.waitForTimeout(1500);
     await note('(page)', 'URL ' + p.url().replace(addr, ''));
     await note('(source)', await p.evaluate(() => { const s = document.querySelector('turbo-mercure-stream-source'); return s ? 'stream source ' + decodeURIComponent(s.getAttribute('src')).replace(/^.*\?/, '') : 'no stream source'; }));
     await tabTo('Search');
@@ -185,7 +185,8 @@ const { execSync } = require('child_process');
     await press('ArrowRight', () => p.evaluate(() => 'scrollLeft ' + document.activeElement.scrollLeft));
     await tabTo('Trends', true);
     await p.keyboard.press('Enter');
-    await p.waitForURL('**/trends', { waitUntil: 'commit' }); await fresh();
+    await p.waitForURL('**/trends', { waitUntil: 'commit' });
+    await p.waitForFunction(() => !document.documentElement.hasAttribute('data-turbo-preview') && document.querySelector('turbo-mercure-stream-source, .ledger, main')); await p.waitForTimeout(1500);
     await note('Enter', 'URL ' + p.url().replace(addr, '') + (phone ? '' : ', top bar filter: ' + await p.evaluate(() => document.querySelector('#projfilter').value)));
     const tip = () => p.evaluate(() => { const t = document.activeElement.querySelector?.('.term-tip'); return t ? 'tooltip ' + (getComputedStyle(t).display === 'none' ? 'hidden' : 'shown') : ''; });
     let tipped = false, barTipped = false;
@@ -200,7 +201,8 @@ const { execSync } = require('child_process');
     }
     await tabTo('Ledger', true);
     await p.keyboard.press('Enter');
-    await p.waitForURL('**/history', { waitUntil: 'commit' }); await fresh();
+    await p.waitForURL('**/history', { waitUntil: 'commit' });
+    await p.waitForFunction(() => !document.documentElement.hasAttribute('data-turbo-preview') && document.querySelector('turbo-mercure-stream-source, .ledger, main')); await p.waitForTimeout(1500);
     await note('Enter', 'URL ' + p.url().replace(addr, '') + ', ' + await p.evaluate((sel) => 'project picker ' + document.querySelector(sel)?.value, picker) + ', ' + await rows());
     await live('appended after Trends and back');
     await press('Shift+Tab');
@@ -211,5 +213,3 @@ const { execSync } = require('child_process');
   await b.close();
 })();
 ```
-
-The run above used the same waits written out inline after each `waitForURL`; `fresh()` only names them once here.
