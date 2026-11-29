@@ -34,8 +34,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 // Each consumer runs in a forked process on a connection of its own and is killed with SIGKILL at a forced point, because only a process that dies runs no further line and loses its open transaction as a killed queue worker does. Messenger then hands the unacknowledged message out again, which the test does by handling it once more.
@@ -121,23 +124,54 @@ final class KilledLaneConsumerTest extends KernelTestCase
         self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
     }
 
-    public function testAReleaseDeliveredAgainAfterAConsumerWasKilledBeforeQueuingTheFillQueuesIt(): void
+    public function testAConsumerKilledWhileQueuingTheFillLeavesTheTaskBuildingInItsSlot(): void
+    {
+        $this->fillOn($this->manager(), 1, $this->workflow());
+
+        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->killedAtDispatch()));
+
+        self::assertSame([1 => 7], $this->heldBySlots());
+        self::assertSame('building', $this->placeOf(7));
+    }
+
+    public function testAReleaseDeliveredAgainAfterAConsumerWasKilledWhileQueuingTheFillQueuesIt(): void
     {
         $this->fillOn($this->manager(), 1, $this->workflow());
         $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->killedAtDispatch()));
-        self::assertSame([], $this->heldBySlots());
-        self::assertSame('parked', $this->placeOf(7));
 
         $this->releaseOn($this->manager(), $this->workflow(), $this->recordingBus());
 
+        self::assertSame([], $this->heldBySlots());
         self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
         self::assertSame(self::REASON, $this->connection()->fetchOne('SELECT waits_because FROM lane_task WHERE task = 7'));
+    }
+
+    // The fill goes to a Doctrine transport on the consumer's own connection, as `doctrine://default` sends on the ORM's, and the consumer dies after the send and before the release commits.
+    public function testAConsumerKilledAfterSendingTheFillToTheDoctrineQueueLeavesNoFillAndTheTaskInItsSlot(): void
+    {
+        $this->fillOn($this->manager(), 1, $this->workflow());
+
+        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->sendingToTheQueueOf($own->getConnection(), kill: true)));
+
+        self::assertSame([1 => 7], $this->heldBySlots());
+        self::assertSame(0, $this->queue($this->connection())->getMessageCount());
+    }
+
+    public function testAReleaseOnTheDoctrineQueueCommitsTheFreeSlotWithItsFill(): void
+    {
+        $this->fillOn($this->manager(), 1, $this->workflow());
+
+        $this->releaseOn($this->manager(), $this->workflow(), $this->sendingToTheQueueOf($this->connection(), kill: false));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertEquals([new FillBuildSlot('demo', 1)], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
     }
 
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        $this->queue($this->connection())->setup();
     }
 
     // Both handlers ask can() inside their transaction, after the slot's row is written and before the task moves, so the kill lands between the two writes.
@@ -271,6 +305,27 @@ final class KilledLaneConsumerTest extends KernelTestCase
         });
 
         return $killed;
+    }
+
+    private function sendingToTheQueueOf(Connection $connection, bool $kill): MessageBusInterface
+    {
+        $queue = $this->queue($connection);
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (object $message) use ($queue, $kill): Envelope {
+            $sent = $queue->send(new Envelope($message));
+            if ($kill) {
+                posix_kill(posix_getpid(), SIGKILL);
+            }
+
+            return $sent;
+        });
+
+        return $bus;
+    }
+
+    private function queue(Connection $connection): DoctrineTransport
+    {
+        return new DoctrineTransport(new DoctrineQueue([], $connection), new PhpSerializer());
     }
 
     private function connection(): Connection

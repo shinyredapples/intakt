@@ -29,11 +29,17 @@ final readonly class ReleaseBuildSlotHandler
     ) {
     }
 
-    // The fill is queued also when the slot no longer holds the task, because a consumer killed after the release committed and before the fill was queued leaves the slot free, and only the release delivered again queues its fill.
     public function __invoke(ReleaseBuildSlot $command): void
     {
-        $this->slots->inOneTransaction(fn (): bool => $this->parkTheTaskFreeingItsSlot($command));
+        $this->slots->inOneTransaction(fn (): bool => $this->parkTheTaskFreeingItsSlot($command) && $this->queueTheFill($command));
+    }
+
+    // Queued inside the release's transaction, because the Doctrine transport writes on the same connection, so a consumer killed at any point leaves either the task in its slot or the free slot with its fill queued, never a free slot no message fills.
+    private function queueTheFill(ReleaseBuildSlot $command): bool
+    {
         $this->commands->dispatch(new FillBuildSlot($command->project, $command->slot));
+
+        return true;
     }
 
     // The slot is written before the task is read, as in the claim, because SQLite has no row lock and only its write lock, taken by the first statement, keeps another slot's commit out between the read and the park.

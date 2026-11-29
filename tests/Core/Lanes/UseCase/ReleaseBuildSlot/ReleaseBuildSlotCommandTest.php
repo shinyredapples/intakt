@@ -5,16 +5,21 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\LaneTask;
+use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotInput;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
@@ -22,13 +27,16 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// The slots on a SQLite database in memory, because the command reads which slot holds the task before it queues the release.
+// The slots on the test database with the mapped schema, because the command reads which slot holds the task before it queues the release.
 #[Group('persistence')]
 #[CoversClass(ReleaseBuildSlotCommand::class)]
 #[UsesClass(ReleaseBuildSlotInput::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(BuildSlots::class)]
-final class ReleaseBuildSlotCommandTest extends TestCase
+#[UsesClass(LaneTasks::class)]
+#[UsesClass(LaneTask::class)]
+#[UsesClass(LaneTaskState::class)]
+final class ReleaseBuildSlotCommandTest extends KernelTestCase
 {
     /** @var list<object> */
     private array $dispatched = [];
@@ -79,11 +87,16 @@ final class ReleaseBuildSlotCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $this->connection->executeStatement('CREATE TABLE lane_task (id CHAR(36) NOT NULL, project VARCHAR(255) NOT NULL, task INTEGER NOT NULL)');
-        $this->connection->executeStatement('CREATE TABLE build_slot (number BIGINT NOT NULL, task CHAR(36) DEFAULT NULL)');
-        $this->connection->executeStatement("INSERT INTO lane_task (id, project, task) VALUES ('a', 'demo', 7), ('b', 'other', 8)");
-        $this->connection->executeStatement("INSERT INTO build_slot (number, task) VALUES (1, 'b'), (2, 'a'), (3, NULL)");
+        EmptyDatabase::in(self::getContainer());
+        $manager = self::getContainer()->get(EntityManagerInterface::class);
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $tasks = new LaneTasks($manager);
+        $tasks->record('demo', 7);
+        $tasks->record('other', 8);
+        $this->connection = $manager->getConnection();
+        $this->connection->executeStatement("INSERT INTO build_slot (number, task, project, branch) SELECT 1, id, project, 'issue/8' FROM lane_task WHERE task = 8");
+        $this->connection->executeStatement("INSERT INTO build_slot (number, task, project, branch) SELECT 2, id, project, 'issue/7' FROM lane_task WHERE task = 7");
+        $this->connection->executeStatement('INSERT INTO build_slot (number) VALUES (3)');
     }
 
     private function release(string $project, int $task, string $reason): int
