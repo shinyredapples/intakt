@@ -162,8 +162,8 @@ final class RunBuildJobCommandTest extends TestCase
             $history->remove();
         }
 
-        self::assertMatchesRegularExpression(
-            '/^observed at 2026-11-28T10:00:00\+00:00 \(trusted: the orchestrator\'s clock\)\nbuilder\'s figures \(untrusted\): 2000 tokens, content [0-9a-f]{64}, 0 failing tests, check running: no$/m',
+        self::assertStringContainsString(
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content eb50e85bf30a05d7f86cc091132a0fb2111e62e9946c0679ec2381d7c60d0f44, 0 failing tests, check running: no\n",
             $tester->getDisplay(),
         );
     }
