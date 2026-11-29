@@ -10,7 +10,7 @@ Worth knowing:
 - Streamed text that opens a JSON object is dropped, not published, and the rule fails closed.
 - A call streams only when the model's catalog entry has the output streaming capability.
 - The hub keeps recent events (`MERCURE_HISTORY_SIZE`, default 1000), so a page that reconnects gets the missed events the hub still keeps.
-- The History page gets each ledger event pushed once the commit kept it (checked at commit), and resumes after the last row it read.
+- The History page gets a ledger event pushed once the commit kept it (checked at commit), and resumes after the last row it read; a failed check or publication is logged, and the row shows on reload.
 
 The rest of this page is the detailed reference.
 
