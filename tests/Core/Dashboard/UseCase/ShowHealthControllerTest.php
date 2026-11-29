@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\ListedAccounts;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\Health;
 use Intakt\Core\Dashboard\Domain\HealthPiece;
 use Intakt\Core\Dashboard\Domain\PieceState;
+use Intakt\Core\Dashboard\Infrastructure\AccountLoginPieces;
 use Intakt\Core\Dashboard\Infrastructure\HealthReading;
 use Intakt\Core\Dashboard\Infrastructure\HealthSince;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
@@ -27,13 +30,16 @@ use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\Lock\LockFactory;
 
 #[CoversClass(ShowHealthController::class)]
 #[CoversClass(HealthReading::class)]
 #[CoversClass(HealthSince::class)]
+#[CoversClass(AccountLoginPieces::class)]
+#[CoversClass(HealthPiece::class)]
 #[UsesClass(Health::class)]
-#[UsesClass(HealthPiece::class)]
 #[UsesClass(PieceState::class)]
 #[UsesClass(LivePageRendering::class)]
 #[UsesClass(ListProjectsController::class)]
@@ -52,8 +58,63 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSame(['Worker threads', 'Server metrics', 'Hub', 'Forge'], $this->namesIn($page));
-        self::assertStringContainsString('0 broken. 5 working. 1 idle.', $page->filter('.health-sum')->text());
+        self::assertStringContainsString('0 broken. 3 working. 3 idle.', $page->filter('.health-sum')->text());
         self::assertCount(0, $page->filter('.hrow.broken'));
+    }
+
+    public function testAKeptLoginNoCallRefusedIsNotClaimedToWork(): void
+    {
+        $row = $this->rowOf($this->browser->request('GET', '/projects/health'), 'Account login: work');
+
+        self::assertCount(1, $row->filter('.dot.idle'));
+        self::assertStringNotContainsString('Signed in', $row->text());
+        self::assertStringContainsString('bin/console intakt:codex:probe work proves it with one call', $row->text());
+    }
+
+    public function testALoginTheVendorRefusedOnItsLastCallShowsAsBroken(): void
+    {
+        $cooldowns = self::getContainer()->get(AccountCooldowns::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        $cooldowns->coolDownRejected(new Account(Provider::Codex, 'work'));
+
+        $row = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken');
+
+        self::assertCount(1, $row);
+        self::assertStringContainsString('Account login: work', $row->text());
+        self::assertStringContainsString('The vendor refused this login on its last call.', $row->text());
+        self::assertStringContainsString('Sign in again and copy the new auth.json to var/codex/logins/work/auth.json.', $row->text());
+    }
+
+    public function testABrokenServerPieceLinksToItsFiguresOnTheBoard(): void
+    {
+        $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
+
+        $link = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken .side-actions a');
+
+        self::assertCount(1, $link);
+        self::assertSame('/#infrastructure', $link->attr('href'));
+        self::assertSame('See it on the board', $link->text());
+    }
+
+    public function testABrokenLoginHasNoBoardLinkBecauseTheBoardDoesNotShowLogins(): void
+    {
+        $this->loginless = ['work'];
+
+        $page = $this->browser->request('GET', '/projects/health');
+
+        self::assertCount(1, $page->filter('.hrow.broken'));
+        self::assertCount(0, $page->filter('.side-actions'));
+    }
+
+    public function testAForgeFixCarryingACredentialIsShownRedacted(): void
+    {
+        $token = 'ghp_'.str_repeat('a1', 18);
+        $this->forge = ForgeConnectionVerdict::failed('bad '.$token, 'retry with '.$token);
+
+        $row = $this->browser->request('GET', '/projects/health')->filter('.hrow.broken');
+
+        self::assertStringContainsString('retry with [redacted]', $row->text());
+        self::assertStringNotContainsString($token, (string) $this->browser->getResponse()->getContent());
     }
 
     public function testAnUnhealthyHubShowsAsAFailingPieceWithItsCauseAndSinceWhen(): void
@@ -144,8 +205,28 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('set GITHUB_APP_ID', $row->text());
     }
 
+    public function testAForgeCheckStillRunningInAnotherLoadKeepsTheForgesFirstFailureTime(): void
+    {
+        $this->forge = ForgeConnectionVerdict::failed('GitHub answers 503', 'wait for GitHub');
+        $this->forgeOf($this->reading()->now());
+        $this->forgetTheForgeVerdict();
+        $check = $this->locks()->createLock('dashboard.forge-verdict');
+        $check->acquire();
+        self::clockAt('2026-10-28T12:05:00+00:00');
+
+        $checking = $this->forgeOf($this->reading()->now());
+        $check->release();
+        $this->forgetTheForgeVerdict();
+        $again = $this->forgeOf($this->reading()->now());
+
+        self::assertSame([PieceState::Idle, 'Checking now.'], [$checking->state, $checking->detail]);
+        self::assertSame('12:00', $again->since?->format('H:i'));
+    }
+
     public function testTheHealthAddressReachesTheHealthPageNotAProjectNamedHealth(): void
     {
+        $this->ledger->startRound('round-1', 'health');
+
         $page = $this->browser->request('GET', '/projects/health');
 
         self::assertSelectorTextContains('.subtabs a[aria-current=page]', 'Health');
@@ -175,6 +256,43 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $forge = self::createStub(ForgeConnection::class);
         $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forge);
         self::getContainer()->set(ForgeConnection::class, $forge);
+    }
+
+    // Read without a request, because the kernel resets the test's in-memory pools before each request after the first.
+    private function reading(): HealthReading
+    {
+        $reading = self::getContainer()->get(HealthReading::class);
+        self::assertInstanceOf(HealthReading::class, $reading);
+
+        return $reading;
+    }
+
+    private function forgeOf(Health $health): HealthPiece
+    {
+        $forge = array_find($health->pieces, static fn (HealthPiece $piece): bool => 'Forge' === $piece->name);
+        self::assertInstanceOf(HealthPiece::class, $forge);
+
+        return $forge;
+    }
+
+    private function forgetTheForgeVerdict(): void
+    {
+        $verdicts = self::getContainer()->get(DashboardServices::FORGE_VERDICTS);
+        self::assertInstanceOf(CacheItemPoolInterface::class, $verdicts);
+        $verdicts->deleteItem('forge-connection');
+    }
+
+    private function locks(): LockFactory
+    {
+        $locks = self::getContainer()->get(LockFactory::class);
+        self::assertInstanceOf(LockFactory::class, $locks);
+
+        return $locks;
+    }
+
+    private function rowOf(Crawler $page, string $name): Crawler
+    {
+        return $page->filter('.hrow')->reduce(static fn (Crawler $row): bool => str_starts_with($row->filter('h2')->text(), $name));
     }
 
     /**

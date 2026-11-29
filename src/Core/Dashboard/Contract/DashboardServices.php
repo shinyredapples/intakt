@@ -9,6 +9,7 @@ final readonly class DashboardServices
 {
     public const string BOARD_HEADLINES = 'intakt.dashboard.board_headlines';
     public const string FORGE_VERDICTS = 'intakt.dashboard.forge_verdicts';
+    public const string HEALTH_PUSHES = 'intakt.dashboard.health_pushes';
     public const string HEALTH_SINCE = 'intakt.dashboard.health_since';
     public const string SAMPLE_REPOSITORY = 'intakt.dashboard.sample_repository';
     public const string STATUS_PAGES = 'intakt.dashboard.status_pages';

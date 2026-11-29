@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
+use Closure;
 use DateTimeImmutable;
 
 final readonly class HealthPiece
@@ -14,6 +15,7 @@ final readonly class HealthPiece
         public string $detail,
         public ?string $fix = null,
         public ?DateTimeImmutable $since = null,
+        public ?string $detailUrl = null,
     ) {
     }
 
@@ -39,11 +41,23 @@ final readonly class HealthPiece
 
     public function since(?DateTimeImmutable $since): self
     {
-        return new self($this->name, $this->state, $this->detail, $this->fix, $since);
+        return clone($this, ['since' => $since]);
     }
 
-    public function withDetail(string $detail): self
+    // Both texts, because a cause and a fix can each quote an answer from outside.
+    /**
+     * @param Closure(string): string $redact
+     */
+    public function redactedBy(Closure $redact): self
     {
-        return new self($this->name, $this->state, $detail, $this->fix, $this->since);
+        return clone($this, [
+            'detail' => $redact($this->detail),
+            'fix' => null === $this->fix ? null : $redact($this->fix),
+        ]);
+    }
+
+    public function detailedAt(string $url): self
+    {
+        return clone($this, ['detailUrl' => $url]);
     }
 }

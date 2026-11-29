@@ -17,6 +17,7 @@
             <p class="muted">{{ piece.state.value == 'ok' ? 'Working. ' : '' }}{{ piece.detail }}</p>
             {% endif %}
         </div>
+        {% if piece.isBroken and piece.detailUrl is not null %}<div class="side-actions"><a class="btn quiet sm" href="{{ piece.detailUrl }}">See it on the board</a></div>{% endif %}
     </article>
     {% endfor %}
 </div>

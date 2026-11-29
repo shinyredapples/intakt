@@ -5,10 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Closure;
-use Intakt\Core\Ai\Contract\Account;
-use Intakt\Core\Ai\Contract\CodexLoginState;
-use Intakt\Core\Ai\Contract\ListedAccounts;
-use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Domain\Health;
 use Intakt\Core\Dashboard\Domain\HealthPiece;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -20,6 +17,7 @@ use Intakt\Core\Server\Contract\ServerMetrics;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Core\Server\Contract\WorkerThreads;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 // Only the pieces that have a reading today, because the boot gate, the sandbox, package installs and the limits have no source yet and add their own pieces when they do.
 final readonly class HealthReading
@@ -28,22 +26,35 @@ final readonly class HealthReading
     private const string METRICS = 'Server metrics';
     private const string HUB = 'Hub';
     private const string FORGE = 'Forge';
+    // The board's infrastructure row shows the same server and forge reading with its figures.
+    private const string INFRASTRUCTURE = '#infrastructure';
 
     public function __construct(
         private ServerStatus $server,
         private RememberedForgeVerdict $forge,
-        private ListedAccounts $accounts,
-        private CodexLoginState $logins,
+        private AccountLoginPieces $logins,
         private Redactor $redactor,
         private HealthSince $since,
+        private UrlGeneratorInterface $urls,
     ) {
     }
 
     public function now(): Health
     {
-        $pieces = [...$this->serverPieces(), $this->forgePiece(), ...$this->loginPieces()];
+        $verdict = $this->forge->latest();
 
-        return new Health(array_map($this->since->of(...), array_map($this->redacted(...), $pieces)));
+        return new Health([
+            ...array_map($this->tracked(...), $this->serverPieces()),
+            // A check still running says nothing about the forge, so it neither starts nor ends the forge's failure clock.
+            $verdict instanceof ForgeConnectionVerdict ? $this->tracked($this->forgePiece($verdict)) : HealthPiece::idle(self::FORGE, 'Checking now.'),
+            ...array_map($this->tracked(...), $this->logins->now()),
+        ]);
+    }
+
+    // Redacted because a cause or a fix quotes an exception or an answer from outside, which can carry a credential, as the board does.
+    private function tracked(HealthPiece $piece): HealthPiece
+    {
+        return $this->since->of($piece->redactedBy($this->redactor->redact(...)));
     }
 
     // A refused admin API address shows as three broken pieces instead of failing the page, because Health is where the owner looks when something fails.
@@ -55,7 +66,7 @@ final readonly class HealthReading
         try {
             $reading = $this->server->read();
         } catch (AdminApiNotOnLocalhost $refused) {
-            return array_map(static fn (string $name): HealthPiece => HealthPiece::broken($name, $refused->getMessage()), [self::THREADS, self::METRICS, self::HUB]);
+            return array_map(fn (string $name): HealthPiece => $this->onTheBoard(HealthPiece::broken($name, $refused->getMessage())), [self::THREADS, self::METRICS, self::HUB]);
         }
 
         $checks = InfrastructureChecks::of($reading);
@@ -67,6 +78,11 @@ final readonly class HealthReading
         ];
     }
 
+    private function onTheBoard(HealthPiece $piece): HealthPiece
+    {
+        return $piece->detailedAt($this->urls->generate(DashboardRoutes::SHOW_BOARD).self::INFRASTRUCTURE);
+    }
+
     /**
      * @template T of WorkerThreads|ServerMetrics|HubHealth
      *
@@ -76,47 +92,19 @@ final readonly class HealthReading
     private function checked(string $name, InfrastructureCheck $check, Closure $working): HealthPiece
     {
         if (null !== $check->problem) {
-            return HealthPiece::broken($name, $check->problem, $check->fix);
+            return $this->onTheBoard(HealthPiece::broken($name, $check->problem, $check->fix));
         }
 
         return HealthPiece::working($name, $check->presented($working, static fn (string $reason): string => $reason));
     }
 
-    private function forgePiece(): HealthPiece
+    private function forgePiece(ForgeConnectionVerdict $verdict): HealthPiece
     {
-        $verdict = $this->forge->latest();
-
         return match (true) {
-            !$verdict instanceof ForgeConnectionVerdict => HealthPiece::idle(self::FORGE, 'Checking now.'),
-            null !== $verdict->problem => HealthPiece::broken(self::FORGE, $verdict->problem, $verdict->fix),
+            null !== $verdict->problem => $this->onTheBoard(HealthPiece::broken(self::FORGE, $verdict->problem, $verdict->fix)),
             // Idle, because without an App nothing was asked of the forge.
             !$verdict->configured => HealthPiece::idle(self::FORGE, 'No GitHub App is configured, so nothing is asked of the forge.'),
             default => HealthPiece::working(self::FORGE, 'Connected.'),
         };
-    }
-
-    /**
-     * @return list<HealthPiece>
-     */
-    private function loginPieces(): array
-    {
-        return array_map($this->loginPiece(...), $this->accounts->of(Provider::Codex));
-    }
-
-    private function loginPiece(Account $account): HealthPiece
-    {
-        $name = 'Account login: '.$account->name;
-
-        if ($this->logins->hasLogin($account->name)) {
-            return HealthPiece::working($name, 'Signed in.');
-        }
-
-        return HealthPiece::broken($name, 'The account has no usable Codex login.', 'Copy its auth.json to var/codex/logins/'.$account->name.'/auth.json.');
-    }
-
-    // Redacted because a cause quotes an exception or an answer from outside, which can carry a credential, as the board does.
-    private function redacted(HealthPiece $piece): HealthPiece
-    {
-        return $piece->withDetail($this->redactor->redact($piece->detail));
     }
 }

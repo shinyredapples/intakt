@@ -33,6 +33,9 @@ framework:
             # On this host's filesystem, so every worker shows the moment a piece was first seen failing; a cleared cache only restarts that clock.
             !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_SINCE:
                 adapter: cache.app
+            # On this host's filesystem, so the consumers of every schedule share one push of the health page a minute.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -52,4 +55,7 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no first sighting outlives the test that made it.
                 !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_SINCE:
+                    adapter: cache.adapter.array
+                # In memory, so no push of the health page silences the next test.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
                     adapter: cache.adapter.array
