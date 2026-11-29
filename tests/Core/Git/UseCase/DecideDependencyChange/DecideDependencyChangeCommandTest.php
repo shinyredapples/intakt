@@ -28,6 +28,7 @@ use Intakt\Plugin\PhpLanguage\Domain\SettingChanges;
 use Intakt\Plugin\PhpLanguage\Domain\TrustedPackages;
 use Intakt\Plugin\PhpLanguage\Infrastructure\PhpLanguage;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Plugin\PhpLanguage\ComposerFiles;
 use Intakt\Tests\Plugin\PhpLanguage\LockedCommits;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -86,6 +87,55 @@ final class DecideDependencyChangeCommandTest extends TestCase
             "owner composer.json: composer.json cannot be read: require names \"acme/tool\\nowner forged\", which is no package name\ndecision: needs the owner\n",
             $tester->getDisplay(),
         );
+    }
+
+    public function testTheCommandEscapesAnEightBitControlSequenceIntroducerFromTheChange(): void
+    {
+        $head = $this->repository->commitFile('composer.json', '{"require": {"symfony/console": "^8.0", "acme/\u009b31mtool": "^1.0"}}');
+
+        $display = $this->whenTheCommandRuns($head)->getDisplay();
+
+        self::assertStringNotContainsString("\u{9b}", $display);
+        self::assertStringContainsString('acme/\u{9b}31mtool', $display);
+    }
+
+    public function testTheCommandEscapesAControlCharacterInARefusedHead(): void
+    {
+        $tester = $this->whenTheCommandRuns("bad\x07argument");
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringNotContainsString("\x07", $tester->getDisplay());
+    }
+
+    public function testTheCommandEscapesAControlCharacterInARefusedProject(): void
+    {
+        $tester = $this->whenTheCommandRuns(str_repeat('a', 40), "bad\x07argument");
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringNotContainsString("\x07", $tester->getDisplay());
+    }
+
+    public function testTheCommandNamesALockedCommitThatIsNotTheReleaseTag(): void
+    {
+        $this->repository->checkout('main');
+        $this->commit(ComposerFiles::sample());
+        $this->repository->checkoutNewBranch('feat/fork');
+        $head = $this->commit(ComposerFiles::sample()->requiring('symfony/uid', '^8.0')->locking(ComposerFiles::entry('symfony/uid', 'v8.0.0', LockedCommits::FORK)));
+
+        self::assertSame(
+            "new package symfony/uid\nowner symfony/uid: commit ".LockedCommits::FORK." is not the upstream tag v8.0.0\ndecision: needs the owner\n",
+            $this->whenTheCommandRuns($head)->getDisplay(),
+        );
+    }
+
+    private function commit(ComposerFiles $files): string
+    {
+        $head = '';
+        foreach ($files->files()->contents as $path => $contents) {
+            $head = $this->repository->commitFile($path, $contents);
+        }
+
+        return $head;
     }
 
     public function testTheCommandSaysWhenTheChangeIsRoutine(): void

@@ -130,6 +130,26 @@ final class DecideDependencyChangeTest extends TestCase
         $this->decide('main');
     }
 
+    public function testAShaOneLongPrefixOfAShaTwoFiftySixHeadIsRefused(): void
+    {
+        $this->repository->remove();
+        $this->repository = new TemporaryRepository('sha256');
+        $head = $this->commit(ComposerFiles::sample());
+
+        $this->expectException(CommitNameRefused::class);
+
+        $this->decide(substr($head, 0, 40));
+    }
+
+    public function testAFullShaTwoFiftySixHeadIsDecided(): void
+    {
+        $this->repository->remove();
+        $this->repository = new TemporaryRepository('sha256');
+        $head = $this->commit(ComposerFiles::sample());
+
+        self::assertFalse($this->decide($head)->needsOwner());
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();

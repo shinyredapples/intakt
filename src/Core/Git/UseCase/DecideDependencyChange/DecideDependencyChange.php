@@ -32,6 +32,12 @@ final readonly class DecideDependencyChange
         try {
             $repository = $this->changed->repositoryAt($repository);
             $main = $this->changed->mainOf($repository);
+
+            // Because in a SHA-256 mirror a 40-character name is an abbreviation that git would expand to whichever object it fits.
+            if (strlen($head) !== strlen($main)) {
+                throw CommitNameRefused::notFull($head);
+            }
+
             $this->changed->mustBeCommit($repository, $head);
             $this->changed->mustBeComplete($repository);
             $decisions = $this->sinceEachMergeBase($repository, $main, $head);

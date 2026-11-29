@@ -33,7 +33,7 @@ final readonly class DecideDependencyChangeCommand
         try {
             $decision = $this->decide->of($this->mirrors->pathOf($project), $head);
         } catch (ProjectNameRefused|CommitNameRefused $refused) {
-            $io->error($refused->getMessage());
+            $io->error($this->printable($refused->getMessage()));
 
             return Command::FAILURE;
         }
@@ -58,7 +58,12 @@ final readonly class DecideDependencyChangeCommand
 
     private function printable(string $text): string
     {
-        // Because the names come from the change's own files, where a newline or an escape sequence would forge a line of this listing or steer the terminal.
-        return OutputFormatter::escape(addcslashes($text, "\0..\37\177\\"));
+        // Because the names come from the change's own files or the arguments, where a newline or an escape sequence would forge a line of this listing or steer the terminal.
+        $escaped = addcslashes(mb_scrub($text, 'UTF-8'), "\0..\37\177\\");
+
+        // The C1 controls too, because many terminals act on U+009B as on ESC [.
+        $escaped = preg_replace_callback('/\p{Cc}/u', static fn (array $control): string => sprintf('\u{%x}', mb_ord($control[0], 'UTF-8')), $escaped) ?? '';
+
+        return OutputFormatter::escape($escaped);
     }
 }
