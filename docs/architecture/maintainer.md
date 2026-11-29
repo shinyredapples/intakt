@@ -10,9 +10,9 @@ In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow
 - the comments of each umbrella (a task with a split plan in the ledger, `SplitUmbrellas`), through `IssueCommentReads`; their `Waits for` lines are parsed with `IssueReferences::waitsFor()` and count only for a comment by this App (`WrittenComment::$byThisApp`) or a person's own comment (`$byPerson`, no App on it) whose author steers, because another App posting with a writer's token keeps the writer's login.
 - the body's waits, only while its author and last editor steer, checked against the issue history like the queue.
 - the open milestones, through `MilestoneReads` (`GitHubMilestones`), each with its number, title, due date and open items, so an empty one is read too. A milestone GitHub counts with open items and then lists with none fails the read, so it is never offered to close.
-- the pull request of each open task, through `PullRequestsOfTasks::reworksOf()`, the queue's read: by closing keyword or task branch, its author and last editor steering now.
+- every open pull request of each open task, through `PullRequestsOfTasks::allOf()`, by the rule of the queue's `reworksOf()`: by closing keyword or task branch, its author and last editor steering now. The queue keeps only the lowest; the report keeps them all, because the queue holds a task that waits on any of them.
 
-Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pull requests, not the plan's stored closing links: a wait on an open pull request stands for the tasks it is the pull request of. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the address of its pull request.
+Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pull requests, not the plan's stored closing links: a wait on an open pull request stands for every task it is a pull request of, and for none when it is a pull request of the waiting task itself. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the address of its lowest pull request.
 
 ## The holders
 
