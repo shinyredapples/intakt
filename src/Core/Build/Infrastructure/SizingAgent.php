@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Infrastructure;
 
+use Intakt\Core\Build\Contract\PartLine;
 use Intakt\Core\Build\Contract\Sizer;
 use Intakt\Core\Build\Contract\SizingRequest;
 use Intakt\Core\Build\Contract\SizingVerdict;
@@ -39,7 +40,7 @@ final readonly class SizingAgent implements Sizer
         $verdict = $this->answerIn($execution);
 
         // A split out of the line form is no answer either, so it splits nothing and is recorded as invalid.
-        return $verdict instanceof SizingVerdict && $verdict->agreesWithItself() && ([] === $verdict->parts || null !== SplitLines::partsIn($verdict->parts)) ? $verdict : null;
+        return $verdict instanceof SizingVerdict && $verdict->agreesWithItself() && ([] === $verdict->parts || null !== SplitLines::partsIn(array_map(static fn (PartLine $part): string => $part->line, $verdict->parts))) ? $verdict : null;
     }
 
     // Anything the Validator or the mapping refuses is no answer; a failed call is not the sizer's answer, so it stays an error.
@@ -77,10 +78,19 @@ final readonly class SizingAgent implements Sizer
         sort($answered);
 
         // Decoded as objects, because as arrays `{"0": ...}` and `{}` would read as lists.
-        return $expected === $answered && is_array($fields->missing) && is_array($fields->parts) && count($expected) === $this->fieldNamesWrittenIn($text);
+        return $expected === $answered && is_array($fields->missing) && is_array($fields->parts) && $this->holdsOnlyLines($fields->parts) && count($expected) + count($fields->parts) === $this->fieldNamesWrittenIn($text);
     }
 
-    // Counted on the text, because decoding leaves one of a name written twice. Every string of the text is matched whole from its opening quote, so a quote or a colon inside one starts no match, and a string is a field name exactly when a colon follows it; names inside a nested object count too, so the verdict's count allows none.
+    // Each part an object with its line and nothing else, because the mapping would drop any other field.
+    /**
+     * @param array<mixed> $parts
+     */
+    private function holdsOnlyLines(array $parts): bool
+    {
+        return array_all($parts, static fn (mixed $part): bool => $part instanceof stdClass && ['line'] === array_keys(get_object_vars($part)));
+    }
+
+    // Counted on the text, because decoding leaves one of a name written twice. Every string of the text is matched whole from its opening quote, so a quote or a colon inside one starts no match, and a string is a field name exactly when a colon follows it; names inside a nested object count too, so the count allows one `line` per part and nothing more.
     private function fieldNamesWrittenIn(string $json): int
     {
         preg_match_all('/"(?:[^"\\\\]|\\\\.)*+"(?<colon>\s*:)?/', $json, $strings);
