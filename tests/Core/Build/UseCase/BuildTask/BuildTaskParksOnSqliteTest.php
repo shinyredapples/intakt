@@ -28,8 +28,12 @@ use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildObservation;
+use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\BuildWatch;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
@@ -62,6 +66,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BuildCheckout;
@@ -79,6 +84,7 @@ use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
@@ -89,6 +95,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -165,6 +172,11 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(SessionUsage::class)]
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
+#[UsesClass(RunningBuildWatch::class)]
+#[UsesClass(BuildStopRule::class)]
+#[UsesClass(BuildWatch::class)]
+#[UsesClass(BuildProgress::class)]
+#[UsesClass(BuildObservation::class)]
 final class BuildTaskParksOnSqliteTest extends KernelTestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -178,6 +190,10 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     private string $folder = '';
 
     private RecordedBuildStops $stops;
+
+    private MockClock $clock;
+
+    private BuildLimits $limits;
 
     public function testABuildJobThatEndsWithAQuestionParksTheTaskWithItsAskedStepAndRunsNoLaterStep(): void
     {
@@ -331,9 +347,39 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertSame(['build_job', 'failed', 'no_progress'], $this->lastBuildJobRowOfAStoppedJobThatAsks());
     }
 
+    public function testABuildJobItsWatchStopsForNoProgressPastTheIdleLimitIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
+    {
+        new Filesystem()->remove([$this->folder.'/output/'.RunBuildJob::QUESTION, $this->folder.'/output/'.RunBuildJob::BUNDLE]);
+        // Over the allowance of 10 tokens, below the ceiling, with an idle limit of 600 seconds.
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, $usage);
+        $scripted = new ScriptedJobRunner($this->folder.'/output');
+        $looks = [];
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($scripted, $usage, &$looks): JobResult {
+            self::assertInstanceOf(JobWatcher::class, $watcher);
+            foreach ([300, 300] as $seconds) {
+                $this->clock->sleep($seconds);
+                $looks[] = $watcher->shouldWindDown(OutputFiles::of([RunBuildJob::USAGE => $usage]));
+            }
+
+            return $scripted->run($spec);
+        });
+
+        (void) $this->buildTask(runner: $runner)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        self::assertSame([false, true], $looks);
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}', $payload);
+    }
+
     protected function setUp(): void
     {
         $this->stops = new RecordedBuildStops();
+        $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
+        $this->limits = new BuildLimits(1, 1, 1, 1);
         $this->folder = sys_get_temp_dir().'/intakt-build-task-parks-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         // A bundle and a text beside the question, because a question ends the build whatever else the job left.
@@ -384,7 +430,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner ?? new ScriptedJobRunner($this->folder.'/output'), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', $this->stops, new BuildLimits(1, 1, 1, 1), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs())));
+        $builds = new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner ?? new ScriptedJobRunner($this->folder.'/output'), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs())), new BuildStopRule($this->clock));
         $files = new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs');
         $parked = self::getContainer()->get(ParkedTasks::class);
         self::assertInstanceOf(ParkedTasks::class, $parked);

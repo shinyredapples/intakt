@@ -12,7 +12,7 @@ use Intakt\Core\Job\Contract\JobOutput;
 use NoDiscard;
 use Psr\Clock\ClockInterface;
 
-// Reads the figures from the job's output, because the job runner hands nothing back before the job ends: the session's failing tests and running checks never reach that output.
+// Reads the figures from the job's output, at the end and while the job runs, because the output is all a build job hands back: the session's failing tests never reach it.
 final readonly class BuildJobObserver
 {
     public function __construct(
@@ -29,6 +29,16 @@ final readonly class BuildJobObserver
             new TrustedBuildFigures($this->clock->now()),
             // No failing tests and no running check, because the job has ended and its output names neither.
             new UntrustedBuildFigures($usage, $this->trees->fingerprintOf($output->contents(RunBuildJob::BUNDLE), $clone), [], false),
+        );
+    }
+
+    // No fingerprint and no failing tests, because the bundle exists only once the session ended and the session's test results never reach the output; a check runs while the builder's check marks it.
+    #[NoDiscard]
+    public function observeRunning(JobOutput $soFar, SessionUsage $usage): BuildObservation
+    {
+        return new BuildObservation(
+            new TrustedBuildFigures($this->clock->now()),
+            new UntrustedBuildFigures($usage, '', [], null !== $soFar->contents(RunBuildJob::CHECK_RUNNING)),
         );
     }
 }
