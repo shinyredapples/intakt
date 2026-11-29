@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Build\UseCase\RunBuildJob\BlobStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(StrippedBlobs::class)]
+#[CoversClass(BlobStream::class)]
 final class StrippedBlobsTest extends TestCase
 {
     private const string ID = 'f3366fdb39a6fa2260faf96c627905ee9b273a8d';

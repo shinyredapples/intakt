@@ -115,6 +115,14 @@ final readonly class BundleTrees
         return null === $hashes ? '' : $this->hashOf(array_map(fn (array $changed): string => $this->changeOf($changed, $hashes), $files));
     }
 
+    /**
+     * @param array<string, string> $objects
+     */
+    private function processOf(GitCall $call, array $objects): Process
+    {
+        return new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+    }
+
     private function output(Process $process): ?string
     {
         $process->run();
@@ -122,12 +130,13 @@ final readonly class BundleTrees
         return $process->isSuccessful() ? $process->getOutput() : null;
     }
 
+    // A write past the limit kills git, so the unbundle fails instead of filling the scratch folder.
     /**
      * @param array<string, string> $objects
      */
-    private function processOf(GitCall $call, array $objects): Process
+    private function unbundling(GitCall $call, array $objects): Process
     {
-        return new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+        return new Process(['/bin/sh', '-c', 'ulimit -f '.self::MOST_FILE_BLOCKS.' && exec "$@"', 'sh', ...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
     }
 
     /**
@@ -143,15 +152,6 @@ final readonly class BundleTrees
         }
 
         return array_values(array_unique($ids));
-    }
-
-    // A write past the limit kills git, so the unbundle fails instead of filling the scratch folder.
-    /**
-     * @param array<string, string> $objects
-     */
-    private function unbundling(GitCall $call, array $objects): Process
-    {
-        return new Process(['/bin/sh', '-c', 'ulimit -f '.self::MOST_FILE_BLOCKS.' && exec "$@"', 'sh', ...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
     }
 
     // Read as git prints, and git stopped once the reader refuses its output, so output of any size never sits in memory whole.
@@ -178,10 +178,11 @@ final readonly class BundleTrees
         return $process->isSuccessful() ? $read : null;
     }
 
+    // Keyed by blob id, so each file's content before and after is read once however many tips name it.
     /**
      * @param list<list<array{string, string, string}>> $files
      *
-     * @return array<string, string>|null each blob id with the hash of its content without whitespace
+     * @return array<string, string>|null
      */
     private function strippedHashesOf(Process $process, array $files): ?array
     {

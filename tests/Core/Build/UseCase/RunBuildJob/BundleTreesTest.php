@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Build\UseCase\RunBuildJob\BlobStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
@@ -20,6 +21,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(BundleTrees::class)]
 #[UsesClass(ChangedFiles::class)]
 #[UsesClass(StrippedBlobs::class)]
+#[UsesClass(BlobStream::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(GitCommand::class)]
