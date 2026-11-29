@@ -62,6 +62,7 @@ final readonly class RoutesUseTheirAttributes
      */
     private function controllerIn(mixed $controller): ?array
     {
+        // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::createController() and then ContainerControllerResolver::instantiateController() of the locked version.
         // Because a route may also name its controller as [class, method], which serves the route just like Class::method.
         if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1])) {
             $controller = $controller[0].'::'.$controller[1];
@@ -74,10 +75,10 @@ final readonly class RoutesUseTheirAttributes
 
         // Because Symfony calls a class or service named without a method as an invokable controller.
         [$target, $method] = [...explode('::', $controller, 2), '__invoke'];
-        // Because a name still starting with a backslash is not canonical, it names no service even where one has that ID.
-        $class = !str_starts_with($target, '\\') && isset($this->classOfService[$target]) ? $this->classOfService[$target] : $target;
+        // Because ContainerControllerResolver strips every leading backslash before it looks up the service ID, \probe.show names the service probe.show.
+        $target = ltrim($target, '\\');
 
-        return [str_starts_with($class, '\\') ? substr($class, 1) : $class, $method];
+        return [ltrim($this->classOfService[$target] ?? $target, '\\'), $method];
     }
 
     private function findingFor(string $name, Route $route): ?string

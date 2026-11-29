@@ -79,6 +79,17 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_by_service" (path /from-service) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingItsControllerByABackslashedServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_backslash:\n    path: /from-backslash\n    controller: '\\probe.show::raw'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_by_backslash" (path /from-backslash) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+    }
+
     public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdPassesTheGate(): void
     {
         $sandbox = $this->attributeSandbox();
