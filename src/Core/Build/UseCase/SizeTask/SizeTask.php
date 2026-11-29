@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\SizeTask;
 
+use Intakt\Core\Build\Contract\SizeTier;
 use Intakt\Core\Build\Contract\SizingRequest;
+use Intakt\Core\Build\Contract\SizingVerdict;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTaskNotCleared;
@@ -30,7 +32,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Uid\Uuid;
 
-// Plain code decides every step, because the model only answers one typed object and a steered answer must not park or split a task by itself.
+// Plain code decides every step, because the model only answers one typed object and a steered answer must not park or split a task by itself: a split's parts pass the line check before they are planned.
 final readonly class SizeTask
 {
     public function __construct(
@@ -40,6 +42,8 @@ final readonly class SizeTask
         private ParkedTasks $parkedTasks,
         private TaskComments $comments,
         private LockFactory $locks,
+        private SplitTask $splits,
+        private SmallPoolSplit $smallPool,
     ) {
     }
 
@@ -89,9 +93,16 @@ final readonly class SizeTask
     {
         $request = $this->tasks->requestFor($run->project, $run->task);
 
+        // Before any verdict, because a planned split is finished from its record and never sized or split again.
+        $plan = $this->splits->planOf($request);
+
+        if ($plan instanceof SplitPlan) {
+            return $this->splits->finished($plan);
+        }
+
         $latest = $this->records->latestVerdictOf($request);
 
-        if ($latest instanceof RecordedSizing && $latest->isOf($request)) {
+        if ($latest instanceof RecordedSizing && $latest->isOf($request) && !$this->waitsForItsSplit($request, $latest)) {
             return $this->askedAgainIfParked($run, $request, $latest);
         }
 
@@ -113,10 +124,22 @@ final readonly class SizeTask
             $this->releasedFromItsReadinessQuestion($run, $latest);
         }
 
+        $split = $this->splitVerdictFor($request, $verdict);
+
+        if ($split instanceof SizingVerdict) {
+            return $this->splits->finished($this->splits->planned($run, $request, $split));
+        }
+
         // After the release, so a record says ready only once the earlier readiness question is gone.
         $this->records->record($request, $verdict, $run->id);
 
         return $outcome;
+    }
+
+    // Sized once more, because a verdict recorded before splitting existed has no part lines to split from; reached only without a plan, and never for a part, so it cannot repeat.
+    private function waitsForItsSplit(SizingRequest $request, RecordedSizing $latest): bool
+    {
+        return $latest->awaitsItsSplit() && !$this->splits->isPart($request);
     }
 
     // No call for a text that already has a verdict, because a second answer would cost tokens and could name another gap than the parked question and its comment; a parked verdict ensures its comment again, because the forge can store a comment and still answer the post as failed.
@@ -140,7 +163,7 @@ final readonly class SizeTask
     private function parked(BuildRun $run, BuildQuestion $question): void
     {
         try {
-            $this->parkedTasks->park($run, $question);
+            $this->parkedTasks->park($run, $question, null);
         } catch (TaskNotParked) {
             throw TaskNotSized::notParked($run->project, $run->task);
         }
@@ -176,5 +199,52 @@ final readonly class SizeTask
         } catch (ParkedTaskNotCleared) {
             throw TaskNotSized::stillParked($run->project, $run->task);
         }
+    }
+
+    /**
+     * @throws UsageNotRecorded
+     * @throws ProviderRateLimited
+     * @throws ProviderFailedTransiently
+     * @throws VendorAccountOut
+     * @throws VendorAccountBusy
+     * @throws NoProviderLeft
+     * @throws ProviderRejectedTheKey
+     * @throws ProviderUnreachable
+     */
+    private function splitVerdictFor(SizingRequest $request, ?SizingVerdict $verdict): ?SizingVerdict
+    {
+        if (true !== $verdict?->ready) {
+            return null;
+        }
+
+        if (SizeTier::Split === $verdict->size) {
+            // A part keeps a split verdict whole, because a part is never split again; its `task_sized` line says ready with size split.
+            return $this->splits->isPart($request) ? null : $verdict;
+        }
+
+        if (!$this->smallPool->forces($verdict) || $this->splits->isPart($request)) {
+            return null;
+        }
+
+        return $this->partsFor($request);
+    }
+
+    // Asked once, because the first verdict below `split` named no parts; an answer without valid parts keeps the task whole and ready, and never parks it. Its readiness is not asked again: the first answer found the task ready, so a second answer that says otherwise cannot veto the split.
+    /**
+     * @throws UsageNotRecorded
+     * @throws ProviderRateLimited
+     * @throws ProviderFailedTransiently
+     * @throws VendorAccountOut
+     * @throws VendorAccountBusy
+     * @throws NoProviderLeft
+     * @throws ProviderRejectedTheKey
+     * @throws ProviderUnreachable
+     */
+    private function partsFor(SizingRequest $request): ?SizingVerdict
+    {
+        $answer = $this->vendor->size($request->askingForParts());
+
+        // Size `split` means valid part lines here, because the vendor returns no verdict whose parts do not match its size or fail the line check.
+        return SizeTier::Split === $answer?->size ? new SizingVerdict(true, [], $answer->size, $answer->estimated_lines, $answer->reason, $answer->parts) : null;
     }
 }

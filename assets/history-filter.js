@@ -23,11 +23,16 @@ export function filterHistory(page, phone) {
         const picker = event.target?.closest?.(PICKER);
         const shared = page.querySelector(SHARED);
         if (picker && shared) {
-            // A live update may have taken the project off the shared filter since the page loaded; a value it does not list would leave it without a selected option, which the shell reads.
-            const listed = [...shared.options].some((option) => option.value === picker.value);
-            picker.value = listed ? picker.value : '';
+            // A pushed project list may have dropped a pushed row's project from the shared filter, and a value it lacks would leave it without a selected option, which the shell reads.
+            offerToShared(shared, picker.value);
             shared.value = picker.value;
             shared.dispatchEvent(new Event('change'));
+        }
+    });
+    page.addEventListener('focusin', (event) => {
+        // The browser scrolls a control that is only partly in view just when it is hidden entirely, so a chip or the input cut by the edge of the sideways-scrolling bar would keep a clipped focus ring.
+        if (phone.matches && event.target?.closest?.(TOOLBAR)) {
+            event.target.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
         }
     });
     page.addEventListener('intakt:project-shown', () => narrow(page, phone));
@@ -69,10 +74,40 @@ function pickedProject(page, toolbar, phone) {
     if (!picker) {
         return '';
     }
+    offerRowProjects(page, picker);
     const shared = page.querySelector(SHARED)?.value ?? picker.value;
     picker.value = [...picker.options].some((option) => option.value === shared) ? shared : '';
 
     return phone.matches ? picker.value : '';
+}
+
+// The server lists the projects of the rows it rendered, in the picker and in the top bar's filter; a row a live update pushed later may name another, which neither could narrow to otherwise. The empty name is left out, as the server leaves it out, because it is All projects.
+function offerRowProjects(page, picker) {
+    const listed = new Set([...picker.options].map((option) => option.value));
+    const shared = page.querySelector(SHARED);
+    page.querySelectorAll('.ledger tbody tr').forEach((row) => {
+        const project = row.dataset.project;
+        if (!project) {
+            return;
+        }
+        if (!listed.has(project)) {
+            listed.add(project);
+            picker.add(new Option(project, project));
+        }
+        if (shared) {
+            offerToShared(shared, project);
+        }
+    });
+}
+
+// Marked as the page's own, like the History projects the server renders outside the shared list, so the shell keeps it over a pushed project list.
+function offerToShared(shared, project) {
+    if (project === '' || [...shared.options].some((option) => option.value === project)) {
+        return;
+    }
+    const own = new Option(project, project);
+    own.dataset.pageOption = '';
+    shared.add(own);
 }
 
 // As the shell's filter does, a row of no project shows under every project.

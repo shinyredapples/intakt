@@ -15,6 +15,7 @@ final readonly class IssueComment
         public bool $edited,
         public bool $byThisApp,
         public string $body,
+        public string $postedAt,
     ) {
     }
 }

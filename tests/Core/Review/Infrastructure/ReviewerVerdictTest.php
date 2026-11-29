@@ -42,8 +42,8 @@ use Intakt\Core\Review\Infrastructure\StreamAcceptance;
 use Intakt\Core\Review\Infrastructure\StreamedTextBatch;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\StrictVerdictStreamListener;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UnstreamedModelCatalog;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -102,7 +102,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictUnreadable::class)]
 #[UsesClass(ReviewerToolboxFactory::class)]
 #[UsesClass(ReadFile::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 #[UsesClass(UnstreamedModelCatalog::class)]
 #[UsesClass(FencedText::class)]
 #[UsesClass(PromptAssembly::class)]
@@ -234,7 +234,7 @@ final class ReviewerVerdictTest extends WebTestCase
         $verdict = $this->run->review('Add a cart.', [new ToolCall('1', 'read_file', ['path' => 'src/Cart.php'])], ScriptedReviewRun::streamed(...str_split($answer, 40)));
 
         self::assertEquals([ReadAnswer::of($verdict)], $this->run->updates->answers);
-        self::assertSame([$this->run->seen('tool', 'read src/Cart.php'), $this->run->seen('answer', 'changes [P1 src/Cart.php:12 The discount ends one day early.]')], $this->run->updates->seen);
+        self::assertSame([$this->run->seen('tool', 'read src/Cart.php'), $this->run->seen('answer', 'changes [P1 src/Cart.php:12 A cart loses its discount]')], $this->run->updates->seen);
         self::assertStringNotContainsString('"verdict"', implode("\n", $this->run->updates->seen));
     }
 
