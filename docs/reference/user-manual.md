@@ -428,7 +428,7 @@ A route's name says where its controller lives, so the `routes` gate of `bin/che
 - `Route "<name>" is served by <controller>, which is not in a UseCase/<Name>/ folder directly inside its module`: move the controller into `src/Core/<Module>/UseCase/<Name>/` or `src/Plugin/<Module>/UseCase/<Name>/`; a folder nested deeper, such as `src/Core/Dashboard/Pages/UseCase/ShowDemo/`, does not count;
 - `Route "<name>" is served by <controller>, which is no class the container knows in that spelling`: the controller is written in another letter case than its class (for example `intakt\core\...`); write the class as it is declared.
 
-The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
+The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line, or only that line when the console exited cleanly without a JSON list), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
 
 ## When `bin/check` reports a route or command registered in config
 
@@ -438,7 +438,7 @@ Routes and commands of Intakt's own classes are declared with Symfony's attribut
 - `Command "<name>" of service "<id>" (<class>) is registered in config: its class carries no #[AsCommand] ...`: put `#[AsCommand(name: '<name>')]` on the class and remove the `console.command` tag from the service config;
 - `Command "<name>" of service "<id>" (<class>) is registered in config: its #[AsCommand] declares only ...`: a tag names a command the attribute does not; add it to the attribute's `name` or `aliases` and remove the tag.
 
-Like the `routes` gate, it builds the kernel in a new temporary cache folder on each run. A tree without `bin/console`, a console that cannot list its routes, services or container parameters (the finding names the exit code and the first error line), or a console whose classes cannot be read (the finding names the exit code and first error line of that run too) fails the gate.
+Like the `routes` gate, it builds the kernel in a new temporary cache folder on each run. A tree without `bin/console`, a console that cannot list its routes, services or container parameters (the finding names the exit code and the first error line, or only that line when the console exited cleanly without a JSON list), or a console whose classes cannot be read (the finding names the exit code and first error line of that run too) fails the gate. A numeric route name such as `"123"` is judged like any other name.
 
 ## When `bin/check` reports an event subscriber
 
