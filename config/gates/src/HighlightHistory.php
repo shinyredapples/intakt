@@ -9,6 +9,8 @@ final readonly class HighlightHistory
 {
     private const int UNBORN_HEAD = 1;
 
+    private const array REGULAR_FILES = ['100644 blob ', '100755 blob '];
+
     public function __construct(
         private ProcessRunner $runner = new ProcessRunner(),
     ) {
@@ -37,7 +39,9 @@ final readonly class HighlightHistory
             return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-parse gave no commit ID for HEAD';
         }
 
-        $places = new HighlightLines($this->runner, $root)->placesFrom($commit);
+        $files = $this->filesAt($root, $commit);
+        $lines = is_string($files) ? $files : $this->linesOf($root, $commit);
+        $places = is_string($lines) ? $lines : $lines->placesFrom($commit, $files);
 
         return is_string($places) ? $places : new HighlightOrder($places);
     }
@@ -45,10 +49,40 @@ final readonly class HighlightHistory
     private function unreadableHistoryFinding(string $root, ProcessResult $head): ?string
     {
         if (!$head->succeeded()) {
-            return HighlightLines::unreadableFinding($head);
+            return $this->unreadableFinding($head);
         }
 
         return $this->shallowHistoryFinding($root);
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function filesAt(string $root, string $commit): array|string
+    {
+        $committed = $this->runner->git(['ls-tree', '--full-name', '--format=%(objectmode) %(objecttype) %(path)', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+
+        return $committed->succeeded() ? $this->committedFilesIn($committed->output) : $this->unreadableFinding($committed);
+    }
+
+    private function linesOf(string $root, string $commit): HighlightLines|string
+    {
+        $parents = $this->runner->git(['rev-list', '--parents', $commit], $root);
+        $graph = $parents->succeeded() ? HighlightGraph::fromRevList($parents->output) : $this->unreadableFinding($parents);
+
+        if (!$graph instanceof HighlightGraph) {
+            return $graph ?? 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-list gave no commit IDs for the parents of '.$commit;
+        }
+
+        // Without --first-parent, because the merged parents' lines are walked too; --full-history --sparse, because git's default simplification drops a merge whose tree its second parent already had, and with it the fragment that merge added to its first-parent line.
+        $log = $this->runner->git(['log', '--full-history', '--sparse', '--diff-merges=first-parent', '--no-renames', '--diff-filter=ATD', '--raw', '--no-abbrev', '--format=%H', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+
+        return $log->succeeded() ? new HighlightLines($graph, HighlightLog::fromRaw($log->output)) : $this->unreadableFinding($log);
+    }
+
+    private function unreadableFinding(ProcessResult $result): string
+    {
+        return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$result->firstErrorLine();
     }
 
     // A shallow clone hides the commits that added the older fragments, which would quietly reorder them.
@@ -57,9 +91,28 @@ final readonly class HighlightHistory
         $shallow = $this->runner->git(['rev-parse', '--is-shallow-repository'], $root);
 
         if (!$shallow->succeeded()) {
-            return HighlightLines::unreadableFinding($shallow);
+            return $this->unreadableFinding($shallow);
         }
 
         return 'false' === trim($shallow->output) ? null : 'the history of '.HighlightFragments::DIRECTORY.'/ is shallow, so the order its fragments were merged in is unknown: fetch the full history (git fetch --unshallow)';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function committedFilesIn(string $output): array
+    {
+        $files = [];
+
+        // Only a regular file counts: a folder, a gitlink or a symlink (git lists a symlink as a blob too) committed under a fragment's name would otherwise lend its place to a fragment written there again.
+        foreach (explode("\n", $output) as $line) {
+            foreach (self::REGULAR_FILES as $prefix) {
+                if (str_starts_with($line, $prefix)) {
+                    $files[] = substr($line, strlen($prefix));
+                }
+            }
+        }
+
+        return $files;
     }
 }

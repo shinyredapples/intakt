@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\HighlightAssembly;
 use Intakt\Gates\HighlightFragment;
 use Intakt\Gates\HighlightFragments;
+use Intakt\Gates\HighlightGraph;
 use Intakt\Gates\HighlightHistory;
 use Intakt\Gates\HighlightLayout;
 use Intakt\Gates\HighlightLines;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(HighlightOrder::class)]
 #[CoversClass(HighlightLog::class)]
 #[CoversClass(HighlightLines::class)]
+#[CoversClass(HighlightGraph::class)]
 #[CoversClass(HighlightMerge::class)]
 #[UsesClass(HighlightAssembly::class)]
 #[UsesClass(HighlightRowKind::class)]

@@ -4,32 +4,66 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// Parsed in one place, because the log of HEAD and the log of a merged parent's range must give a commit's additions the same way.
+// Read once for the whole history, because every merge's lines are walked in memory and a git call per merge would make the gate slow.
 final readonly class HighlightLog
 {
     public const string COMMIT = '/^[0-9a-f]{40,64}$/';
 
-    public function __construct(
-        private string $output,
+    private const array REGULAR_MODES = ['100644', '100755'];
+
+    /**
+     * @param array<string, array<string, bool>> $events
+     */
+    private function __construct(
+        private array $events,
     ) {
     }
 
+    // Raw lines, because only the new mode says whether a type change left a regular file (a gitlink or a symlink is no fragment).
+    public static function fromRaw(string $output): self
+    {
+        $events = [];
+        $commit = null;
+
+        foreach (explode("\n", $output) as $line) {
+            $line = rtrim($line, "\r");
+
+            if (1 === preg_match(self::COMMIT, $line)) {
+                $commit = $line;
+            } elseif (null !== $commit && 1 === preg_match('/^:\d+ (\d+) \S+ \S+ ([ATD])\t(.+)$/', $line, $change)) {
+                $events[$commit][$change[3]] = 'D' !== $change[2] && in_array($change[1], self::REGULAR_MODES, true);
+            }
+        }
+
+        return new self($events);
+    }
+
     /**
-     * @param list<string> $files
+     * @param list<string> $line  commits oldest first
+     * @param list<string> $paths
      *
      * @return array<string, list<string>>
      */
-    public function lastAdditionsOf(array $files): array
+    public function lastAdditionsOn(array $line, array $paths): array
     {
-        // A fragment deleted and written again would otherwise keep its old commit's place, and a file in a subfolder would lend its commit to a fragment of the same name, because the log names every path ever added.
-        $addedBy = array_intersect_key($this->lastAdderOfEachPath(), array_flip($files));
+        $addedBy = [];
+
+        // Oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change takes the place of that change.
+        foreach ($line as $commit) {
+            foreach ($this->events[$commit] ?? [] as $path => $added) {
+                if ($added && in_array($path, $paths, true)) {
+                    $addedBy[$path] = $commit;
+                }
+            }
+        }
+
         $additions = [];
 
-        foreach ($this->commits() as $commit) {
-            $paths = array_keys($addedBy, $commit, true);
+        foreach ($line as $commit) {
+            $added = array_keys($addedBy, $commit, true);
 
-            if ([] !== $paths) {
-                $additions[$commit] = array_map(strval(...), $paths);
+            if ([] !== $added) {
+                $additions[$commit] = array_map(strval(...), $added);
             }
         }
 
@@ -37,30 +71,17 @@ final readonly class HighlightLog
     }
 
     /**
-     * @return array<string, string>
+     * @param list<string> $line commits oldest first
      */
-    private function lastAdderOfEachPath(): array
+    public function holdsAtTheEnd(array $line, string $path): bool
     {
-        $addedBy = [];
-        $commit = null;
-
-        // The log runs oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change (a gitlink or a symlink before) takes the place of that change.
-        foreach (explode("\n", $this->output) as $line) {
-            if (1 === preg_match(self::COMMIT, rtrim($line))) {
-                $commit = rtrim($line);
-            } elseif ('' !== $line && null !== $commit) {
-                $addedBy[$line] = $commit;
+        // The last change of the path along the line decides, because a first-parent line's diffs add up to its tree.
+        foreach (array_reverse($line) as $commit) {
+            if (isset($this->events[$commit][$path])) {
+                return $this->events[$commit][$path];
             }
         }
 
-        return $addedBy;
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function commits(): array
-    {
-        return array_values(array_filter(array_map(rtrim(...), explode("\n", $this->output)), static fn (string $line): bool => 1 === preg_match(self::COMMIT, $line)));
+        return false;
     }
 }
