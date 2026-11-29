@@ -102,7 +102,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
     public function testTheLedgerHoldsThePickOfTheFirstRankedAccountAndTheHandOffToTheSecond(): void
     {
-        $ledger =new LedgerAccountPicks(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create()), StoredSerializerFactory::create(), new NullLogger());
+        $ledger = new LedgerAccountPicks(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create()), StoredSerializerFactory::create(), new NullLogger());
 
         $this->platformRecordingTo($ledger, new FailingWhenRead(new RateLimitExceededException(3600)), $this->answering('default'))->invoke('big', 'Review.')->asText();
 
@@ -136,7 +136,11 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
     {
         $answering = $this->answering(static function (): TextResult {
             $answer = new TextResult('default');
-            $answer->getMetadata()->add('token_usage', new TokenUsage(promptTokens: 100, completionTokens: 20, totalTokens: 120));
+            $answer->getMetadata()->add('token_usage', new TokenUsage(
+                promptTokens: 100,
+                completionTokens: 20,
+                totalTokens: 120,
+            ));
 
             return $answer;
         });
