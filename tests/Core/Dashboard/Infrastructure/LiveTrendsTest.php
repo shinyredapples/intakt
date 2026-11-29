@@ -170,25 +170,26 @@ final class LiveTrendsTest extends KernelTestCase
         self::assertSame(['warning', 'The trends were not published.'], [$logs[0][0], $logs[0][1]]);
     }
 
-    public function testALedgerThatStaysUnreadableIsReadTwiceAndLoggedOnce(): void
+    public function testALedgerThatStaysUnreadableIsReadTwiceAndTheFirstFailureIsLogged(): void
     {
         $reads = 0;
+        $failing = static function () use (&$reads): never {
+            ++$reads;
+
+            throw new RuntimeException('Failed read '.$reads.'.');
+        };
         $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturnCallback(static function () use (&$reads): never {
-            ++$reads;
-
-            throw new RuntimeException('The ledger is gone.');
-        });
-        $ledger->method('readOfKind')->willReturnCallback(static function () use (&$reads): never {
-            ++$reads;
-
-            throw new RuntimeException('The ledger is gone.');
-        });
+        $ledger->method('readInOrder')->willReturnCallback($failing);
+        $ledger->method('readOfKind')->willReturnCallback($failing);
 
         $this->trendsOn($ledger, new PublishedLiveEvents())->publishTheTrends();
 
         self::assertSame(2, $reads);
-        self::assertCount(1, $this->logged());
+        $logs = $this->logged();
+        self::assertCount(1, $logs);
+        $logged = $logs[0][2]['exception'] ?? null;
+        self::assertInstanceOf(RuntimeException::class, $logged);
+        self::assertSame('Failed read 1.', $logged->getMessage());
     }
 
     public function testALedgerThatCannotBeReadIsLoggedWithTheRoundAndNotThrown(): void
