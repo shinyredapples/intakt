@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
@@ -43,7 +44,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     // The worker's state is asked before anything else, because a worker that will not take work this tick must cost no forge call.
-    public function nextWork(string $project, WorkerState $worker): WorkPick
+    public function nextWork(string $project, WorkerState $worker, array $passedOver = []): WorkPick
     {
         if (!$worker->takesWork()) {
             return WorkPick::nothing(NothingPicked::WorkerNotTakingWork);
@@ -66,7 +67,13 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkPick::nothing(NothingPicked::ListingIncomplete);
         }
 
-        return $this->firstStillPickable($project, $plan, $reworks);
+        // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
+        $candidates = array_values(array_filter(
+            QueueOrder::of($plan->ready, $this->numbersOf($reworks)),
+            static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true),
+        ));
+
+        return $this->firstStillPickable($project, $plan, $candidates);
     }
 
     public function queue(string $project): WorkQueue
@@ -82,7 +89,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $reworks)),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $this->numbersOf($reworks))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -104,7 +111,7 @@ final readonly class GitHubWorkSource implements WorkSource
     /**
      * @param list<QueuedIssue> $tasks
      *
-     * @return array<int, int>|null
+     * @return array<int, BranchPullRequest>|null
      */
     private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
     {
@@ -117,13 +124,22 @@ final readonly class GitHubWorkSource implements WorkSource
         }
     }
 
-    // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
     /**
-     * @param array<int, int> $reworks
+     * @param array<int, BranchPullRequest> $reworks
+     *
+     * @return array<int, int>
      */
-    private function firstStillPickable(string $project, IntakePlan $plan, array $reworks): WorkPick
+    private function numbersOf(array $reworks): array
     {
-        foreach (QueueOrder::of($plan->ready, $reworks) as $issue) {
+        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
+    }
+
+    /**
+     * @param list<QueuedIssue> $candidates
+     */
+    private function firstStillPickable(string $project, IntakePlan $plan, array $candidates): WorkPick
+    {
+        foreach ($candidates as $issue) {
             $steered = $this->stillSteeredOrEndOfTick($project, $issue);
             if ($steered instanceof WorkPick) {
                 return $steered;
@@ -241,10 +257,12 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     /**
-     * @param array<int, int> $reworks
+     * @param array<int, BranchPullRequest> $reworks
      */
     private function taskOf(QueuedIssue $issue, array $reworks): Task
     {
-        return new Task($issue->number(), $issue->title(), $reworks[$issue->number()] ?? null);
+        $rework = $reworks[$issue->number()] ?? null;
+
+        return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch);
     }
 }

@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt;
+
+use Symfony\Component\EventDispatcher\EventSubscriberInterface as Subscriber;
+
+final class Kernel implements Subscriber
+{
+    public static function getSubscribedEvents(): array
+    {
+        return ['kernel.request' => 'onRequest'];
+    }
+
+    public function onRequest(): void
+    {
+    }
+}

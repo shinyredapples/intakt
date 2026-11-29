@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\BootedConsole;
 use Intakt\Gates\RouteNamesGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RouteNamesGate::class)]
+#[UsesClass(BootedConsole::class)]
 final class RouteNamesGateTest extends SandboxTestCase
 {
     private const string FIXTURE = 'routes-misnamed';
@@ -62,6 +66,57 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseControllerIsANumericServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"123::__invoke"}}}'
+                : '{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseControllerIsANumericServiceAliasFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":["456","__invoke"]}}}'
+                : '{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{"456":{"service":"123","public":true}}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseServiceClassCannotBeLoadedFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $kernel = str_replace("'http_method_override' => false]);", "'http_method_override' => false]);\n        \$container->services()->set('dashboard.gone', 'Intakt\\Core\\Dashboard\\UseCase\\Gone\\GoneController')->public();", $kernel);
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_gone', '/demo')->controller('dashboard.gone::__invoke')", $kernel);
+        self::assertStringContainsString("controller('dashboard.gone::__invoke')", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_gone" is served by dashboard.gone, which names no service or class the booted console can load', $run->findingsOf('routes'));
     }
 
     public function testARouteWhoseControllerIsAHiddenServiceIdFailsTheGate(): void
@@ -162,6 +217,77 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfunction route_review_controller() {}\necho in_array('debug:router', \$argv, true) ? '{\"health\":{\"path\":\"/health\",\"defaults\":{\"_controller\":\"route_review_controller\"}}}' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->passed('routes'), $run->output());
+    }
+
+    public function testARouteServiceIsJudgedByItsClassEvenWhenLoadingAnEarlierRoutesClassDeclaresAFunctionOfItsId(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            spl_autoload_register(static function (string $name): void {
+                if ('RouteProbeOtherController' === $name) {
+                    eval('class RouteProbeOtherController { public function __invoke() {} } function route_probe_health() {}');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"external_earlier":{"path":"/other","defaults":{"_controller":"RouteProbeOtherController::__invoke"}},"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"route_probe_health"}}}'
+                : '{"definitions":{"route_probe_health":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServiceIsJudgedByItsClassEvenWhenOnlyTheConsoleDeclaresAFunctionOfItsId(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            function console_route_helper() {}
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"console_route_helper"}}}'
+                : '{"definitions":{"console_route_helper":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testAFactoryServiceWhoseConfiguredClassIsAnInterfaceFailsTheGateEvenWhenTheConsoleDeclaresAFunctionOfItsId(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            function console_route_helper() {}
+            echo in_array('debug:router', $argv, true)
+                ? '{"health":{"path":"/health","defaults":{"_controller":"console_route_helper"}}}'
+                : '{"definitions":{"console_route_helper":{"class":"Psr\\\\Container\\\\ContainerInterface"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "health" is served by console_route_helper, which names no service or class the booted console can load', $run->findingsOf('routes'));
+    }
+
     public function testATreeWhoseClassesCannotBeReflectedFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();
@@ -229,6 +355,60 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('debug:router printed no route list in JSON', $run->findingsOf('routes'));
+    }
+
+    public function testAConsoleThatPrintsNoJsonFailsTheGateWithItsErrorLine(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"boom: kernel broke\\n\");\necho 'not json';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWithANumericNameIsJudgedByTheNamingRule(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', "<?php\nnamespace Intakt\\Core\\Dashboard\\UseCase\\ShowBoard;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('/board', name: '123')]\nfinal class ShowBoardController\n{\n    public function __invoke(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('board');\n    }\n}\n");
+        $sandbox->write('vendor/autoload.php', '<?php $loader = require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\nreturn \$loader;\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->import(__DIR__.'/Controller.php', 'attribute');", $kernel);
+        self::assertStringContainsString("'attribute'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "123" is served by Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController, so it must be named "dashboard_show_board"', $run->findingsOf('routes'));
+    }
+
+    #[TestWith(['0'])]
+    #[TestWith(['123'])]
+    public function testABootedRouterReportsItsNumericRouteName(string $name): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->add('".$name."', '/demo')->controller('strlen');", $kernel);
+        self::assertStringContainsString("'strlen'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "'.$name.'" has a numeric name', $run->findingsOf('routes'));
+    }
+
+    public function testARouteListPrintedAsAJsonListFailsWithTheNumericNameFinding(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\necho in_array('debug:router', \$argv, true) ? '[{\"path\":\"/redirect\",\"defaults\":{}}]' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "0" has a numeric name', $run->findingsOf('routes'));
     }
 
     public function testATreeWithoutAConsoleFailsTheGate(): void

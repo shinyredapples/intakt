@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
+use Intakt\Core\Dashboard\UseCase\ShowHistory\ShowHistoryController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -20,6 +21,7 @@ use Twig\Environment;
 // The test environment has no hub key (MERCURE_JWT_SECRET is empty), so no listener can be authorized, as when the hub is not set up.
 #[CoversClass(LivePageRendering::class)]
 #[UsesClass(ListProjectsController::class)]
+#[UsesClass(ShowHistoryController::class)]
 final class ShellWithoutHubTest extends DashboardPageTestCase
 {
     /**
@@ -29,6 +31,7 @@ final class ShellWithoutHubTest extends DashboardPageTestCase
     {
         yield 'project list' => ['/projects'];
         yield 'review list' => ['/reviews'];
+        yield 'history' => ['/history'];
     }
 
     #[DataProvider('pages')]
