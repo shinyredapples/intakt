@@ -68,6 +68,10 @@ use Twig\Environment;
 #[UsesClass(RoundProgress::class)]
 #[UsesClass(ProjectNames::class)]
 #[UsesClass(ResolvedModel::class)]
+#[UsesClass(HeadFailure::class)]
+#[UsesClass(OpenChange::class)]
+#[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
 final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 {
     use DownloadedScriptStandIns;
@@ -305,7 +309,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->cardsOfAnotherWorker(new MercureLiveUpdates($hub, $log), $log)->publishLatest();
 
         self::assertSame(2, $sends);
-        self::assertSame([], $log->cleanLogs());
+        self::assertSame(['info'], array_map(static fn (array $record): mixed => $record[0], $log->cleanLogs()));
     }
 
     // The second send changes the cards while another worker yields to the holder, so the third send carries cards that other worker counts on reaching the page.

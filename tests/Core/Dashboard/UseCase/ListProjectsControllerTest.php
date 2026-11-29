@@ -40,6 +40,7 @@ use Twig\Environment;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(ConfiguredProjects::class)]
 #[UsesClass(ProjectOutcome::class)]
+#[UsesClass(TierProviderDisabled::class)]
 final class ListProjectsControllerTest extends DashboardPageTestCase
 {
     public function testTheReviewsOfTwoChangesOfOneProjectShareOneCard(): void

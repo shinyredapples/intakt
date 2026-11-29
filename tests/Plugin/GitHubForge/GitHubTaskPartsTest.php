@@ -98,6 +98,30 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertTrue($tracker->parts('acme/widget')->isFiledPart(ScriptedIssueTracker::PROJECT, $number));
     }
 
+    public function testAFiledPartIsAPartOfTheSplitItsMarkerNames(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $number = $this->fileOnce($tracker);
+
+        self::assertTrue($tracker->parts()->isFiledPartOf(ScriptedIssueTracker::PROJECT, $number, 'task-sizing-abc'));
+    }
+
+    public function testAFiledPartIsNoPartOfASplitItsMarkerDoesNotName(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $number = $this->fileOnce($tracker);
+
+        self::assertSame([false, false], [$tracker->parts()->isFiledPartOf(ScriptedIssueTracker::PROJECT, $number, 'task-sizing-ab'), $tracker->parts()->isFiledPartOf(ScriptedIssueTracker::PROJECT, $number, 'task-sizing-other')]);
+    }
+
+    public function testAPartOfTheSplitFiledInTheRepositoryBeforeARemapIsNoPartOfItAfterwards(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $number = $this->fileOnce($tracker);
+
+        self::assertFalse($tracker->parts('acme/gadget')->isFiledPartOf(ScriptedIssueTracker::PROJECT, $number, 'task-sizing-abc'));
+    }
+
     public function testAPartIsNotKnownByItsNumberWhileTheAnswerToItsCreateIsLostAndIsOnceARetryFoundIt(): void
     {
         $tracker = new ScriptedIssueTracker();

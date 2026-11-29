@@ -29,12 +29,15 @@ final readonly class MercureLiveUpdates implements LiveUpdates
     {
         try {
             // Private, because the dashboard shows private projects; only a subscriber the dashboard authorizes may read it.
-            $this->hub->publish(new Update($event->topic, $event->turboStream, true));
+            $this->hub->publish(new Update($event->topic, $event->turboStream, true, $event->id));
 
             return true;
             // Boundary: logs a failed publication and swallows it, because a hub that is down must never fail the request or the work that published.
         } catch (Throwable $failure) {
+            // Kept as info with the hub's error, so the warning the caller logs when it gives up has the reason beside it, while a refusal its retry recovers raises no warning.
             if (RefusalLogging::ByCaller === $event->refusals) {
+                $this->logger->info('A live dashboard update was refused; its caller tries again.', ['topic' => $event->topic, 'exception' => $failure]);
+
                 return false;
             }
 

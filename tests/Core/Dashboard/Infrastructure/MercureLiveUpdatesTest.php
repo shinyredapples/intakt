@@ -18,6 +18,7 @@ use Symfony\Component\Mercure\Exception\InvalidArgumentException;
 use Symfony\Component\Mercure\Exception\RuntimeException;
 use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Throwable;
 
 #[CoversClass(MercureLiveUpdates::class)]
 #[UsesClass(LiveEvent::class)]
@@ -49,6 +50,13 @@ final class MercureLiveUpdatesTest extends TestCase
         self::assertSame('POST '.self::HUB, $this->posted[0]['request']);
         self::assertSame(['topic' => self::TOPIC, 'data' => self::STREAM, 'private' => 'on'], $this->posted[0]['form']);
         self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testAnEventIdIsPostedAsTheUpdateId(): void
+    {
+        $this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM, 'urn:uuid:0193b9a0-0000-7000-8000-000000000001'));
+
+        self::assertSame('urn:uuid:0193b9a0-0000-7000-8000-000000000001', $this->posted[0]['form']['id'] ?? null);
     }
 
     public function testAnEventIsPostedWithThePublisherToken(): void
@@ -114,12 +122,16 @@ final class MercureLiveUpdatesTest extends TestCase
         self::assertCount(1, $this->loggedWarnings());
     }
 
-    public function testARefusalItsCallerLogsItselfIsReportedAndNotLogged(): void
+    public function testARefusalItsCallerLogsItselfIsReportedWithItsReasonAndNoWarning(): void
     {
-        $delivered = $this->updates(new MockHttpClient(new MockResponse('down', ['http_code' => 503])))->publish(new LiveEvent(self::TOPIC, self::STREAM, RefusalLogging::ByCaller));
+        $delivered = $this->updates(new MockHttpClient(new MockResponse('down', ['http_code' => 503])))->publish(new LiveEvent(self::TOPIC, self::STREAM, refusals: RefusalLogging::ByCaller));
 
         self::assertFalse($delivered);
-        self::assertSame([], $this->log->cleanLogs());
+        $logs = $this->log->cleanLogs();
+        self::assertCount(1, $logs);
+        [$level, , $context] = $logs[0];
+        self::assertSame('info', $level);
+        self::assertInstanceOf(Throwable::class, $context['exception'] ?? null);
     }
 
     protected function setUp(): void

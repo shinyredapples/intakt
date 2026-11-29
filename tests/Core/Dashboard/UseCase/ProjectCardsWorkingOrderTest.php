@@ -17,9 +17,14 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(ProjectCards::class)]
+#[UsesClass(RecordedEvents::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(LedgerEvent::class)]
+#[UsesClass(ReplayMarks::class)]
 final class ProjectCardsWorkingOrderTest extends WebTestCase
 {
     // A judged earlier round of the second change put it first in the order of judgments, so a sort by start time alone would have kept it first on the tie.

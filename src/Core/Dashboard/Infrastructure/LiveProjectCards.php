@@ -50,12 +50,14 @@ final readonly class LiveProjectCards
         // Tried without waiting, because the worker holding the lock reads the cards again after it lets go, and so publishes what this one would have found.
         while ($lock->acquire(false)) {
             try {
-                if ($this->publishedAndUnchanged($lock)) {
+                $published = $this->sentAndReleased($lock);
+                // Cleared as soon as a send went through, so the newer cards a yielding worker counts on get their own second try, also when the read that compares them fails.
+                $retried = false;
+
+                // Compared after the lock is let go, because a worker that changed the cards while this one held it yielded and relies on this read.
+                if ($this->signatureOf($this->cards->now()) === $published) {
                     return;
                 }
-
-                // Cleared after a send that went through, because the newer cards a yielding worker counts on get their own second try.
-                $retried = false;
                 // Boundary: a worker that yielded while this one held the lock counts on it to publish, so a failed read, render or send is tried once more before the failure is passed on.
             } catch (Throwable $failure) {
                 if ($retried) {
@@ -67,16 +69,13 @@ final readonly class LiveProjectCards
         }
     }
 
-    // Compared after the lock is let go, because a worker that changed the cards while this one held it yielded and relies on this read.
-    private function publishedAndUnchanged(LockInterface $lock): bool
+    private function sentAndReleased(LockInterface $lock): string
     {
         try {
-            $published = $this->publishedOnce();
+            return $this->publishedOnce();
         } finally {
             $lock->release();
         }
-
-        return $this->signatureOf($this->cards->now()) === $published;
     }
 
     private function publishedOnce(): string
@@ -84,7 +83,7 @@ final readonly class LiveProjectCards
         $cards = $this->cards->now();
 
         // A send the hub did not take fails like a failed render, because a worker that yielded counts on these cards reaching the open pages.
-        if (!$this->updates->publish(new LiveEvent(DashboardTopics::SHELL, $this->twig->render(self::TEMPLATE, ['projects' => $cards]), RefusalLogging::ByCaller))) {
+        if (!$this->updates->publish(new LiveEvent(DashboardTopics::SHELL, $this->twig->render(self::TEMPLATE, ['projects' => $cards]), refusals: RefusalLogging::ByCaller))) {
             throw new ProjectCardsNotSent();
         }
 
