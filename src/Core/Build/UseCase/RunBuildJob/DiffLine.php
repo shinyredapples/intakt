@@ -63,6 +63,12 @@ final readonly class DiffLine
         return $this->pending($context, $this->stripped($start));
     }
 
+    // The line break stays, so the hash still tells the lines apart.
+    private function stripped(string $text): string
+    {
+        return (string) preg_replace('/[^\S\n]+/', '', $text);
+    }
+
     private function pending(HashContext $context, string $kept): self
     {
         $ended = str_ends_with($kept, "\n");
@@ -80,11 +86,5 @@ final readonly class DiffLine
         hash_update($context, $text);
 
         return str_ends_with($text, "\n") ? self::begun() : new self(DiffLineMode::Hashing, '');
-    }
-
-    // The line break stays, so the hash still tells the lines apart.
-    private function stripped(string $text): string
-    {
-        return (string) preg_replace('/[^\S\n]+/', '', $text);
     }
 }
