@@ -48,7 +48,7 @@ final readonly class GitStream
         try {
             $pieces = $this->piecesOf($pipes[1], $deadline);
             $read = $reader($pieces);
-            // A reader that did not read to the end gets nothing, also where there was nothing to read.
+            // Nothing for a reader that stopped early, also where there was nothing to read, because it never saw how the output ended.
             $whole = null !== $read && !$pieces->valid() && true === $pieces->getReturn();
 
             return $whole && $this->succeeded($process, $deadline) ? $read : null;
