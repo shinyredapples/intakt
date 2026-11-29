@@ -147,8 +147,10 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
 
         $answer = $this->platform(new FailingWhenRead(new RateLimitExceededException(3600)), $answering)->invoke('big', 'Review.');
         $answer->asText();
+        $usage = $answer->getMetadata()->get('token_usage');
 
-        self::assertSame(120, $answer->getMetadata()->get('token_usage')?->getTotalTokens());
+        self::assertInstanceOf(TokenUsage::class, $usage);
+        self::assertSame(120, $usage->getTotalTokens());
     }
 
     public function testACallLimitedOnEveryAccountOfItsProviderGivesTheCallerTheLimitAfterTryingEachOnce(): void
@@ -195,6 +197,11 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $this->readings->record(new WindowReading($this->account('team'), UsageWindow::Weekly, new Usage(60.0, $this->clock->now()->modify('+3 hours'))));
     }
 
+    private function answering(string|Closure $answer): PlatformInterface
+    {
+        return MockPlatformFactory::createPlatform($answer);
+    }
+
     private function platform(PlatformInterface $team, PlatformInterface $default): AccountFailoverPlatform
     {
         return $this->platformRecordingTo($this->picks, $team, $default);
@@ -205,11 +212,6 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $picks, $this->clock);
 
         return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $default, 'team' => $team], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, $picks);
-    }
-
-    private function answering(string|Closure $answer): PlatformInterface
-    {
-        return MockPlatformFactory::createPlatform($answer);
     }
 
     private function account(string $name): Account

@@ -12,6 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class AccountCall
 {
     /**
+     * @param non-empty-string|Model     $model
      * @param array<mixed>|string|object $input
      * @param array<string, mixed>       $options
      */

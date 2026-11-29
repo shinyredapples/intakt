@@ -332,18 +332,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return [] === $named ? null : min([...$named, ...$stored]);
     }
 
-    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
-    private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
-    {
-        $waits = $this->waits($routerProvider);
-        $ranked = $this->startable($waits);
-        if ([] !== $ranked->inOrder) {
-            return new KeyRejected($this->accountThatAnswered($answer));
-        }
-
-        return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
-    }
-
     // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait. A limit read from the answer sends the call on to the next ranked account the call was not sent to, and the account that answered is named once it is read, because the copied metadata still names the limited one.
     /**
      * @param non-empty-array<string, AccountPlatform> $free
@@ -366,6 +354,18 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         });
 
         return $typed;
+    }
+
+    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
+    private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
+    {
+        $waits = $this->waits($routerProvider);
+        $ranked = $this->startable($waits);
+        if ([] !== $ranked->inOrder) {
+            return new KeyRejected($this->accountThatAnswered($answer));
+        }
+
+        return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
     }
 
     // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit reaches the caller as it did before, so the existing wait, stand-in and catch-up rules apply unchanged.
