@@ -38,7 +38,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Not a credential, because the scripted API ignores it; the seed only checks that a key is present.
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     private const int CONCURRENCY = 2;
-    // Each call lasts at least this long, so two reviewers in two workers overlap by construction, and no longer so the whole journey stays well inside its limit; the cap and stop steps hold their calls on top of it until they release them.
+    // Each call lasts at least this long, so the intervals of the steps that hold no calls are measurable, and no longer so the whole journey stays well inside its limit; the overlap, cap and stop steps hold their calls on top of it until they release them.
     private const float CALL_SECONDS = 4.0;
     // Longer than the entrypoint's grace, so SIGTERM reaches the consumer while a review is in flight and stays so.
     private const float LONG_CALL_SECONDS = 30.0;
@@ -128,15 +128,24 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function runTheFirstRoundCold(): void
     {
         $calls = $this->callsOfARound($this->openRound(...));
+        $this->report('the first round of a fresh consumer', $calls);
 
         self::assertCount(2, $calls);
         self::assertSame(1, $this->mostAtOnce($calls));
     }
 
-    // Each call is held for its weight, so two reviewers that run in two workers overlap by construction, and the one consumer's two workers are where they ran.
+    // The calls are held until both have started, so two reviewers that run in two workers overlap by construction however late a worker takes its message, and one that runs after the other never starts while the first is held; the one consumer's two workers are where they ran.
     private function runTwoReviewersTogether(): void
     {
-        $calls = $this->callsOfARound($this->openRound(...));
+        $before = count($this->scripts()->calls());
+        $this->scripts()->hold();
+        $this->openRound();
+
+        $this->waitUntil(fn (): bool => 2 <= count(array_slice($this->scripts()->calls(), $before)), 'the two reviewers of the round did not both start while their calls were held');
+        $this->scripts()->release();
+        $this->waitForTheJudge();
+        $calls = array_slice($this->scripts()->calls(), $before);
+        $this->report('two reviewers of one round', $calls);
 
         self::assertCount(2, $calls);
         self::assertSame(2, $this->mostAtOnce($calls));
@@ -161,6 +170,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $this->waitForTheJudge();
         $calls = array_slice($this->scripts()->calls(), $before);
         $this->releaseAccountPlaces();
+        $this->report('two reviewers behind the account cap', $calls);
 
         self::assertCount(2, $calls);
         self::assertSame(1, $this->mostAtOnce($calls));
@@ -197,8 +207,10 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function endTheIdleConsumer(): void
     {
         $this->consumer()->signal(SIGTERM);
+        $ended = $this->consumer()->endedWithin(self::GRACE_SECONDS);
+        $this->measured(sprintf('the idle consumer ended %.2f s after SIGTERM', $ended ?? INF));
 
-        self::assertNotNull($this->consumer()->endedWithin(self::GRACE_SECONDS), 'the idle consumer did not end on SIGTERM');
+        self::assertNotNull($ended, 'the idle consumer did not end on SIGTERM');
     }
 
     // Pinned as observed, not as wished for, because a consumer at --limit fetches --fetch-size messages at once, by default its --concurrency, handles one and leaves the other delivered and unacknowledged, which the Doctrine transport hands out again only after redeliver_timeout (90 minutes); with --fetch-size=1 it leaves none.
@@ -208,6 +220,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $waiting = $this->database()->waiting();
 
         $this->consumeToTheLimit([]);
+        $this->measured(sprintf('--limit=1 with the default fetch size: %d of %d messages handled, %d fetched and left unacknowledged', $waiting - $this->database()->waiting(), $waiting, $this->database()->fetchedNotAcknowledged()));
 
         self::assertSame($waiting - 1, $this->database()->waiting(), 'the consumer did not handle exactly one message');
         self::assertSame(1, $this->database()->fetchedNotAcknowledged(), 'the default fetch size left no fetched message behind');
@@ -215,6 +228,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $this->database()->makeFetchedMessagesAvailable();
 
         $this->consumeToTheLimit(['--fetch-size=1']);
+        $this->measured(sprintf('replacement with --limit=1 --fetch-size=1: %d more message handled, %d fetched and left unacknowledged', $waiting - 1 - $this->database()->waiting(), $this->database()->fetchedNotAcknowledged()));
 
         self::assertSame($waiting - 2, $this->database()->waiting(), 'the replacement did not handle exactly one message');
         self::assertSame(0, $this->database()->fetchedNotAcknowledged(), 'a fetch size of one left a fetched message behind');
@@ -235,8 +249,28 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
 
         self::assertNull($consumer->endedWithin(self::ENTRYPOINT_WAIT_SECONDS), 'the consumer ended on SIGTERM during a review');
         $this->killAsTheContainerStops($consumer, array_slice($this->scripts()->calls(), $before));
-        self::assertNotNull($consumer->endedWithin(self::GRACE_SECONDS), 'the killed consumer did not end within the grace time');
+        $ended = $consumer->endedWithin(self::GRACE_SECONDS);
+        $this->measured(sprintf('the consumer still ran %.0f s after SIGTERM during a review and ended %.2f s after SIGTERM once killed; %d of %d queued reviewer messages still on the transport', self::ENTRYPOINT_WAIT_SECONDS, $ended ?? INF, $this->database()->queued(ReviewWithReviewer::class), $queued));
+
+        self::assertNotNull($ended, 'the killed consumer did not end within the grace time');
         self::assertSame($queued, $this->database()->queued(ReviewWithReviewer::class), 'an interrupted message left the transport');
+    }
+
+    /**
+     * @param list<ScriptedCall> $calls
+     */
+    private function report(string $what, array $calls): void
+    {
+        $first = $calls[0]->startedAt ?? 0.0;
+        $intervals = array_map(static fn (ScriptedCall $call): string => sprintf('call %d in worker %d from %.2f s to %.2f s', $call->number, $call->pid, $call->startedAt - $first, ($call->endedAt ?? INF) - $first), $calls);
+
+        $this->measured($what.': '.implode('; ', $intervals));
+    }
+
+    // On standard error, so the measured times reach the run's log without counting as output of the test.
+    private function measured(string $line): void
+    {
+        fwrite(STDERR, 'journey measured: '.$line."\n");
     }
 
     private function scripts(): ScriptDirectory
