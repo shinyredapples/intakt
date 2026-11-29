@@ -27,5 +27,6 @@ A finding's `title` in `src/Core/Review/Contract/Finding.php` must have 3 to 6 w
 
 - **Pinned versions:** still fails (`php bin/console intakt:upstream:run`: `still fails  validator-word-count-counts-punctuation`).
 - **Development branch:** `symfony/symfony` branch `8.1` at 46cb370c (2026-11-19) counts the same way: it keeps every part that is not blank after `trim()`.
-- **Pull requests and issues:** not searched from this build's sandbox; the duplicate check is the owner's before anything is filed.
-- **Status:** `draft`, waiting for the owner's duplicate check.
+- **Branch `8.2`:** at f7f3f28b (2026-11-28, read on GitHub on 2026-11-29) `WordCountValidator` still counts every part that is not blank after `trim()`.
+- **Pull requests and issues:** none found that covers it (checked 2026-11-29). Searched `symfony/symfony` pull requests and issues for `WordCount`, `WordCountValidator punctuation` and `WordCount IntlRuleBasedBreakIterator`. Related: symfony/symfony#57716 (added the constraint), symfony/symfony#60270 (counts `0` as a word) and commit 5560213a (2026-09-25, reduces the validator's memory use).
+- **Status:** `draft`, recheck needed before filing: a run of `reproduce.php` on the development branch, and the target branch and the form the project prefers.
