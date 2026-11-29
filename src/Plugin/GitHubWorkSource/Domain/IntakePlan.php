@@ -41,22 +41,21 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // An open pull request stands for every task it is a pull request of (`$pullRequestsOf` maps each task to its open pull requests, by keyword or by branch), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A pull request the later read found counts as one even when the listing did not show it open, because it may have opened or reopened after the listing. A task never waits on itself, so a wait on a pull request of the waiting task itself, one that closes it by keyword in the history just read (`$closedBy`), is no wait at all, also when it closes other tasks too, as the queue ignores it; one that only sits on the waiting task's branch still stands for the other tasks it is a pull request of.
+    // An open pull request stands for every task it is a pull request of (`$pullRequests['of']` maps each task to its open pull requests, by keyword or by branch), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A pull request the later read found counts as one even when the listing did not show it open, because it may have opened or reopened after the listing. A task never waits on itself, so a wait on a pull request of the waiting task itself, one that closes it by keyword in the history just read (`$pullRequests['closedBy']`), is no wait at all, also when it closes other tasks too, as the queue ignores it; one that only sits on the waiting task's branch still stands for the other tasks it is a pull request of.
     /**
-     * @param array<int, list<int>> $pullRequestsOf
-     * @param array<int, list<int>> $closedBy
+     * @param array{of: array<int, list<int>>, closedBy: array<int, list<int>>} $pullRequests
      *
      * @return list<int>
      */
-    public function tasksAWaitStandsFor(int $waiting, int $number, array $pullRequestsOf, array $closedBy): array
+    public function tasksAWaitStandsFor(int $waiting, int $number, array $pullRequests): array
     {
-        $standsFor = array_keys(array_filter($pullRequestsOf, static fn (array $pullRequests): bool => in_array($number, $pullRequests, true)));
+        $standsFor = array_keys(array_filter($pullRequests['of'], static fn (array $ofTask): bool => in_array($number, $ofTask, true)));
 
         if ([] === $standsFor && !in_array($number, $this->openPullRequests, true)) {
             return $number === $waiting ? [] : [$number];
         }
 
-        if (in_array($waiting, $closedBy[$number] ?? [], true)) {
+        if (in_array($waiting, $pullRequests['closedBy'][$number] ?? [], true)) {
             return [];
         }
 

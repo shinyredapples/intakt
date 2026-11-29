@@ -75,7 +75,7 @@ final readonly class PullRequestsOfTasks
             $found = array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
             foreach ($found as $pull) {
                 $pullRequests[$task->number()][] = $pull->number;
-                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)?->body ?? '');
+                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)->body ?? '');
             }
         }
 
