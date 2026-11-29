@@ -99,14 +99,7 @@ final class GitStreamTest extends TestCase
 
     public function testACommandThatEndsAfterTheDeadlineWhileTheReaderIsBusyGivesNothing(): void
     {
-        $slow = function (iterable $output): string {
-            $joined = $this->joined($output);
-            usleep(1_400_000);
-
-            return $joined;
-        };
-
-        self::assertNull(new GitStream(1)->read($this->call('echo done; exec >&-; exec sleep 1.2'), '', $slow));
+        self::assertNull(new GitStream(1)->read($this->call('echo done; exec >&-; exec sleep 1.2'), '', $this->joinedLate(...)));
     }
 
     public function testAReaderThatThrowsLeavesNoCommandRunning(): void
@@ -207,6 +200,17 @@ final class GitStreamTest extends TestCase
         foreach ($output as $piece) {
             $joined .= $piece;
         }
+
+        return $joined;
+    }
+
+    /**
+     * @param iterable<string> $output
+     */
+    private function joinedLate(iterable $output): string
+    {
+        $joined = $this->joined($output);
+        usleep(1_400_000);
 
         return $joined;
     }
