@@ -137,7 +137,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([7, 8], $this->heldBySlots());
     }
 
-    // MySQL and MariaDB compare the branch column case-insensitively under their default collation; SQLite's NOCASE stands in for it here.
+    // SQLite's NOCASE stands in for the default MySQL and MariaDB collation, because the unique index compares branches under it and this suite runs on SQLite only.
     public function testTwoSlotsTakeTwoReworksWhoseHeadsDifferOnlyInCaseUnderACaseInsensitiveCollation(): void
     {
         $tasks = [new Task(7, 'First issue', 42, 'fix/API'), new Task(8, 'Second issue', 43, 'fix/api')];
@@ -145,7 +145,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
-        self::assertSame(2, (int) $this->connection()->fetchOne('SELECT COUNT(DISTINCT branch COLLATE NOCASE) FROM build_slot'));
+        self::assertCount(2, $this->connection()->fetchFirstColumn('SELECT DISTINCT branch COLLATE NOCASE FROM build_slot'));
     }
 
     // A long head is held by its digest like any other, so two such heads that differ only past the column's length still differ.
