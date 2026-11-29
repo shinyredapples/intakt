@@ -112,7 +112,7 @@ final class InstallCheckCommandTest extends TestCase
         $run = $this->installCheck(null, []);
 
         self::assertSame(2, $run->getExitCode());
-        self::assertStringNotContainsString($token, (string) file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
         self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid/repo?[redacted] URL rejected", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
     }
 
