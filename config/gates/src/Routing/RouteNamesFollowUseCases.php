@@ -29,9 +29,10 @@ final readonly class RouteNamesFollowUseCases
     {
         $findings = [];
 
+        // Because a route collection keeps its routes in a PHP array, a numeric name such as "123" comes back as an integer key.
         foreach ($routes as $name => $route) {
             $controller = $this->controllers->classOf($route);
-            $finding = null === $controller ? null : $this->findingFor($name, $controller);
+            $finding = null === $controller ? null : $this->findingFor((string) $name, $controller);
 
             if (null !== $finding) {
                 $findings[] = $finding;

@@ -10,7 +10,7 @@ use Intakt\Gates\Routing\OwnControllers;
 
 final class RegistrationGate implements RunsTheChangesCode
 {
-    // Because Symfony's own attribute loader combines a class's #[Route] prefix with its methods' routes, it answers which names, paths and methods the attributes declare; #[AsCommand] joins a name and its aliases with "|".
+    // Because Symfony's own attribute loader combines a class's #[Route] prefix with its methods' routes, it answers which names, paths and methods the attributes declare; #[AsCommand] joins a name and its aliases with "|". A numeric route name comes back as an integer key, so it is read as the string it was.
     private const string READ_ATTRIBUTES = <<<'PHP'
         static function (array $question): array {
             $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader($question['environment']);
@@ -20,7 +20,7 @@ final class RegistrationGate implements RunsTheChangesCode
                 if (class_exists($class) && !new ReflectionClass($class)->isAbstract()) {
                     foreach ($loader->load($class) as $name => $route) {
                         $controller = (string) $route->getDefault('_controller');
-                        $routes[$class][] = [$name, $route->getPath(), str_contains($controller, '::') ? explode('::', $controller, 2)[1] : '__invoke'];
+                        $routes[$class][] = [(string) $name, $route->getPath(), str_contains($controller, '::') ? explode('::', $controller, 2)[1] : '__invoke'];
                     }
                 }
             }

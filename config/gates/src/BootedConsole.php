@@ -72,7 +72,7 @@ final readonly class BootedConsole
             return 'debug:router exited with '.$listing->exitCode.': '.$listing->firstErrorLine();
         }
 
-        return $this->routesFrom($listing->output) ?? 'debug:router printed no route list in JSON, so the routes cannot be read';
+        return $this->routesFrom($listing->output) ?? $this->unreadable('debug:router printed no route list in JSON, so the routes cannot be read', $listing);
     }
 
     /**
@@ -118,7 +118,7 @@ final readonly class BootedConsole
         $listed = $this->decoded($listing->output);
 
         if (!is_array($listed)) {
-            return 'debug:container printed no parameter list in JSON, so the container parameters cannot be read';
+            return $this->unreadable('debug:container printed no parameter list in JSON, so the container parameters cannot be read', $listing);
         }
 
         $parameters = [];
@@ -159,7 +159,7 @@ final readonly class BootedConsole
 
             $answered = is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
 
-            return is_array($answered) ? $answered : rtrim('the booted console wrote no answer in JSON: '.$booted->firstErrorLine(), ': ');
+            return is_array($answered) ? $answered : $this->unreadable('the booted console wrote no answer in JSON', $booted);
         } finally {
             $scratch->discard();
         }
@@ -168,6 +168,14 @@ final readonly class BootedConsole
     private function listing(string ...$arguments): ProcessResult
     {
         return $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...array_values($arguments), ...self::OPTIONS], $this->environment);
+    }
+
+    // Because a console that exits 0 may still have printed why it gave no JSON, its first error line goes with the finding.
+    private function unreadable(string $reason, ProcessResult $listing): string
+    {
+        $line = $listing->firstErrorLine();
+
+        return '' === $line ? $reason : $reason.': '.$line;
     }
 
     private function routesFrom(string $json): ?RouteCollection
@@ -223,7 +231,7 @@ final readonly class BootedConsole
             $listed = $this->decoded($listing->output);
 
             if (!is_array($listed) || !is_array($listed['definitions'] ?? null) || !is_array($listed['aliases'] ?? [])) {
-                return 'debug:container printed no service list in JSON, so '.$purpose.' cannot be read';
+                return $this->unreadable('debug:container printed no service list in JSON, so '.$purpose.' cannot be read', $listing);
             }
 
             $definitions += $listed['definitions'];

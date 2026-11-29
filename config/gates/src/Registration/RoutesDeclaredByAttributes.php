@@ -32,7 +32,9 @@ final readonly class RoutesDeclaredByAttributes
     {
         $findings = [];
 
-        foreach ($routes as $name => $route) {
+        // Because a route collection keeps its routes in a PHP array, a numeric name such as "123" comes back as an integer key.
+        foreach ($routes as $key => $route) {
+            $name = (string) $key;
             $controller = $this->controllers->classOf($route);
 
             if (null !== $controller && !$this->declares($controller, $name, $route)) {

@@ -8,7 +8,9 @@ use Intakt\Gates\BootedConsole;
 use Intakt\Gates\Registration\CommandsDeclaredByAttributes;
 use Intakt\Gates\Registration\RoutesDeclaredByAttributes;
 use Intakt\Gates\RegistrationGate;
+use Intakt\Gates\RouteNamesGate;
 use Intakt\Gates\Routing\OwnControllers;
+use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use PHPUnit\Framework\Attributes\CoversClass;
 
 #[CoversClass(RegistrationGate::class)]
@@ -16,6 +18,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(OwnControllers::class)]
 #[CoversClass(RoutesDeclaredByAttributes::class)]
 #[CoversClass(CommandsDeclaredByAttributes::class)]
+#[CoversClass(RouteNamesGate::class)]
+#[CoversClass(RouteNamesFollowUseCases::class)]
 final class RegistrationGateTest extends SandboxTestCase
 {
     private const string PLAIN_COMMAND = "<?php\nnamespace Intakt\\Sandbox\\Config;\nfinal class PlainCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}\n";
@@ -109,6 +113,29 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('debug:router exited with 5: attribute boot failed', $run->findingsOf('registration'));
+    }
+
+    public function testAnAttributeRouteWithANumericNamePassesTheGateAndIsJudgedByTheNamingRule(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Sandbox/Attributes/ShowBoardController.php', "<?php\nnamespace Intakt\\Sandbox\\Attributes;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('/board', name: '123')]\nfinal class ShowBoardController\n{\n    public function __invoke(): void {}\n}\n");
+
+        $run = $sandbox->check('--only=registration,routes');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "123" is served by Intakt\Sandbox\Attributes\ShowBoardController, which is not in a UseCase/<Name>/ folder', $run->findingsOf('routes'));
+    }
+
+    public function testAConsoleThatExitsCleanlyWithoutARouteListNamesItsFirstErrorLine(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"router listing unavailable\\n\");\necho \"invalid listing\\n\";\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: router listing unavailable', $run->findingsOf('registration'));
     }
 
     public function testRoutesAndCommandsRegisteredWithAttributesPassTheGate(): void
