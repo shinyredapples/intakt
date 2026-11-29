@@ -9,6 +9,7 @@ use Intakt\Gates\HighlightFragment;
 use Intakt\Gates\HighlightFragments;
 use Intakt\Gates\HighlightHistory;
 use Intakt\Gates\HighlightLayout;
+use Intakt\Gates\HighlightLog;
 use Intakt\Gates\HighlightOrder;
 use Intakt\Gates\HighlightRowKind;
 use Intakt\Gates\RepositoryAttributesRefused;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(HighlightFragments::class)]
 #[CoversClass(HighlightHistory::class)]
 #[CoversClass(HighlightOrder::class)]
+#[CoversClass(HighlightLog::class)]
 #[UsesClass(HighlightAssembly::class)]
 #[UsesClass(HighlightRowKind::class)]
 #[CoversClass(HighlightFragment::class)]

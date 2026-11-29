@@ -7,8 +7,6 @@ namespace Intakt\Gates;
 // A later change replaces an earlier one's row whatever their issue numbers, so the fragments need the order they reached the branch.
 final readonly class HighlightHistory
 {
-    private const string COMMIT = '/^[0-9a-f]{40,64}$/';
-
     private const int UNBORN_HEAD = 1;
 
     private const array REGULAR_FILES = ['100644 blob ', '100755 blob '];
@@ -39,7 +37,7 @@ final readonly class HighlightHistory
         // Every later read names the commit HEAD resolved to, so a branch moved between two reads cannot mix two heads.
         $commit = trim($head->output);
 
-        if (1 !== preg_match(self::COMMIT, $commit)) {
+        if (1 !== preg_match(HighlightLog::COMMIT, $commit)) {
             return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-parse gave no commit ID for HEAD';
         }
 
@@ -76,10 +74,10 @@ final readonly class HighlightHistory
      */
     private function additionsIn(string $root, string $range, array $files): array|string
     {
-        // Without --full-history --sparse, a range drops a merge whose tree its second parent already had, and with it the fragment it added to the first-parent line.
+        // --full-history --sparse, because git's default simplification drops from a range a merge whose tree its second parent already had, and with it the fragment that merge added to the first-parent line.
         $log = $this->runner->git(['log', '--first-parent', '--full-history', '--sparse', '--diff-merges=first-parent', '--no-renames', '--reverse', '--diff-filter=AT', '--name-only', '--format=%H', $range, '--', HighlightFragments::DIRECTORY.'/'], $root);
 
-        return $log->succeeded() ? $this->lastAdditionsIn($log->output, $files) : $this->unreadableFinding($log);
+        return $log->succeeded() ? new HighlightLog($log->output)->lastAdditionsOf($files) : $this->unreadableFinding($log);
     }
 
     /**
@@ -92,7 +90,7 @@ final readonly class HighlightHistory
         $groups = [];
 
         foreach ($additions as $commit => $paths) {
-            $ordered = 1 === count($paths) ? [$paths] : $this->groupsOfMerge($root, (string) $commit, $paths);
+            $ordered = 1 === count($paths) ? [$paths] : $this->groupsOfMerge($root, $commit, $paths);
 
             if (is_string($ordered)) {
                 return $ordered;
@@ -159,90 +157,79 @@ final readonly class HighlightHistory
     }
 
     /**
-     * @param list<string> $files
-     *
-     * @return array<string, list<string>>
-     */
-    private function lastAdditionsIn(string $log, array $files): array
-    {
-        $addedBy = [];
-        $commit = null;
-
-        // The log runs oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change (a gitlink or a symlink before) takes the place of that change.
-        foreach (explode("\n", $log) as $line) {
-            if (1 === preg_match(self::COMMIT, rtrim($line))) {
-                $commit = rtrim($line);
-            } elseif ('' !== $line && null !== $commit) {
-                $addedBy[$line] = $commit;
-            }
-        }
-
-        // A fragment deleted and written again would otherwise keep its old commit's place, and a file in a subfolder would lend its commit to a fragment of the same name, because the log names every path ever added.
-        $addedBy = array_intersect_key($addedBy, array_flip($files));
-        $additions = [];
-
-        foreach (array_unique($addedBy) as $adder) {
-            $additions[$adder] = array_map(strval(...), array_keys($addedBy, $adder, true));
-        }
-
-        return $this->inLogOrder($additions, $log);
-    }
-
-    /**
      * @param list<string> $paths
      *
      * @return list<list<string>>|string
      */
     private function groupsOfMerge(string $root, string $commit, array $paths): array|string
     {
-        $parents = $this->runner->git(['rev-list', '--parents', '--max-count=1', $commit], $root);
+        $parents = $this->parentsOf($root, $commit);
 
-        if (!$parents->succeeded()) {
-            return $this->unreadableFinding($parents);
+        if (is_string($parents)) {
+            return $parents;
         }
-
-        $ids = array_slice(explode(' ', trim($parents->output)), 1);
 
         // A plain commit or an octopus merge has no one merged line to order its fragments by, so they keep one place.
-        if (self::MERGE_PARENTS !== count($ids) || [] !== preg_grep(self::COMMIT, $ids, PREG_GREP_INVERT)) {
-            return [$paths];
+        return self::MERGE_PARENTS === count($parents) ? $this->groupsOfTwoParents($root, $parents, $paths) : [$paths];
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function parentsOf(string $root, string $commit): array|string
+    {
+        $listed = $this->runner->git(['rev-list', '--parents', '--max-count=1', $commit], $root);
+
+        if (!$listed->succeeded()) {
+            return $this->unreadableFinding($listed);
         }
 
-        $files = $this->filesAt($root, $ids[1]);
-        $onParent = is_string($files) ? [] : array_values(array_intersect($paths, $files));
-        $additions = is_string($files) ? $files : $this->additionsIn($root, $ids[0].'..'.$ids[1], $onParent);
+        $parents = array_slice(explode(' ', trim($listed->output)), 1);
+
+        return [] === preg_grep(HighlightLog::COMMIT, $parents, PREG_GREP_INVERT) ? $parents : 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-list gave no commit IDs for the parents of '.$commit;
+    }
+
+    /**
+     * @param list<string> $parents
+     * @param list<string> $paths
+     *
+     * @return list<list<string>>|string
+     */
+    private function groupsOfTwoParents(string $root, array $parents, array $paths): array|string
+    {
+        $files = $this->filesAt($root, $parents[1]);
+
+        if (is_string($files)) {
+            return $files;
+        }
+
+        $onParent = array_values(array_intersect($paths, $files));
+        $brought = $this->groupsBroughtIn($root, $parents, $onParent);
+        // A fragment the merged parent does not have is the merge's own, written when the merge was made, so it comes after what the merge brought in.
+        $own = array_values(array_diff($paths, $onParent));
+
+        return match (true) {
+            null === $brought => [$paths],
+            is_string($brought), [] === $own => $brought,
+            default => [...$brought, $own],
+        };
+    }
+
+    /**
+     * @param list<string> $parents
+     * @param list<string> $onParent
+     *
+     * @return list<list<string>>|string|null
+     */
+    private function groupsBroughtIn(string $root, array $parents, array $onParent): array|string|null
+    {
+        $additions = $this->additionsIn($root, $parents[0].'..'.$parents[1], $onParent);
 
         if (is_string($additions)) {
             return $additions;
         }
 
         // A fragment the merged parent has without adding it since the fork dates from before both lines, so nothing says where it stands among the others.
-        if (count(array_merge(...array_values($additions))) !== count($onParent)) {
-            return [$paths];
-        }
-
-        $brought = $this->groupsIn($root, $additions);
-        // A fragment the merged parent does not have is the merge's own, written when the merge was made, so it comes after what the merge brought in.
-        $own = array_values(array_diff($paths, $onParent));
-
-        return is_string($brought) || [] === $own ? $brought : [...$brought, $own];
-    }
-
-    /**
-     * @param array<string, list<string>> $additions
-     *
-     * @return array<string, list<string>>
-     */
-    private function inLogOrder(array $additions, string $log): array
-    {
-        $ordered = [];
-
-        foreach (explode("\n", $log) as $line) {
-            if (isset($additions[$line])) {
-                $ordered[$line] = $additions[$line];
-            }
-        }
-
-        return $ordered;
+        return count(array_merge(...array_values($additions))) === count($onParent) ? $this->groupsIn($root, $additions) : null;
     }
 }
