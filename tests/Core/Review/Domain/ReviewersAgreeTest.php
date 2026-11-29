@@ -194,17 +194,17 @@ final class ReviewersAgreeTest extends TestCase
         ], self::LITERALS));
     }
 
-    public function testFindingsThatDifferOnlyInWhiteSpaceAfterAnEscapedBackslashAndAnEscapedBacktickAreShared(): void
+    public function testFindingsWithALoneBacktickAfterAnEscapedBackslashAndAnEscapedBacktickDoNotAgree(): void
     {
-        self::assertTrue($this->agree([
+        self::assertFalse($this->agree([
             $this->changes($this->finding('A \\\\\\`"A B"` in total is wrong.')),
             $this->changes($this->finding('A \\\\\\`"A  B"` in total is wrong.')),
         ], self::LITERALS));
     }
 
-    public function testFindingsThatDifferOnlyInProseWhiteSpaceAfterABacktickRunWithoutACloserAreShared(): void
+    public function testFindingsWithABacktickRunWithoutACloserDoNotAgreeEvenWhenTheyDifferOnlyInProseWhiteSpace(): void
     {
-        self::assertTrue($this->agree([
+        self::assertFalse($this->agree([
             $this->changes($this->finding('The ``` fence and the ` mark are wrong.')),
             $this->changes($this->finding('The ``` fence  and the `  mark are wrong.')),
         ], "+    // A fence and \"A B\" here\n"));
@@ -226,6 +226,29 @@ final class ReviewersAgreeTest extends TestCase
         ]));
     }
 
+    public function testFindingsWithALoneBacktickBeforeAListItemHoldingACodeSpanDoNotAgree(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("A lone ` marker.\n- The literal `\"A B\"` is wrong.")),
+            $this->changes($this->finding("A lone ` marker.\n- The literal `\"A  B\"` is wrong.")),
+        ], self::LITERALS));
+    }
+
+    public function testFindingsWithACodeSpanBrokenByABlankLineDoNotAgree(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding('The literal `"A B"` is wrong.')),
+            $this->changes($this->finding("The literal `\"A\n\nB\"` is wrong.")),
+        ], self::LITERALS));
+    }
+
+    public function testTheSameFindingWithALoneBacktickDoesNotAgreeWithItself(): void
+    {
+        $text = 'The ` mark loses the discount.';
+
+        self::assertFalse($this->agree([$this->changes($this->finding($text)), $this->changes($this->finding($text))]));
+    }
+
     public function testFindingsThatAreNotValidUtf8AndDifferAreNotShared(): void
     {
         self::assertFalse($this->agree([
@@ -242,9 +265,9 @@ final class ReviewersAgreeTest extends TestCase
         ], self::LITERALS));
     }
 
-    public function testFindingsThatDifferOnlyInProseWhiteSpaceAndTheBlankLineAfterALoneBacktickInTheParagraphBeforeAreShared(): void
+    public function testFindingsWithALoneBacktickInTheParagraphBeforeDoNotAgreeEvenWhenTheyDifferOnlyInProseWhiteSpace(): void
     {
-        self::assertTrue($this->agree([
+        self::assertFalse($this->agree([
             $this->changes($this->finding("A lone ` marker.\n\nThe literal `\"A B\"` is wrong.")),
             $this->changes($this->finding("A lone `  marker. \r\n \t\n\nThe  literal `\"A B\"` is wrong.")),
         ], self::LITERALS));

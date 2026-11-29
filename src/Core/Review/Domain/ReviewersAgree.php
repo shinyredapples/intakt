@@ -58,7 +58,7 @@ final readonly class ReviewersAgree
     {
         $keys = array_map($this->keysOf(...), $verdicts);
 
-        return array_all($keys, static fn (array $theirs): bool => $theirs === $keys[0]);
+        return !in_array(null, $keys, true) && array_all($keys, static fn (array $theirs): bool => $theirs === $keys[0]);
     }
 
     /**
@@ -75,23 +75,27 @@ final readonly class ReviewersAgree
     }
 
     /**
-     * @return list<string>
+     * @return list<string>|null null when a finding has no reliable key
      */
-    private function keysOf(Verdict $verdict): array
+    private function keysOf(Verdict $verdict): ?array
     {
         // Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
-        $keys = array_map(
-            fn (Finding $finding): string => serialize([$finding->severity->value, $finding->file, $this->words($finding->text)]),
-            $verdict->findings,
-        );
+        $keys = [];
+        foreach ($verdict->findings as $finding) {
+            $words = $this->words($finding->text);
+            if (null === $words) {
+                return null;
+            }
+            $keys[] = serialize([$finding->severity->value, $finding->file, $words]);
+        }
         $keys = array_values(array_unique($keys));
         sort($keys);
 
         return $keys;
     }
 
-    // Never lower-cased, because case counts in code; text that is not valid UTF-8 stays byte for byte, so two different broken texts never collapse into one.
-    private function words(string $text): string
+    // Never lower-cased, because case counts in code; text that is not valid UTF-8 stays byte for byte, so two different broken texts never collapse into one. Null when a backtick run finds no closer in its paragraph: a lone backtick may have paired with the opener of a span on a later list item or heading, which only a full Markdown parser would tell, so the model decides instead.
+    private function words(string $text): ?string
     {
         if (!mb_check_encoding($text, 'UTF-8')) {
             return $text;
@@ -100,11 +104,14 @@ final readonly class ReviewersAgree
         // Split at blank lines because a code span never crosses one (CommonMark), so a lone backtick cannot pair with a span opener of a later paragraph.
         $paragraphs = preg_split(self::BLANK_LINE, $text);
         $paragraphs = array_map($this->paragraphWords(...), false === $paragraphs ? [$text] : $paragraphs);
+        if (in_array(null, $paragraphs, true)) {
+            return null;
+        }
 
         return implode(' ', array_filter($paragraphs, static fn (string $words): bool => '' !== $words));
     }
 
-    private function paragraphWords(string $text): string
+    private function paragraphWords(string $text): ?string
     {
         $runs = new BacktickRuns($text);
         $words = '';
@@ -113,7 +120,13 @@ final readonly class ReviewersAgree
             [$token, $offset] = $match[0];
             $end = $offset + strlen($token);
             // Spans are kept byte for byte because "A B" and "A  B" name different literals.
-            $end = '`' === $token[0] ? $runs->spanEnd(strlen($token), $end) : $end;
+            if ('`' === $token[0]) {
+                $closed = $runs->spanEnd(strlen($token), $end);
+                if ($closed === $end) {
+                    return null;
+                }
+                $end = $closed;
+            }
             $words .= substr($text, $cursor, $offset - $cursor).(str_contains('\\`', $token[0]) ? substr($text, $offset, $end - $offset) : ' ');
             $cursor = $end;
         }
