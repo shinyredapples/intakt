@@ -62,8 +62,7 @@ final readonly class RoutesUseTheirAttributes
      */
     private function controllerIn(mixed $controller): ?array
     {
-        // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::createController() and then ContainerControllerResolver::instantiateController() of the locked version.
-        // Because a route may also name its controller as [class, method], which serves the route just like Class::method.
+        // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::createController() and then ContainerControllerResolver::instantiateController() of the locked version, where [class, method] serves the route just like Class::method.
         if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1])) {
             $controller = $controller[0].'::'.$controller[1];
         }
