@@ -133,7 +133,6 @@ final readonly class BuildHistory
         return $this->commitOnTree($tree, $message);
     }
 
-    // By hand, because "git bundle create" refuses a commit whose objects are missing; only a crafted bundle leaves them out.
     // Built with mktree, because a work tree cannot hold paths this long.
     public function commitDeepFiles(int $files, int $levels, string $message): string
     {
@@ -146,6 +145,7 @@ final readonly class BuildHistory
         return $this->commitOnTree($tree, $message);
     }
 
+    // By hand, because "git bundle create" refuses a commit whose objects are missing; only a crafted bundle leaves them out.
     public function bundleOfTheHeadCommitAlone(): string
     {
         $head = $this->git('rev-parse', 'HEAD');
