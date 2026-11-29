@@ -29,7 +29,7 @@ final readonly class BundleTrees
 
     private const string ID = '/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D';
 
-    private const string TIP ='/^([0-9a-f]{40}|[0-9a-f]{64}) \S+$/D';
+    private const string TIP = '/^([0-9a-f]{40}|[0-9a-f]{64}) \S+$/D';
 
     // Lines that name blobs or positions rather than content, because whitespace moves positions and changes blob ids.
     private const array NO_CONTENT = ['index ', '@@', '\\'];
@@ -92,7 +92,7 @@ final readonly class BundleTrees
         $start = trim($this->output($this->hardened->call($clone, 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}'), []) ?? '');
 
         // No template, so nothing of the system's template folder, such as an info/attributes, reaches the scratch repository.
-        if (1 !== preg_match(self::ID, $start) || null ===$this->output($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), [])) {
+        if (1 !== preg_match(self::ID, $start) || null === $this->output($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), [])) {
             return '';
         }
 
