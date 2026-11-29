@@ -41,7 +41,7 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // An open pull request stands for every task it is a pull request of (`$pullRequestsOf` maps each task to its open pull requests), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A task never waits on itself.
+    // An open pull request stands for every task it is a pull request of (`$pullRequestsOf` maps each task to its open pull requests), because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A task never waits on itself, so a wait on one of its own pull requests is no wait at all, also when that pull request closes other tasks too, as the queue ignores it.
     /**
      * @param array<int, list<int>> $pullRequestsOf
      *
@@ -53,8 +53,10 @@ final readonly class IntakePlan
             return $number === $waiting ? [] : [$number];
         }
 
-        $closed = array_keys(array_filter($pullRequestsOf, static fn (array $pullRequests): bool => in_array($number, $pullRequests, true)));
+        if (in_array($number, $pullRequestsOf[$waiting] ?? [], true)) {
+            return [];
+        }
 
-        return array_values(array_diff($closed, [$waiting]));
+        return array_keys(array_filter($pullRequestsOf, static fn (array $pullRequests): bool => in_array($number, $pullRequests, true)));
     }
 }

@@ -161,18 +161,34 @@ final readonly class ShowFlowReportCommand
         return sprintf('%s%%', round($share * 100, 1));
     }
 
-    // Cut to four decimals and never rounded, because the line says "more than" the setting and any rounding up claims more than the owner set; the point moves in the share's shortest text, because multiplying by 100 or formatting with a fixed precision rounds (0.9999 times 100 is 99.98999...).
+    // Cut to four decimals and never rounded, because the line says "more than" the setting and any rounding up claims more than the owner set; the point moves in the share's shortest digits as text, because multiplying by 100 or formatting with a fixed precision rounds (0.9999 times 100 is 99.98999...).
     private function threshold(float $share): string
     {
-        $text = var_export($share, true);
-        if (str_contains($text, 'E')) {
-            $text = sprintf('%.20F', $share);
-        }
-        [$whole, $fraction] = [...explode('.', $text), ''];
-        $fraction = str_pad($fraction, 6, '0');
-        $percent = ltrim($whole.substr($fraction, 0, 2), '0');
-        $kept = rtrim(substr($fraction, 2, 4), '0');
+        // Negative zero is a valid setting and compares equal to zero.
+        [$digits, $exponent] = $this->shortestDigits(0.0 === $share ? 0.0 : $share);
+        $point = $exponent + 3;
+        $digits = str_repeat('0', max(0, -$point)).$digits;
+        $point = max(0, $point);
+        $digits = str_pad($digits, $point + 4, '0');
+        $percent = ltrim(substr($digits, 0, $point), '0');
+        $kept = rtrim(substr($digits, $point, 4), '0');
 
         return sprintf('%s%s%%', '' === $percent ? '0' : $percent, '' === $kept ? '' : '.'.$kept);
+    }
+
+    // The fewest significant digits that read back as the same float, with the exponent of the first one, found by trying each length, because that reads no PHP setting (`var_export` follows `serialize_precision`); the digits are compared rebuilt with a point, because `%e` writes the locale's decimal separator.
+    /**
+     * @return array{string, int}
+     */
+    private function shortestDigits(float $share): array
+    {
+        $precision = 0;
+        do {
+            [$mantissa, $exponent] = [...explode('e', sprintf('%.'.$precision.'e', $share), 2), '0'];
+            $digits = (string) preg_replace('/\D/', '', $mantissa);
+            $same = (float) sprintf('0.%se%d', $digits, (int) $exponent + 1) === $share;
+        } while (!$same && ++$precision <= 16);
+
+        return [$digits, (int) $exponent];
     }
 }

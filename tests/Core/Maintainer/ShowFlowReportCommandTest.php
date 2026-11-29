@@ -213,6 +213,16 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($source)->getDisplay());
     }
 
+    public function testAWaitOnTheTasksOwnPullRequestHoldsNoOtherTaskThatPullRequestCloses(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #4']), Issues::pullRequest(3, 'Fixes #1'), Issues::pullRequest(4, "Fixes #1\nFixes #2")]);
+        $this->park(1);
+        $source = $this->source();
+
+        self::assertSame([], $source->queue('alpha')->held());
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($source)->getDisplay());
+    }
+
     public function testAWaitOnAPullRequestWhoseAuthorHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
     {
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'lee')]);
@@ -288,6 +298,12 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         yield 'two decimals' => [0.9999, '99.99%'];
         yield 'one third' => [1 / 3, '33.3333%'];
         yield 'a whole percent' => [0.2, '20%'];
+        yield 'negative zero' => [-0.0, '0%'];
+        yield 'just below the smallest step' => [9.999999999999997e-7, '0%'];
+        yield 'the smallest step' => [0.000001, '0.0001%'];
+        yield 'just below a step in scientific notation' => [0.0000999999, '0.0099%'];
+        yield 'a share whose exact expansion is lower' => [0.29, '29%'];
+        yield 'all of them' => [1.0, '100%'];
     }
 
     public function testAnEmptyListingSaysThereIsNothingInEachFigure(): void
