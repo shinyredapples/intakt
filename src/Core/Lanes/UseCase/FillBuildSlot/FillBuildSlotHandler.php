@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildServices;
@@ -22,6 +23,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[AsCommandHandler(handles: FillBuildSlot::class)]
 final readonly class FillBuildSlotHandler
 {
+    private const int CLAIMS_REFUSED_AT_MOST = 3;
+
     public function __construct(
         private WorkSource $workSource,
         private BuildSlots $slots,
@@ -43,6 +46,7 @@ final readonly class FillBuildSlotHandler
 
         $this->slots->open($command->slot);
         $passedOver = $this->tasks->notWaiting($command->project);
+        $refusals = 0;
 
         while ($this->slots->isFree($command->slot)) {
             $task = $this->workSource->nextWork($command->project, WorkerState::Free, $passedOver)->task;
@@ -52,33 +56,45 @@ final readonly class FillBuildSlotHandler
                 return;
             }
 
-            if ($this->claimed($command, $task)) {
-                return;
+            try {
+                if ($this->claimed($command, $task)) {
+                    return;
+                }
+            } catch (RetryableException $refused) {
+                // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot asks for the same pick again with a fresh read, a bounded number of times before Messenger retries the message.
+                if (self::CLAIMS_REFUSED_AT_MOST === ++$refusals) {
+                    throw $refused;
+                }
+
+                continue;
             }
 
             $passedOver[] = $task->number;
         }
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; outside the transaction, because PostgreSQL aborts a transaction on the refusal.
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
     private function claimed(FillBuildSlot $command, Task $task): bool
     {
         $this->tasks->record($command->project, $task->number);
 
         try {
-            return $this->manager->getConnection()->transactional(fn (): bool => $this->startUnderLock($command, $task));
+            return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($command, $task));
         } catch (UniqueConstraintViolationException) {
             return false;
         }
     }
 
-    private function startUnderLock(FillBuildSlot $command, Task $task): bool
+    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. A task that cannot start answers false, which rolls the slot's claim back.
+    private function startHoldingTheSlot(FillBuildSlot $command, Task $task): bool
     {
+        if (!$this->slots->claim($command->slot, Branch::of($command->project, $task->number, $task->reworkOf), $task->number)) {
+            return false;
+        }
+
         $laneTask = $this->tasks->locked($command->project, $task->number);
 
-        if (!$laneTask instanceof LaneTask
-            || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)
-            || !$this->slots->claim($command->slot, $laneTask->id(), Branch::of($command->project, $task->number, $task->reworkOf))) {
+        if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)) {
             return false;
         }
 

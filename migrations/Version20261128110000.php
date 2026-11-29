@@ -39,7 +39,7 @@ final class Version20261128110000 extends AbstractMigration
         return Table::editor()
             ->setUnquotedName('build_slot')
             ->setColumns(
-                Column::editor()->setUnquotedName('number')->setTypeName(Types::SMALLINT)->create(),
+                Column::editor()->setUnquotedName('number')->setTypeName(Types::BIGINT)->create(),
                 Column::editor()->setUnquotedName('task')->setTypeName(UuidType::NAME)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('project')->setTypeName(Types::STRING)->setLength(255)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('branch')->setTypeName(Types::STRING)->setLength(64)->setNotNull(false)->create(),

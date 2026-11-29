@@ -31,6 +31,8 @@ How many build slots run at the same time depends on the budget (below): when th
 
 Developers on one machine share its processors. What keeps them apart today is each build job's own limit: 2 processors and 4 GiB of memory, from which the Developer's check sizes itself (one gate at a time, the tests gate included). Intakt also works out a ceiling for the checks a Developer runs at a time when more slots share the machine: the machine's processors divided by the number of slots, rounded down to a whole number (11 processors and 3 slots give 3), at least 2 and at most 8. A build job passes this number on to its Developer's check only when there is more than one slot and the number is lower than what the check would pick by itself from the job's limits; it never raises that pick, because the job's memory would not hold more. With today's job limits the ceiling (2 or more) is never lower than the check's own pick (1), so the number of slots does not change a build job's check yet. For now you set the number of slots yourself (`intakt.build.slots`, 1 by default; see the [user guide](../reference/user-manual.md#running-a-build)). Each Developer also has a time limit for one command, next to the time limit of its whole session ([below](#time-limits-one-command-and-the-whole-session)).
 
+To try the slot assignment yourself, run `bin/console intakt:lanes:fill <project>`: it queues one message per build slot. Then start a queue worker with `bin/console messenger:consume async`: each free slot takes the next task in the queue's order, and two slots never take the same branch. A slot keeps its task for now, because freeing a slot is not built yet.
+
 ## Time limits: one command and the whole session
 
 A Developer works under two clocks:

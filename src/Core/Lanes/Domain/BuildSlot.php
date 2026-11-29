@@ -8,7 +8,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
-// The unique indexes back "never two slots on one branch": two tasks that rework one pull request share its branch, so the branch is held apart from the task, and a second slot holding either must fail on every engine. The number is a small integer, because SQLite reads a lone INTEGER primary key back as autoincrement and the migrations would then never match this mapping.
+// The unique indexes back "never two slots on one branch": two tasks that rework one pull request share its branch, so the branch is held apart from the task, and a second slot holding either must fail on every engine. The number is a big integer, because SQLite reads a lone INTEGER primary key back as autoincrement and the migrations would then never match this mapping, and a smaller type would cap the slot count below what the configuration accepts.
 #[ORM\Entity]
 #[ORM\Table(name: 'build_slot')]
 #[ORM\UniqueConstraint(name: 'build_slot_task', columns: ['task'])]
@@ -17,7 +17,7 @@ final readonly class BuildSlot
 {
     public function __construct(
         #[ORM\Id]
-        #[ORM\Column(type: Types::SMALLINT)]
+        #[ORM\Column(type: Types::BIGINT)]
         private int $number,
         #[ORM\Column(type: 'uuid', nullable: true)]
         private ?Uuid $task = null,

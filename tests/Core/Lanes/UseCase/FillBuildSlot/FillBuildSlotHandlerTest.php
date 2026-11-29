@@ -166,6 +166,23 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->heldBySlots());
     }
 
+    // 32768 is the first number a small integer column refuses on PostgreSQL.
+    public function testASlotNumberedAboveASmallIntegerTakesATask(): void
+    {
+        $handler = new FillBuildSlotHandler(
+            $this->source($this->tasksNumbered(7)),
+            $this->slots(),
+            $this->tasks(),
+            $this->manager(),
+            self::getContainer()->get('state_machine.lane_task'),
+            32768,
+        );
+
+        $handler(new FillBuildSlot('demo', 32768));
+
+        self::assertEquals(32768, $this->connection()->fetchOne('SELECT number FROM build_slot WHERE task IS NOT NULL'));
+    }
+
     public function testASlotTakesNothingWhenTheOrderIsEmpty(): void
     {
         $this->fill(1, []);
