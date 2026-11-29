@@ -27,6 +27,7 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\Panels;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardPageTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -162,6 +163,6 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willThrowException(new PanelNotConfigured('alpha'));
 
-        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels));
+        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory()));
     }
 }
