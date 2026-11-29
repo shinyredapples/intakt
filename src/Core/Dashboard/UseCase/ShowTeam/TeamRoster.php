@@ -12,7 +12,6 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
-use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
@@ -25,7 +24,7 @@ use Intakt\Core\Review\Contract\PanelConfigurationFailure;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
 
-// The one-pool view: every account once, whatever the number of projects and tiers that use it; the account rows carry no reset time or ceiling, because those show only behind the owner session. The last pick of each provider carries its reset times, because a model call that found no account must name the earliest reset (T81), and only the owner's console reads it today.
+// The one-pool view: every account once, whatever the number of projects and tiers that use it; the account rows carry no reset time or ceiling, because those show only behind the owner session. The last pick of each provider carries its reset times, because a model call that found no account must name the earliest reset (T81), and only the owner's console reads it today. The last hand-off of each provider sits beside it, because a call that moved off its picked account is what the pick alone does not show.
 final readonly class TeamRoster
 {
     private const string DEVELOPER = 'Developer';
@@ -46,6 +45,7 @@ final readonly class TeamRoster
         $roles = $this->rolesByProvider();
         $rows = [];
         $picks = [];
+        $handOffs = [];
 
         foreach (Provider::cases() as $provider) {
             $accounts = $this->listed->of($provider);
@@ -53,13 +53,15 @@ final readonly class TeamRoster
                 $rows[] = new TeamAccount($account, $this->stateOf($account), $roles[$provider->value] ?? []);
             }
 
-            $pick = [] === $accounts ? null : $this->picks->latestOf($provider);
-            if ($pick instanceof AccountPick) {
-                $picks[] = $pick;
+            if ([] === $accounts) {
+                continue;
             }
+
+            $picks = [...$picks, ...array_filter([$this->picks->latestOf($provider)])];
+            $handOffs = [...$handOffs, ...array_filter([$this->picks->latestHandOffOf($provider)])];
         }
 
-        return new Team($rows, $picks);
+        return new Team($rows, $picks, $handOffs);
     }
 
     /**

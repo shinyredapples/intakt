@@ -8,7 +8,7 @@ final readonly class DependencyDecision
 {
     /**
      * @param list<DependencyFinding> $findings
-     * @param list<string>            $newPackages
+     * @param list<NewPackage>        $newPackages
      */
     private function __construct(
         public array $findings,
@@ -18,7 +18,7 @@ final readonly class DependencyDecision
 
     /**
      * @param list<DependencyFinding> $findings
-     * @param list<string>            $newPackages
+     * @param list<NewPackage>        $newPackages
      */
     public static function of(array $findings, array $newPackages): self
     {
@@ -27,8 +27,13 @@ final readonly class DependencyDecision
             $unique[strlen($finding->subject).':'.$finding->subject.$finding->reason] = $finding;
         }
 
-        $newPackages = array_values(array_unique($newPackages));
-        sort($newPackages);
+        $byName = [];
+        foreach ($newPackages as $package) {
+            $byName[$package->name] = $package;
+        }
+
+        $newPackages = array_values($byName);
+        usort($newPackages, static fn (NewPackage $one, NewPackage $other): int => $one->name <=> $other->name);
 
         return new self(array_values($unique), $newPackages);
     }

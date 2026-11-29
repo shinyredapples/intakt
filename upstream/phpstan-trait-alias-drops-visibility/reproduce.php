@@ -40,4 +40,8 @@ foreach (['HidesTheOriginal' => 'testRuns', 'KeepsTheAliasPublic' => 'testAgain'
     printf("%s::%s(): PHP says %s, BetterReflection says %s\n", $class, $method, $php, $better);
 }
 
-exit($failed ? 1 : 0);
+if ($failed) {
+    exit(1);
+}
+
+echo 'REPRODUCTION PASSES', PHP_EOL;
