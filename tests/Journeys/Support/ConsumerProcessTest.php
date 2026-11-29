@@ -342,6 +342,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAStoppedShellReparentedAfterTheConsumerDiedIsStillContinued(): void
     {
+        /** @var list<array{int, int}> $signals */
         $signals = [];
         $reads = 0;
         $process = self::createStub(Process::class);
