@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(StoredParkedQuestions::class)]
 #[CoversClass(ParkedQuestion::class)]
+#[CoversClass(ParkedChoice::class)]
 #[UsesClass(ParkedTaskRecord::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
@@ -34,7 +36,17 @@ final class StoredParkedQuestionsTest extends TestCase
 
         $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
 
-        self::assertEquals(new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN), $question);
+        self::assertEquals(new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::RUN), $question);
+    }
+
+    public function testAParkedTaskGivesItsChoicesAsParkedChoicesInStoredOrder(): void
+    {
+        $this->park('alpha', 7, '{"question":"Which one?","choices":["zeta","alpha","mid"],"recommendation":"mid"}');
+
+        $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
+
+        self::assertInstanceOf(ParkedQuestion::class, $question);
+        self::assertSame(['zeta', 'alpha', 'mid'], array_map(static fn (ParkedChoice $choice): string => $choice->text, $question->choices));
     }
 
     public function testATaskThatIsNotParkedGivesNoQuestion(): void
