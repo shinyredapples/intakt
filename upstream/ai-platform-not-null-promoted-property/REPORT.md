@@ -1,6 +1,6 @@
 # [Platform] `#[NotNull]` on a promoted nullable property leaves `null` in the schema type
 
-Draft, not filed. Versions: `symfony/ai-platform` v1.0.0-BETA1, PHP 8.5.12.
+Already reported as symfony/ai#3034, fixed in the open symfony/ai#3053; not filed (see `## Upstream status`). Versions: `symfony/ai-platform` v1.0.0-BETA1, PHP 8.5.12.
 
 ## What happens
 
@@ -25,5 +25,5 @@ the type still allows null
 
 - **Pinned versions:** still fails (`php bin/console intakt:upstream:run`: `still fails  ai-platform-not-null-promoted-property`).
 - **Development branch:** the subsplit `symfony/ai-platform` `main` cd9ec2cb (2026-11-20) has the same `Describer`, `TypeInfoDescriber` and the same entry and `describeNotNull()` in `ValidatorConstraintsDescriber`, so the bug stands; `Describer` there also adds `null` to the `enum` of a property whose type allows `null`, which would put `null` into the `kind` enum too.
-- **Pull requests and issues:** not searched from this build's sandbox; the duplicate check is the owner's before anything is filed.
-- **Status:** `draft`, waiting for the owner's duplicate check.
+- **Pull requests and issues:** duplicate check done. The open pull request [symfony/ai#3053](https://github.com/symfony/ai/pull/3053) (by another author, opened 2026-11-23, read on GitHub on 2026-11-29) fixes [symfony/ai#3034](https://github.com/symfony/ai/issues/3034), changes `Describer` and `ValidatorConstraintsDescriber` and names the promoted constructor property.
+- **Decision:** `already reported` as [symfony/ai#3034](https://github.com/symfony/ai/issues/3034), with the fix in [symfony/ai#3053](https://github.com/symfony/ai/pull/3053). Nothing is filed. Once symfony/ai#3053 is merged, run `reproduce.php` again (`php bin/console intakt:upstream:run`) and record the result here.
