@@ -58,8 +58,7 @@ final readonly class TierPlatform implements TierInvoker
                 continue;
             }
 
-            // A provider judged again (the own provider, per model) reads its wait without recording another refused start, so one selection records at most one per provider.
-            $outage = array_key_exists($key, $outages) ? $this->outageOf($model, $this->secondsUntilFree(...)) : $this->outageOf($model, $this->secondsUntilStart(...));
+            $outage = $this->outageOf($model, $this->waitRead($outages, $key));
             if (!$outage instanceof ProviderOutage) {
                 $this->recordSwitch($own, $model);
 
@@ -145,6 +144,17 @@ final readonly class TierPlatform implements TierInvoker
         return $request->withDefaults(...[PlatformOptions::MAX_OUTPUT_TOKENS => $model->maxOutput]);
     }
 
+    // A provider judged again (the own provider, per model, because each pin has its own window) reads its wait without recording another refused start, so one selection records at most one refused start per provider.
+    /**
+     * @param array<string, ProviderOutage> $outages
+     *
+     * @return Closure(ResolvedModel): int
+     */
+    private function waitRead(array $outages, string $key): Closure
+    {
+        return array_key_exists($key, $outages) ? $this->secondsUntilFree(...) : $this->secondsUntilStart(...);
+    }
+
     // One read of the cooldowns decides both whether the provider answers and the reason it does not, so a cooldown that ends in between never gives a wait of 0 s. Ends blocked even when every substitute is disabled, because the owner named a way around the outage.
     /**
      * @param Closure(ResolvedModel): int $wait
@@ -165,7 +175,7 @@ final readonly class TierPlatform implements TierInvoker
         return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
     }
 
-    // The read right before a start, which records a refused start on the provider's own platform (AccountFailoverPlatform::secondsUntilStart()); secondsUntilFree() is the plain read a vendor makes after a call.
+    // A read of its own, because a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()), never by the plain read a vendor makes after a started call.
     private function secondsUntilStart(ResolvedModel $model): int
     {
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;

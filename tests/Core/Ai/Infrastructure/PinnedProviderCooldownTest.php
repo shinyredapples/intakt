@@ -575,7 +575,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced order: the 429 is read from the answer and its one-second pin ends right after it was saved, before the call reads the waits again; the call still reports a typed wait instead of the provider's 429.
+    // Forced order: the 429 is read from the answer and its one-second pin ends right after it was saved, before the call reads the waits again; the call still reports a typed wait, because the provider's 429 would let the reviewer call the limited pin again at once.
     public function testAPinWhoseWindowEndsBetweenTheSaveAndTheReadOfTheAnswerStillGivesATypedWait(): void
     {
         $clock = $this->clock;

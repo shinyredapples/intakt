@@ -277,7 +277,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return new FailoverPlatform(array_values($free), $neverLimits, $this->clock, new NullLogger());
     }
 
-    // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
+    // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. A 429 read from the answer ends here too once no untried account is left (continued()), so its wait reaches the caller at once instead of the provider's 429, which Symfony AI's bridge reads without its Retry-After (issue #2861). The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
     private function typed(RuntimeException $everyAccountFailed, SendFailures $failures, ?string $routerProvider): Throwable
     {
         if ($failures->isEveryTriedUnreachable()) {
@@ -377,7 +377,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
     }
 
-    // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit reaches the caller through limitedWhenRead(), so the existing wait, stand-in and catch-up rules apply unchanged.
+    // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit ends the call through typed(), so the existing wait, stand-in and catch-up rules apply unchanged.
     /**
      * @param non-empty-array<string, AccountPlatform> $free
      */
@@ -385,28 +385,10 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     {
         $left = array_filter($free, fn (string $name): bool => !$call->failures->wasTried(new Account($this->provider, $name)), ARRAY_FILTER_USE_KEY);
         if ([] === $left) {
-            throw $this->limitedWhenRead($limit, $call->failures, $call->routerProvider);
+            throw $this->typed($limit, $call->failures, $call->routerProvider);
         }
 
         return $this->sentTo($left, $call);
-    }
-
-    // A 429 read from the answer has already cooled its pin (AccountPlatform), so with no account left to start (by the same ranking as invoke()) the call ends with that wait at once and the first redelivery already waits for it, instead of the provider's 429, which Symfony AI's bridge reads without its Retry-After (issue #2861). The two edges typed() covers on the send path hold here too: an account that freed up during the call and was never sent to asks for a retry of a second, and when every account was tried and still reads free (a pin ended between its save and this read, or a store saved none) a pinned call waits the shortest time its limits named, so the reviewer never goes straight back to the limited pin. An unpinned call with no limit named keeps the provider's 429.
-    private function limitedWhenRead(RateLimitExceededException $limited, SendFailures $failures, ?string $routerProvider): Throwable
-    {
-        $waits = $this->waits($routerProvider);
-        $ranked = $this->startable($waits);
-        if ([] === $ranked->inOrder) {
-            return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
-        }
-
-        if ($this->freedUntried($ranked, $failures)) {
-            return new EveryAccountCoolingDown($this->provider, 1);
-        }
-
-        $named = null === $routerProvider ? null : $this->shortestWaitNamed($waits, $failures);
-
-        return null === $named ? $limited : new EveryAccountCoolingDown($this->provider, $named);
     }
 
     // Matched against the provider's accounts rather than parsed, so the shape of an account key stays Account's own.
