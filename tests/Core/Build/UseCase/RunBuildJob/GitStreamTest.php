@@ -92,6 +92,23 @@ final class GitStreamTest extends TestCase
         self::assertSame("done\n", new GitStream()->read($this->call('echo done; exec >&-; sleep 0.2'), '', $this->joined(...)));
     }
 
+    public function testACommandThatClosesItsOutputAndThenFailsGivesNothing(): void
+    {
+        self::assertNull(new GitStream()->read($this->call('echo done; exec >&-; sleep 0.2; exit 3'), '', $this->joined(...)));
+    }
+
+    public function testACommandThatEndsAfterTheDeadlineWhileTheReaderIsBusyGivesNothing(): void
+    {
+        $slow = function (iterable $output): string {
+            $joined = $this->joined($output);
+            usleep(1_400_000);
+
+            return $joined;
+        };
+
+        self::assertNull(new GitStream(1)->read($this->call('echo done; exec >&-; exec sleep 1.2'), '', $slow));
+    }
+
     public function testAReaderThatThrowsLeavesNoCommandRunning(): void
     {
         $marker = sys_get_temp_dir().'/intakt-git-stream-'.bin2hex(random_bytes(6));
@@ -154,6 +171,19 @@ final class GitStreamTest extends TestCase
         }
 
         self::assertSame("-gone\n", $printed);
+    }
+
+    public function testAnInheritedEmptyVariableWhoseNameStartsWithAHyphenIsNoOption(): void
+    {
+        putenv('-INTAKT_STREAM_EMPTY=');
+
+        try {
+            $printed = new GitStream()->read($this->call('echo done'), '', $this->joined(...));
+        } finally {
+            putenv('-INTAKT_STREAM_EMPTY');
+        }
+
+        self::assertSame("done\n", $printed);
     }
 
     public function testAVariableWithAnEmptyValueReachesTheCommandAsEmptyNotAsUnset(): void

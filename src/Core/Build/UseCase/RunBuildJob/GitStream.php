@@ -64,7 +64,7 @@ final readonly class GitStream
     {
         $empty = array_keys([...getenv(), ...$call->environment], '', true);
 
-        return ['/usr/bin/env', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
+        return ['/usr/bin/env', '--', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
     }
 
     /**
@@ -105,13 +105,13 @@ final readonly class GitStream
         return max(0, intdiv($deadline - hrtime(true), 1000));
     }
 
-    // Asked until the deadline, because the end of the output is not the end of the command.
+    // Asked until the deadline, because the end of the output is not the end of the command, and time first, because a reader may return after it.
     /**
      * @param resource $process
      */
     private function succeeded($process, int $deadline): bool
     {
-        do {
+        while (0 < $this->microsecondsUntil($deadline)) {
             $status = proc_get_status($process);
 
             if (!$status['running']) {
@@ -119,7 +119,7 @@ final readonly class GitStream
             }
 
             usleep(1000);
-        } while (0 < $this->microsecondsUntil($deadline));
+        }
 
         return false;
     }
