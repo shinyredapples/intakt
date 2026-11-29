@@ -81,13 +81,16 @@ final class InstallCheckCommandTest extends TestCase
         self::assertFileDoesNotExist($this->directory.'/leaked');
     }
 
-    public function testARepositoryThatCannotBeClonedExitsTwoAndLeavesNoTemporaryFolder(): void
+    public function testARepositoryThatCannotBeClonedExitsTwoAndFilesItsOneFailedCouldNotRunStep(): void
     {
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/missing'], self::CHECKOUT, ['PATH' => $this->directory.':'.getenv('PATH'), 'TMPDIR' => $this->directory], null, 60);
-        $run->run();
+        $run = $this->installCheck(null, ['GITHUB_REPOSITORY' => 'example/repo', 'GH_TOKEN' => 'stand-in-'.bin2hex(random_bytes(8))]);
+        $steps = InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps;
 
         self::assertSame(2, $run->getExitCode());
-        self::assertStringContainsString('the install check could not run: git clone failed', $run->getErrorOutput());
+        self::assertEquals([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, $steps[0]->tail)], $steps);
+        self::assertSame('the install check could not run: '.$steps[0]->tail."\n", $run->getErrorOutput());
+        self::assertStringStartsWith('git clone failed: ', $steps[0]->tail);
+        self::assertStringContainsString('filed https://github.com/example/repo/issues/7', $run->getOutput());
         self::assertSame([], glob($this->directory.'/intakt-install-check-*'));
     }
 
@@ -111,9 +114,13 @@ final class InstallCheckCommandTest extends TestCase
     /**
      * @param array<string, string> $environment
      */
-    private function installCheck(string $command, array $environment): Process
+    private function installCheck(?string $command, array $environment): Process
     {
-        new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
+        // Without a command no README is written, so the fake git cannot clone the repository.
+        if (null !== $command) {
+            new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
+        }
+
         $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/repository'], self::CHECKOUT, [
             'PATH' => $this->directory.':'.getenv('PATH'),
             'TMPDIR' => $this->directory,
@@ -128,6 +135,8 @@ final class InstallCheckCommandTest extends TestCase
         $run->run();
 
         if (1 === preg_match('/^logs and screenshots in (var\/install-check\/\S+)$/m', $run->getOutput(), $logs)) {
+            // The checkout is kept clean, so the report moves beside the fakes for the test to read.
+            new Filesystem()->copy(self::CHECKOUT.'/'.$logs[1].'/report.json', $this->directory.'/report.json');
             new Filesystem()->remove(self::CHECKOUT.'/'.$logs[1]);
         }
 
