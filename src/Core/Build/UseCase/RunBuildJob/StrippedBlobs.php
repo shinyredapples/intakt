@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use HashContext;
+
 // The hash of each blob `git cat-file --batch` prints, whitespace left out, hashed as git prints it, so a blob of any size never sits in memory whole and reflowing a line changes nothing.
 final readonly class StrippedBlobs
 {
@@ -28,7 +30,7 @@ final readonly class StrippedBlobs
             $held .= $chunk;
 
             while ('' !== $held) {
-                if (null !== $context) {
+                if ($context instanceof HashContext) {
                     // The line break git prints after the blob is counted with it; as whitespace it is left out anyway.
                     $part = substr($held, 0, $left);
                     hash_update($context, $this->stripped($part));
@@ -63,7 +65,7 @@ final readonly class StrippedBlobs
             }
         }
 
-        return null === $context && '' === $held ? $hashes : null;
+        return !$context instanceof HashContext && '' === $held ? $hashes : null;
     }
 
     public function hashOfNoBlob(): string
