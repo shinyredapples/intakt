@@ -34,6 +34,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/Core/Ledger/Domain'
                 prefix: 'Intakt\Core\Ledger\Domain'
                 alias: Ledger
+            Lanes:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Core/Lanes/Domain'
+                prefix: 'Intakt\Core\Lanes\Domain'
+                alias: Lanes
             Review:
                 type: attribute
                 is_bundle: false

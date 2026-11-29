@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt;
+
+use Intakt\Core\Order\Contract\OrderSubscriber;
+
+final class Kernel implements OrderSubscriber
+{
+    public static function getSubscribedEvents(): array
+    {
+        return ['kernel.request' => 'onRequest'];
+    }
+
+    public function onRequest(): void
+    {
+    }
+}

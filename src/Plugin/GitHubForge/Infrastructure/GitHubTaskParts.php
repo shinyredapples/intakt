@@ -45,14 +45,27 @@ final readonly class GitHubTaskParts implements TaskParts
     #[Override]
     public function isFiledPart(string $project, int $issue): bool
     {
-        try {
-            $place = new PartPlace($project, $this->repositories->addressOf($project)->path());
-        } catch (ForgeReadFailed) {
-            // No part, because a project without a GitHub repository has no repository a part could have been filed in, and filing its own parts fails on the same missing repository.
-            return false;
-        }
+        $place = $this->placeOrNone($project);
 
-        return $this->created->holds($place, $issue);
+        return $place instanceof PartPlace && $this->created->holds($place, $issue);
+    }
+
+    #[Override]
+    public function isFiledPartOf(string $project, int $issue, string $splitKey): bool
+    {
+        $place = $this->placeOrNone($project);
+
+        return $place instanceof PartPlace && $this->created->holds($place, $issue, $splitKey);
+    }
+
+    // None, because a project without a GitHub repository has no repository a part could have been filed in, and filing its own parts fails on the same missing repository.
+    private function placeOrNone(string $project): ?PartPlace
+    {
+        try {
+            return new PartPlace($project, $this->repositories->addressOf($project)->path());
+        } catch (ForgeReadFailed) {
+            return null;
+        }
     }
 
     /**

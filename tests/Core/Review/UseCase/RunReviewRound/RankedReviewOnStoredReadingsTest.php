@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
@@ -108,6 +109,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ModelWaits::class)]
+#[UsesClass(CoolingAccounts::class)]
 #[UsesClass(SendFailures::class)]
 #[UsesClass(TierPlatform::class)]
 #[UsesClass(TypedRejectionConverter::class)]
@@ -136,6 +138,19 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
         self::assertSame(['team'], array_values(array_unique($this->called)));
         self::assertNotContains(LedgerEventKind::AccountCooledDown, $this->fixture->ledgerKinds());
         self::assertEquals(2, $this->fixture->entities->getConnection()->fetchOne('SELECT COUNT(*) FROM budget_window_reading'));
+    }
+
+    public function testAReviewThatStartsOnItsSecondAccountLeavesARowNamingThatAccountAndTheFirstOneAtItsCeiling(): void
+    {
+        $this->store(Account::DEFAULT, 95.0, '+2 days');
+        $this->store('team', 20.0, '+2 days');
+        $this->fixture->start(1);
+
+        $this->fixture->deliver($this->fixture->bus->messages[0], $this->vendorOnTwoAccounts());
+
+        $pick = new LedgerAccountPicks($this->fixture->ledger(), $this->fixture->ledgerPayloads(), StoredSerializerFactory::create(), new NullLogger())->latestOf(Provider::ClaudeCode);
+        self::assertSame('team', $pick?->picked?->name);
+        self::assertSame([Account::DEFAULT => $this->resetIn('+2 days')], array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left->resetsAt?->format(DATE_ATOM)], $pick->leftOut), 1, 0));
     }
 
     public function testAReviewWhoseEveryAccountIsAtAStoredCeilingSendsNoCallAndWaitsForTheEarliestReset(): void
@@ -167,7 +182,6 @@ final class RankedReviewOnStoredReadingsTest extends KernelTestCase
             $this->fixture->deliver($this->fixture->bus->messages[0], $this->vendorOnTwoAccounts());
             self::fail('A review started though every account is at a ceiling.');
         } catch (ReviewerRateLimited) {
-            $this->ranking->record($this->ranking->rank([new Account(Provider::ClaudeCode, Account::DEFAULT), new Account(Provider::ClaudeCode, 'team')]));
         }
 
         $pick = $picks->latestOf(Provider::ClaudeCode);

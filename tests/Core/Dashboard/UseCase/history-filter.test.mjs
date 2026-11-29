@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeElement, root } from './stimulus-controller.mjs';
+import { Browser } from './shell-page.mjs';
 
 const { filterHistory } = await import(new URL('assets/history-filter.js', root));
 
@@ -49,19 +50,46 @@ class FakeSelect {
         this.#value = this.options.some((option) => option.value === value) ? value : '';
     }
 
+    add(option) {
+        this.options.push(option);
+    }
+
     closest(selector) {
         return { '[data-history-filter] select': this, '[data-history-filter]': this.toolbar }[selector] ?? null;
     }
 }
 
-// The shell's project filter: a change it hears stores the choice and runs the shell's project filter, which tells the page.
+// The browser's Option constructor, which Node lacks.
+globalThis.Option = class {
+    dataset = {};
+
+    constructor(text, value) {
+        this.text = text;
+        this.textContent = text;
+        this.value = value;
+    }
+};
+
+// The shell's project filter: a change it hears stores the choice and runs the shell's project filter, which tells the page. Like the picker, it keeps only a value one of its options carries.
 class FakeSharedFilter {
-    value = '';
+    #value = '';
     changes = 0;
     options = ['', 'Alpha', 'Beta'].map((value) => ({ value }));
 
     constructor(page) {
         this.page = page;
+    }
+
+    get value() {
+        return this.#value;
+    }
+
+    set value(value) {
+        this.#value = this.options.some((option) => option.value === value) ? value : '';
+    }
+
+    add(option) {
+        this.options.push(option);
     }
 
     dispatchEvent(event) {
@@ -204,6 +232,7 @@ test('on a wider screen the picker leaves the project to the shell, which hides 
 
 test('a project the picker does not list reads as All projects, so no row is hidden under it', () => {
     const { page, picker, alpha, beta } = historyOfAlphaAndBeta(true);
+    page.shared.add({ value: 'Gamma' });
     page.shared.value = 'Gamma';
 
     page.listeners['intakt:project-shown']();
@@ -212,15 +241,89 @@ test('a project the picker does not list reads as All projects, so no row is hid
     assert.deepEqual(shown(alpha, beta), [true, true]);
 });
 
-test('a project a live update took off the shared filter is handed on as All projects, so the shared filter keeps a selected option', () => {
+test('a pushed row of a project neither the picker nor the shared filter lists adds that project, so a phone can narrow to it', () => {
     const { page, picker, alpha, beta } = historyOfAlphaAndBeta(true);
-    page.shared.options = [{ value: '' }, { value: 'Alpha' }];
+    const gamma = new FakeRow('Owner asked Gamma', 'dashboard', 'projects', 'Gamma');
+    page.rows.unshift(gamma);
+
+    page.listeners['intakt:project-shown']();
+    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta', 'Gamma']);
+    picker.value = 'Gamma';
+    page.listeners.input({ target: picker });
+    page.listeners.change({ target: picker });
+
+    assert.deepEqual(picker.options.map((option) => [option.value, option.text]), [['', undefined], ['Alpha', undefined], ['Beta', undefined], ['Gamma', 'Gamma']]);
+    assert.deepEqual([page.shared.value, picker.value, page.shared.changes], ['Gamma', 'Gamma', 1]);
+    assert.deepEqual(shown(gamma, alpha, beta), [true, false, false]);
+});
+
+test('a chosen project the shared filter lacks is added to it once, marked as the page\'s own so the shell keeps it', () => {
+    const { page, picker } = historyOfAlphaAndBeta(true);
+    page.rows.unshift(new FakeRow('Owner asked Gamma', 'dashboard', 'projects', 'Gamma'));
+    page.listeners['intakt:project-shown']();
+
+    for (const choice of ['Gamma', 'Alpha', 'Gamma']) {
+        picker.value = choice;
+        page.listeners.change({ target: picker });
+    }
+
+    assert.deepEqual(page.shared.options.map((option) => [option.value, option.text, option.dataset]), [['', undefined, undefined], ['Alpha', undefined, undefined], ['Beta', undefined, undefined], ['Gamma', 'Gamma', { pageOption: '' }]]);
+    assert.equal(page.shared.value, 'Gamma');
+});
+
+// On a wider screen the shell, not this module, hides the rows of the other projects, so this runs the layout's own shell script; its change handler reads the chosen option's text, so a project the top bar lacks would fail there.
+test('on a wider screen a pushed row of a new project adds it to the top bar\'s filter, and choosing it there makes the shell narrow the rows', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'beta'], rows: ['beta', 'alpha'], history: true }).open();
+    filterHistory(page.document, page.phoneWidth);
+
+    page.pushHistoryRow('gamma');
+    page.chooseProject('gamma');
+
+    assert.deepEqual(page.projectFilter.options.map((option) => [option.value, 'pageOption' in option.dataset]), [['', false], ['alpha', false], ['beta', false], ['gamma', true]]);
+    assert.deepEqual(page.shownRows(), ['gamma']);
+    assert.equal(page.historyStatus.textContent, '');
+});
+
+test('on a wider screen choosing an earlier project after a pushed row leaves only that project\'s rows shown', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'beta'], rows: ['beta', 'alpha'], history: true }).open();
+    filterHistory(page.document, page.phoneWidth);
+
+    page.pushHistoryRow('gamma');
+    page.chooseProject('beta');
+
+    assert.deepEqual(page.shownRows(), ['beta']);
+});
+
+test('a pushed row of a project the top bar already lists adds no second option there', () => {
+    const { page } = historyOfAlphaAndBeta(false);
+    page.rows.unshift(new FakeRow('Owner asked Beta again', 'dashboard', 'projects', 'Beta'));
+
+    page.listeners['intakt:project-shown']();
+    page.listeners['intakt:project-shown']();
+
+    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
+});
+
+test('a project the shared filter lists is handed on without a second option', () => {
+    const { page, picker } = historyOfAlphaAndBeta(true);
 
     picker.value = 'Beta';
     page.listeners.change({ target: picker });
+    picker.value = '';
+    page.listeners.change({ target: picker });
 
-    assert.deepEqual([page.shared.value, picker.value], ['', '']);
-    assert.deepEqual(shown(alpha, beta), [true, true]);
+    assert.deepEqual(page.shared.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
+    assert.equal(page.shared.value, '');
+});
+
+test('a project the picker already lists is not added again, and a row of no project or an empty one adds none', () => {
+    const { page, picker } = historyOfAlphaAndBeta(true);
+    page.rows.push(new FakeRow('Owner asked Alpha again', 'dashboard', 'projects', 'Alpha'), new FakeRow('Owner asked', 'dashboard', 'projects', ''));
+
+    page.listeners['intakt:project-shown']();
+    page.listeners['intakt:project-shown']();
+
+    assert.deepEqual(picker.options.map((option) => option.value), ['', 'Alpha', 'Beta']);
 });
 
 test('a source chip shows only the rows of that source and is the only one pressed', () => {
