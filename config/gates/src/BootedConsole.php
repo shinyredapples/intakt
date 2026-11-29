@@ -170,14 +170,6 @@ final readonly class BootedConsole
         return $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...array_values($arguments), ...self::OPTIONS], $this->environment);
     }
 
-    // Because a console that exits 0 may still have printed why it gave no JSON, its first error line goes with the finding.
-    private function unreadable(string $reason, ProcessResult $listing): string
-    {
-        $line = $listing->firstErrorLine();
-
-        return '' === $line ? $reason : $reason.': '.$line;
-    }
-
     private function routesFrom(string $json): ?RouteCollection
     {
         $listed = $this->decoded($json);
@@ -198,6 +190,14 @@ final readonly class BootedConsole
         }
 
         return $routes;
+    }
+
+    // Because a console that exits 0 may still have printed why it gave no JSON, its first error line goes with the finding.
+    private function unreadable(string $reason, ProcessResult $listing): string
+    {
+        $line = $listing->firstErrorLine();
+
+        return '' === $line ? $reason : $reason.': '.$line;
     }
 
     private function decoded(string $json): mixed

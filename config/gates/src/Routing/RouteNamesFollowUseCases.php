@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\Routing;
 
+use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\String\UnicodeString;
 
@@ -30,7 +31,10 @@ final readonly class RouteNamesFollowUseCases
         $findings = [];
 
         // Because a route collection keeps its routes in a PHP array, a numeric name such as "123" comes back as an integer key.
-        foreach ($routes as $name => $route) {
+        /** @var array<int|string, Route> $named */
+        $named = $routes->all();
+
+        foreach ($named as $name => $route) {
             $controller = $this->controllers->classOf($route);
             $finding = null === $controller ? null : $this->findingFor((string) $name, $controller);
 
