@@ -13,14 +13,8 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class ReviewersAgree
 {
-    // A backslash escape first because an escaped backtick opens no span while the backtick after an escaped backslash does (CommonMark), a whole backtick run because a span never opens inside one, Unicode mode because a nonbreaking space is prose white space too.
-    private const string BACKSLASH_ESCAPE_OR_BACKTICK_RUN_OR_WHITE_SPACE = '/\\\\[\\\\`]|`+|\s+/u';
-
-    // The CommonMark line endings only (LF, CR, CRLF), because a CRLF finding would otherwise let a span cross the paragraph again, and \R would also read the byte 0x85 that ends letters like Cyrillic "х" as a line ending and split inside the letter. Atomic groups because a CRLF is one line ending: with backtracking its CR and LF would match as two and split a span that holds a single line break.
-    private const string BLANK_LINE = '/(?>\r\n|\r|\n)[ \t]*(?>\r\n|\r|\n)/u';
-
-    // A line ending before a line that starts a CommonMark block (up to three spaces, then a bullet or ordered list marker followed by a space or the line end, a heading, a block quote or a fence), because a code span never crosses into another block; the lookahead reads a few bytes of one line, so the split stays linear.
-    private const string BLOCK_START = '/(?>\r\n|\r|\n)(?= {0,3}(?:(?:[-*+]|[0-9]+[.)])(?:[ \t\r\n]|\z)|#|>|`{3,}|~{3,}))/u';
+    // CommonMark white space, Unicode mode because a nonbreaking space is prose white space too; a NUL is text, not white space.
+    private const string WHITE_SPACE = '/\\s+/u';
 
     /**
      * @param list<Verdict> $verdicts
@@ -94,75 +88,32 @@ final readonly class ReviewersAgree
     }
 
     /**
-     * @return array{bool, string}
+     * @return list<string>
      */
     private function words(string $text): array
     {
         // Never lower-cased, because case counts in code; text that is not valid UTF-8 is compared exactly, so two different broken texts never collapse into one.
         if (!mb_check_encoding($text, 'UTF-8')) {
-            return [true, $text];
+            return [$text];
         }
 
-        $words = [];
-        foreach ($this->blocks($text) as $block) {
-            $blockWords = $this->paragraphWords($block);
-            // Exact, byte for byte, when a backtick run finds no closer in its block: it may have paired with a span opener that only a full Markdown parser would find, and an exact text never agrees with a different one. The flag keeps an exact text apart from collapsed words that read the same.
-            if (null === $blockWords) {
-                return [true, $text];
-            }
-            if ('' !== $blockWords) {
-                $words[] = $blockWords;
-            }
+        $first = strpos($text, '`');
+        $last = strrpos($text, '`');
+        if (false === $first || false === $last || $first === $last) {
+            return [trim($this->collapsed($text), ' '), '', ''];
         }
 
-        return [false, implode(' ', $words)];
+        // White space is collapsed only before the first backtick and after the last, because no code span reaches outside them under any Markdown reading; the text between is kept byte for byte, because only a full Markdown parser could tell its spans from its prose and "A B" and "A  B" name different literals. A false "not shared" costs one model call, a false "shared" would skip a needed one.
+        return [
+            ltrim($this->collapsed(substr($text, 0, $first)), ' '),
+            substr($text, $first, $last - $first + 1),
+            rtrim($this->collapsed(substr($text, $last + 1)), ' '),
+        ];
     }
 
-    /**
-     * @return list<string>
-     */
-    private function blocks(string $text): array
+    // Trimmed by the caller to the space this leaves only, because PHP's default trim list also drops a NUL, which is text and not white space.
+    private function collapsed(string $text): string
     {
-        // Split at blank lines and before every line that starts a block, because a code span never crosses either (CommonMark), so a lone backtick cannot pair with a span opener of a later paragraph or list item.
-        $blocks = [];
-        foreach ($this->split(self::BLANK_LINE, $text) as $paragraph) {
-            array_push($blocks, ...$this->split(self::BLOCK_START, $paragraph));
-        }
-
-        return $blocks;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function split(string $pattern, string $text): array
-    {
-        $parts = preg_split($pattern, $text);
-
-        return false === $parts ? [$text] : $parts;
-    }
-
-    private function paragraphWords(string $text): ?string
-    {
-        $runs = new BacktickRuns($text);
-        $words = '';
-        $cursor = 0;
-        while (1 === preg_match(self::BACKSLASH_ESCAPE_OR_BACKTICK_RUN_OR_WHITE_SPACE, $text, $match, PREG_OFFSET_CAPTURE, $cursor)) {
-            [$token, $offset] = $match[0];
-            $end = $offset + strlen($token);
-            // Spans are kept byte for byte because "A B" and "A  B" name different literals.
-            if ('`' === $token[0]) {
-                $closed = $runs->spanEnd(strlen($token), $end);
-                if ($closed === $end) {
-                    return null;
-                }
-                $end = $closed;
-            }
-            $words .= substr($text, $cursor, $offset - $cursor).(str_contains('\\`', $token[0]) ? substr($text, $offset, $end - $offset) : ' ');
-            $cursor = $end;
-        }
-
-        // Only the space that collapsed white space leaves, because PHP's default list also drops a NUL, which is text and not white space.
-        return trim($words.substr($text, $cursor), ' ');
+        return preg_replace(self::WHITE_SPACE, ' ', $text) ?? $text;
     }
 }

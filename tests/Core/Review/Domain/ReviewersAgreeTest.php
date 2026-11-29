@@ -11,7 +11,6 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\Domain\BacktickRuns;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewersAgree;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -20,7 +19,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ReviewersAgree::class)]
-#[UsesClass(BacktickRuns::class)]
 #[UsesClass(QuotesInChange::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(Finding::class)]
@@ -156,9 +154,18 @@ final class ReviewersAgreeTest extends TestCase
     public function testFindingsThatDifferOnlyInWhiteSpaceOfTheProseAroundACodeSpanAreShared(): void
     {
         self::assertTrue($this->agree([
+            $this->changes($this->finding('The literal `"A B"` is wrong in total.')),
+            $this->changes($this->finding("  The   literal\n`\"A B\"`  is\twrong in total. ")),
+        ], self::LITERALS));
+    }
+
+    // Between the first and the last backtick only a full Markdown parser could tell spans from prose, so that stretch is compared exactly; the cost is one model call.
+    public function testFindingsThatDifferOnlyInProseWhiteSpaceBetweenTwoCodeSpansAreNotShared(): void
+    {
+        self::assertFalse($this->agree([
             $this->changes($this->finding('The literal `"A B"` in `total` is wrong.')),
-            $this->changes($this->finding("  The   literal\n`\"A B\"`  in\t`total` is wrong. ")),
-        ]));
+            $this->changes($this->finding('The literal `"A B"`  in `total` is wrong.')),
+        ], self::LITERALS));
     }
 
     public function testTheSameFindingAtDifferentFilesIsNotShared(): void
@@ -176,14 +183,6 @@ final class ReviewersAgreeTest extends TestCase
         self::assertFalse($this->agree([
             $this->changes($this->finding('A \` marker and `"A B"` in `total` are wrong.')),
             $this->changes($this->finding('A \` marker and `"A  B"` in `total` are wrong.')),
-        ], self::LITERALS));
-    }
-
-    public function testFindingsThatDifferOnlyInProseWhiteSpaceAfterAnEscapedBacktickAreShared(): void
-    {
-        self::assertTrue($this->agree([
-            $this->changes($this->finding('A \` marker and `"A B"` in `total` are wrong.')),
-            $this->changes($this->finding('A \`  marker  and `"A B"` in `total` are wrong.')),
         ], self::LITERALS));
     }
 
@@ -276,28 +275,44 @@ final class ReviewersAgreeTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function blockStarts(): iterable
+    public static function blockBoundaries(): iterable
     {
-        yield 'bullet list item' => ['- '];
-        yield 'bullet list item with a star' => ['* '];
-        yield 'bullet list item with a plus' => ['+ '];
-        yield 'ordered list item' => ['1. '];
-        yield 'ordered list item with a parenthesis' => ['12) '];
-        yield 'indented list item' => ['   - '];
-        yield 'heading' => ['# '];
-        yield 'block quote' => ['> '];
-        yield 'backtick fence' => ['``` '];
-        yield 'tilde fence' => ['~~~ '];
+        yield 'bullet list item' => ["\n- "];
+        yield 'bullet list item with a star' => ["\n* "];
+        yield 'bullet list item with a plus' => ["\n+ "];
+        yield 'ordered list item' => ["\n1. "];
+        yield 'ordered list item with a parenthesis' => ["\n12) "];
+        yield 'indented list item' => ["\n   - "];
+        yield 'heading' => ["\n# "];
+        yield 'block quote' => ["\n> "];
+        yield 'backtick fence' => ["\n```\n"];
+        yield 'tilde fence' => ["\n~~~\n"];
+        yield 'thematic break with stars' => ["\n***\n"];
+        yield 'thematic break with underscores' => ["\n___\n"];
+        yield 'setext underline with dashes' => ["\n---\n"];
+        yield 'setext underline with equals' => ["\n===\n"];
+        yield 'blank line' => ["\n\n"];
+        yield 'blank line with a CRLF' => ["\r\n\r\n"];
     }
 
-    // Read as one paragraph, the two lone backticks would pair into one span and the prose after it would collapse, so the findings would be shared; a block start ends the paragraph, each backtick stays without a closer and the texts are compared exactly.
-    #[DataProvider('blockStarts')]
-    public function testALineThatStartsABlockEndsTheBlockBeforeIt(string $start): void
+    // Whatever block a Markdown reader starts there, the span between the lone backticks keeps its white space, so different literals are never shared.
+    #[DataProvider('blockBoundaries')]
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeSpanBetweenLoneBackticksInOtherBlocksAreNotShared(string $boundary): void
     {
+        $text = static fn (string $literal): string => "A lone ` marker.{$boundary}The literal `{$literal}` is wrong.{$boundary}Another lone ` marker.";
+
         self::assertFalse($this->agree([
-            $this->changes($this->finding("A lone ` marker.\n{$start}Another ` marker loses the discount.")),
-            $this->changes($this->finding("A lone ` marker.\n{$start}Another ` marker loses  the discount.")),
-        ]));
+            $this->changes($this->finding($text('"A B"'))),
+            $this->changes($this->finding($text('"A  B"'))),
+        ], self::LITERALS));
+    }
+
+    public function testFindingsThatShareACodeSpanBeforeAHashThatStartsNoHeadingAreShared(): void
+    {
+        self::assertTrue($this->agree([
+            $this->changes($this->finding("The `total\n#discount` call loses the discount.")),
+            $this->changes($this->finding("The `total\n#discount` call  loses the discount.")),
+        ], '+ total #discount'));
     }
 
     public function testFindingsThatShareACodeSpanHoldingALineBreakBeforeALineThatStartsNoBlockAreShared(): void
