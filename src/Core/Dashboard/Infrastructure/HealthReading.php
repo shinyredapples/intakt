@@ -21,7 +21,7 @@ use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Core\Server\Contract\WorkerThreads;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 
-// The pieces of Intakt's own machinery that have a reading today; the boot gate, the sandbox, package installs and the limits add theirs when their sources exist.
+// Only the pieces that have a reading today, because the boot gate, the sandbox, package installs and the limits have no source yet and add their own pieces when they do.
 final readonly class HealthReading
 {
     private const string THREADS = 'Worker threads';

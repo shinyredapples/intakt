@@ -6,6 +6,7 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\HealthPiece;
 use Psr\Cache\CacheItemPoolInterface;
@@ -34,7 +35,7 @@ final readonly class HealthSince
 
         $item = $this->seen->getItem($key);
         $kept = $item->get();
-        $since = $item->isHit() && is_string($kept) ? DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $kept) : false;
+        $since = $item->isHit() && is_string($kept) ? DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $kept, new DateTimeZone('UTC')) : false;
 
         if (false === $since) {
             $since = $this->clock->now();

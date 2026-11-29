@@ -11,7 +11,6 @@ final readonly class HealthPiece
     private function __construct(
         public string $name,
         public PieceState $state,
-        // What a working or idle piece shows, or the reason a broken one gives.
         public string $detail,
         public ?string $fix = null,
         public ?DateTimeImmutable $since = null,
