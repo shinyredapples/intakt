@@ -92,7 +92,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $picks = 0;
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, array $passedOver) use ($slotTwo, &$picks): WorkPick {
-            1 !== ++$picks || $slotTwo(new FillBuildSlot('demo', 2));
+            if (1 === ++$picks) {
+                $slotTwo(new FillBuildSlot('demo', 2));
+            }
 
             return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42) : new Task(9, 'Another branch', null));
         });
@@ -127,7 +129,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->open('pdo_sqlite', 'WAL');
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
-            1 !== ++$picks || $this->holdTheWriteLock();
+            if (1 === ++$picks) {
+                $this->holdTheWriteLock();
+            }
         });
         $thrown = null;
 
@@ -156,7 +160,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $this->open($driver, 'DELETE');
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
-            1 === ++$picks || !$this->second->isTransactionActive() || $this->second->rollBack();
+            if (1 !== ++$picks && $this->second->isTransactionActive()) {
+                $this->second->rollBack();
+            }
         });
         $reads = function (): void {
             if (!$this->second->isTransactionActive()) {
@@ -166,7 +172,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         };
         $readOnce = static function () use (&$reads): void {
             [$read, $reads] = [$reads, null];
-            null === $read || $read();
+            if (null !== $read) {
+                $read();
+            }
         };
 
         $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $readOnce)(new FillBuildSlot('demo', 1));
@@ -205,7 +213,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
         $interleaved = self::createStub(WorkflowInterface::class);
         $interleaved->method('can')->willReturnCallback(static function (object $task, string $transition) use ($workflow, $beforeTheStartIsChecked): bool {
-            null === $beforeTheStartIsChecked || $beforeTheStartIsChecked();
+            if ($beforeTheStartIsChecked instanceof Closure) {
+                $beforeTheStartIsChecked();
+            }
 
             return $workflow->can($task, $transition);
         });

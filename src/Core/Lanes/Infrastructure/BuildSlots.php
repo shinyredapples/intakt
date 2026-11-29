@@ -51,22 +51,18 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Committed only when the claim answers true and rolled back otherwise, also after a failure, so a slot written before its task was read is given back when the task cannot start.
+    // Committed only when the claim answers true; a level still open afterwards (the claim answered false or failed) is rolled back, so a slot written before its task was read is given back when the task cannot start.
     /**
      * @param callable(): bool $claim
      */
     public function inOneTransaction(callable $claim): bool
     {
+        $outer = $this->connection->getTransactionNestingLevel();
         $this->connection->beginTransaction();
-        $kept = false;
         try {
-            $kept = $claim() && $this->committed();
-
-            return $kept;
+            return $claim() && $this->committed();
         } finally {
-            if (!$kept) {
-                $this->rollBack();
-            }
+            $this->leaveNothingOpenAbove($outer);
         }
     }
 
@@ -78,11 +74,15 @@ final readonly class BuildSlots
     }
 
     // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended: left open, it would hold the slot and the write lock for every later call on the connection.
-    private function rollBack(): void
+    private function leaveNothingOpenAbove(int $outer): void
     {
-        if ($this->connection->isTransactionActive()) {
+        if ($this->connection->getTransactionNestingLevel() > $outer) {
             $this->connection->rollBack();
 
+            return;
+        }
+
+        if (0 !== $outer) {
             return;
         }
 
