@@ -40,7 +40,7 @@ final readonly class SizingAgent implements Sizer
         $verdict = $this->answerIn($execution);
 
         // A split out of the line form is no answer either, so it splits nothing and is recorded as invalid.
-        return $verdict instanceof SizingVerdict && $verdict->agreesWithItself() && ([] === $verdict->parts || null !== SplitLines::partsIn(array_map(static fn (PartLine $part): string => $part->line, $verdict->parts))) ? $verdict : null;
+        return $verdict instanceof SizingVerdict && $verdict->agreesWithItself() && ([] === $verdict->parts || null !== SplitLines::partsIn($this->linesOf($verdict))) ? $verdict : null;
     }
 
     // Anything the Validator or the mapping refuses is no answer; a failed call is not the sizer's answer, so it stays an error.
@@ -96,5 +96,13 @@ final readonly class SizingAgent implements Sizer
         preg_match_all('/"(?:[^"\\\\]|\\\\.)*+"(?<colon>\s*:)?/', $json, $strings);
 
         return count(array_filter($strings['colon'], static fn (string $colon): bool => '' !== $colon));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesOf(SizingVerdict $verdict): array
+    {
+        return array_map(static fn (PartLine $part): string => $part->line, $verdict->parts);
     }
 }
