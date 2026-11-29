@@ -74,6 +74,13 @@ final class BundleTreesTest extends TestCase
         self::assertSame($before, $this->fingerprint());
     }
 
+    public function testANewFileOfOnlyWhitespaceKeepsTheFingerprintOfNoBundle(): void
+    {
+        $this->history->commitFile('blank.txt', " \n\t\n\n", 'Add a file of only whitespace');
+
+        self::assertSame('', $this->fingerprint());
+    }
+
     public function testMovingAnAddedLineToTheEndOfItsFileChangesTheFingerprint(): void
     {
         $this->startFrom('src.txt', "one\ntwo\n");
