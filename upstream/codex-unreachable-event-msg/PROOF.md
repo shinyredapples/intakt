@@ -4,7 +4,7 @@ Each claim of `PR.md` and the commit message, with its evidence. openai/codex fi
 
 | # | Claim | Evidence |
 | --- | --- | --- |
-| P1 | In JSON mode, `codex exec` writes stdout only through `emit(ThreadEvent)`. | Dispatch: `codex-rs/exec/src/lib.rs` lines 898 to 904, `match json_mode { true => Box::new(EventProcessorWithJsonOutput::new(..)), _ => EventProcessorWithHumanOutput .. }` (lines 929 to 930 on `main`). The crate's rule: `lib.rs` lines 1 to 6, "In --json mode, stdout must be valid JSONL, one event per line. For both modes, any other output must be written to stderr", enforced by `#![deny(clippy::print_stdout)]`; tracing writes to stderr (`.with_writer(std::io::stderr)`, line 349). Other stdout writers: `git grep -E 'println!\|print!\(\|io::stdout\(\)'` over `codex-rs/exec/src` finds only `println!` in `event_processor_with_jsonl_output.rs` line 107 (inside `fn emit(&self, event: ThreadEvent)`, lines 105 to 117) and in `event_processor_with_human_output.rs` line 421 (the final message of the human processor, which JSON mode does not build); `git grep -n print_stdout` finds the two `#[allow]`s on exactly those (lines 105 and 419). The same search over `codex-rs/core/src`, `codex-rs/protocol/src` and `codex-rs/history/src` finds no stdout writer (one `eprintln!` in a test). |
+| P1 | In JSON mode, the events `codex exec` writes to stdout all go through `emit(ThreadEvent)`, and nothing else it can write to stdout is an `event_msg` line. | Dispatch: `codex-rs/exec/src/lib.rs` lines 898 to 904, `match json_mode { true => Box::new(EventProcessorWithJsonOutput::new(..)), _ => EventProcessorWithHumanOutput .. }` (lines 929 to 930 on `main`). The crate's rule: `lib.rs` lines 1 to 6, "In --json mode, stdout must be valid JSONL, one event per line. For both modes, any other output must be written to stderr", enforced by `#![deny(clippy::print_stdout)]`; tracing writes to stderr (`.with_writer(std::io::stderr)`, line 349). Every stdout writer in the code it runs, including those outside the exec crate that the lint does not cover: "Stdout writers" below. |
 | P2 | `ThreadEvent` has the types `thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`, `item.updated`, `item.completed` and `error`. | `codex-rs/exec/src/exec_events.rs` lines 10 to 37: `#[serde(tag = "type")] pub enum ThreadEvent` with exactly these eight `rename` values. |
 | P3 | This format came with openai/codex#4177 and replaced the old `--json` output in openai/codex#4525. | #4177 "Add explicit codex exec events", merged 2025-09-25 (commit `344d4a1d68fc`, first in `rust-v0.42.0`), added it behind `--experimental-json`. #4525 "Remove legacy codex exec --json format", merged 2025-10-01 (commit `7fc3edf8a723`, first in `rust-v0.43.0`), made `--json` print it (`#[arg(long = "json", alias = "experimental-json")]` in `codex-rs/exec/src/cli.rs`). |
 | P4 | Before that, `--json` printed protocol events as `{"id": ..., "msg": {"type": ...}}`, without a top-level `type`. | At `a0c37f5d0716` (the parent of #4177): `codex-rs/exec/src/event_processor_with_json_output.rs` lines 55 to 58 print `serde_json::to_string(&event)` for an `Event`, and `codex-rs/protocol/src/protocol.rs` lines 412 to 417 define `pub struct Event { pub id: String, pub msg: EventMsg }`, with the `type` tag inside `msg`. |
@@ -16,6 +16,33 @@ Each claim of `PR.md` and the commit message, with its evidence. openai/codex fi
 | P10 | The removed code is private and no output the CLI can produce is read differently. | `extractEventMessageToolCall()` is `private`; the only other removed condition matches `event_msg` lines, which P1 to P5 show stdout never holds. |
 | P11 | The bridge suite, PHPStan and php-cs-fixer pass with the patch. | `REPORT.md`, "Fix pull request": 74 tests OK (75 on `main`), PHPStan no errors, php-cs-fixer 0 of 17 files. |
 
-Inside the table, `\|` is the Markdown escape of `|`: the commands in P1 and P7 ran with a plain `|`, so `-E` reads it as alternation.
+## Stdout writers (P1)
+
+Traced at `021fccb` only. The code `codex exec` runs is the `codex-exec` crate plus the 131 workspace crates in the closure of its `[dependencies]` (read from each crate's `Cargo.toml`; dev- and build-dependencies left out; `exec` uses `InProcessAppServerClient`, `lib.rs` line 1039, so the app server runs in the same process). Over the `src/` of those 132 crates, without `tests/` and `*_tests.rs` (74 hits), this search finds every write to the process's stdout: a print macro, a handle from `std::io::stdout()`, an imported `stdout()` or `tokio::io::stdout()`, file descriptor 1, `/dev/stdout`, and a child process that inherits stdout:
+
+```
+git grep -n -E '(^|[^e])println!|(^|[^e])print!\(|stdout\(\)|io::stdout\b|use [^;]*\bstdout\b|Stdio::inherit|/dev/stdout|STDOUT_FILENO|from_raw_fd\(1\)|dbg!'
+```
+
+Each hit that writes to stdout, and why none is an `event_msg` line:
+
+| Hit | Reached by `codex exec --json`? | What it writes |
+| --- | --- | --- |
+| `exec/src/event_processor_with_jsonl_output.rs:107` | yes: `fn emit(&self, event: ThreadEvent)`, lines 105 to 117, the only `#[allow(clippy::print_stdout)]` in JSON mode | one `ThreadEvent` per line (P2) |
+| `exec/src/event_processor_with_human_output.rs:421` | no: the human processor, not built in JSON mode (dispatch above); the other `#[allow]`, line 419 | the final message |
+| `exec-server/src/no_follow/unix.rs:97` | only when the caller passes `-o /dev/stdout` (`BoundOutput::open`, `exec/src/lib.rs` line 1029) | the final message text (`handle_last_message`) |
+| `lmstudio/src/client.rs:179` | only with `--oss` on LM Studio and a model not yet downloaded (`ensure_oss_provider_ready`, `exec/src/lib.rs` line 918) | the progress of the child `lms get --yes <model>` |
+| `rmcp-client/src/perform_oauth_login.rs:795` | only when the `SkillMcpDependencyInstall` feature is on, a mentioned skill needs a missing MCP server and the install is accepted (`core/src/mcp_skill_dependencies.rs` lines 40 to 81, 195) | the text "Authorize `<server>` by opening this URL in your browser" |
+| `core/src/spawn.rs:131` (`StdioPolicy::Inherit`) | no: `git grep StdioPolicy::Inherit` finds it only in `spawn.rs` and `exec/tests/` | a child's output |
+| `arg0/src/lib.rs:98`, `apply-patch/src/standalone_executable.rs:49`, `windows-sandbox-rs/src/stdio_bridge.rs:32` | no: helper modes of a separate process (`argv[1]` is the apply-patch marker, the `apply_patch` executable; `forward_sandbox_session_stdio` is called only from `cli/src/debug_sandbox.rs`) | helper output |
+| `linux-sandbox/src/proxy_lifecycle.rs:161`, `app-server-daemon/src/backend/windows.rs:68` | no write: `detach_bridge_stdio` points the sandbox proxy bridge's stdout at `/dev/null`; the daemon launcher only clears the inherit flag of the handle | nothing |
+| `model-provider/src/amazon_bedrock/auth_refresh.rs:57` | inherits stdin only; the child's stdout goes to stderr (line 62) | nothing on stdout |
+| `app-server-transport/src/transport/stdio.rs:87`, `app-server/src/startup_config.rs:70`, `exec-server/src/server/transport.rs:139` and `195` | no: called only from `codex app-server`, `codex remote-control`, the CLI's startup-config command and `codex exec-server` (`cli/src/main.rs` lines 1262 and 1306, `cli/src/remote_control_cmd.rs` line 209, `exec-server-cli/src/command.rs` line 341) | JSON-RPC and startup config |
+| `chatgpt/src/apply_command.rs:75`, `execpolicy/src/execpolicycheck.rs:54`, `login/src/device_code_auth.rs:162`, `file-search/src/lib.rs:260` | no: `codex apply`, `codex execpolicy check`, `codex login --device-auth` (`cli/src/login.rs`) and the file-search binary | command output |
+| `windows-sandbox-rs/src/logging.rs:197`, `windows-sandbox-rs/src/unified_exec/tests.rs`, `exec-server/src/no_follow/mod.rs:351` | no: tests | test output |
+
+The other hits are `bin/` and `main.rs` files of separate binaries, `Stdout` enum variants, `ChildStdout` pipes (which read a child's output instead of writing the process's own), `is_terminal()` and `is_stdout()` checks, two test names in `hooks/src/events/compact.rs` and a sandbox profile line. `codex-backend-openapi-models` has no hit. The output of a shell command the agent runs is piped (`StdioPolicy::RedirectForShellTool`, `core/src/spawn.rs` lines 119 to 126) and reaches stdout only inside a `ThreadEvent` item. `ollama/src/pull.rs` writes its download progress to stderr (line 58).
+
+Inside the tables, `\|` is the Markdown escape of `|`: the commands in P1 and P7 ran with a plain `|`, so `-E` reads it as alternation.
 
 The recording in P8 was made for #2875. This build had no Codex CLI or account to record a new run, so it cites that one.

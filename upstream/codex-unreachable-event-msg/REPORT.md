@@ -4,7 +4,7 @@ Cleanup prepared for symfony/ai after #2875 merged; nothing is filed. Versions: 
 
 ## What happens
 
-`RawProcessResult::extractToolCalls()` turns a line `{"type":"event_msg","payload":{"type":"mcp_tool_call_end",...}}` into a tool call, through the private `extractEventMessageToolCall()` added in symfony/ai#2015. The bridge reads the stdout of `codex exec --json`, which holds only `ThreadEvent` lines; `event_msg` is the line format of Codex's session rollout files, and `mcp_tool_call_start`, which the branch pairs with `mcp_tool_call_end`, never existed. `PROOF.md` cites each fact. `reproduce.php` feeds the bridge such a line and prints:
+`RawProcessResult::extractToolCalls()` turns a line `{"type":"event_msg","payload":{"type":"mcp_tool_call_end",...}}` into a tool call, through the private `extractEventMessageToolCall()` added in symfony/ai#2015. The bridge reads the stdout of `codex exec --json`, whose events are `ThreadEvent` lines and which never holds an `event_msg` line; `event_msg` is the line format of Codex's session rollout files, and `mcp_tool_call_start`, which the branch pairs with `mcp_tool_call_end`, never existed. `PROOF.md` cites each fact. `reproduce.php` feeds the bridge such a line and prints:
 
 ```
 1 tool calls read from event_msg lines

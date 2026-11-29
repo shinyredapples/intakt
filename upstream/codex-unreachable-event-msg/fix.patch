@@ -6,8 +6,9 @@ Subject: [PATCH] [Platform][Codex] Remove unreachable event_msg tool call
 
 RawProcessResult read tool calls from event_msg lines with an
 mcp_tool_call_start or mcp_tool_call_end payload, but codex exec --json
-never writes such lines to stdout: it prints only ThreadEvent lines
-(thread.*, turn.*, item.* and error). The event_msg line is the format
+never writes such lines to stdout: its events are ThreadEvent lines
+(thread.*, turn.*, item.* and error), and nothing else it can write
+there is an event_msg line. The event_msg line is the format
 of the session rollout files Codex writes to disk, and its MCP events
 are mcp_tool_call_begin and mcp_tool_call_end; mcp_tool_call_start
 never existed. MCP tool calls keep arriving as mcp_tool_call items in
