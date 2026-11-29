@@ -151,7 +151,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
     {
         $this->fillOn($this->manager(), 1, $this->workflow());
 
-        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->sendingToTheQueueOf($own->getConnection(), self::killThisConsumer(...))));
+        $this->killedWhile(fn (EntityManagerInterface $own) => $this->releaseOn($own, $this->workflow(), $this->sendingToTheQueueOf($own->getConnection(), $this->killThisConsumer(...))));
 
         self::assertSame([1 => 7], $this->heldBySlots());
         self::assertSame(0, $this->queue($this->connection())->getMessageCount());
@@ -324,7 +324,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         return $bus;
     }
 
-    private static function killThisConsumer(): void
+    private function killThisConsumer(): void
     {
         posix_kill(posix_getpid(), SIGKILL);
     }
