@@ -308,7 +308,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->cardsOfAnotherWorker(new MercureLiveUpdates($hub, $log), $log)->publishLatest();
 
-        // The refused send, its retry and the project page's own update.
+        // Three sends, because the hub refused the first, the retry went through and the project page's own update follows it.
         self::assertSame(3, $sends);
         self::assertSame(['info'], array_map(static fn (mixed $record): mixed => is_array($record) ? ($record[0] ?? null) : null, $log->cleanLogs()));
     }
@@ -408,17 +408,6 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         parent::tearDown();
     }
 
-    // The project pages' own updates go out on their topics beside the cards, so a count of the cards looks at the shell topic only.
-    /**
-     * @param list<LiveEvent> $events
-     *
-     * @return list<LiveEvent>
-     */
-    private function onTheShellTopic(array $events): array
-    {
-        return array_values(array_filter($events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic));
-    }
-
     private function pushedCardsAfterAReviewerStarted(): Crawler
     {
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
@@ -457,6 +446,17 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertInstanceOf(LiveProjectCards::class, $cards);
 
         return $cards;
+    }
+
+    // The project pages' own updates go out on their topics beside the cards, so a count of the cards looks at the shell topic only.
+    /**
+     * @param list<LiveEvent> $events
+     *
+     * @return list<LiveEvent>
+     */
+    private function onTheShellTopic(array $events): array
+    {
+        return array_values(array_filter($events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic));
     }
 
     private function watcherLedger(): WatcherLedger
