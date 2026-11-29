@@ -65,6 +65,18 @@ final class ShowProjectPercentEscapeTest extends DashboardPageTestCase
         self::assertSame('alpha%41/overview', $page->filter('h1')->text());
     }
 
+    public function testAnOverviewAddressKeepsAnEscapedSlash(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha%2F/overview');
+        $this->browser->disableReboot();
+        $cards = $this->browser->request('GET', '/projects');
+
+        $page = $this->browser->request('GET', $this->sentAddressOf($cards, 'alpha%2F/overview'));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('alpha%2F/overview', $page->filter('h1')->text());
+    }
+
     public function testCardsOfDotSegmentNamesHaveNoDetailLink(): void
     {
         $this->ledger->startRound('round-1', '.');
