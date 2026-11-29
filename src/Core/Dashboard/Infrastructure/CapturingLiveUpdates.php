@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\CapturedUpdate;
@@ -40,7 +41,8 @@ final readonly class CapturingLiveUpdates implements LiveUpdates
     #[Override]
     public function publish(LiveEvent $event): bool
     {
-        if ('' === $this->capture) {
+        // A history row is left out, because the replay appends its ledger rows again and they publish their own rows.
+        if ('' === $this->capture || DashboardTopics::HISTORY === $event->topic) {
             return $this->hub->publish($event);
         }
 

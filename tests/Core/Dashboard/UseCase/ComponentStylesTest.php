@@ -218,6 +218,64 @@ final class ComponentStylesTest extends WebTestCase
         self::assertMatchesRegularExpression('/flex:\s*1\b/', $rules['.srow .ctl .select'] ?? '');
     }
 
+    public function testOnPhonesTheHistoryLedgerStacksEachShownRowWithItsHeaderOnlyClipped(): void
+    {
+        $rules = $this->rulesOf($this->phoneBlock());
+
+        self::assertMatchesRegularExpression('/clip-path:\s*inset\(50%\)/', $rules['.ledger.history thead'] ?? '');
+        self::assertMatchesRegularExpression('/display:\s*grid;\s*grid-template-columns:\s*minmax\(0, 1fr\)/', $rules['.ledger.history tr:not([hidden], [data-filtered-out])'] ?? '');
+    }
+
+    public function testOnPhonesTheFiltersBarPadsItsBlockByTheFocusRingWidthPlusOffset(): void
+    {
+        $rules = $this->rulesOf($this->phoneBlock());
+
+        self::assertMatchesRegularExpression('/overflow-x:\s*auto/', $rules['.filters'] ?? '');
+        self::assertMatchesRegularExpression('/padding-block:\s*var\(--s4\)/', $rules['.filters'] ?? '');
+    }
+
+    public function testOnPhonesTheFiltersBarPadsItsInlineEdgesByTheFocusRingWidthPlusOffsetAndKeepsItsAlignment(): void
+    {
+        $rules = $this->rulesOf($this->phoneBlock());
+
+        self::assertMatchesRegularExpression('/padding-inline:\s*var\(--s4\)/', $rules['.filters'] ?? '');
+        self::assertMatchesRegularExpression('/margin-inline:\s*calc\(-1 \* var\(--s4\)\)/', $rules['.filters'] ?? '');
+    }
+
+    public function testOnPhonesTheFiltersBarKeepsAFocusedControlTheRingsWidthPlusOffsetAndPaddingFromItsScrollEdge(): void
+    {
+        $rules = $this->rulesOf($this->phoneBlock());
+
+        self::assertMatchesRegularExpression('/scroll-padding-inline:\s*var\(--s8\)/', $rules['.filters'] ?? '');
+    }
+
+    public function testFocusScrollsAControlClearOfTheStickyTopBar(): void
+    {
+        $rules = $this->rulesOf($this->componentSheet());
+
+        self::assertMatchesRegularExpression('/scroll-padding-top:\s*calc\(var\(--top\) \+ var\(--s8\)\)/', $rules['html'] ?? '');
+    }
+
+    public function testOnPhonesFocusScrollsAControlClearOfTheFixedBottomBar(): void
+    {
+        $rules = $this->rulesOf($this->phoneBlock());
+
+        self::assertMatchesRegularExpression('/scroll-padding-bottom:\s*calc\(var\(--bar\)/', $rules['html'] ?? '');
+    }
+
+    public function testOnDesktopsFocusScrollsAControlAGapAwayFromTheWindowsBottomEdge(): void
+    {
+        self::assertMatchesRegularExpression('/^html \{ scroll-padding-bottom: var\(--s8\); \}$/m', $this->componentSheet());
+    }
+
+    public function testADismissedTermHidesItsTipAfterTheRuleThatShowsItOnFocusAndHover(): void
+    {
+        $sheet = $this->componentSheet();
+
+        self::assertMatchesRegularExpression('/\.term\[data-dismissed\] \.term-tip\s*\{\s*display:\s*none/', $sheet);
+        self::assertGreaterThan(strpos($sheet, '.term:focus .term-tip'), strpos($sheet, '.term[data-dismissed] .term-tip'));
+    }
+
     public function testNoPaddingMarginOrGapHoldsARawLengthOf4PxOrMore(): void
     {
         preg_match_all('/(?:padding|margin|gap)(?:-[a-z]+)?:\s*([^;}]+)/', (string) preg_replace('~/\*.*?\*/~s', '', $this->componentSheet()), $declarations);

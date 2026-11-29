@@ -10,7 +10,7 @@ Not read yet: umbrella part comments and milestones with no open task. The store
 
 ## The figures
 
-`FlowReport::of($work, $now, $urgentThreshold)` has no clock and no I/O.
+`FlowReport::of($work, $now, $urgentThreshold)` has no clock and no I/O. Its figures (`HandOver`, `OverdueMilestone`, `PriorityShare`) live in the module's `Contract/`, for the weekly job of part 2 to read.
 
 - Hand-overs: every open task with a holder, with the number of distinct open tasks that wait on it directly or through a chain (a visited set ends a cycle), most-held first, then by number.
 - Overdue milestones: open tasks per due date earlier than now; a past-due milestone with no open task goes to the list of milestones to close.

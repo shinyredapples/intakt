@@ -6,10 +6,10 @@ namespace Intakt\Tests\Core\Maintainer;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Maintainer\Contract\HandOver;
+use Intakt\Core\Maintainer\Contract\OverdueMilestone;
+use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Core\Maintainer\Domain\FlowReport;
-use Intakt\Core\Maintainer\Domain\HandOver;
-use Intakt\Core\Maintainer\Domain\OverdueMilestone;
-use Intakt\Core\Maintainer\Domain\PriorityShare;
 use Intakt\Core\Maintainer\UseCase\ShowFlowReport\ShowFlowReportCommand;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;

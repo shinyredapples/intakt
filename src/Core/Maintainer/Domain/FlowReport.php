@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Core\Maintainer\Domain;
 
 use DateTimeImmutable;
+use Intakt\Core\Maintainer\Contract\HandOver;
+use Intakt\Core\Maintainer\Contract\OverdueMilestone;
+use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Plugin\WorkSource\Contract\Holder;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;

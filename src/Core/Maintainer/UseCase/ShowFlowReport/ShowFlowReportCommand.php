@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Maintainer\UseCase\ShowFlowReport;
 
 use DateTimeImmutable;
+use Intakt\Core\Maintainer\Contract\HandOver;
+use Intakt\Core\Maintainer\Contract\OverdueMilestone;
+use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Core\Maintainer\Domain\FlowReport;
-use Intakt\Core\Maintainer\Domain\HandOver;
-use Intakt\Core\Maintainer\Domain\OverdueMilestone;
-use Intakt\Core\Maintainer\Domain\PriorityShare;
 use Intakt\Plugin\WorkSource\Contract\Holder;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
