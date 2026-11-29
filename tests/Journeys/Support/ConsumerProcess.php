@@ -20,7 +20,7 @@ final class ConsumerProcess
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
     private const int WORKER_DEPTH = 4;
 
-    // The kernel's state of a process stopped by a signal, as /proc/<pid>/stat spells it.
+    // "T", because that is how /proc/<pid>/stat spells a process stopped by a signal.
     private const string STOPPED = 'T';
 
     // A SIGSTOP takes hold asynchronously, so a process may run on for a moment after the send returned; a second is far more than the kernel needs.
@@ -97,17 +97,7 @@ final class ConsumerProcess
 
         try {
             foreach ($line as $level => $process) {
-                if (0 < $level && ($this->entryOf)($process)?->parent !== $line[$level - 1]) {
-                    return false;
-                }
-
-                if (!($this->send)($process, SIGSTOP)) {
-                    return false;
-                }
-
-                $stopped[] = $process;
-
-                if (!$this->readsAsStopped($process)) {
+                if ((0 < $level && ($this->entryOf)($process)?->parent !== $line[$level - 1]) || !$this->stop($process, $stopped)) {
                     return false;
                 }
             }
@@ -200,6 +190,21 @@ final class ConsumerProcess
         }
 
         return [];
+    }
+
+    // Kept in $stopped as soon as the stop is sent, because a process that got SIGSTOP needs its SIGCONT even when it has not read as stopped yet.
+    /**
+     * @param list<int> $stopped
+     */
+    private function stop(int $process, array &$stopped): bool
+    {
+        if (!($this->send)($process, SIGSTOP)) {
+            return false;
+        }
+
+        $stopped[] = $process;
+
+        return $this->readsAsStopped($process);
     }
 
     private function readsAsStopped(int $pid): bool

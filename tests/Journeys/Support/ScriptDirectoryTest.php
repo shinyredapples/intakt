@@ -245,7 +245,7 @@ final class ScriptDirectoryTest extends TestCase
         $sleeps = 0;
         $clock = self::createStub(ClockInterface::class);
         $clock->method('now')->willReturn(new DateTimeImmutable('@1000'));
-        // Released at the second look, as by the journey while a worker waits.
+        // Released at the second look, because that is the order of a journey's release while a worker waits.
         $clock->method('sleep')->willReturnCallback(function () use (&$sleeps): void {
             if (2 === ++$sleeps) {
                 new ScriptDirectory($this->path, new MockClock())->release();

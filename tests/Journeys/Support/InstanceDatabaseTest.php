@@ -114,7 +114,7 @@ final class InstanceDatabaseTest extends TestCase
         $this->envelope(new Envelope(new ReviewWithReviewer('reviewer')), $queue, $deliveredAt);
     }
 
-    // Encoded as the async transport encodes a message, by Messenger's native PHP serializer, which writes no headers.
+    // Through Messenger's native PHP serializer with no headers, because that is how the async transport writes its rows.
     private function envelope(Envelope $envelope, string $queue, ?string $deliveredAt = null): void
     {
         $statement = $this->pdo->prepare('INSERT INTO messenger_messages (body, headers, queue_name, delivered_at) VALUES (?, ?, ?, ?)');

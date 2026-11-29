@@ -56,7 +56,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         }
 
         // Each part through the client that made it, by the same address rule request() routes by, because a client's stream can read only its own responses.
-        $real = array_values(array_filter($responses, fn (ResponseInterface $response): bool => $this->isTheReviewServer((string) $response->getInfo('url'))));
+        $real = array_values(array_filter($responses, fn (ResponseInterface $response): bool => is_string($url = $response->getInfo('url')) && $this->isTheReviewServer($url)));
         $scripted = array_values(array_filter($responses, fn (ResponseInterface $response): bool => !in_array($response, $real, true)));
 
         return new ResponseStream($this->bothStreams($scripted, $real, $timeout));

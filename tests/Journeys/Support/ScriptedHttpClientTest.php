@@ -203,7 +203,7 @@ final class ScriptedHttpClientTest extends TestCase
         $review = new MockHttpClient(new MockResponse('real'))->request('POST', self::REVIEW_SERVER.'/mcp/review');
         $real = $this->createMock(HttpClientInterface::class);
         $real->method('request')->willReturn($review);
-        $real->expects($this->once())->method('stream')->with([$review], null)->willReturnCallback(static fn (array $responses): ResponseStreamInterface => new MockHttpClient()->stream($responses));
+        $real->expects($this->once())->method('stream')->with([$review], null)->willReturnCallback(static fn (): ResponseStreamInterface => new MockHttpClient()->stream($review));
         $client = new ScriptedHttpClient($real, new MockClock(), $this->path, self::REVIEW_SERVER);
         $responses = [$client->request('POST', 'https://localhost/v1/messages'), $client->request('POST', self::REVIEW_SERVER.'/mcp/review')];
         $chunks = [];

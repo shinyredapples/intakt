@@ -320,7 +320,7 @@ final class ConsumerProcessTest extends TestCase
         return $this->refusingStopsOf([], $entryOf, $signals);
     }
 
-    // A stop sent to one of $refused fails, as posix_kill() does for a process the sender may not signal.
+    // A stop sent to one of $refused fails, because posix_kill() fails so for a process the sender may not signal.
     /**
      * @param list<int>             $refused
      * @param list<array{int, int}> $signals
@@ -334,28 +334,6 @@ final class ConsumerProcessTest extends TestCase
         };
 
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $this->stopped(), $send);
-    }
-
-    /**
-     * @param list<array{int, int}> $signals
-     *
-     * @return Closure(int, int): bool
-     */
-    private function recording(array &$signals): Closure
-    {
-        return static function (int $pid, int $signal) use (&$signals): bool {
-            $signals[] = [$pid, $signal];
-
-            return true;
-        };
-    }
-
-    /**
-     * @return Closure(int): string
-     */
-    private function stopped(): Closure
-    {
-        return static fn (int $pid): string => 'T';
     }
 
     private function runningUntil(MockClock $clock, float $end): Process
@@ -396,5 +374,27 @@ final class ConsumerProcessTest extends TestCase
     private function entries(array $entries): Closure
     {
         return static fn (int $pid): ?ProcessEntry => $entries[$pid] ?? null;
+    }
+
+    /**
+     * @return Closure(int): string
+     */
+    private function stopped(): Closure
+    {
+        return static fn (int $pid): string => 'T';
+    }
+
+    /**
+     * @param list<array{int, int}> $signals
+     *
+     * @return Closure(int, int): bool
+     */
+    private function recording(array &$signals): Closure
+    {
+        return static function (int $pid, int $signal) use (&$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            return true;
+        };
     }
 }
