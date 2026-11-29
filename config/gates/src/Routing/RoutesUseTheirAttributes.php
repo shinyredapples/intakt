@@ -115,13 +115,7 @@ final readonly class RoutesUseTheirAttributes
         $declared = is_array($read) && is_array($read['routes'] ?? null) ? $read['routes'] : [];
         $method = $this->controllerIn($route->getDefault('_controller'))[1] ?? null;
 
-        foreach ($declared as $attribute) {
-            if (null !== $method && $this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($declared, fn ($attribute) => null !== $method && $this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method));
     }
 
     private function registeredInConfig(string $name, Route $route, string $controller): string
