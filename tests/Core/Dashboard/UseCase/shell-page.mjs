@@ -143,6 +143,16 @@ class FakeWorkingNow extends FakeElement {
     }
 }
 
+// The Projects page's cards as a push brings them: one per project, none hidden.
+class FakeProjectCards extends FakeElement {
+    id = 'project-cards';
+
+    constructor(page, projects) {
+        super(page);
+        this.cards = projects.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+    }
+}
+
 class FakeKey {
     defaultPrevented = false;
 
@@ -252,7 +262,7 @@ export class Browser {
         const projectsItem = new FakeElement(page);
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
         const upNext = new FakeWorkingNow(page, [], 'up-next');
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext };
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []) };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -389,6 +399,24 @@ export class Browser {
             shownUpNext: () => shownElements['#up-next'].cards.filter((row) => !row.hidden).map((row) => row.dataset.project),
             // The same for the Trends Up next, which LiveTrends pushes on the shell topic.
             pushUpNext: (projects = ['alpha', 'beta']) => pushRows('up-next', projects),
+            shownProjectCards: () => shownElements['#project-cards'].cards.filter((card) => !card.hidden).map((card) => card.dataset.project),
+            // What Turbo does with the Projects page's replace stream: put the server's cards, every project's shown, where the shown ones were.
+            pushProjectCards: (projects = ['alpha', 'beta']) => {
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', 'replace');
+                stream.setAttribute('target', 'project-cards');
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            shownElements['#project-cards'] = new FakeProjectCards(page, projects);
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...shownElements['#project-cards'].cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
             // What Turbo does with the History page's streams: the prepend puts the server's row, shown, above the listed rows; the replace of an empty page's empty state puts in the table holding that one row.
             pushHistoryRow: (project, action = 'prepend', target = 'history-rows') => {
                 shownElements[`#${target}`] ??= new FakeElement(page);
