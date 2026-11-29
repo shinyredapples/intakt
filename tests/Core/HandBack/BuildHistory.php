@@ -225,6 +225,18 @@ final readonly class BuildHistory
         return $path;
     }
 
+    // A build job's input: a clone of the mirror, so its head is the commit the build started from.
+    public function inputClone(): string
+    {
+        $clone = $this->folder.'/input';
+
+        if (!is_dir($clone)) {
+            $this->run(['clone', '--quiet', $this->mirror, $clone], $this->folder);
+        }
+
+        return $clone;
+    }
+
     public function file(string $content): string
     {
         $path = $this->folder.'/'.bin2hex(random_bytes(4)).'.bundle';

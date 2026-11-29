@@ -145,19 +145,23 @@ final class RunBuildJobCommandTest extends TestCase
         );
     }
 
-    public function testAVerboseRunPrintsTheContentHashOfTheBundlesTrees(): void
+    public function testAVerboseRunOfAScriptedBuildPrintsItsClockUsageAndContentHash(): void
     {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":300,"cache_read_input_tokens":0,"cache_creation_input_tokens":500}}}'."\n";
         $history = new BuildHistory();
         $history->commitFile('src.txt', "one\n", 'Add a file');
         $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
 
         try {
-            $tester = $this->executed(OutputFiles::of(['handback.bundle' => (string) file_get_contents($history->bundle('main..task'))]), ['clone' => $history->work]);
+            $tester = $this->executed(OutputFiles::of(['usage.log' => $usage, 'handback.bundle' => (string) file_get_contents($history->bundle('main..task'))]), ['clone' => $history->inputClone()]);
         } finally {
             $history->remove();
         }
 
-        self::assertMatchesRegularExpression('/^builder\'s figures \(untrusted\): tokens not_reported, content [0-9a-f]{64}, /m', $tester->getDisplay());
+        self::assertMatchesRegularExpression(
+            '/^observed at 2026-11-28T10:00:00\+00:00 \(trusted: the orchestrator\'s clock\)\nbuilder\'s figures \(untrusted\): 2000 tokens, content [0-9a-f]{64}, 0 failing tests, check running: no$/m',
+            $tester->getDisplay(),
+        );
     }
 
     public function testAVerboseRunWithoutAUsageLogPrintsWhyItHasNoTokens(): void
