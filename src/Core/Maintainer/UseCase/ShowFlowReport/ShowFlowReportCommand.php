@@ -164,8 +164,8 @@ final readonly class ShowFlowReportCommand
     // Cut to four decimals and never rounded, because the line says "more than" the setting and any rounding up claims more than the owner set; the point moves in the share's shortest digits as text, because multiplying by 100 or formatting with a fixed precision rounds (0.9999 times 100 is 99.98999...).
     private function threshold(float $share): string
     {
-        // Negative zero is a valid setting and compares equal to zero.
-        [$digits, $exponent] = $this->shortestDigits(0.0 === $share ? 0.0 : $share);
+        // The setting is never below zero, so the absolute value only turns negative zero, which the configuration accepts, into zero.
+        [$digits, $exponent] = $this->shortestDigits(abs($share));
         $point = $exponent + 3;
         $digits = str_repeat('0', max(0, -$point)).$digits;
         $point = max(0, $point);
