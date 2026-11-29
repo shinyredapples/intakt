@@ -138,6 +138,21 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->passed('registration'), $run->output());
     }
 
+    public function testAConfigRouteNamingAFunctionThatSharesTheIdOfAServiceWithAThrowingFactoryPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $source = str_replace('$container->services()->set(', "\$container->services()->set('Fixture\\\\endpoint', \\stdClass::class)->factory([self::class, 'unusedFactory'])->public();\n        \$container->services()->set(", (string) file_get_contents($kernel));
+        $factory = "public static function unusedFactory(): never\n    {\n        throw new \\RuntimeException('unused factory was called');\n    }\n\n    protected function configureRoutes";
+        $sandbox->write('src/Kernel.php', str_replace('protected function configureRoutes', $factory, $source)."\nfunction endpoint(): string\n{\n    return 'served';\n}\n");
+        $sandbox->write('config/routes/vendor.yaml', "vendor_function:\n    path: /vendor\n    controller: 'Fixture\\endpoint'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertStringContainsString('unusedFactory', (string) file_get_contents($kernel));
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
     public function testAConfigRouteOfAVendorControllerPassesTheGate(): void
     {
         $sandbox = $this->attributeSandbox();

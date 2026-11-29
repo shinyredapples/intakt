@@ -55,6 +55,8 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
+    private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
+
     public function name(): string
     {
         return 'registration';
@@ -98,16 +100,26 @@ final class RegistrationGate implements RunsTheChangesCode
             return $listed;
         }
 
-        $classOfService = $this->servedClassesOf(new RoutesUseTheirAttributes($listed, [], [])->servicesToBuildIn($routes), $listed, $console);
+        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $console);
+
+        if (is_string($read)) {
+            return self::UNREADABLE.$read;
+        }
+
+        // Because Symfony calls a function before it looks up a service of the same ID, a service is built only for a route that names no function, so a factory Symfony never calls cannot fail the gate.
+        $ids = new RoutesUseTheirAttributes($listed, [], $read['functions'])->servicesToBuildIn($routes);
+        $classOfService = $this->servedClassesOf($ids, $listed, $console);
 
         if (is_string($classOfService)) {
             return 'the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: '.$classOfService;
         }
 
-        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], [])->namesToReadIn($routes), $console);
+        if ([] !== $ids) {
+            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $console);
+        }
 
         if (is_string($read)) {
-            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: '.$read;
+            return self::UNREADABLE.$read;
         }
 
         return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'])->findingsIn($routes);
