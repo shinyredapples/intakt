@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\PhpLanguage;
 
+use Intakt\Plugin\Language\Contract\DependencyFinding;
 use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
@@ -35,7 +36,7 @@ final class ComposerPolicySettingTest extends KernelTestCase
         self::assertSame(['acme'], self::getContainer()->getParameter(PhpLanguageServices::TRUSTED_VENDORS));
         $after = ComposerFiles::sample()->requiring('symfony/tool', '^1.0')->locking(ComposerFiles::entry('symfony/tool', '1.0.0', LockedCommits::OTHER));
         $decision = self::getContainer()->get('test.intakt.language')->decideDependencies(ComposerFiles::sample()->files(), $after->files());
-        self::assertTrue($decision->needsOwner());
+        self::assertEquals([new DependencyFinding('symfony/tool', 'is not from a trusted vendor')], $decision->findings);
         self::assertContains('library', self::getContainer()->getParameter(PhpLanguageServices::PACKAGE_TYPES));
     }
 
@@ -53,9 +54,14 @@ final class ComposerPolicySettingTest extends KernelTestCase
         $this->bootWith("composer_policy:\n    trusted_vendors: ['Acme/']\n");
     }
 
-    public function testTheCachePathOfEarlierTestsIsNotLeftBehind(): void
+    public function testTheSharedCachePathIsRestoredAfterTheOwnersSetting(): void
     {
-        self::assertStringNotContainsString('composer-policy', is_string($_SERVER['APP_CACHE_DIR'] ?? null) ? $_SERVER['APP_CACHE_DIR'] : '');
+        $shared = $_SERVER['APP_CACHE_DIR'] ?? null;
+        $this->bootWith("composer_policy:\n    trusted_vendors: [acme]\n");
+
+        $this->compiled?->restoreTheSharedCache();
+
+        self::assertSame($shared, $_SERVER['APP_CACHE_DIR'] ?? null);
     }
 
     protected function setUp(): void
