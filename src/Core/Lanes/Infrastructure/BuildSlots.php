@@ -64,6 +64,7 @@ final readonly class BuildSlots
         $this->connection->beginTransaction();
         try {
             $claimed = $claim();
+            // Boundary: the slot's transaction, rolled back whatever the claim throws, because a claim left open would hold the slot.
         } catch (Throwable $failure) {
             $this->rollBackKeepingTheFailure();
 

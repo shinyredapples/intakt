@@ -125,6 +125,16 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     /**
+     * @param array<int, BranchPullRequest> $reworks
+     *
+     * @return array<int, int>
+     */
+    private function numbersOf(array $reworks): array
+    {
+        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
+    }
+
+    /**
      * @param list<QueuedIssue> $candidates
      */
     private function firstStillPickable(string $project, IntakePlan $plan, array $candidates): WorkPick
@@ -244,16 +254,6 @@ final readonly class GitHubWorkSource implements WorkSource
         $failures = $this->store->failuresUnderTheListingLock($project);
 
         return isset($failures[$number]) || array_any($plan->dependsOn[$number] ?? [], static fn (int $target): bool => isset($failures[$target]));
-    }
-
-    /**
-     * @param array<int, BranchPullRequest> $reworks
-     *
-     * @return array<int, int>
-     */
-    private function numbersOf(array $reworks): array
-    {
-        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
     }
 
     /**
