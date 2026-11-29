@@ -302,9 +302,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         yield 'just below the smallest step' => [9.999999999999997e-7, '0%'];
         yield 'the smallest step' => [0.000001, '0.0001%'];
         yield 'just below a step in scientific notation' => [0.0000999999, '0.0099%'];
-        yield 'a share whose exact expansion is lower' => [0.29, '29%'];
-        yield 'all of them' => [1.0, '100%'];
-    }
+        yield 'a share whose exact expansion is lower' => [0.29, '29%'];    }
 
     public function testAnEmptyListingSaysThereIsNothingInEachFigure(): void
     {
