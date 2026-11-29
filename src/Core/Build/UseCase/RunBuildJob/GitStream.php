@@ -48,6 +48,7 @@ final readonly class GitStream
         try {
             $pieces = $this->piecesOf($pipes[1], $deadline);
             $read = $reader($pieces);
+            // A reader that did not read to the end gets nothing, also where there was nothing to read.
             $whole = null !== $read && !$pieces->valid() && true === $pieces->getReturn();
 
             return $whole && $this->succeeded($process, $deadline) ? $read : null;
@@ -56,15 +57,28 @@ final readonly class GitStream
         }
     }
 
-    // Through env, because proc_open leaves a variable with an empty value out, and git refuses a missing GIT_CONFIG_VALUE.
+    // Through env, because proc_open leaves out a variable with an empty value or a name PHP reads as a number, and git refuses a missing GIT_CONFIG_VALUE.
     /**
      * @return list<string>
      */
     private function commandOf(GitCall $call): array
     {
-        $empty = array_keys([...getenv(), ...$call->environment], '', true);
+        $assignments = [];
+        foreach ($this->variablesOf($call) as $name => $value) {
+            if (is_int($name) || '' === $value) {
+                $assignments[] = $name.'='.$value;
+            }
+        }
 
-        return ['/usr/bin/env', '--', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
+        return ['/usr/bin/env', '--', ...$assignments, ...$call->command];
+    }
+
+    /**
+     * @return array<string>
+     */
+    private function variablesOf(GitCall $call): array
+    {
+        return array_filter(array_replace(getenv(), iterator_to_array($call->environment)), is_string(...));
     }
 
     /**
@@ -72,7 +86,14 @@ final readonly class GitStream
      */
     private function environmentOf(GitCall $call): array
     {
-        return array_filter([...getenv(), ...$call->environment], is_string(...));
+        $named = [];
+        foreach ($this->variablesOf($call) as $name => $value) {
+            if (is_string($name)) {
+                $named[$name] = $value;
+            }
+        }
+
+        return $named;
     }
 
     /**

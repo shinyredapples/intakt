@@ -179,6 +179,22 @@ final class GitStreamTest extends TestCase
         self::assertSame("done\n", $printed);
     }
 
+    public function testInheritedVariablesWhoseNamesAreNumbersKeepTheirNamesAndValues(): void
+    {
+        putenv('95821=');
+        putenv('95822=kept');
+
+        try {
+            $call = new GitCall(new GitCommand(PHP_BINARY, '-r', 'echo json_encode([getenv("95821"), getenv("95822")]);'), '/', GitEnvironment::of());
+            $printed = new GitStream()->read($call, '', $this->joined(...));
+        } finally {
+            putenv('95821');
+            putenv('95822');
+        }
+
+        self::assertSame('["","kept"]', $printed);
+    }
+
     public function testAVariableWithAnEmptyValueReachesTheCommandAsEmptyNotAsUnset(): void
     {
         $call = new GitCall(new GitCommand('/bin/sh', '-c', 'echo "${INTAKT_STREAM_EMPTY-unset}"'), '/', GitEnvironment::of(INTAKT_STREAM_EMPTY: ''));
