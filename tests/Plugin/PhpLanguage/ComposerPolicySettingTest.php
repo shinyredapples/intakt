@@ -15,13 +15,16 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversNothing]
 final class ComposerPolicySettingTest extends KernelTestCase
 {
+    private static ?CompiledContainers $compiled = null;
+
     private string $file = '';
 
     private mixed $savedConfig = null;
 
     public static function tearDownAfterClass(): void
     {
-        self::compiledContainers()->remove();
+        self::$compiled?->remove();
+        self::$compiled = null;
         parent::tearDownAfterClass();
     }
 
@@ -37,6 +40,9 @@ final class ComposerPolicySettingTest extends KernelTestCase
         $this->bootWith("composer_policy:\n    trusted_vendors: [acme]\n");
 
         self::assertSame(['acme'], self::getContainer()->getParameter(PhpLanguageServices::TRUSTED_VENDORS));
+        $after = ComposerFiles::sample()->requiring('symfony/tool', '^1.0')->locking(ComposerFiles::entry('symfony/tool', '1.0.0', LockedCommits::OTHER));
+        $decision = self::getContainer()->get('test.intakt.language')->decideDependencies(ComposerFiles::sample()->files(), $after->files());
+        self::assertTrue($decision->needsOwner());
         self::assertContains('library', self::getContainer()->getParameter(PhpLanguageServices::PACKAGE_TYPES));
     }
 
@@ -54,6 +60,11 @@ final class ComposerPolicySettingTest extends KernelTestCase
         $this->bootWith("composer_policy:\n    trusted_vendors: ['Acme/']\n");
     }
 
+    public function testTheCachePathOfEarlierTestsIsNotLeftBehind(): void
+    {
+        self::assertStringNotContainsString('composer-policy', (string) ($_SERVER['APP_CACHE_DIR'] ?? ''));
+    }
+
     protected function setUp(): void
     {
         $this->savedConfig = $_SERVER['INTAKT_CONFIG'] ?? null;
@@ -68,7 +79,7 @@ final class ComposerPolicySettingTest extends KernelTestCase
         }
 
         parent::tearDown();
-        self::compiledContainers()->restoreTheSharedCache();
+        self::$compiled?->restoreTheSharedCache();
         new Filesystem()->remove($this->file);
     }
 
@@ -76,7 +87,8 @@ final class ComposerPolicySettingTest extends KernelTestCase
     {
         new Filesystem()->dumpFile($this->file, $contents);
         $_SERVER['INTAKT_CONFIG'] = $this->file;
-        self::compiledContainers()->useFor([$contents]);
+        self::$compiled ??= self::compiledContainers();
+        self::$compiled->useFor([$contents]);
         self::bootKernel();
     }
 
