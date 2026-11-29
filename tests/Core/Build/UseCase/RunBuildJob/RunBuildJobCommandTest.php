@@ -52,6 +52,7 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
 use IntlChar;
 use InvalidArgumentException;
@@ -142,6 +143,21 @@ final class RunBuildJobCommandTest extends TestCase
             "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content none, 0 failing tests, check running: no\n",
             $tester->getDisplay(),
         );
+    }
+
+    public function testAVerboseRunPrintsTheContentHashOfTheBundlesTrees(): void
+    {
+        $history = new BuildHistory();
+        $history->commitFile('src.txt', "one\n", 'Add a file');
+        $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
+
+        try {
+            $tester = $this->executed(OutputFiles::of(['handback.bundle' => (string) file_get_contents($history->bundle('main..task'))]), ['clone' => $history->work]);
+        } finally {
+            $history->remove();
+        }
+
+        self::assertMatchesRegularExpression('/^builder\'s figures \(untrusted\): tokens not_reported, content [0-9a-f]{64}, /m', $tester->getDisplay());
     }
 
     public function testAVerboseRunWithoutAUsageLogPrintsWhyItHasNoTokens(): void
