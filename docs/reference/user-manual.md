@@ -334,13 +334,13 @@ The file lies in the checked folder (`--root`, else the repository), under `var/
 
 `bin/check --static-gates`, with no other argument, runs no gate. It prints one JSON line with two lists and exits with 0:
 
-- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container` and `routes`);
+- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container`, `routes` and `registration`);
 - `order`: every gate of a run without `--journeys`, in gate order (the order of the gate list in `bin/check`).
 
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","registration","ai-pins"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
