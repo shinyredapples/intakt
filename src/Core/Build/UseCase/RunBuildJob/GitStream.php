@@ -16,6 +16,10 @@ final readonly class GitStream
 
     private const int PIECE = 65536;
 
+    public function __construct(private int $seconds = self::SECONDS)
+    {
+    }
+
     // Git is killed once the reader refuses its output, so output of any size never sits in memory whole.
     /**
      * @template T
@@ -33,7 +37,7 @@ final readonly class GitStream
             return null;
         }
 
-        $process = @proc_open([...$call->command], [$file, ['pipe', 'w'], ['file', '/dev/null', 'w']], $pipes, $call->directory, $this->environmentOf($call));
+        $process = @proc_open($this->commandOf($call), [$file, ['pipe', 'w'], ['file', '/dev/null', 'w']], $pipes, $call->directory, $this->environmentOf($call));
 
         if (false === $process) {
             return null;
@@ -52,20 +56,23 @@ final readonly class GitStream
         return 0 === proc_close($process) && $whole ? $read : null;
     }
 
-    // Pairs without keys, because proc_open leaves a variable with an empty value out of a keyed environment.
+    // Through env, because proc_open leaves a variable with an empty value out, and git refuses a missing GIT_CONFIG_VALUE.
     /**
      * @return list<string>
      */
+    private function commandOf(GitCall $call): array
+    {
+        $empty = array_keys([...$call->environment], '', true);
+
+        return ['/usr/bin/env', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
+    }
+
+    /**
+     * @return array<string, string>
+     */
     private function environmentOf(GitCall $call): array
     {
-        $pairs = [];
-        foreach ([...getenv(), ...$call->environment] as $name => $value) {
-            if (is_string($value)) {
-                $pairs[] = $name.'='.$value;
-            }
-        }
-
-        return $pairs;
+        return array_filter([...getenv(), ...$call->environment], is_string(...));
     }
 
     /**
@@ -76,13 +83,15 @@ final readonly class GitStream
     private function piecesOf($output): Generator
     {
         stream_set_blocking($output, false);
-        $deadline = hrtime(true) + self::SECONDS * 1_000_000_000;
+        $deadline = hrtime(true) + $this->seconds * 1_000_000_000;
 
         while (!feof($output)) {
             $ready = [$output];
             $none = null;
+            $left = $this->microsecondsUntil($deadline);
 
-            if (1 !== stream_select($ready, $none, $none, 0, $this->microsecondsUntil($deadline))) {
+            // The time first, because output that is always ready would never let the wait run out.
+            if (0 === $left || 1 !== stream_select($ready, $none, $none, 0, $left)) {
                 return false;
             }
 
