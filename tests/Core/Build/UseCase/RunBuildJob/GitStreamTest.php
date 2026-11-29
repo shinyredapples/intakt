@@ -195,6 +195,22 @@ final class GitStreamTest extends TestCase
         self::assertSame('[false,false]', $printed);
     }
 
+    public function testNamesThatOnlyLookLikeNumbersAreKept(): void
+    {
+        putenv('01=');
+        putenv('1e5=kept');
+
+        try {
+            $call = new GitCall(new GitCommand(PHP_BINARY, '-r', 'echo json_encode([getenv("01"), getenv("1e5")]);'), '/', GitEnvironment::of());
+            $printed = new GitStream()->read($call, '', $this->joined(...));
+        } finally {
+            putenv('01');
+            putenv('1e5');
+        }
+
+        self::assertSame('["","kept"]', $printed);
+    }
+
     public function testAVariableWithAnEmptyValueReachesTheCommandAsEmptyNotAsUnset(): void
     {
         $call = new GitCall(new GitCommand('/bin/sh', '-c', 'echo "${INTAKT_STREAM_EMPTY-unset}"'), '/', GitEnvironment::of(INTAKT_STREAM_EMPTY: ''));

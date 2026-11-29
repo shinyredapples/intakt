@@ -76,12 +76,17 @@ final readonly class GitStream
     {
         $variables = [];
         foreach (array_replace(getenv(), iterator_to_array($call->environment)) as $name => $value) {
-            if (!is_numeric($name) && is_string($value)) {
+            if ($this->staysAName($name) && is_string($value)) {
                 $variables[$name] = $value;
             }
         }
 
         return $variables;
+    }
+
+    private function staysAName(int|string $key): bool
+    {
+        return is_string($key);
     }
 
     /**
