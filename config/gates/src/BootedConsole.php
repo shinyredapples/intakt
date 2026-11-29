@@ -39,9 +39,22 @@ final readonly class BootedConsole
 
     public function routes(): RouteCollection|string
     {
-        $listed = $this->listing(['debug:router'], 'route list', 'the routes');
+        $result = $this->ran(['debug:router']);
 
-        return is_string($listed) ? $listed : ($this->routesFrom($listed) ?? 'debug:router printed no route list in JSON, so the routes cannot be read');
+        if (is_string($result)) {
+            return $result;
+        }
+
+        $listed = $this->decoded($result->output);
+
+        if (!is_array($listed)) {
+            return $this->unreadable('debug:router', 'route list', 'the routes', $result);
+        }
+
+        // Because decoding to arrays reads a JSON list of routes like an object keyed 0, 1, ...; only an object names its routes, and Symfony prints a router without routes as [].
+        $named = [] === $listed || str_starts_with(ltrim($result->output), '{');
+
+        return ($named ? $this->routesFrom($listed) : null) ?? 'debug:router printed no route list in JSON, so the routes cannot be read';
     }
 
     /**
@@ -116,19 +129,30 @@ final readonly class BootedConsole
      */
     private function listing(array $arguments, string $listed, string $subject): array|string
     {
-        $result = $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...$arguments, ...self::OPTIONS], $this->environment());
+        $result = $this->ran($arguments);
 
-        if (!$result->succeeded()) {
-            return $arguments[0].' exited with '.$result->exitCode.': '.$result->firstErrorLine();
+        if (is_string($result)) {
+            return $result;
         }
 
         $decoded = $this->decoded($result->output);
 
-        if (is_array($decoded)) {
-            return $decoded;
-        }
+        return is_array($decoded) ? $decoded : $this->unreadable($arguments[0], $listed, $subject, $result);
+    }
 
-        $failure = sprintf('%s printed no %s in JSON, so %s cannot be read', $arguments[0], $listed, $subject);
+    /**
+     * @param list<string> $arguments
+     */
+    private function ran(array $arguments): ProcessResult|string
+    {
+        $result = $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...$arguments, ...self::OPTIONS], $this->environment());
+
+        return $result->succeeded() ? $result : $arguments[0].' exited with '.$result->exitCode.': '.$result->firstErrorLine();
+    }
+
+    private function unreadable(string $command, string $listed, string $subject, ProcessResult $result): string
+    {
+        $failure = sprintf('%s printed no %s in JSON, so %s cannot be read', $command, $listed, $subject);
         $line = $result->firstErrorLine();
 
         return '' === $line ? $failure : $failure.': '.$line;

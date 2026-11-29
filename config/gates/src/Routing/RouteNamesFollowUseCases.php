@@ -73,6 +73,11 @@ final readonly class RouteNamesFollowUseCases
         foreach ($all as $name => $route) {
             $finding = $this->findingFor((string) $name, $route);
 
+            // Because a numeric name is no <module>_<use_case> name and reaches every reader as an integer key, it is refused whatever serves the route.
+            if (is_int($name)) {
+                $finding ??= sprintf('Route "%d" has a numeric name, which PHP keeps as an integer array key: give it a name with letters, <module>_<use_case> for an Intakt controller.', $name);
+            }
+
             if (null !== $finding) {
                 $findings[] = $finding;
             }

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Closure;
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\Mode;
 use Intakt\Gates\ScratchDirectory;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Symfony\Component\Routing\RouteCollection;
 
 #[CoversClass(BootedConsole::class)]
 final class BootedConsoleTest extends SandboxTestCase
@@ -27,10 +29,50 @@ final class BootedConsoleTest extends SandboxTestCase
         self::assertSame('debug:container printed no parameter list in JSON, so the parameters cannot be read: boom: kernel broke', $parameters);
     }
 
+    public function testARouteListPrintedAsAJsonListIsNoRouteList(): void
+    {
+        $routes = $this->routesOf("<?php\necho '[{\"path\":\"/redirect\",\"defaults\":{}}]';\n");
+
+        self::assertSame('debug:router printed no route list in JSON, so the routes cannot be read', $routes);
+    }
+
+    public function testARouteNamedZeroInAJsonObjectIsReadAsARoute(): void
+    {
+        $routes = $this->routesOf("<?php\necho '{\"0\":{\"path\":\"/redirect\",\"defaults\":{}}}';\n");
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame(['0'], array_map(strval(...), array_keys($routes->all())));
+    }
+
+    public function testAnEmptyRouteListIsReadAsNoRoutes(): void
+    {
+        $routes = $this->routesOf("<?php\necho '[]';\n");
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame([], $routes->all());
+    }
+
     /**
      * @return array<mixed>|string
      */
     private function parametersOf(string $console): array|string
+    {
+        return $this->consoleOf($console, static fn (BootedConsole $booted): array|string => $booted->parameters());
+    }
+
+    private function routesOf(string $console): RouteCollection|string
+    {
+        return $this->consoleOf($console, static fn (BootedConsole $booted): RouteCollection|string => $booted->routes());
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(BootedConsole): T $read
+     *
+     * @return T
+     */
+    private function consoleOf(string $console, Closure $read): mixed
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('bin/console', $console);
@@ -38,7 +80,7 @@ final class BootedConsoleTest extends SandboxTestCase
         self::assertInstanceOf(ScratchDirectory::class, $cache);
 
         try {
-            return new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache)->parameters();
+            return $read(new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache));
         } finally {
             $cache->discard();
         }
