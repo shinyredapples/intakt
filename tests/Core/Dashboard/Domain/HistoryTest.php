@@ -47,6 +47,19 @@ final class HistoryTest extends TestCase
         self::assertSame([null, 'alpha', 'alpha'], array_map(static fn (HistoryRow $row): ?string => $row->project, $history->rows));
     }
 
+    public function testTheFirstRowOfARoundThatNamesAProjectDecidesTheRoundsProject(): void
+    {
+        $round = Uuid::v7()->toRfc4122();
+
+        $projectOfRound = History::projectOfRound([
+            HistoryRow::of($this->event(LedgerEventKind::ReviewerStarted, ['round' => $round], $this->noon())),
+            HistoryRow::of($this->event(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha'], $this->noon())),
+            HistoryRow::of($this->event(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'beta'], $this->noon())),
+        ]);
+
+        self::assertSame([$round => 'alpha'], $projectOfRound);
+    }
+
     public function testAnEventThatNamesAnEmptyProjectStaysWithoutAProjectWhenItsRoundStartNamesOne(): void
     {
         $round = Uuid::v7()->toRfc4122();
@@ -73,6 +86,20 @@ final class HistoryTest extends TestCase
         ]));
 
         self::assertEqualsCanonicalizing(['alpha', 'beta'], $history->projects());
+    }
+
+    public function testTheLastEventReadIsTheLastTheLedgerReturnedWhateverItsMoment(): void
+    {
+        $last = $this->recorded('earlier moment', new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+
+        $history = History::of(new RecordedEvents([$this->recorded('first', $this->noon()), $last]));
+
+        self::assertSame($last->id, $history->lastRead);
+    }
+
+    public function testAnEmptyLedgerLeavesNoLastEventRead(): void
+    {
+        self::assertNull(History::of(new RecordedEvents([]))->lastRead);
     }
 
     private function noon(): DateTimeImmutable

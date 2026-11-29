@@ -75,6 +75,10 @@ class FakeSelect extends FakeElement {
         return this.options.filter((option) => option.value === this.value);
     }
 
+    add(option) {
+        this.options.push(option);
+    }
+
     // As in a browser, replacing the options leaves the first one chosen.
     replaceChildren(...options) {
         this.options = options;
@@ -157,8 +161,9 @@ class FakeKey {
 export class Browser {
     storage = new Map();
 
-    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [] } = {}) {
+    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [], history = false } = {}) {
         this.pageProjects = pageProjects;
+        this.history = history;
         this.systemTheme = systemTheme;
         this.more = more;
         this.phone = phone;
@@ -258,6 +263,14 @@ export class Browser {
         // The rows' empty line as the server renders them: hidden, its container holding the rows.
         const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
         const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
+        const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
+        if (this.history) {
+            const picker = { options: [{ value: '' }, ...this.projects.map((value) => ({ value }))], value: '', add: (option) => picker.options.push(option) };
+            shownElements['[data-history-filter]'] = new FakeElement(page, '', { select: picker, input: { value: '' } });
+            shownElements['.history-none'] = historyStatus;
+            allShown['.ledger tbody tr'] = rows;
+        }
 
         show(shownElements, allShown);
         context.location.href = this.address;
@@ -280,6 +293,9 @@ export class Browser {
         };
 
         return {
+            document: context.document,
+            phoneWidth,
+            historyStatus,
             theme: () => root.dataset.theme,
             rail: () => root.dataset.rail,
             flip: (toggle = 0) => themeToggles[toggle].dispatch('click'),
@@ -373,6 +389,24 @@ export class Browser {
             shownUpNext: () => shownElements['#up-next'].cards.filter((row) => !row.hidden).map((row) => row.dataset.project),
             // The same for the Trends Up next, which LiveTrends pushes on the shell topic.
             pushUpNext: (projects = ['alpha', 'beta']) => pushRows('up-next', projects),
+            // What Turbo does with the History page's streams: the prepend puts the server's row, shown, above the listed rows; the replace of an empty page's empty state puts in the table holding that one row.
+            pushHistoryRow: (project, action = 'prepend', target = 'history-rows') => {
+                shownElements[`#${target}`] ??= new FakeElement(page);
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', action);
+                stream.setAttribute('target', target);
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            rows.unshift(Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
             resize: (phone) => {
                 phoneWidth.matches = phone;
                 phoneWidth.dispatch('change', phoneWidth);
