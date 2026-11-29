@@ -69,7 +69,7 @@ final readonly class GitHubWorkSource implements WorkSource
 
         // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
         $candidates = array_values(array_filter(
-            QueueOrder::of($plan->ready, self::numbersOf($reworks)),
+            QueueOrder::of($plan->ready, $this->numbersOf($reworks)),
             static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true),
         ));
 
@@ -89,7 +89,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, self::numbersOf($reworks))),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $this->numbersOf($reworks))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -251,7 +251,7 @@ final readonly class GitHubWorkSource implements WorkSource
      *
      * @return array<int, int>
      */
-    private static function numbersOf(array $reworks): array
+    private function numbersOf(array $reworks): array
     {
         return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
     }

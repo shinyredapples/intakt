@@ -420,7 +420,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #8';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', 12, 'fix/7-intake'),$this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'fix/7-intake'), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedToCloseAnotherTaskByAnAccountWithoutWriteAccessCountsForNothing(): void
