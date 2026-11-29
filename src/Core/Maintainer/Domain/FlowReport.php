@@ -12,6 +12,7 @@ use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
+use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The three figures the weekly review reads, counted in plain code from the open tasks, so the model never counts.
@@ -36,6 +37,7 @@ final readonly class FlowReport
     /**
      * @param array<int, Holder> $handedOver
      */
+    #[NoDiscard]
     public static function of(OpenWork $work, array $handedOver, DateTimeImmutable $now): self
     {
         $pastDue = array_values(array_filter($work->milestones, static fn (Milestone $milestone): bool => $milestone->due instanceof DateTimeImmutable && $milestone->due < $now));
