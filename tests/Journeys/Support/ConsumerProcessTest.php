@@ -307,6 +307,39 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame(3, $reads);
     }
 
+    public function testAConsumerReapedByTheLastCheckIsNotContinued(): void
+    {
+        $signals = [];
+        $reads = 0;
+        $process = self::createStub(Process::class);
+        $process->method('getPid')->willReturn(self::CONSUMER);
+        // Running at the line's read only, because the stopped consumer dies and the check's status poll reaps it, which frees its PID.
+        $process->method('isRunning')->willReturnCallback(static function () use (&$reads): bool {
+            return 0 === $reads++;
+        });
+        $consumer = new ConsumerProcess($process, new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $this->stopped(), $this->recording($signals));
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $signals);
+    }
+
+    public function testAShellWhosePidChangedHandsWhileItWasStoppedIsNotContinued(): void
+    {
+        $signals = [];
+        $reads = 0;
+        // The shell reads as the consumer's child until the check, then as a later process with its PID, because that is the order of a shell that died while stopped and whose PID was reused.
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return match ($pid) {
+                200 => new ProcessEntry(150, self::START),
+                150 => 2 > $reads++ ? new ProcessEntry(self::CONSUMER, self::START) : new ProcessEntry(1, self::START + 5),
+                default => null,
+            };
+        };
+
+        self::assertFalse($this->runningWith($entryOf, $signals)->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $this->stopped());

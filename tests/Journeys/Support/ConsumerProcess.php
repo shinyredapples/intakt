@@ -97,16 +97,16 @@ final class ConsumerProcess
 
         try {
             foreach ($line as $level => $process) {
-                if ((0 < $level && ($this->entryOf)($process)?->parent !== $line[$level - 1]) || !$this->stop($process, $stopped)) {
+                $entry = 0 < $level ? ($this->entryOf)($process) : null;
+
+                if ((0 < $level && $entry?->parent !== $line[$level - 1]) || !$this->stop($process, $entry, $stopped)) {
                     return false;
                 }
             }
 
             return [] !== $line && ($this->entryOf)($pid)?->parent === array_last($line) && $this->isWorker($pid, $processStart) && ($this->send)($pid, SIGKILL);
         } finally {
-            foreach (array_reverse($stopped) as $process) {
-                ($this->send)($process, SIGCONT);
-            }
+            $this->continueStopped($stopped);
         }
     }
 
@@ -192,19 +192,35 @@ final class ConsumerProcess
         return [];
     }
 
-    // Kept in $stopped as soon as the stop is sent, because a process that got SIGSTOP needs its SIGCONT even when it has not read as stopped yet.
+    // Kept in $stopped as soon as the stop is sent, with the entry it was checked by (none for the consumer, which its Process vouches for), because a process that got SIGSTOP needs its SIGCONT even when it has not read as stopped yet.
     /**
-     * @param list<int> $stopped
+     * @param list<array{int, ?ProcessEntry}> $stopped
      */
-    private function stop(int $process, array &$stopped): bool
+    private function stop(int $process, ?ProcessEntry $entry, array &$stopped): bool
     {
         if (!($this->send)($process, SIGSTOP)) {
             return false;
         }
 
-        $stopped[] = $process;
+        $stopped[] = [$process, $entry];
 
         return $this->readsAsStopped($process);
+    }
+
+    // From the bottom up, each only while it is still the process that was stopped: the consumer while its Process has not reaped it, a process below it while it keeps its parent and start time, because a PID that was reaped in between may already belong to an unrelated process.
+    /**
+     * @param list<array{int, ?ProcessEntry}> $stopped
+     */
+    private function continueStopped(array $stopped): void
+    {
+        foreach (array_reverse($stopped) as [$process, $entry]) {
+            $now = null === $entry ? null : ($this->entryOf)($process);
+            $same = null === $entry ? $this->process->isRunning() : $now?->parent === $entry->parent && $now->start === $entry->start;
+
+            if ($same) {
+                ($this->send)($process, SIGCONT);
+            }
+        }
     }
 
     private function readsAsStopped(int $pid): bool
