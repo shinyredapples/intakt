@@ -8,6 +8,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\ConfiguredAccounts;
+use Intakt\Core\Build\Contract\PartLine;
 use Intakt\Core\Build\Contract\ReadinessGap;
 use Intakt\Core\Build\Contract\SizeTier;
 use Intakt\Core\Build\Contract\SizingRequest;
@@ -31,6 +32,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
@@ -64,6 +66,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(SizingVerdict::class)]
 #[UsesClass(SizeTier::class)]
+#[UsesClass(PartLine::class)]
+#[UsesClass(Labels::class)]
 #[UsesClass(ReadinessGap::class)]
 #[UsesClass(BuildRun::class)]
 #[UsesClass(ParkedTasks::class)]
@@ -106,7 +110,7 @@ final class SmallPoolSplitTest extends TestCase
     public function testASecondAnswerWithValidPartsThatSaysNotReadyStillSplitsTheTask(): void
     {
         $fixture = $this->fixtureWith(['anthropic' => ['only']]);
-        $second = new SizingVerdict(false, [ReadinessGap::SingleOutcome], SizeTier::Split, 450, 'Two changes.', self::PARTS);
+        $second = new SizingVerdict(false, [ReadinessGap::SingleOutcome], SizeTier::Split, 450, 'Two changes.', $this->partLines());
 
         $outcome = $fixture->sizing($this->vendor($this->large(SmallPoolSplit::LOWER_SPLIT_LINES), $second))->run('alpha', 7);
 
@@ -215,7 +219,15 @@ final class SmallPoolSplitTest extends TestCase
 
     private function split(): SizingVerdict
     {
-        return new SizingVerdict(true, [], SizeTier::Split, 450, 'Two changes.', self::PARTS);
+        return new SizingVerdict(true, [], SizeTier::Split, 450, 'Two changes.', $this->partLines());
+    }
+
+    /**
+     * @return list<PartLine>
+     */
+    private function partLines(): array
+    {
+        return array_map(static fn (string $line): PartLine => new PartLine($line), self::PARTS);
     }
 
     private function vendor(SizingVerdict $first, ?SizingVerdict $second): SizingVendor

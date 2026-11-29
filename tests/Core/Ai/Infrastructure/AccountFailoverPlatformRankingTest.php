@@ -23,6 +23,7 @@ use Intakt\Core\Budget\Domain\AccountRoom;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -122,7 +123,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $cooldowns->method('secondsUntilFree')->willReturnCallback(static function () use (&$wait): int {
             return $wait;
         });
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
         $cooldownAndCeiling = $platform->secondsUntilFree('big');
         $wait = 0;
@@ -141,7 +142,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+300 seconds'))));
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, $this->clock->now()->modify('+600 seconds'))));
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
         $bothAtCeiling = $platform->secondsUntilFree('big');
         $this->clock->sleep(300);
@@ -155,7 +156,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
     {
         $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
         $ranking = $this->ranking();
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(80.0, $this->clock->now()->modify('+139560 seconds'))));
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(81.0, $this->clock->now()->modify('+3 hours'))));
 
@@ -172,7 +173,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
     public function testAShortWindowHeldByAWeekAheadOfItsPaceIsFreeAtItsOwnSoonerReset(): void
     {
         $this->both(Account::DEFAULT, $this->usage(75.0, 2), $this->usage(80.0, 60));
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
         $heldByThePace = $platform->secondsUntilFree('big');
         $this->clock->sleep(7200);
@@ -185,7 +186,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
         $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturn(60);
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT)], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
         $this->readings->record(new WindowReading($account, UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+5 minutes'))));
         $this->holds->coolDown($account, $this->clock->now()->modify('+2 minutes'));
         $this->readings->record(new WindowReading($account, UsageWindow::FiveHour, new Usage(95.0, $this->clock->now()->modify('+10 minutes'))));
@@ -250,7 +251,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
 
             throw new RateLimitExceededException(120);
         });
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $refusing], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $refusing], $cooldowns, $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
         self::assertSame(120, $this->waitOf($platform));
         self::assertSame(['team'], $this->called);
@@ -269,7 +270,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
     {
         $this->both(Account::DEFAULT, $this->usage(10.0, 5), $this->usage(20.0, 60));
         $this->both('team', $this->usage(10.0, 1), $this->usage(20.0, 60));
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering(static fn (): never => throw new RateLimitExceededException(300))], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering(static fn (): never => throw new RateLimitExceededException(300))], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
 
         self::assertSame(Account::DEFAULT, $platform->invoke('big', 'Review.')->asText());
     }
@@ -315,7 +316,7 @@ final class AccountFailoverPlatformRankingTest extends TestCase
 
     private function platform(?AccountCooldowns $cooldowns = null): AccountFailoverPlatform
     {
-        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns ?? new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking());
+        return new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => $this->answering(Account::DEFAULT), 'team' => $this->answering('team')], $cooldowns ?? new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $this->ranking(), new PicksInMemory());
     }
 
     private function answering(string|Closure $answer): PlatformInterface
@@ -331,6 +332,6 @@ final class AccountFailoverPlatformRankingTest extends TestCase
 
     private function ranking(): MeasuredRoomRanking
     {
-        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]));
+        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new PicksInMemory(), $this->clock);
     }
 }

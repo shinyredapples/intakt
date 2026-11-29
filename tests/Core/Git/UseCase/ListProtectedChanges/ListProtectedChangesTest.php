@@ -272,6 +272,15 @@ final class ListProtectedChangesTest extends TestCase
         self::assertTrue($changes->touchesProtectedPaths());
     }
 
+    // Through a folder that is gone after it was checked, because Symfony Process throws the same exception family for it as for a timeout, which a test cannot wait for.
+    public function testAGitCallThatCannotRunIsAChangeThatCannotBeRead(): void
+    {
+        $this->expectException(ChangeNotRead::class);
+        $this->expectExceptionMessageIsOrContains('git symbolic-ref did not run: ');
+
+        new ChangedPaths(new HardenedGit())->mainOf($this->repository->path.'/gone.git');
+    }
+
     public function testAHeadThatIsNoObjectNameIsRefused(): void
     {
         $this->expectException(CommitNameRefused::class);

@@ -133,6 +133,18 @@ final readonly class BuildHistory
         return $this->commitOnTree($tree, $message);
     }
 
+    // Built with mktree, because a work tree cannot hold paths this long.
+    public function commitDeepFiles(int $files, int $levels, string $message): string
+    {
+        $blob = $this->run(['hash-object', '-w', '--stdin'], $this->work, "a\n");
+        $tree = $this->run(['mktree'], $this->work, implode('', array_map(static fn (int $file): string => '100644 blob '.$blob."\tf".$file."\n", range(1, $files))));
+        for ($level = 0; $level < $levels; ++$level) {
+            $tree = $this->run(['mktree'], $this->work, '040000 tree '.$tree."\t".str_repeat('d', 250)."\n");
+        }
+
+        return $this->commitOnTree($tree, $message);
+    }
+
     // By hand, because "git bundle create" refuses a commit whose objects are missing; only a crafted bundle leaves them out.
     public function bundleOfTheHeadCommitAlone(): string
     {
@@ -223,6 +235,18 @@ final readonly class BuildHistory
         $this->git('bundle', 'create', '--quiet', $path, ...$revisions);
 
         return $path;
+    }
+
+    // A build job's input: a clone of the mirror, so its head is the commit the build started from.
+    public function inputClone(): string
+    {
+        $clone = $this->folder.'/input';
+
+        if (!is_dir($clone)) {
+            $this->run(['clone', '--quiet', $this->mirror, $clone], $this->folder);
+        }
+
+        return $clone;
     }
 
     public function file(string $content): string

@@ -23,14 +23,16 @@ const FAILING_IMPACTS = ['critical', 'serious'];
 const PAGES = [
   { name: 'board', path: '/' },
   { name: 'components', path: '/components' },
+  { name: 'demo', path: '/demo' },
   { name: 'history', path: '/history' },
   { name: 'projects', path: '/projects' },
   { name: 'reviews', path: '/reviews' },
-  { name: 'search', path: '/reviews', search: true },
+  { name: 'search', path: '/reviews', search: 'Team' },
   { name: 'setup', path: '/setup' },
   ...[2, 3, 4, 5].map((step) => ({ name: `setup-${step}`, path: `/setup?step=${step}` })),
   ...[1, 2, 3, 4, 5].map((step) => ({ name: `add-project-${step}`, path: `/projects/new?step=${step}` })),
   { name: 'status', path: '/lanes' },
+  { name: 'team', path: '/team' },
   { name: 'trends', path: '/trends' },
   { name: 'waiting', path: '/waiting' },
 ];
@@ -43,7 +45,7 @@ async function main(argv) {
   clearScreenshots();
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
-    const pages = [...PAGES, await reviewPage(browser, address)];
+    const pages = [...PAGES, await reviewPage(browser, address), await projectPage(browser, address)];
     const runs = [];
     for (const job of jobsFor(pages)) runs.push(await check(browser, address, job, axe));
     console.log(report(runs));
@@ -75,6 +77,25 @@ async function reviewPage(browser, address) {
   }
 }
 
+// The page of one project needs a project, and the first one on /projects is the one a reader opens first.
+async function projectPage(browser, address) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(address + '/projects');
+    return projectPageOf(await page.$$eval('a.pdetail[href]', (anchors) => anchors.map((anchor) => new URL(anchor.href).pathname)), address);
+  } finally {
+    await page.close();
+  }
+}
+
+// A project's address is its name under /projects, or that with /overview when the plain address is taken, so the card's "Open project page" link (a.pdetail) is followed rather than an address pattern.
+function projectPageOf(links, address) {
+  const project = links.find((link) => /^\/projects\/.+$/.test(link));
+  if (project === undefined) throw new Error('no project on ' + address + '/projects, so the page of a project cannot be checked: add a project first');
+
+  return { name: 'project', path: project };
+}
+
 function jobsFor(pages) {
   return pages.flatMap((page) => THEMES.flatMap((theme) => SIZES.map((size) => ({ ...page, theme, ...size }))));
 }
@@ -87,7 +108,7 @@ async function check(browser, address, job, axe) {
   try {
     await open(page, address + job.path, errors);
     await expectTheme(page, job.theme, errors);
-    if (job.search) await openSearch(page);
+    if (job.search) await openSearch(page, job.search, errors);
     await page.addScriptTag({ path: axe });
     const violations = await page.evaluate(runAxe);
     const floors = job.width === PHONE_WIDTH ? await page.evaluate(measureFloors, FLOORS) : [];
@@ -111,9 +132,39 @@ async function expectTheme(page, theme, errors) {
   if (shown !== theme) errors.push(`the page shows the ${shown} theme instead of ${theme}`);
 }
 
-async function openSearch(page) {
-  await page.keyboard.press('Control+k');
-  await page.waitForSelector('#search:not([hidden]) #search-results > *');
+// The overlay is checked with a page's name typed, so the Pages group it answers with is checked too. Each typed letter asks again and marks the results busy until the newest answer replaces them, so a row from a shorter prefix ("Tea") never passes for the answer to the whole name. A search that never settles or answers without the page's row is a failed run, so the other runs still finish and are reported.
+async function openSearch(page, query, errors) {
+  try {
+    await page.keyboard.press('Control+k');
+    await page.waitForSelector('#search:not([hidden]) #search-results > *');
+    await page.keyboard.type(query);
+    await page.waitForFunction(searchSettled, query);
+  } catch (error) {
+    errors.push(`the search for "${query}" did not settle: ${error.message.split('\n')[0]}`);
+
+    return;
+  }
+  if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a shown link to /${query.toLowerCase()} in its Pages group`);
+}
+
+// True once the field holds the whole query and the newest answer has replaced the busy results.
+function searchSettled(typed, view = globalThis) {
+  const results = view.document.querySelector('#search-results');
+
+  return view.document.querySelector('#search-q')?.value === typed && results !== null && !results.hasAttribute('aria-busy');
+}
+
+// A link counts only when it is drawn, the same test as measureFloors, because a row left in the DOM but hidden is no answer the owner sees.
+function pagesRowShown(label, view = globalThis) {
+  const shown = (link) => {
+    const box = link.getBoundingClientRect();
+
+    return box.width > 1 && box.height > 1 && view.getComputedStyle(link).visibility !== 'hidden';
+  };
+
+  return [...view.document.querySelectorAll('#search-results [role="group"]')].some(
+    (group) => group.querySelector('.grp')?.textContent.trim() === 'Pages' && [...group.querySelectorAll('a[href]')].some((link) => new URL(link.href).pathname === '/' + label.toLowerCase() && shown(link)),
+  );
 }
 
 async function runAxe() {
@@ -204,7 +255,7 @@ function failed(runs) {
   return runs.some((run) => run.errors.length > 0 || run.floors.length > 0 || run.violations.some((violation) => FAILING_IMPACTS.includes(violation.impact)));
 }
 
-module.exports = { PAGES, jobsFor, measureFloors, report, failed };
+module.exports = { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(
