@@ -52,6 +52,8 @@ A build went past its allowance but keeps fixing tests. It may go on while it ma
 
 Planned: Intakt does not watch a running build for these limits yet, so today a build ends when its session's time runs out and keeps its commits the same way. You can already set the limits ([user manual](../reference/user-manual.md#the-build-limits)). Once the watch stops a build, the ledger line of its build job step names why: no progress, the runaway ceiling or the per-task total. It names why also when the job then fails at its end, for example because Docker failed, beside the same failure text as before.
 
+To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests and running checks cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
+
 ## What a build spent
 
 A build finished, and you want to know how many tokens it used. A Claude subscription does not tell Intakt, but the build hands back a small usage file, `usage.log`: the token counts of each of its messages and nothing else of the session. The file is written while the build runs, so a build that is stopped still hands back what it spent until then.
@@ -62,7 +64,7 @@ A build finished, and you want to know how many tokens it used. A Claude subscri
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). The reviewer moves on at once to the next account of the same provider, if you have one. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account. A streamed answer cut off by a limit after its first chunk is not continued on another account. `intakt:team` then shows that hand-off. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
 
 ## Reading the cost
 

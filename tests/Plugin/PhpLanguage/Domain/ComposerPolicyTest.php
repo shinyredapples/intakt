@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\PhpLanguage\Domain;
 
 use Intakt\Plugin\Language\Contract\DependencyDecision;
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\AutoloadRules;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerFileUnreadable;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
@@ -43,8 +45,10 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PackageName::class)]
 #[UsesClass(UpstreamTagNotRead::class)]
 #[UsesClass(DependencyDecision::class)]
+#[UsesClass(DependencyFile::class)]
 #[UsesClass(DependencyFiles::class)]
 #[UsesClass(DependencyFinding::class)]
+#[UsesClass(NewPackage::class)]
 final class ComposerPolicyTest extends TestCase
 {
     public function testNoComposerFilesOnEitherSideIsRoutine(): void
@@ -61,7 +65,7 @@ final class ComposerPolicyTest extends TestCase
         $decision = $this->decide(ComposerFiles::sample(), $after);
 
         self::assertSame([], $this->findingsOf($decision));
-        self::assertSame(['symfony/uid'], $decision->newPackages);
+        self::assertSame(['symfony/uid'], $this->packagesOf($decision));
     }
 
     public function testANewDoctrinePackageFromAnotherRepositoryOfItsVendorIsRoutine(): void
@@ -97,7 +101,7 @@ final class ComposerPolicyTest extends TestCase
         $decision = $this->decide(ComposerFiles::sample(), $after);
 
         self::assertSame(['acme/tool: is not from a trusted vendor'], $this->findingsOf($decision));
-        self::assertSame(['acme/tool'], $decision->newPackages);
+        self::assertSame(['acme/tool'], $this->packagesOf($decision));
     }
 
     public function testAPackageFromAnotherVendorIsNeverLookedUpUpstream(): void
@@ -126,7 +130,7 @@ final class ComposerPolicyTest extends TestCase
         $decision = $this->decide(ComposerFiles::sample(), $after);
 
         self::assertSame(['acme/tool: is not from a trusted vendor'], $this->findingsOf($decision));
-        self::assertSame(['acme/tool', 'symfony/uid'], $decision->newPackages);
+        self::assertSame(['acme/tool', 'symfony/uid'], $this->packagesOf($decision));
     }
 
     public function testANewPlatformRequirementNeedsTheOwner(): void
@@ -399,7 +403,7 @@ final class ComposerPolicyTest extends TestCase
         $decision = $this->decide(ComposerFiles::sample(), $after);
 
         self::assertSame([], $this->findingsOf($decision));
-        self::assertSame([], $decision->newPackages);
+        self::assertSame([], $this->packagesOf($decision));
     }
 
     public function testAnUpdateToACommitThatIsNotTheUpstreamTagNeedsTheOwner(): void
@@ -645,7 +649,7 @@ final class ComposerPolicyTest extends TestCase
     #[DataProvider('unreadableLocks')]
     public function testAnUnreadableLockFileNeedsTheOwner(string $lock, string $reason): void
     {
-        $after = new DependencyFiles([...ComposerFiles::sample()->files()->contents, 'composer.lock' => $lock]);
+        $after = new DependencyFiles(...[...ComposerFiles::sample()->files()->files(), new DependencyFile('composer.lock', $lock)]);
 
         $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(ComposerFiles::sample()->files(), $after);
 
@@ -668,15 +672,15 @@ final class ComposerPolicyTest extends TestCase
 
     public function testEmptyRequirementsAsAListOrAnObjectAreRead(): void
     {
-        $after = new DependencyFiles(['composer.json' => '{"require": [], "require-dev": {}}']);
+        $after = new DependencyFiles(new DependencyFile('composer.json', '{"require": [], "require-dev": {}}'));
 
-        self::assertSame([], $this->findingsOf(new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(new DependencyFiles([]), $after)));
+        self::assertSame([], $this->findingsOf(new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(new DependencyFiles(), $after)));
     }
 
     #[DataProvider('unreadableManifests')]
     public function testAnUnreadableManifestNeedsTheOwner(string $manifest, string $reason): void
     {
-        $after = new DependencyFiles(['composer.json' => $manifest]);
+        $after = new DependencyFiles(new DependencyFile('composer.json', $manifest));
 
         $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(ComposerFiles::none()->files(), $after);
 
@@ -738,14 +742,14 @@ final class ComposerPolicyTest extends TestCase
 
     public function testAnEmptyLockFileObjectIsRoutine(): void
     {
-        $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(new DependencyFiles([]), new DependencyFiles(['composer.lock' => '{}']));
+        $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide(new DependencyFiles(), new DependencyFiles(new DependencyFile('composer.lock', '{}')));
 
         self::assertSame([], $this->findingsOf($decision));
     }
 
     public function testAnUnreadableLockFileAtTheBaseNeedsTheOwnerToo(): void
     {
-        $before = new DependencyFiles(['composer.lock' => 'not json']);
+        $before = new DependencyFiles(new DependencyFile('composer.lock', 'not json'));
 
         $decision = new ComposerPolicy($this->trusted(), LockedCommits::upstream())->decide($before, ComposerFiles::sample()->files());
 
@@ -763,7 +767,7 @@ final class ComposerPolicyTest extends TestCase
         $decision = $this->decide(ComposerFiles::sample(), $after);
 
         self::assertTrue($decision->needsOwner());
-        self::assertSame(['acme/tool', 'symfony/uid'], $decision->newPackages);
+        self::assertSame(['acme/tool', 'symfony/uid'], $this->packagesOf($decision));
     }
 
     private function decide(ComposerFiles $before, ComposerFiles $after, ?RecordedUpstreamTags $tags = null): DependencyDecision
@@ -782,5 +786,13 @@ final class ComposerPolicyTest extends TestCase
     private function findingsOf(DependencyDecision $decision): array
     {
         return array_map(static fn (DependencyFinding $finding): string => $finding->subject.': '.$finding->reason, $decision->findings);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function packagesOf(DependencyDecision $decision): array
+    {
+        return array_map(static fn (NewPackage $package): string => $package->name, $decision->newPackages);
     }
 }

@@ -136,6 +136,6 @@ final class TierPlatformRankingTest extends TestCase
     {
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
 
-        return new AccountFailoverPlatform($provider, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        return new AccountFailoverPlatform($provider, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
     }
 }

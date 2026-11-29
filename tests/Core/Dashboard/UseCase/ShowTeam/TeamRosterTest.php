@@ -15,7 +15,9 @@ use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -68,6 +70,7 @@ use ReflectionProperty;
 #[UsesClass(BuildRoutingNotConfigured::class)]
 #[UsesClass(AccountPick::class)]
 #[UsesClass(LeftOutAccount::class)]
+#[UsesClass(AccountHandOff::class)]
 final class TeamRosterTest extends TestCase
 {
     public function testAnAccountIsListedOnceInTheOnePoolView(): void
@@ -96,6 +99,27 @@ final class TeamRosterTest extends TestCase
         $picks->record(new AccountPick(Provider::Codex, new Account(Provider::Codex, 'default'), [], new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
 
         self::assertSame([], $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), $picks)->picks);
+    }
+
+    public function testTheRosterCarriesTheLastHandOffOfEachProviderWithListedAccounts(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'default'), HandOffCause::Limit, new Account(Provider::ClaudeCode, 'team'), new DateTimeImmutable('2026-11-28T11:00:00+00:00')));
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'team'), HandOffCause::TemporaryFailure, new Account(Provider::ClaudeCode, 'default'), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default', 'team'), $picks);
+
+        self::assertCount(1, $team->handOffs);
+        self::assertSame('team', $team->handOffs[0]->left->name);
+        self::assertSame(HandOffCause::TemporaryFailure, $team->handOffs[0]->cause);
+    }
+
+    public function testAProviderWithoutListedAccountsShowsNoHandOff(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::Codex, 'default'), HandOffCause::Limit, new Account(Provider::ClaudeCode, 'default'), new DateTimeImmutable('2026-11-28T12:00:00+00:00')));
+
+        self::assertSame([], $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), $picks)->handOffs);
     }
 
     public function testTheAccountStateStaysBesideThePick(): void
@@ -167,7 +191,7 @@ final class TeamRosterTest extends TestCase
     {
         $fields = [...$this->publicFields(TeamAccount::class), ...$this->publicFields(Team::class)];
 
-        self::assertSame(['account', 'state', 'roles', 'accounts', 'picks'], $fields);
+        self::assertSame(['account', 'state', 'roles', 'accounts', 'picks', 'handOffs'], $fields);
     }
 
     public function testTheDeveloperRoleListsTheProviderOfTheDefaultTier(): void
