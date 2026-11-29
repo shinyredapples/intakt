@@ -45,7 +45,8 @@ final class StoredParkedQuestionsTest extends TestCase
 
         $question = new StoredParkedQuestions($this->connection)->of('alpha', 7);
 
-        self::assertSame(['zeta', 'alpha', 'mid'], array_map(static fn (ParkedChoice $choice): string => $choice->text, $question?->choices ?? []));
+        self::assertInstanceOf(ParkedQuestion::class, $question);
+        self::assertSame(['zeta', 'alpha', 'mid'], array_map(static fn (ParkedChoice $choice): string => $choice->text, $question->choices));
     }
 
     public function testATaskThatIsNotParkedGivesNoQuestion(): void
