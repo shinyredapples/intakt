@@ -96,7 +96,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7]);
         $offeredEvenIfHeld = self::createStub(WorkSource::class);
         $offeredEvenIfHeld->method('nextWork')->willReturnCallback(
-            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null)),
+            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null, null)),
         );
         $this->connection()->executeStatement("UPDATE lane_task SET state = 'waiting' WHERE task = 7");
 
@@ -107,13 +107,57 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     public function testASecondSlotSkipsATaskWhosePullRequestBranchAnotherSlotHolds(): void
     {
-        $tasks = [new Task(7, 'First issue', 42), new Task(8, 'Second issue', 42), new Task(9, 'Independent issue', null)];
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first-issue'), new Task(8, 'Second issue', 42, 'feat/7-first-issue'), new Task(9, 'Independent issue', null, null)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
 
         self::assertEquals([7, 9], $this->heldBySlots());
         self::assertSame(['building', 'waiting', 'building'], $this->placesOf(7, 8, 9));
+    }
+
+    // Pull requests 42 and 43 target different bases from one head, so building either rewrites the other's branch.
+    public function testASecondSlotSkipsATaskWhosePullRequestSharesItsHeadWithOneAnotherSlotHolds(): void
+    {
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-shared'), new Task(8, 'Second issue', 43, 'feat/7-shared'), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([7, 9], $this->heldBySlots());
+    }
+
+    public function testTwoSlotsTakeTwoReworksWhoseHeadsDiffer(): void
+    {
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first'), new Task(8, 'Second issue', 43, 'feat/8-second')];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+    }
+
+    // A head longer than the branch column is held by its digest, so two such heads that differ only past the column's length still differ.
+    public function testTwoSlotsTakeTwoReworksWhoseLongHeadsDifferOnlyAtTheEnd(): void
+    {
+        $long = 'feat/7-'.str_repeat('x', 300);
+        $tasks = [new Task(7, 'First issue', 42, $long.'a'), new Task(8, 'Second issue', 43, $long.'b')];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([7, 8], $this->heldBySlots());
+    }
+
+    public function testASecondSlotSkipsATaskWhoseLongHeadAnotherSlotHolds(): void
+    {
+        $long = 'feat/7-'.str_repeat('x', 300);
+        $tasks = [new Task(7, 'First issue', 42, $long), new Task(8, 'Second issue', 43, $long), new Task(9, 'Independent issue', null, null)];
+
+        $this->fillFrom(1, $this->source($tasks));
+        $this->fillFrom(2, $this->source($tasks));
+
+        self::assertEquals([7, 9], $this->heldBySlots());
     }
 
     public function testASlotMovesOnToTheNextTaskWhenTheFirstIsAlreadyBuilding(): void
@@ -140,7 +184,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     {
         $this->fill(1, [7]);
         $stuck = self::createStub(WorkSource::class);
-        $stuck->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', null)));
+        $stuck->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', null, null)));
 
         $this->fillFrom(2, $stuck);
 
@@ -210,7 +254,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function tasksNumbered(int ...$numbers): array
     {
-        return array_values(array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null), $numbers));
+        return array_values(array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null, null), $numbers));
     }
 
     // The hook runs after the first pick is made and before it is returned, because that is the gap a second slot can fill in production.

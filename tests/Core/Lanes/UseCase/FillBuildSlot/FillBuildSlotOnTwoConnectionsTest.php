@@ -26,6 +26,7 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Support\KernelTestCase;
+use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -60,11 +61,12 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
      */
     #[TestWith(['WAL', null, [7, 8]], 'write-ahead log, another branch')]
     #[TestWith(['DELETE', null, [7, 8]], 'rollback journal, another branch')]
-    #[TestWith(['WAL', 42, [7]], 'write-ahead log, the same branch')]
-    public function testASlotThatReadItsTaskKeepsItWhenAnotherSlotFillsBeforeItCommits(string $journal, ?int $reworkOf, array $held): void
+    #[TestWith(['WAL', 'feat/7-shared', [7]], 'write-ahead log, the same branch')]
+    public function testASlotThatReadItsTaskKeepsItWhenAnotherSlotFillsBeforeItCommits(string $journal, ?string $head, array $held): void
     {
         $this->open('pdo_sqlite', $journal);
-        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Other', $reworkOf)));
+        $reworkOf = null === $head ? null : 42;
+        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Other', $reworkOf, $head)));
         $refused = false;
         $slotTwoFills = static function () use ($slotTwo, &$refused): void {
             try {
@@ -73,7 +75,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
                 $refused = true;
             }
         };
-        $slotOne = $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Task', $reworkOf)), beforeTheStartIsChecked: $slotTwoFills);
+        $slotOne = $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Task', $reworkOf, $head)), beforeTheStartIsChecked: $slotTwoFills);
 
         $slotOne(new FillBuildSlot('demo', 1));
 
@@ -89,7 +91,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     public function testASlotWhoseBranchAnotherConnectionTookAfterItsPickTakesTheNextTask(): void
     {
         $this->open('pdo_sqlite', 'WAL');
-        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42)));
+        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42, 'feat/7-shared')));
         $picks = 0;
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, array $passedOver) use ($slotTwo, &$picks): WorkPick {
@@ -97,7 +99,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
                 $slotTwo(new FillBuildSlot('demo', 2));
             }
 
-            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42) : new Task(9, 'Another branch', null));
+            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42, 'feat/7-shared') : new Task(9, 'Another branch', null, null));
         });
 
         $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
@@ -180,6 +182,34 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         self::assertSame('building', $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7'));
     }
 
+    // Forced order: the engine ends slot 1's transaction under its claim, as InnoDB does to a deadlock victim, and refuses the statement after it, so the rollback DBAL is still asked for finds no transaction. The refusal, not that rollback's failure, must reach the handler, which then fills again.
+    public function testASlotWhoseTransactionTheEngineEndedKeepsTheRefusalAndTakesItsTaskAtTheNextPick(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $picks = 0;
+        $source = $this->pickingSeven(function () use (&$picks): void {
+            ++$picks;
+            $this->letTheSecondConnectionGo();
+        });
+        $endedByTheEngine = function () use (&$picks): void {
+            if (1 !== $picks) {
+                return;
+            }
+
+            $native = $this->first->getNativeConnection();
+            self::assertInstanceOf(PDO::class, $native);
+            $native->rollBack();
+            $this->holdTheWriteLock();
+            $this->first->executeStatement('INSERT INTO build_slot (number) VALUES (5)');
+        };
+
+        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $endedByTheEngine)(new FillBuildSlot('demo', 1));
+
+        self::assertSame(2, $picks);
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertFalse($this->first->isTransactionActive());
+    }
+
     protected function tearDown(): void
     {
         $this->second->close();
@@ -258,7 +288,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $source->method('nextWork')->willReturnCallback(static function () use ($atEachPick): WorkPick {
             $atEachPick();
 
-            return WorkPick::picked(new Task(7, 'Task', null));
+            return WorkPick::picked(new Task(7, 'Task', null, null));
         });
 
         return $source;

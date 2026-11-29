@@ -95,7 +95,7 @@ final readonly class FillBuildSlotHandler
     // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. A task that cannot start answers false, which rolls the slot's claim back.
     private function startHoldingTheSlot(FillBuildSlot $command, Task $task): bool
     {
-        if (!$this->slots->claim($command->slot, Branch::of($command->project, $task->number, $task->reworkOf), $task->number)) {
+        if (!$this->slots->claim($command->slot, Branch::of($command->project, $task->number, $task->reworkBranch), $task->number)) {
             return false;
         }
 

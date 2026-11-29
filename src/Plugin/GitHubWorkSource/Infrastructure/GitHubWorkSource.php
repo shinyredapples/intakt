@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
@@ -68,7 +69,7 @@ final readonly class GitHubWorkSource implements WorkSource
 
         // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
         $candidates = array_values(array_filter(
-            QueueOrder::of($plan->ready, $reworks),
+            QueueOrder::of($plan->ready, self::numbersOf($reworks)),
             static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true),
         ));
 
@@ -88,7 +89,7 @@ final readonly class GitHubWorkSource implements WorkSource
         }
 
         return WorkQueue::listed(
-            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $reworks)),
+            array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, self::numbersOf($reworks))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
     }
@@ -110,7 +111,7 @@ final readonly class GitHubWorkSource implements WorkSource
     /**
      * @param list<QueuedIssue> $tasks
      *
-     * @return array<int, int>|null
+     * @return array<int, BranchPullRequest>|null
      */
     private function reworksOrNone(string $project, IntakePlan $plan, array $tasks): ?array
     {
@@ -246,10 +247,22 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     /**
-     * @param array<int, int> $reworks
+     * @param array<int, BranchPullRequest> $reworks
+     *
+     * @return array<int, int>
+     */
+    private static function numbersOf(array $reworks): array
+    {
+        return array_map(static fn (BranchPullRequest $pull): int => $pull->number, $reworks);
+    }
+
+    /**
+     * @param array<int, BranchPullRequest> $reworks
      */
     private function taskOf(QueuedIssue $issue, array $reworks): Task
     {
-        return new Task($issue->number(), $issue->title(), $reworks[$issue->number()] ?? null);
+        $rework = $reworks[$issue->number()] ?? null;
+
+        return new Task($issue->number(), $issue->title(), $rework?->number, $rework?->branch);
     }
 }

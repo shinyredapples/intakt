@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
 use PDO;
+use PDOException;
 use SQLite3;
 use SQLite3Exception;
+use Throwable;
 
 // Plain statements only, because MySQL and MariaDB refuse an upsert written as ON CONFLICT and an UPDATE that reads its own table in a subquery.
 final readonly class BuildSlots
@@ -51,7 +54,7 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Committed only when the claim answers true; a level still open afterwards (the claim answered false or failed) is rolled back, so a slot written before its task was read is given back when the task cannot start.
+    // Committed only when the claim answers true, so a slot written before its task was read is given back when the task cannot start. The claim's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.
     /**
      * @param callable(): bool $claim
      */
@@ -60,50 +63,58 @@ final readonly class BuildSlots
         $outer = $this->connection->getTransactionNestingLevel();
         $this->connection->beginTransaction();
         try {
-            if (!$claim()) {
-                return false;
-            }
+            $claimed = $claim();
+        } catch (Throwable $failure) {
+            $this->rollBackKeepingTheFailure();
 
+            throw $failure;
+        }
+
+        if (!$claimed) {
+            $this->connection->rollBack();
+
+            return false;
+        }
+
+        try {
             $this->connection->commit();
+        } catch (Exception $refused) {
+            $this->rollBackWhatTheRefusedCommitLeftOpen($outer);
 
-            return true;
-        } finally {
-            $this->leaveNothingOpenAbove($outer);
+            throw $refused;
+        }
+
+        return true;
+    }
+
+    private function rollBackKeepingTheFailure(): void
+    {
+        try {
+            $this->connection->rollBack();
+        } catch (Exception) {
+            return;
         }
     }
 
-    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended: left open, it would hold the slot and the write lock for every later call on the connection.
-    private function leaveNothingOpenAbove(int $outer): void
+    // SQLite keeps a transaction open when it refuses its COMMIT as busy, while DBAL already counts it as ended (upstream/dbal-failed-commit-leaves-transaction-open): left open, it would hold the slot and the write lock for every later call on the connection. A failing rollback is not reported, so the caller gets the refused commit it retries on.
+    private function rollBackWhatTheRefusedCommitLeftOpen(int $outer): void
     {
-        if ($this->connection->getTransactionNestingLevel() > $outer) {
-            $this->connection->rollBack();
-
-            return;
-        }
-
         if (0 !== $outer) {
             return;
         }
 
         $native = $this->connection->getNativeConnection();
-        if ($native instanceof PDO && $native->inTransaction()) {
-            $native->rollBack();
-        }
-
-        if ($native instanceof SQLite3) {
-            $this->rollBackNative($native);
-        }
-    }
-
-    // SQLite3 cannot say whether a transaction is open, so the rollback is tried and only its "no transaction is active" refusal is expected.
-    private function rollBackNative(SQLite3 $native): void
-    {
         try {
-            $native->exec('ROLLBACK');
-        } catch (SQLite3Exception $refusal) {
-            if (!str_contains($refusal->getMessage(), 'no transaction is active')) {
-                throw $refusal;
+            if ($native instanceof PDO && $native->inTransaction()) {
+                $native->rollBack();
             }
+
+            // SQLite3 cannot say whether a transaction is open, so the rollback is tried after a refused commit only.
+            if ($native instanceof SQLite3) {
+                $native->exec('ROLLBACK');
+            }
+        } catch (PDOException|SQLite3Exception) {
+            return;
         }
     }
 }
