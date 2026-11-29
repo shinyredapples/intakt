@@ -8,19 +8,23 @@ use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 
 final class RegistrationGate implements RunsTheChangesCode
 {
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
         register_shutdown_function(static function (): void {
             $read = ['routes' => []];
-            $classes = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader(%3$s);
-            foreach (array_filter($classes, class_exists(...)) as $class) {
-                $read['routes'][$class] = [];
-                foreach ($loader->load($class)->all() as $name => $route) {
-                    $read['routes'][$class][] = ['name' => (string) $name, 'path' => $route->getPath(), 'controller' => $route->getDefault('_controller')];
+            foreach (array_filter($names, class_exists(...)) as $spelled) {
+                $class = new ReflectionClass($spelled)->getName();
+                $routes = [];
+                if (0 === strncasecmp($class, 'Intakt\\', 7)) {
+                    foreach ($loader->load($class)->all() as $name => $route) {
+                        $routes[] = ['name' => (string) $name, 'path' => $route->getPath(), 'controller' => $route->getDefault('_controller')];
+                    }
                 }
+                $read['routes'][$spelled] = ['class' => $class, 'routes' => $routes];
             }
             file_put_contents(%2$s, json_encode($read, JSON_THROW_ON_ERROR));
         });
@@ -72,8 +76,8 @@ final class RegistrationGate implements RunsTheChangesCode
 
         $attributeRoutes = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [])->controllerClassesIn($routes), $console);
 
-        if (null === $attributeRoutes) {
-            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes';
+        if (is_string($attributeRoutes)) {
+            return 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: '.$attributeRoutes;
         }
 
         return new RoutesUseTheirAttributes($classOfService, $attributeRoutes)->findingsIn($routes);
@@ -82,9 +86,9 @@ final class RegistrationGate implements RunsTheChangesCode
     /**
      * @param list<string> $classes
      *
-     * @return array<mixed>|null
+     * @return array<mixed>|string
      */
-    private function attributeRoutesOf(array $classes, BootedConsole $console): ?array
+    private function attributeRoutesOf(array $classes, BootedConsole $console): array|string
     {
         if ([] === $classes) {
             return [];
@@ -92,6 +96,10 @@ final class RegistrationGate implements RunsTheChangesCode
 
         $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $classes);
 
-        return is_array($answer) && is_array($answer['routes'] ?? null) ? $answer['routes'] : null;
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        return is_array($answer['routes'] ?? null) ? $answer['routes'] : 'the answer holds no routes';
     }
 }

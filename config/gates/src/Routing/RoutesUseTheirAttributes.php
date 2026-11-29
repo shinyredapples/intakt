@@ -26,10 +26,11 @@ final readonly class RoutesUseTheirAttributes
     {
         $classes = [];
 
+        // Because a class alias outside the Intakt\ namespace may name an application class, every controller goes to the booted console, which answers with the class each name reflects to.
         foreach ($routes as $route) {
             $controller = $this->controllerIn($route->getDefault('_controller'));
 
-            if (null !== $controller && $this->isOwn($controller[0])) {
+            if (null !== $controller) {
                 $classes[] = $controller[0];
             }
         }
@@ -82,16 +83,27 @@ final readonly class RoutesUseTheirAttributes
     {
         $controller = $this->controllerIn($route->getDefault('_controller'));
 
-        if (null === $controller || !$this->isOwn($controller[0])) {
+        if (null === $controller) {
             return null;
         }
 
-        [$class, $method] = $controller;
-        $declared = $this->attributeRoutes[$class] ?? null;
+        [$target, $method] = $controller;
+        $read = $this->attributeRoutes[$target] ?? null;
 
-        // Because a class the console cannot load carries no attribute the gate can read, its route fails closed.
-        if (!is_array($declared)) {
-            return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $class);
+        // Because a name the console cannot load as a class is a vendor's function or service unless it is spelled in the Intakt\ namespace, only then does its route fail closed.
+        if (null === $read && !$this->isOwn($target)) {
+            return null;
+        }
+
+        $class = is_array($read) && is_string($read['class'] ?? null) ? $read['class'] : null;
+        $declared = is_array($read) && is_array($read['routes'] ?? null) ? $read['routes'] : null;
+
+        if (null === $class || null === $declared) {
+            return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $target);
+        }
+
+        if (!$this->isOwn($class)) {
+            return null;
         }
 
         foreach ($declared as $attribute) {

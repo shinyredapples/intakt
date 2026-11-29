@@ -115,6 +115,11 @@ final readonly class BootedConsole
         }
 
         $declared = $this->answerAtShutdown(self::REFLECT_AT_SHUTDOWN, $names);
+
+        if (is_string($declared)) {
+            return null;
+        }
+
         $classes = $this->namesIn($declared, 'classes');
         $functions = $this->namesIn($declared, 'functions');
 
@@ -123,13 +128,15 @@ final readonly class BootedConsole
 
     /**
      * @param list<string> $names
+     *
+     * @return array<mixed>|string
      */
-    public function answerAtShutdown(string $hook, array $names): mixed
+    public function answerAtShutdown(string $hook, array $names): array|string
     {
         $scratch = ScratchDirectory::create('intakt-route-classes');
 
         if (!$scratch instanceof ScratchDirectory) {
-            return null;
+            return 'no temporary directory could be created for the answer of the booted console';
         }
 
         try {
@@ -142,7 +149,13 @@ final readonly class BootedConsole
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
             $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
 
-            return $booted->succeeded() && is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+            if (!$booted->succeeded()) {
+                return 'debug:router exited with '.$booted->exitCode.': '.$booted->firstErrorLine();
+            }
+
+            $decoded = is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+
+            return is_array($decoded) ? $decoded : $this->unreadable('the booted console wrote no answer in JSON', $booted);
         } finally {
             $scratch->discard();
         }

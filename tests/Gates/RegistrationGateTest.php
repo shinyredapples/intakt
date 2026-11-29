@@ -112,6 +112,32 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_gone" (path /gone) is served by Intakt\Core\Probe\UseCase\Gone\GoneController, which the booted console cannot load', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingAnApplicationControllerByAClassAliasOutsideTheNamespaceFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $controller = $sandbox->root.'/src/ShowProbeController.php';
+        $sandbox->write('src/ShowProbeController.php', file_get_contents($controller)."\nclass_alias(ShowProbeController::class, 'Fixture\\ControllerAlias');\n");
+        $sandbox->write('config/routes/probe.yaml', "probe_config_alias:\n    path: /from-alias\n    controller: 'Fixture\\ControllerAlias::raw'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_config_alias" (path /from-alias) of Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController::raw is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConsoleWhoseAttributeReadingBootFailsFailsTheGateWithItsFirstErrorLine(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = $sandbox->root.'/bin/console';
+        $failWhenHooked = "if ('' !== ini_get('auto_prepend_file')) {\n    fwrite(STDERR, \"attribute boot failed: fixture error\\n\");\n    exit(1);\n}\n\$input = new ArgvInput();";
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failWhenHooked, (string) file_get_contents($console)));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: debug:router exited with 1: attribute boot failed: fixture error', $run->findingsOf('registration'));
+    }
+
     public function testAConsoleThatDoesNotBootFailsTheGateWithItsFirstErrorLine(): void
     {
         $sandbox = $this->attributeSandbox();
