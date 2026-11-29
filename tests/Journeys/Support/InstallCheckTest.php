@@ -358,6 +358,51 @@ final class InstallCheckTest extends TestCase
         self::assertSame("filed https://github.com/example/repo/issues/7\nclosed #3 (".InstallReport::COULD_NOT_RUN.')', $this->alarm($failing, [['number' => 3, 'body' => $open]]));
     }
 
+    public function testAReportThatReachedNoInstallStepLeavesTheCouldNotRunIssueOpen(): void
+    {
+        $open = [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]];
+
+        foreach ([[], [new InstallStepResult('teardown: stop the containers and remove their volume', InstallStatus::Skipped, 'no clone was made')]] as $steps) {
+            self::assertSame('no install step failed: nothing filed', $this->alarm(new InstallReport($steps), $open));
+            self::assertSame([], $this->github);
+        }
+    }
+
+    public function testAReportThatStillHoldsTheCouldNotRunStepBesideAnInstallStepDoesNotCloseItsIssue(): void
+    {
+        $report = new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, 'stopped'), new InstallStepResult('install: ls', InstallStatus::Passed, '')]);
+
+        self::assertSame('updated #3', $this->alarm($report, [['number' => 3, 'body' => $this->markerOf(InstallReport::COULD_NOT_RUN)."\nstopped"]]));
+    }
+
+    public function testAStepTailWithInvalidUtf8StillEncodesToAReportThatReadsBack(): void
+    {
+        $report = new InstallReport([new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Failed, "clone failed: \xff")]);
+
+        self::assertSame("clone failed: \u{FFFD}", InstallReport::fromJson($report->toJson())->steps[0]->tail);
+    }
+
+    public function testCredentialsInAnAddressTheCloneEchoesAreRedactedFromItsMessage(): void
+    {
+        $output = "fatal: unable to access 'https://user:stand-in-pass@example.invalid/repo.git?token=stand-in-query/'\nssh://deploy:stand-in-ssh@example.invalid/repo";
+
+        try {
+            $this->check(['git clone --' => [128, $output]])->run('/some/repository');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]@example.invalid/repo.git?[redacted]\nssh://[redacted]@example.invalid/repo", $stopped->getMessage());
+        }
+    }
+
+    public function testAnAddressWithoutCredentialsKeepsItsWholeSpellingInTheLog(): void
+    {
+        $line = 'fatal: repository https://example.invalid/owner/repo.git/ not found, try git@example.invalid:owner/repo.git';
+
+        $report = $this->check(['docker compose up -d --wait' => [1, $line]])->run('/some/repository');
+
+        self::assertStringContainsString($line, $report->steps[1]->tail);
+    }
+
     public function testASecondFailureOfTheSameStepUpdatesTheOpenIssue(): void
     {
         $failed = new InstallReport([new InstallStepResult('journey-check', InstallStatus::Failed, 'boom')]);

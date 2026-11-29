@@ -94,6 +94,28 @@ final class InstallCheckCommandTest extends TestCase
         self::assertSame([], glob($this->directory.'/intakt-install-check-*'));
     }
 
+    public function testACloneThatPrintsInvalidUtf8ExitsTwoAndStillWritesItsReport(): void
+    {
+        $this->cloneFailsWith("clone failed: \xff");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode(), $run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: clone failed: \u{FFFD}", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+    }
+
+    public function testACloneFailureThatEchoesATokenInItsAddressKeepsTheTokenOutOfTheReportAndTheOutput(): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access 'https://example.invalid/repo?token=".$token."/': URL rejected");
+
+        $run = $this->installCheck(null, []);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, (string) file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: fatal: unable to access 'https://example.invalid/repo?[redacted] URL rejected", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-install-check-command-'.bin2hex(random_bytes(6));
@@ -109,6 +131,13 @@ final class InstallCheckCommandTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->directory);
+    }
+
+    // Its raw bytes reach the check exactly as a real git's stderr would.
+    private function cloneFailsWith(string $message): void
+    {
+        new Filesystem()->dumpFile($this->directory.'/git', '#!'.PHP_BINARY."\n<?php\nfwrite(STDERR, base64_decode('".base64_encode($message."\n")."'));\nexit(128);\n");
+        new Filesystem()->chmod($this->directory.'/git', 0o755);
     }
 
     /**

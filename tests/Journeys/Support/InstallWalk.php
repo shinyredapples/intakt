@@ -187,8 +187,12 @@ final readonly class InstallWalk
             }
         }
 
-        // Because intakt:demo prints the MCP owner token in its connect line, and the log goes into an artifact and an issue.
-        return (string) preg_replace('/(Bearer\s+)[^\s"\']+/', '$1'.self::REDACTED, $text);
+        // Because intakt:demo prints the MCP owner token in its connect line, and git echoes an address with its user, password and query, and the log goes into an artifact and an issue.
+        return (string) preg_replace(
+            ['/(Bearer\s+)[^\s"\']+/', '~(\b[a-z][a-z0-9+.-]*://)[^\s/?#]*@~i', '~(\b[a-z][a-z0-9+.-]*://[^\s?#]*)\?\S*~i'],
+            ['$1'.self::REDACTED, '$1'.self::REDACTED.'@', '$1?'.self::REDACTED],
+            $text,
+        );
     }
 
     /**
