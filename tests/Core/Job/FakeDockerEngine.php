@@ -42,15 +42,6 @@ final class FakeDockerEngine
     /** @var array<string, int> */
     private array $waits = [];
 
-    /** @var list<string> */
-    private array $windingDown = [];
-
-    /** @var array<string, list<string>> */
-    private array $signals = [];
-
-    /** @var list<string> */
-    private array $kills = [];
-
     /** @var array<string, list<string>> */
     private array $volumes = [];
 
@@ -60,6 +51,8 @@ final class FakeDockerEngine
     private readonly FakeNetworks $networks;
 
     private readonly FakeContainerLogs $logs;
+
+    private readonly FakeContainerSignals $signals;
 
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
@@ -76,6 +69,7 @@ final class FakeDockerEngine
         $this->clock = new MockClock();
         $this->networks = new FakeNetworks(fn (): array => $this->containers);
         $this->logs = new FakeContainerLogs();
+        $this->signals = new FakeContainerSignals();
     }
 
     public function client(): MockHttpClient
@@ -132,7 +126,7 @@ final class FakeDockerEngine
     // A hanging job that ends on the first signal, so a test plays a command that winds down when it is asked to.
     public function windDownOnSignal(string $job): void
     {
-        $this->windingDown[] = $job;
+        $this->signals->windDownOnSignal($job);
     }
 
     /**
@@ -140,12 +134,12 @@ final class FakeDockerEngine
      */
     public function signalsOf(string $job): array
     {
-        return $this->signals[$job] ?? [];
+        return $this->signals->signalsOf($job);
     }
 
     public function wasKilled(string $job): bool
     {
-        return in_array($job, $this->kills, true);
+        return $this->signals->wasKilled($job);
     }
 
     public function waitsOf(string $job): int
@@ -387,7 +381,7 @@ final class FakeDockerEngine
         return match ($call) {
             'start' => $this->start($container),
             'wait' => $this->wait($container, $options),
-            'kill' => isset($options['query']['signal']) && is_string($options['query']['signal']) ? $this->signal($container, $options['query']['signal']) : $this->kill($container),
+            'kill' => $this->signals->answer($container, $options['query'] ?? null) ?? $this->kill($container),
             'logs' => $this->logs->answer($container, is_array($options['query'] ?? null) ? $options['query'] : []),
             default => $this->state($container),
         };
@@ -412,18 +406,17 @@ final class FakeDockerEngine
             return new MockResponse('', ['http_code' => 204]);
         }
 
+        $behavior = $this->behaviors[$container->job] ?? static fn (string $output): array => [0, false];
+        $ended = $behavior($container->outputDirectory);
+
+        // A hanging job runs its behavior for its output only, so a watched job has written something while it still runs.
         if (in_array($container->job, $this->hanging, true)) {
             $container->running = true;
-            // Run for its output only, so a watched job has written something while it still runs.
-            if (isset($this->behaviors[$container->job])) {
-                ($this->behaviors[$container->job])($container->outputDirectory);
-            }
 
             return new MockResponse('', ['http_code' => 204]);
         }
 
-        $behavior = $this->behaviors[$container->job] ?? static fn (string $output): array => [0, false];
-        [$container->exitCode, $container->memoryKilled] = $behavior($container->outputDirectory);
+        [$container->exitCode, $container->memoryKilled] = $ended;
         $container->running = isset($this->cutOff[$container->job]) || in_array($container->job, $this->waitErrors, true);
 
         return new MockResponse('', ['http_code' => 204]);
@@ -459,21 +452,9 @@ final class FakeDockerEngine
         return $this->json(['StatusCode' => $container->exitCode]);
     }
 
-    // Ends a job that winds down on the signal with exit code 0, as build.sh does once it has bundled.
-    private function signal(FakeContainer $container, string $signal): MockResponse
-    {
-        $this->signals[$container->job][] = $signal;
-
-        if (in_array($container->job, $this->windingDown, true)) {
-            [$container->running, $container->exitCode] = [false, 0];
-        }
-
-        return new MockResponse('', ['http_code' => 204]);
-    }
-
     private function kill(FakeContainer $container): MockResponse
     {
-        $this->kills[] = $container->job;
+        $this->signals->killed($container->job);
 
         if (in_array($container->job, $this->unkillable, true)) {
             return new MockResponse('', ['http_code' => 204]);

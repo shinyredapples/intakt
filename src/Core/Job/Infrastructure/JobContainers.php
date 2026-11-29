@@ -36,9 +36,9 @@ final readonly class JobContainers
     ) {
     }
 
-    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses.
+    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look answers whether the running job should wind down, because only the caller can tell.
     /**
-     * @param (Closure(): bool)|null $look whether the running job should wind down
+     * @param (Closure(): bool)|null $look
      */
     public function runToEnd(JobSpec $spec, string $outputDirectory, ?Closure $look = null): ContainerEnd
     {
@@ -110,6 +110,16 @@ final readonly class JobContainers
         return $this->killed($container);
     }
 
+    private function secondsUntil(DateTimeImmutable $deadline): float
+    {
+        return max(0.0, (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u'));
+    }
+
+    private function endOf(ContainerState $state): JobEnd
+    {
+        return new JobEnd($state->memoryKilled ? JobCause::MemoryKilled : JobCause::Exited, $state->exitCode);
+    }
+
     // Signalled again at every look that asks for it, because a signal that reached the job before its command could act on it would otherwise be lost.
     /**
      * @param Closure(): bool $look
@@ -119,16 +129,6 @@ final readonly class JobContainers
         if ($look()) {
             $this->engine->signal($container, self::WIND_DOWN_SIGNAL);
         }
-    }
-
-    private function secondsUntil(DateTimeImmutable $deadline): float
-    {
-        return max(0.0, (float) $deadline->format('U.u') - (float) $this->clock->now()->format('U.u'));
-    }
-
-    private function endOf(ContainerState $state): JobEnd
-    {
-        return new JobEnd($state->memoryKilled ? JobCause::MemoryKilled : JobCause::Exited, $state->exitCode);
     }
 
     // Classified from the state after the kill, because memory can kill the job in the last pause, and an exit code of a container still running was never confirmed.

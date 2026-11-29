@@ -878,7 +878,7 @@ final class RunBuildJobTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($output, $end): JobResult {
             $this->ran = $spec;
-            // Recorded while the job runs, because that is when the watch of a running build (#3965) will record its stop.
+            // Recorded while the job runs, because that is when the watch of a running build records its stop.
             if ($this->stopWhileRunning instanceof BuildStopCause) {
                 $this->stops->record($this->job(), $this->stopWhileRunning);
             }
@@ -888,6 +888,14 @@ final class RunBuildJobTest extends TestCase
         });
 
         return $this->useCase($runner, $model ?? new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function usageOf(int $outputTokens): array
+    {
+        return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $outputTokens)];
     }
 
     // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; the job then ends with its commits bundled, as build.sh does after a stop.
@@ -913,14 +921,6 @@ final class RunBuildJobTest extends TestCase
         $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
 
         return [$outcome, $answers];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function usageOf(int $outputTokens): array
-    {
-        return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $outputTokens)];
     }
 
     private function jobEndFailure(string $kind): DockerEngineFailed|JobEventNotRecorded

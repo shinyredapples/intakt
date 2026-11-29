@@ -1066,12 +1066,12 @@ final class ContainerJobRunnerTest extends TestCase
         return new JobSpec(new JobId($job), 'sample:latest', new JobCommand('composer', 'test'), [], new JobLimits(self::MEMORY, 1.0, 600), JobEgress::none());
     }
 
-    // Answers each look in turn and repeats its last answer, recording when it looked and which files it saw.
+    // Its last answer repeats, so a test names only the looks it cares about; each look is recorded, because when the runner looked and what it saw is what the tests check.
     private function watcherSaying(bool ...$answers): JobWatcher
     {
         $started = $this->engine->clock->now()->getTimestamp();
 
-        return new class($answers, function (JobOutput $soFar) use ($started): void {
+        return new class(array_values($answers), function (JobOutput $soFar) use ($started): void {
             $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $this->namesOf($soFar)];
         }) implements JobWatcher {
             /**

@@ -350,7 +350,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     public function testABuildJobItsWatchStopsForNoProgressPastTheIdleLimitIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
     {
         new Filesystem()->remove([$this->folder.'/output/'.RunBuildJob::QUESTION, $this->folder.'/output/'.RunBuildJob::BUNDLE]);
-        // Over the allowance of 10 tokens, below the ceiling, with an idle limit of 600 seconds.
+        // The 42 tokens pass the allowance and stay below the ceiling, because only a build over its allowance is stopped for no progress and the stop must be the idle limit's.
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
         $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, $usage);
