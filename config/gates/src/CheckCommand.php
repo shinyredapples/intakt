@@ -240,14 +240,34 @@ final readonly class CheckCommand
         $reports = $children->reportsOf(array_map(static fn (Gate $gate): string => $gate->name(), $toRun), $arguments, $scratch);
 
         // Because without the scratch folder no gate could keep its whole result, a report then would hold only the lines, so none is written.
-        return $this->runGates($reports, $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null, $reused ? null : $passed, $reused);
+        $fullReport = $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null;
+
+        return $reused ? $this->reusedRun($reports, $fullReport) : $this->recordedRun($reports, $fullReport, $passed);
     }
 
-    // Because a run that reused a pass ran only some gates, it records nothing ($passed null) and names the record it stood on.
+    // Because a run that reused a pass ran only some gates, it records nothing and names the record it stood on.
     /**
      * @param list<GateReport> $reports
      */
-    private function runGates(array $reports, ?FullReport $fullReport, ?PassedTree $passed, bool $reused): int
+    private function reusedRun(array $reports, ?FullReport $fullReport): int
+    {
+        return $this->printed([...$this->summaryOf($reports, $fullReport, null), 'reused' => PassedTree::RECORD]);
+    }
+
+    /**
+     * @param list<GateReport> $reports
+     */
+    private function recordedRun(array $reports, ?FullReport $fullReport, ?PassedTree $passed): int
+    {
+        return $this->printed($this->summaryOf($reports, $fullReport, $passed));
+    }
+
+    /**
+     * @param list<GateReport> $reports
+     *
+     * @return array{result: string, failed: list<string>, report?: string}
+     */
+    private function summaryOf(array $reports, ?FullReport $fullReport, ?PassedTree $passed): array
     {
         $failed = $this->reportOn($reports);
         $summary = ['result' => [] === $failed ? 'pass' : 'fail', 'failed' => $failed];
@@ -258,10 +278,17 @@ final readonly class CheckCommand
             $passed?->recordPass();
         }
 
-        $summary = null === $file ? $summary : [...$summary, 'report' => $file];
-        $this->print($reused ? [...$summary, 'reused' => PassedTree::RECORD] : $summary);
+        return null === $file ? $summary : [...$summary, 'report' => $file];
+    }
 
-        return [] === $failed ? 0 : 1;
+    /**
+     * @param array{result: string, failed: list<string>, report?: string, reused?: string} $summary
+     */
+    private function printed(array $summary): int
+    {
+        $this->print($summary);
+
+        return [] === $summary['failed'] ? 0 : 1;
     }
 
     /**

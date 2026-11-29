@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-use Symfony\Component\Process\Exception\ExceptionInterface as ProcessFailure;
+use Symfony\Component\Process\Exception\ExceptionInterface;
 use UnexpectedValueException;
 
 final readonly class TreeFingerprint
@@ -63,7 +63,7 @@ final readonly class TreeFingerprint
                 ...$this->homeInputs($settledBefore),
                 ...$this->optionsAndRuntime(),
             ]);
-        } catch (RepositoryAttributesRefused|UnexpectedValueException|ProcessFailure) {
+        } catch (RepositoryAttributesRefused|UnexpectedValueException|ExceptionInterface) {
             return null;
         }
     }
