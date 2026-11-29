@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Intakt\Core\Review\Contract\ProjectSizeLimit;
 use Intakt\Core\Review\Contract\ReviewServices;
+use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Config\Exception\LoaderLoadException;
 use Symfony\Component\Filesystem\Filesystem;
 
 // The limit as the container wires it from the config file, because the key is read out of the project in config/packages/ai.php.
 #[CoversClass(ReviewSizeLimitConfiguration::class)]
+#[UsesClass(ReviewSizeLimits::class)]
+#[UsesClass(ReviewSizeLimit::class)]
+#[UsesClass(ProjectSizeLimit::class)]
 final class WiredReviewSizeLimitTest extends KernelTestCase
 {
     private string $file = '';
@@ -49,6 +55,19 @@ final class WiredReviewSizeLimitTest extends KernelTestCase
         self::assertInstanceOf(ReviewSizeLimits::class, $limits);
         self::assertSame(350000, $limits->for('alpha')->characters);
         self::assertSame(200000, $limits->for('other')->characters);
+    }
+
+    public function testTheSizeLimitsServiceGivesAProjectNamedWithDigitsOnlyItsLimitAndAnotherTheDefault(): void
+    {
+        $yaml = "projects:\n  2024:\n    tiers:\n      strong: { provider: anthropic, model: big }\n    review_size_limit: 41\n";
+
+        self::assertSame([2024 => 41], $this->limitsOf($yaml));
+
+        $limits = self::getContainer()->get('test.review_size_limits');
+
+        self::assertInstanceOf(ReviewSizeLimits::class, $limits);
+        self::assertSame(41, $limits->for('2024')->characters);
+        self::assertSame(200000, $limits->for('2025')->characters);
     }
 
     public function testAnInvalidLimitStopsBootWithAPlainMessage(): void

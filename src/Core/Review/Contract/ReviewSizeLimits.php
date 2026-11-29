@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Contract;
 final readonly class ReviewSizeLimits
 {
     /**
-     * @param array<int|string, ReviewSizeLimit> $limits
+     * @param list<ProjectSizeLimit> $limits
      */
     public function __construct(private array $limits)
     {
@@ -15,6 +15,8 @@ final readonly class ReviewSizeLimits
 
     public function for(string $project): ReviewSizeLimit
     {
-        return $this->limits[$project] ?? ReviewSizeLimit::default();
+        $own = array_find($this->limits, static fn (ProjectSizeLimit $entry): bool => $entry->project === $project);
+
+        return $own->limit ?? ReviewSizeLimit::default();
     }
 }

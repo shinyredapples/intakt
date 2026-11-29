@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Contract\ProjectSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
@@ -59,12 +60,17 @@ final class ReviewSizeLimitConfiguration implements ConfigurationInterface
         return $limits;
     }
 
-    // The container factory of ReviewSizeLimits, because a parameter holds plain numbers and a project named with digits becomes an integer key.
     /**
      * @param array<int|string, int> $characters
      */
+    // The container factory of ReviewSizeLimits, because a parameter holds plain numbers and a project named with digits becomes an integer key, which is cast back to the name here.
     public static function sizeLimits(array $characters): ReviewSizeLimits
     {
-        return new ReviewSizeLimits(array_map(static fn (int $count): ReviewSizeLimit => new ReviewSizeLimit($count), $characters));
+        $limits = [];
+        foreach ($characters as $project => $count) {
+            $limits[] = new ProjectSizeLimit((string) $project, new ReviewSizeLimit($count));
+        }
+
+        return new ReviewSizeLimits($limits);
     }
 }
