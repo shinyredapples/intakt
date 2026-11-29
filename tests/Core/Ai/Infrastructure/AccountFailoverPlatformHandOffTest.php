@@ -222,6 +222,20 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         self::assertEquals([new AccountHandOff($this->account('team'), HandOffCause::Limit, $this->account(Account::DEFAULT), $this->clock->now())], $this->picks->handOffs);
     }
 
+    public function testAStreamThatEndsWithoutAnyChunkReadsAsEmptyAndRecordsNoHandOff(): void
+    {
+        $empty = $this->answering(static fn (): StreamResult => new StreamResult((static function (): Generator {
+            yield from [];
+        })()));
+        $default = new FailingWhenRead(new RuntimeException('never sent'));
+
+        $deltas = iterator_to_array($this->platform($empty, $default)->invoke('big', 'Review.')->asStream(), false);
+
+        self::assertSame([], $deltas);
+        self::assertSame(0, $default->calls);
+        self::assertSame([], $this->picks->handOffs);
+    }
+
     public function testAReviewServerReadOfTheLimitedAccountIsNotCreditedToTheAnswer(): void
     {
         $answer = $this->platform(new ClaimingAReviewServerRead(true, new RateLimitExceededException(3600)), new ClaimingAReviewServerRead(false))->invoke('big', 'Review.');
