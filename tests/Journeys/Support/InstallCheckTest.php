@@ -105,7 +105,7 @@ final class InstallCheckTest extends TestCase
     {
         $home = $this->directory.'/home';
         new Filesystem()->mkdir($home);
-        $walk = new InstallWalk($this->shellButNoContainers(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem());
+        $walk = new InstallWalk($this->shellButNoContainers(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem(), '/some/repository');
 
         $report = $walk->through($home, ['mkdir -p intakt/subdir && cd intakt/subdir', 'test -d ../subdir && test "$(pwd)" = "$(cd '.escapeshellarg($home).' && pwd)/intakt/subdir"']);
 
@@ -269,7 +269,7 @@ final class InstallCheckTest extends TestCase
     {
         $home = $this->directory.'/home';
         new Filesystem()->mkdir($home);
-        $walk = new InstallWalk($this->composeOnlyBesideItsFile(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem());
+        $walk = new InstallWalk($this->composeOnlyBesideItsFile(...), [], $this->directory.'/logs', $this->directory.'/checkout', [], new Filesystem(), '/some/repository');
 
         $report = $walk->through($home, ['mkdir -p intakt && touch intakt/compose.yaml && cd intakt', 'docker compose up -d --wait', 'cd .. && false']);
 
@@ -438,6 +438,30 @@ final class InstallCheckTest extends TestCase
         yield 'an @ in the query of a quoted address without a path' => ["fatal: unable to access 'https://example.invalid:99999?token=prefix@stand-in-query/': URL rejected", "fatal: unable to access 'https://[redacted]"];
         yield 'an @ in the query of an unquoted address without a path' => ['cloning https://example.invalid?token=prefix@stand-in-query failed', 'cloning https://[redacted]'];
         yield 'an @ in the query of an address with a path' => ["fatal: unable to access 'https://example.invalid/repo?token=prefix@stand-in-query/': URL rejected", "fatal: unable to access 'https://example.invalid/repo?[redacted]"];
+    }
+
+    public function testThePartsOfTheRepositoryAddressAfterItsQueryMarkAreRedactedWhereverGitEchoesThem(): void
+    {
+        $echoed = "fatal: unable to access 'https://stand-in-query/': URL rejected, port 99999 of example.invalid, stand-in-prefix";
+
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run('https://example.invalid:99999?token=stand-in-prefix@stand-in-query');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]/': URL rejected, port [redacted] of [redacted], [redacted]", $stopped->getMessage());
+        }
+    }
+
+    public function testARepositoryAddressWithoutAQueryOrFragmentHasNoPartRedactedByValue(): void
+    {
+        $echoed = "fatal: unable to access 'https://example.invalid:99999/repo/': URL rejected, port 99999 of example.invalid";
+
+        try {
+            $this->check(['git clone --' => [128, $echoed]])->run('https://example.invalid:99999/repo');
+            self::fail('the check should not have run');
+        } catch (InstallCheckCouldNotRun $stopped) {
+            self::assertSame('git clone failed: '.$echoed, $stopped->getMessage());
+        }
     }
 
     public function testAReportWithAPassedInstallStepAndACouldNotRunStepMarkedPassedLeavesTheCouldNotRunIssueOpen(): void

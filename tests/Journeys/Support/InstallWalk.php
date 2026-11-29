@@ -38,6 +38,7 @@ final readonly class InstallWalk
         private string $checkout,
         private array $keys,
         private Filesystem $files,
+        private string $repository,
     ) {
     }
 
@@ -188,6 +189,8 @@ final readonly class InstallWalk
             }
         }
 
+        $text = str_replace($this->credentialPartsOfTheRepository(), self::REDACTED, $text);
+
         // Because intakt:demo prints the MCP owner token and git echoes an address with its credentials, and a credential may itself hold a quote, a space or an @, so no such character ends a match: a query or fragment is redacted to the end of its line, and the log goes into an artifact and an issue.
         return (string) preg_replace(
             [
@@ -202,6 +205,33 @@ final readonly class InstallWalk
             ['$1'.self::REDACTED, '$1'.self::REDACTED, '$1$2'.self::REDACTED, '$1$2'.self::REDACTED, '$1'.self::REDACTED.'@', '$1'.self::REDACTED.'@'],
             $text,
         );
+    }
+
+    // Git reads an address its own way (an @ in the query of an address without a path makes what follows the host it echoes), so no pattern finds the credential there: the parts of the caller's own address after its first ? or # are redacted by value, and with an @ there the parts of the authority too, the longest first.
+    /**
+     * @return list<string>
+     */
+    private function credentialPartsOfTheRepository(): array
+    {
+        if (1 !== preg_match('~\A'.self::SCHEME.'(?<authority>[^/?#]*)[^?#]*[?#](?<rest>.*)\z~is', $this->repository, $address)) {
+            return [];
+        }
+
+        $parts = [$address['rest'], ...$this->split($address['rest']), ...(str_contains($address['rest'], '@') ? $this->split($address['authority']) : [])];
+        $parts = array_values(array_unique(array_filter($parts, static fn (string $part): bool => '' !== $part)));
+        usort($parts, static fn (string $one, string $other): int => strlen($other) <=> strlen($one));
+
+        return $parts;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function split(string $text): array
+    {
+        $parts = preg_split('~[@/?#:=&]~', $text);
+
+        return false === $parts ? [] : $parts;
     }
 
     /**

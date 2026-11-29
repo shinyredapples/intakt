@@ -152,6 +152,18 @@ final class InstallCheckCommandTest extends TestCase
         yield 'an @ in the query of an address without a path' => ['https://example.invalid:99999?token=prefix@', ''];
     }
 
+    public function testAGitThatEchoesThePartOfAQueryAfterAnAtAsTheHostKeepsItOutOfTheReportAndTheOutput(): void
+    {
+        $token = 'stand-in-'.bin2hex(random_bytes(8));
+        $this->cloneFailsWith("fatal: unable to access 'https://".$token."/': URL rejected: Port number was not a decimal number between 0 and 65535");
+
+        $run = $this->installCheck(null, [], 'https://example.invalid:99999?token=prefix@'.$token);
+
+        self::assertSame(2, $run->getExitCode());
+        self::assertStringNotContainsString($token, file_get_contents($this->directory.'/report.json').$run->getOutput().$run->getErrorOutput());
+        self::assertSame("git clone failed: fatal: unable to access 'https://[redacted]/': URL rejected: Port number was not a decimal number between 0 and 65535", InstallReport::fromJson((string) file_get_contents($this->directory.'/report.json'))->steps[0]->tail);
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-install-check-command-'.bin2hex(random_bytes(6));
@@ -179,14 +191,14 @@ final class InstallCheckCommandTest extends TestCase
     /**
      * @param array<string, string> $environment
      */
-    private function installCheck(?string $command, array $environment): Process
+    private function installCheck(?string $command, array $environment, ?string $repository = null): Process
     {
         // Without a command no README is written, so the fake git cannot clone the repository.
         if (null !== $command) {
             new Filesystem()->dumpFile($this->directory.'/repository/README.md', sprintf(self::README, $command));
         }
 
-        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $this->directory.'/repository'], self::CHECKOUT, [
+        $run = new Process([PHP_BINARY, self::CHECKOUT.'/bin/install-check', $repository ?? $this->directory.'/repository'], self::CHECKOUT, [
             'PATH' => $this->directory.':'.getenv('PATH'),
             'TMPDIR' => $this->directory,
             'OPENAI_API_KEY' => $this->key,
