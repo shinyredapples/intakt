@@ -126,6 +126,33 @@ final class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
+     * @param list<string> $names
+     *
+     * @return array{routes: array<mixed>, functions: list<string>}|string
+     */
+    private function attributeRoutesOf(array $names, BootedConsole $console): array|string
+    {
+        if ([] === $names) {
+            return ['routes' => [], 'functions' => []];
+        }
+
+        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $names);
+
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        $answered = $answer['functions'] ?? null;
+        $functions = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
+
+        if (null === $functions || $functions !== $answered) {
+            return 'the answer holds no list of functions';
+        }
+
+        return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
+    }
+
+    /**
      * @param list<string>              $ids
      * @param array<int|string, string> $listed
      *
@@ -152,32 +179,5 @@ final class RegistrationGate implements RunsTheChangesCode
         $served = array_filter($answer, is_string(...));
 
         return $served === $answer ? $served + $listed : 'the answer holds no class for each service';
-    }
-
-    /**
-     * @param list<string> $names
-     *
-     * @return array{routes: array<mixed>, functions: list<string>}|string
-     */
-    private function attributeRoutesOf(array $names, BootedConsole $console): array|string
-    {
-        if ([] === $names) {
-            return ['routes' => [], 'functions' => []];
-        }
-
-        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $names);
-
-        if (is_string($answer)) {
-            return $answer;
-        }
-
-        $answered = $answer['functions'] ?? null;
-        $functions = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
-
-        if (null === $functions || $functions !== $answered) {
-            return 'the answer holds no list of functions';
-        }
-
-        return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
     }
 }
