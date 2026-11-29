@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Uid\Uuid;
 
@@ -14,6 +15,9 @@ final class LaneTask
 {
     #[ORM\Column(length: 16, enumType: LaneTaskState::class)]
     private LaneTaskState $state = LaneTaskState::Waiting;
+
+    #[ORM\Column(name: 'waits_because', type: Types::TEXT, nullable: true)]
+    private ?string $waitsBecause = null;
 
     public function __construct(
         #[ORM\Id]
@@ -51,5 +55,16 @@ final class LaneTask
     public function moveTo(string $place): void
     {
         $this->state = LaneTaskState::from($place);
+    }
+
+    // Kept on the task, because its slot goes to the next task and only this row still says why this one waits.
+    public function recordWhyItWaits(string $reason): void
+    {
+        $this->waitsBecause = $reason;
+    }
+
+    public function whyItWaits(): ?string
+    {
+        return $this->waitsBecause;
     }
 }
