@@ -45,7 +45,17 @@ final class GitHubIssueCommentsTest extends TestCase
 
         $comments = $issue->comments()->writtenOn(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER);
 
-        self::assertEquals([new WrittenComment('ana', 'Waits for #3'), new WrittenComment('mallory', 'Waits for #4')], $comments);
+        self::assertEquals([new WrittenComment('ana', true, false, 'Waits for #3'), new WrittenComment('mallory', true, false, 'Waits for #4')], $comments);
+    }
+
+    public function testACommentWrittenThroughAnotherAppIsNeitherThePersonsNorThisApps(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->byOwnerThroughAnApp('Waits for #1', 999);
+
+        $comments = $issue->comments()->writtenOn(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER);
+
+        self::assertEquals([new WrittenComment('owner', false, false, 'Waits for #1')], $comments);
     }
 
     public function testACommentAnotherAppPostedWithAPersonsTokenIsNotByAPerson(): void

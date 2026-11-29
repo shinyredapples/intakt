@@ -51,6 +51,7 @@ use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\GitHubForge\ScriptedIssue;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedIssueReads;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedPullRequestBranches;
@@ -93,6 +94,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
     private IntakeStore $store;
     private Connection $connection;
     private RecordedIssueReads $reads;
+    private RecordedPullRequestBranches $branches;
     private BufferingLogger $logger;
     private InMemoryLedger $ledger;
 
@@ -103,7 +105,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
     private array $milestones = [];
 
     /** @var array<string, bool> */
-    private array $writers = ['ana' => true, 'lee' => true, 'intakt[bot]' => true, 'mallory' => false];
+    private array $writers = ['ana' => true, 'lee' => true, 'mallory' => false];
 
     /** @var array<string, ReviewStatus> */
     private array $rounds = [];
@@ -120,9 +122,9 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         ]);
         $this->umbrellas(2, 3, 5);
         $this->comments = [
-            2 => [new WrittenComment('ana', "Part 1 of 2:\nWaits for #1")],
-            3 => [new WrittenComment('intakt[bot]', 'Waits for #2')],
-            5 => [new WrittenComment('mallory', 'Waits for #1')],
+            2 => [new WrittenComment('ana', true, false, "Part 1 of 2:\nWaits for #1")],
+            3 => [new WrittenComment('intakt[bot]', false, true, 'Waits for #2')],
+            5 => [new WrittenComment('mallory', true, false, 'Waits for #1')],
         ];
         $this->milestones = [
             new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [1, 2, 99]),
@@ -157,12 +159,25 @@ final class ShowFlowReportCommandTest extends KernelTestCase
     public function testAWaitLineInACommentOfATaskThatIsNoUmbrellaAddsNothingAndCostsNoRead(): void
     {
         $this->reads->lists([Issues::task(1), Issues::task(2)]);
-        $this->comments = [2 => [new WrittenComment('ana', 'Waits for #1')]];
+        $this->comments = [2 => [new WrittenComment('ana', true, false, 'Waits for #1')]];
         $this->park(1);
 
         $display = $this->show($this->source(static fn (): never => throw new ForgeReadFailed('read')))->getDisplay();
 
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $display);
+    }
+
+    public function testAPartLineAnotherAppPostedWithAWritersTokenAddsNothingToAnUmbrellasWaits(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->byOwnerThroughAnApp('Waits for #1', 999);
+        $this->comments = [2 => $issue->comments()->writtenOn(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER)];
+        $this->writers['owner'] = true;
+        $this->reads->lists([Issues::task(1), Issues::task(2)]);
+        $this->umbrellas(2);
+        $this->park(1);
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($this->source())->getDisplay());
     }
 
     public function testAWaitByAWriterWhoHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
@@ -181,6 +196,28 @@ final class ShowFlowReportCommandTest extends KernelTestCase
     public function testAWaitOnATrustedOpenPullRequestCountsAgainstTheTaskItCloses(): void
     {
         $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1')]);
+        $this->park(1);
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($this->source())->getDisplay());
+    }
+
+    public function testAWaitOnAPullRequestWhoseAuthorHasSinceLostWriteAccessNoLongerCountsOnAnUnchangedListing(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, 'Fixes #1', 'lee')]);
+        $this->park(1);
+        $source = $this->source();
+        self::assertStringContainsString('holds 1 open tasks', $this->show($source)->getDisplay());
+
+        $this->writers['lee'] = false;
+        $this->reads->listsUnchanged();
+
+        self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 0 open tasks', $this->show($source)->getDisplay());
+    }
+
+    public function testAWaitOnATrustedPullRequestOnTheTaskBranchCountsAgainstTheTask(): void
+    {
+        $this->reads->lists([Issues::task(1), Issues::task(2, ['intakt'], ['body' => 'Waits for #3']), Issues::pullRequest(3, '')]);
+        $this->branches->branchOf[3] = 'feat/1-task';
         $this->park(1);
 
         self::assertStringContainsString('#1 Task 1: parked on a question for a session, holds 1 open tasks', $this->show($this->source())->getDisplay());
@@ -217,6 +254,15 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $display = $this->show($this->source(), 0.2)->getDisplay();
 
         self::assertStringContainsString("  urgent: 1 (25%)\n  high: 0 (0%)\n  normal: 3 (75%)\n  low: 0 (0%)\n  finding for the session: more than 20% of the open tasks are urgent (maintainer.urgent_share)\n", $display);
+    }
+
+    public function testTheFindingNamesTheConfiguredShareWithoutRoundingItUp(): void
+    {
+        $this->reads->lists([Issues::task(1, ['intakt', 'priority:urgent'])]);
+
+        $display = $this->show($this->source(), 0.9999)->getDisplay();
+
+        self::assertStringContainsString('finding for the session: more than 99.99% of the open tasks are urgent', $display);
     }
 
     public function testAnEmptyListingSaysThereIsNothingInEachFigure(): void
@@ -273,6 +319,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $this->store = new IntakeStore($entities);
         $this->connection = $entities->getConnection();
         $this->reads = new RecordedIssueReads();
+        $this->branches = new RecordedPullRequestBranches($this->reads);
         $this->logger = new BufferingLogger();
         $this->ledger = new InMemoryLedger();
     }
@@ -323,8 +370,8 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $references = new IssueReferences();
         $umbrellas = new RecordedSplitUmbrellas($this->ledger);
         $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', 'intakt')), $references, $this->logger, $umbrellas);
-        $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
-        $openWork = new OpenWorkOfPlan($histories, $accounts, $references, $comments, $milestones, $umbrellas, $repositories);
+        $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, $references);
+        $openWork = new OpenWorkOfPlan($histories, $accounts, $references, $comments, $milestones, $umbrellas, $repositories, $pullRequests);
         $closing = new UmbrellaClosing($umbrellas, self::createStub(TaskParts::class), new RecordedTaskCloses(), $this->logger);
 
         return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, $closing);

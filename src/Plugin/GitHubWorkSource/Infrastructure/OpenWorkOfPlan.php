@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -37,6 +38,7 @@ final readonly class OpenWorkOfPlan
         private MilestoneReads $milestones,
         private SplitUmbrellas $umbrellas,
         private ConfiguredRepositories $repositories,
+        private PullRequestsOfTasks $pullRequests,
     ) {
     }
 
@@ -50,12 +52,13 @@ final readonly class OpenWorkOfPlan
     {
         $waitsOf = $this->trustedWaitsOf($project);
         $repository = $this->repositories->nameOf($project);
+        $pullRequestOf = array_map(static fn (BranchPullRequest $pull): int => $pull->number, $this->pullRequests->reworksOf($project, $plan, $plan->openTasks()));
         $tasks = array_map(fn (QueuedIssue $issue): OpenTask => new OpenTask(
             $issue->number(),
             $issue->title(),
             $this->priorityOf($issue->priority()),
-            $this->tasksTheWaitsStandFor($issue, $plan, $waitsOf($issue)),
-            $this->changesOf($repository, $plan->closingPullRequests[$issue->number()] ?? []),
+            $this->tasksTheWaitsStandFor($issue, $plan, $waitsOf($issue), $pullRequestOf),
+            $this->changesOf($repository, isset($pullRequestOf[$issue->number()]) ? [$pullRequestOf[$issue->number()]] : []),
         ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
 
@@ -116,7 +119,7 @@ final readonly class OpenWorkOfPlan
         return $steers($history->lastEditor) ? $issue->waitsFor() : [];
     }
 
-    // An umbrella (a task with a recorded split plan) names its parts in comments; only a comment by an account with write access, or by Intakt's own App, counts, because anyone can comment.
+    // An umbrella (a task with a recorded split plan) names its parts in comments; only a person's own comment while they have write access, or one by Intakt's own App, counts, because anyone can comment and another App can post under a writer's login.
     /**
      * @param Closure(string): bool $steers
      *
@@ -124,7 +127,7 @@ final readonly class OpenWorkOfPlan
      */
     private function waitsInComments(string $project, QueuedIssue $issue, Closure $steers): array
     {
-        $trusted = array_filter($this->comments->writtenOn($project, $issue->number()), static fn (WrittenComment $comment): bool => $steers($comment->author));
+        $trusted = array_filter($this->comments->writtenOn($project, $issue->number()), static fn (WrittenComment $comment): bool => $comment->byThisApp || ($comment->byPerson && $steers($comment->author)));
 
         return array_merge([], ...array_map(fn (WrittenComment $comment): array => $this->references->waitsFor($comment->body), array_values($trusted)));
     }
@@ -141,13 +144,14 @@ final readonly class OpenWorkOfPlan
     }
 
     /**
-     * @param list<int> $waits
+     * @param list<int>       $waits
+     * @param array<int, int> $pullRequestOf
      *
      * @return list<int>
      */
-    private function tasksTheWaitsStandFor(QueuedIssue $issue, IntakePlan $plan, array $waits): array
+    private function tasksTheWaitsStandFor(QueuedIssue $issue, IntakePlan $plan, array $waits, array $pullRequestOf): array
     {
-        $targets = array_merge([], ...array_map(static fn (int $number): array => $plan->tasksAWaitStandsFor($issue->number(), $number), $waits));
+        $targets = array_merge([], ...array_map(static fn (int $number): array => $plan->tasksAWaitStandsFor($issue->number(), $number, $pullRequestOf), $waits));
 
         return array_values(array_unique($targets));
     }

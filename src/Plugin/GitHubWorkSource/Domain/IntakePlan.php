@@ -41,17 +41,19 @@ final readonly class IntakePlan
         return [...$this->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $this->held)];
     }
 
-    // An open pull request stands for the tasks it closes, as in the queue, because waiting on it is waiting on them; only trusted ones are in closingPullRequests, and a task never waits on itself.
+    // An open pull request stands for the tasks it is the pull request of, because waiting on it is waiting on them; those come from the pull requests read now with their authors' trust and branches, as the queue reads them, and not from the plan, whose closing links keep the trust of their listing. A task never waits on itself.
     /**
+     * @param array<int, int> $pullRequestOf the open pull request of each task that has one
+     *
      * @return list<int>
      */
-    public function tasksAWaitStandsFor(int $waiting, int $number): array
+    public function tasksAWaitStandsFor(int $waiting, int $number, array $pullRequestOf): array
     {
         if (!in_array($number, $this->openPullRequests, true)) {
             return $number === $waiting ? [] : [$number];
         }
 
-        $closed = array_keys(array_filter($this->closingPullRequests, static fn (array $pullRequests): bool => in_array($number, $pullRequests, true)));
+        $closed = array_keys(array_filter($pullRequestOf, static fn (int $pullRequest): bool => $number === $pullRequest));
 
         return array_values(array_diff($closed, [$waiting]));
     }

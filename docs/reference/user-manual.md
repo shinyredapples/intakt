@@ -683,11 +683,11 @@ When the list of open issues comes back incomplete, or the project has no `watch
 
 Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain-code figures of the Maintainer's weekly flow review, with no model. It reads the open issues like `intakt:queue:show`, then the comments of each umbrella (a task a split left open) and the project's open milestones from GitHub, and asks GitHub again whether each author of a counted line still has write access. It prints three lists under the heading `Flow report of project <project>:`.
 
-1. `Hand-overs by what they hold`: every open task that waits on a session (`parked on a question for a session`: a build of it asked a question Intakt stores) or on a person (`its review waits on you`: the stored review round of an open pull request that closes it has published its verdict). Labels are not read for this, so a `status:` label alone makes no hand-over. Each line gives the number of open tasks behind the task, counted through the whole chain of `Waits for` lines in task bodies and in umbrella comments; a line counts only when its author (and, for a body, its last editor) has write access now, or is Intakt's own App. A wait on an open pull request counts for the task that pull request closes. Most-held first, then the lower number.
+1. `Hand-overs by what they hold`: every open task that waits on a session (`parked on a question for a session`: a build of it asked a question Intakt stores) or on a person (`its review waits on you`: the stored review round of an open pull request that closes it has published its verdict). Labels are not read for this, so a `status:` label alone makes no hand-over. Each line gives the number of open tasks behind the task, counted through the whole chain of `Waits for` lines in task bodies and in umbrella comments; a line counts only when its author (and, for a body, its last editor) has write access now, or is Intakt's own App. A comment another App posted with a writer's account does not count. A wait on an open pull request counts for the task whose pull request it is, found as `intakt:queue:show` finds it (by closing keyword or by the task's branch, its author and last editor with write access now). Most-held first, then the lower number.
 2. `Overdue milestones with open work`: each milestone past its due date (UTC) with its title, number, due date and open tasks; two milestones due the same day are two lines. A past-due milestone with no open item ends in `no open item, one to close (the owner decides)`; closing it is yours.
 3. `Priority mix of the open tasks`: the count and share per priority. When the urgent share is above the `maintainer.urgent_share` setting (more than a third when left out, see [The Maintainer's urgent share](#the-maintainers-urgent-share)), a line names that share and says it is a finding for the session. No label is changed.
 
-When the list of open issues comes back incomplete, or a read of comments, milestones or write access fails, no report is printed: the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
+When the list of open issues comes back incomplete, or a read of comments, milestones, pull requests or write access fails, no report is printed (also when GitHub counts open items in a milestone and then lists none, so a milestone is never offered to close on a read that contradicts itself): the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
 
 ### Closing finished umbrellas
 
@@ -1076,7 +1076,7 @@ maintainer:
     urgent_share: 0.5
 ```
 
-`urgent_share` is a number from 0 to 1 (default one third). When the share of open tasks labeled `priority:urgent` is strictly above it, the report prints `finding for the session: more than <share> of the open tasks are urgent (maintainer.urgent_share)`. A value outside 0 to 1, or one that is no number, stops the application at start with a message naming the key.
+`urgent_share` is a number from 0 to 1 (default one third). When the share of open tasks labeled `priority:urgent` is strictly above it, the report prints `finding for the session: more than <share> of the open tasks are urgent (maintainer.urgent_share)`, the share as a percent rounded down to four decimals, never up (`0.9999` prints `99.99%`, one third `33.3333%`). A value outside 0 to 1, or one that is no number, stops the application at start with a message naming the key.
 
 ## Disk floors
 

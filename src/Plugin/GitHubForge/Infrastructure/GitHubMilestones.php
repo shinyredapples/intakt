@@ -142,7 +142,12 @@ final readonly class GitHubMilestones implements MilestoneReads
             throw new ForgeReadFailed('GitHub listed a milestone without its number, title, due date or count of open items.');
         }
 
-        return new OpenMilestone($number, $title, null === $due ? null : $this->moments->parse($due), 0 === $open ? [] : $this->openItemsIn($repository, $number));
+        $items = 0 === $open ? [] : $this->openItemsIn($repository, $number);
+        if ([] === $items && $open > 0) {
+            throw new ForgeReadFailed(sprintf('GitHub counted %d open items in milestone #%d and then listed none, so whether it is empty is not known until the next read.', $open, $number));
+        }
+
+        return new OpenMilestone($number, $title, null === $due ? null : $this->moments->parse($due), $items);
     }
 
     /**

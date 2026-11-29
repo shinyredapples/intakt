@@ -59,7 +59,7 @@ final readonly class GitHubIssueComments implements IssueCommentReads
 
     public function writtenOn(string $project, int $number): array
     {
-        return array_map(static fn (IssueComment $comment): WrittenComment => new WrittenComment($comment->author, $comment->body), $this->of(new TaskIssue($project, $number)));
+        return array_map(static fn (IssueComment $comment): WrittenComment => new WrittenComment($comment->author, $comment->byPerson, $comment->byThisApp, $comment->body), $this->of(new TaskIssue($project, $number)));
     }
 
     /**

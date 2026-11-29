@@ -84,6 +84,15 @@ final class GitHubMilestonesTest extends TestCase
         $this->reads()->openOf('widget');
     }
 
+    public function testAMilestoneCountedWithOpenItemsAndListedWithNoneFailsTheReadInsteadOfReadingAsEmpty(): void
+    {
+        $this->milestones = [$this->milestone(4, '2026-11-01T08:00:00Z', 1)];
+
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub counted 1 open items in milestone #4 and then listed none, so whether it is empty is not known until the next read.'));
+
+        $this->reads()->openOf('widget');
+    }
+
     public function testAMilestoneWithoutItsTitleFailsTheRead(): void
     {
         $this->milestones = [['number' => 4, 'due_on' => null, 'open_issues' => 0]];

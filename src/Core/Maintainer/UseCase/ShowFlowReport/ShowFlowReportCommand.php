@@ -147,8 +147,14 @@ final readonly class ShowFlowReportCommand
         }
 
         if ($report->hasTooManyUrgent($this->urgentShare)) {
-            $this->printLine($io, sprintf('  finding for the session: more than %s of the open tasks are urgent (maintainer.urgent_share)', $this->percent($this->urgentShare)));
+            $this->printLine($io, sprintf('  finding for the session: more than %s of the open tasks are urgent (maintainer.urgent_share)', $this->threshold($this->urgentShare)));
         }
+    }
+
+    // Down to four decimals and never rounded up, because the line says "more than" the setting, and 0.9999 rounded up to 100% would claim more than any share can be.
+    private function threshold(float $share): string
+    {
+        return sprintf('%s%%', floor($share * 1_000_000 + 1e-6) / 10_000);
     }
 
     private function shareLine(PriorityShare $share): string

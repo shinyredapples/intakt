@@ -7,11 +7,12 @@ In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow
 `WorkSource::openWork()` returns an `OpenWork` (open tasks and open milestones), or null when the listing came back short or a read failed. `GitHubWorkSource` takes the tasks from the intake plan and hands them to `OpenWorkOfPlan`, which reads at report time:
 
 - write access, through `SteeringAccounts` once per account per report, never from the vouching stored with the listing, so a writer who lost access no longer adds waits on an unchanged listing. Intakt's own App and the Maintainer's App steer by the same check.
-- the comments of each umbrella (a task with a split plan in the ledger, `SplitUmbrellas`), through `IssueCommentReads`; their `Waits for` lines are parsed with `IssueReferences::waitsFor()` and count only when the comment's author steers.
+- the comments of each umbrella (a task with a split plan in the ledger, `SplitUmbrellas`), through `IssueCommentReads`; their `Waits for` lines are parsed with `IssueReferences::waitsFor()` and count only for a comment by this App (`WrittenComment::$byThisApp`) or a person's own comment (`$byPerson`, no App on it) whose author steers, because another App posting with a writer's token keeps the writer's login.
 - the body's waits, only while its author and last editor steer, checked against the issue history like the queue.
-- the open milestones, through `MilestoneReads` (`GitHubMilestones`), each with its number, title, due date and open items, so an empty one is read too.
+- the open milestones, through `MilestoneReads` (`GitHubMilestones`), each with its number, title, due date and open items, so an empty one is read too. A milestone GitHub counts with open items and then lists with none fails the read, so it is never offered to close.
+- the pull request of each open task, through `PullRequestsOfTasks::reworksOf()`, the queue's read: by closing keyword or task branch, its author and last editor steering now.
 
-Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()`: a wait on an open pull request stands for the tasks a trusted pull request closes, as in the queue. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the addresses of the open pull requests that close it.
+Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pull requests, not the plan's stored closing links: a wait on an open pull request stands for the tasks it is the pull request of. Priorities map case by case to `TaskPriority`. Each `OpenTask` also carries the address of its pull request.
 
 ## The holders
 
@@ -25,4 +26,4 @@ The command reads who a task waits on from stored state, never from a `status:` 
 - Overdue milestones: each milestone, by number, whose due date is before now and that holds an open task; a past-due milestone with no open item at all goes to the list of milestones to close.
 - Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
-The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third) and strips control characters from titles.
+The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding rounded down to four decimals) and strips control characters from titles.
