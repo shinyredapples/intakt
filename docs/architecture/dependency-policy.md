@@ -1,11 +1,20 @@
 # Dependency policy
 
-Whether a head's change to its dependencies is routine or needs the owner (plan task T52, design: [Merge, mechanical checks](../design/05-architecture/08-merge.md#mechanical-checks)). The policy belongs to the `language` plugin kind; the PHP plugin decides Composer's `composer.json` and `composer.lock`. The container wires the PHP plugin as the `Language` contract, with the owner's rules and the tag lookup over git; nothing reads a repository or asks the plugin yet, and nothing parks or merges on its answer (T62 and T64). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
+## In short
+
+The PHP language plugin decides whether a head's change to `composer.json` and `composer.lock` is routine or needs the owner. A new package is routine only from a trusted vendor (`symfony`, `doctrine` by default), of a listed type, from that vendor's own GitHub repository at the commit its release tag names upstream, with no binaries, no Composer plugin and no autoload files or classmap. Any change to Composer's own settings, a removed package and a file that cannot be read need the owner. `intakt:dependencies:decide <project> <head>` reads the files at each merge base of the head with main, never at main's tip, and prints the decision. Nothing holds or merges a head on it yet.
+
+Whether a head's change to its dependencies is routine or needs the owner (plan task T52, design: [Merge, mechanical checks](../design/05-architecture/08-merge.md#mechanical-checks)). The policy belongs to the `language` plugin kind; the PHP plugin decides Composer's `composer.json` and `composer.lock`. The container wires the PHP plugin as the `Language` contract, with the owner's rules and the tag lookup over git; `php bin/console intakt:dependencies:decide <project> <head>` runs it on the project's mirror, and nothing parks or merges on its answer yet (T62 and T64). The checks against OSV.dev and deps.dev (advisories, release age) are T77.
 
 ## Modules
 
 - `src/Plugin/Language/Contract/`: the `Language` interface (`dependencyFiles()`, the files the policy reads from the repository's root, and `decideDependencies($old, $new)`), `DependencyFiles` (file contents by path, a missing file left out), `DependencyDecision` (the `DependencyFinding`s, each a subject and a reason, and the new packages, sorted; `needsOwner()` is true when there is a finding).
 - `src/Plugin/PhpLanguage/`: `Infrastructure/PhpLanguage`, the only implementation, so the container autowires it; `Domain/ComposerPolicy` and its rules, with `Domain/UpstreamTags`, the interface that answers which commit a release tag names (the policy test uses a recorded fake); `Infrastructure/GitUpstreamTags`, which reads a tag with `git ls-remote`; `Infrastructure/ComposerPolicyConfiguration`, the owner's settings.
+- `src/Core/Git/UseCase/DecideDependencyChange/`: `DecideDependencyChange` reads the plugin's files at the head and at each merge base of the head with main (`RevisionFiles`: `ls-tree -z`, then `cat-file blob`, through `HardenedGit`) and asks the plugin once per base; the decisions are combined, so a criss-cross history hides nothing. Main, the merge bases (the empty tree without a common ancestor), the full-commit-id rule and the refusal of a shallow mirror are those of [protected paths](protected-paths.md) (`ChangedPaths`).
+
+## The old side is the merge base
+
+The old files are read at the merge base, never at main's tip: a branch behind main that adds one package is asked about that package alone, and what main added since is not listed as removed (`DecideDependencyChangeTest`).
 
 ## Rules
 
@@ -34,3 +43,7 @@ A file that cannot be read needs the owner, with the reason: invalid JSON, no JS
 ## Owner config
 
 The section `composer_policy` of the owner's config file (`config/intakt.yaml`, or the file `INTAKT_CONFIG` names) holds the rules for every project. `config/packages/ai.php` processes it with `Infrastructure/ComposerPolicyConfiguration` into the parameters `intakt.php_language.trusted_vendors` and `intakt.php_language.package_types` (`PhpLanguageServices`), which `PhpLanguage` takes: `trusted_vendors`, default `symfony` and `doctrine` (a vendor is written without its slash and must follow Composer's rule for a vendor name), and `package_types`, default `library`, `symfony-bundle` and the types of the official Symfony AI components (`symfony-ai-platform`, `symfony-ai-store`, `symfony-ai-message-store`, `symfony-ai-tool`, `symfony-ai-mate`). A list the owner sets replaces its default, and a list Intakt cannot accept stops it from starting.
+
+## The command
+
+`intakt:dependencies:decide <project> <head>` prints `new package <name>` for each new package, `owner <subject>: <reason>` for each finding, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's own files, so control characters are escaped. A change that cannot be read is one finding, `owner the change: the change could not be read: <reason>`: no mirror, a commit the mirror lacks, a shallow mirror, a manifest that is no regular file, a git call that fails, and one that cannot start or times out (`ChangedPaths` and `RevisionFiles` turn Symfony Process's exceptions into `ChangeNotRead`). A head that is not a full commit id (`CommitNameRefused`) and a project name that cannot be a folder name (`ProjectNameRefused`) are refused with exit 1.
