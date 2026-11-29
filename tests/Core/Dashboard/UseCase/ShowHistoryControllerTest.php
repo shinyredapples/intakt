@@ -38,6 +38,19 @@ final class ShowHistoryControllerTest extends DashboardPageTestCase
         self::assertSame('low → high', $crawler->filter('.ledger tbody tr')->last()->filter('.change')->text());
     }
 
+    // The test environment has no hub key (MERCURE_JWT_SECRET is empty), so no listener can be authorized, as when the hub is down or not set up.
+    public function testTheHistoryPageListsEveryRowWithoutAStreamSourceWhenTheHubCannotAuthorizeAListener(): void
+    {
+        $this->record(['actor' => 'owner']);
+        $this->record(['actor' => 'maintainer']);
+
+        $crawler = $this->browser->request('GET', '/history');
+
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('turbo-mercure-stream-source'));
+        self::assertSame(['maintainer', 'owner'], $crawler->filter('#history-rows .who')->each(static fn (Crawler $who): string => $who->text()));
+    }
+
     public function testAChangeShowsTheValueBeforeAndTheValueAfterAroundTheMocksArrow(): void
     {
         $this->record(['actor' => 'owner', 'before' => 'low', 'after' => 'high']);
