@@ -100,14 +100,17 @@ final readonly class BundleTrees
         }
 
         $files = [];
+        // Shared by all tips, so eight tips cannot hold eight times what one may.
+        $room = ChangedFiles::ROOM;
         foreach ($tips as $tip) {
-            $changed = $this->read($this->processOf($this->hardened->callInBareRepository($repository, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', $start, $tip, '--'), $alternate), $this->changedFiles->in(...));
+            $changed = $this->read($this->processOf($this->hardened->callInBareRepository($repository, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', $start, $tip, '--'), $alternate), fn (iterable $output): ?array => $this->changedFiles->in($output, $room));
 
             if (null === $changed) {
                 return '';
             }
 
             $files[] = $changed;
+            $room = $this->changedFiles->roomLeft($changed, $room);
         }
 
         $hashes = $this->strippedHashesOf($this->processOf($this->hardened->callInBareRepository($repository, 'cat-file', '--batch'), $alternate), $files);

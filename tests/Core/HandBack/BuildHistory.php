@@ -134,6 +134,18 @@ final readonly class BuildHistory
     }
 
     // By hand, because "git bundle create" refuses a commit whose objects are missing; only a crafted bundle leaves them out.
+    // Built with mktree, because a work tree cannot hold paths this long.
+    public function commitDeepFiles(int $files, int $levels, string $message): string
+    {
+        $blob = $this->run(['hash-object', '-w', '--stdin'], $this->work, "a\n");
+        $tree = $this->run(['mktree'], $this->work, implode('', array_map(static fn (int $file): string => '100644 blob '.$blob."\tf".$file."\n", range(1, $files))));
+        for ($level = 0; $level < $levels; ++$level) {
+            $tree = $this->run(['mktree'], $this->work, '040000 tree '.$tree."\t".str_repeat('d', 250)."\n");
+        }
+
+        return $this->commitOnTree($tree, $message);
+    }
+
     public function bundleOfTheHeadCommitAlone(): string
     {
         $head = $this->git('rev-parse', 'HEAD');

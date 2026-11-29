@@ -52,6 +52,35 @@ final class ChangedFilesTest extends TestCase
         self::assertNull(new ChangedFiles()->in($this->pathAcrossChunks(65537)));
     }
 
+    public function testAFieldLongerThanItsLimitThatEndsInTheLastChunkGivesNoFiles(): void
+    {
+        $entry = $this->entry('100644', str_repeat('a', 65537));
+
+        self::assertNull(new ChangedFiles()->in([substr($entry, 0, -2), substr($entry, -2)]));
+    }
+
+    public function testATrackedFileTurnedIntoASubmodulePointerReadsAsRemoved(): void
+    {
+        $entry = ':100644 160000 '.self::BEFORE.' '.self::AFTER." T\0slot.txt\0";
+
+        self::assertSame([['slot.txt', self::BEFORE, str_repeat('0', 40)]], new ChangedFiles()->in([$entry]));
+    }
+
+    public function testFilesThatFillTheirRoomExactlyAreRead(): void
+    {
+        self::assertCount(1, new ChangedFiles()->in([$this->entry('100644', 'src.txt')], 256 + 7) ?? []);
+    }
+
+    public function testFilesBeyondTheirRoomGiveNoFiles(): void
+    {
+        self::assertNull(new ChangedFiles()->in([$this->entry('100644', 'src.txt')], 256 + 6));
+    }
+
+    public function testTheRoomLeftLessensByEachFileAndItsPath(): void
+    {
+        self::assertSame(1000 - 256 - 7, new ChangedFiles()->roomLeft([['src.txt', self::BEFORE, self::AFTER]], 1000));
+    }
+
     public function testAFieldAtItsLimitStillWaitsForItsEnd(): void
     {
         self::assertCount(1, new ChangedFiles()->in($this->pathAcrossChunks(65536)) ?? []);

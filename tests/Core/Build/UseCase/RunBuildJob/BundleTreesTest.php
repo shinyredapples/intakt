@@ -100,6 +100,29 @@ final class BundleTreesTest extends TestCase
         self::assertSame($before, $this->fingerprint());
     }
 
+    public function testATrackedFileReplacedByASubmodulePointerChangesTheFingerprint(): void
+    {
+        $this->startFrom('slot.txt', "tracked file\n");
+        $start = $this->history->removeFile('slot.txt', 'Remove the file');
+        $this->history->commitSubmodule('slot.txt', $start);
+
+        self::assertNotSame('', $this->fingerprint());
+    }
+
+    public function testFilesUnderDeeplyNestedPathsAreReadInBoundedMemory(): void
+    {
+        $this->history->commitDeepFiles(4000, 200, 'Nest many files deeply');
+        $bundle = (string) file_get_contents($this->history->bundle('main..task'));
+        $trees = $this->trees();
+        $clone = $this->history->inputClone();
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
+
+        $trees->fingerprintOf($bundle, $clone);
+
+        self::assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
     public function testAThinBundleWhoseBasesOutgrowTheScratchLimitGivesTheEmptyFingerprint(): void
     {
         $base = random_bytes(72 * 1024 * 1024);
