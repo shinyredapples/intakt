@@ -17,6 +17,7 @@ use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -41,7 +42,7 @@ final class CooldownReadTimeTest extends TestCase
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturn(60);
         $ranking = new SlowCeilingRanking($clock, 2, $ceiling);
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
         $platform->secondsUntilFree('model');
 
@@ -64,7 +65,7 @@ final class CooldownReadTimeTest extends TestCase
         });
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
         $platforms = ['first' => MockPlatformFactory::createPlatform('answer'), 'second' => MockPlatformFactory::createPlatform('answer')];
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
         $platform->secondsUntilFree('model');
 
@@ -84,7 +85,7 @@ final class CooldownReadTimeTest extends TestCase
             return 20;
         });
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
         $platform->secondsUntilFree('owner/model:router');
 
@@ -104,7 +105,7 @@ final class CooldownReadTimeTest extends TestCase
             return 20;
         });
         $ranking = new SlowCeilingRanking($clock, 0, $clock->now()->modify('+1 second'));
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
         self::assertSame(20, $platform->secondsUntilFree('owner/model:router'));
         self::assertSame(LeftOutCause::CoolingDown, $ranking->recorded?->leftOut[0]->cause);
@@ -128,7 +129,7 @@ final class CooldownReadTimeTest extends TestCase
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $ceiling = $clock->now()->modify('+3 seconds');
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor(2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking);
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor(2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking, new PicksInMemory());
 
         $platform->secondsUntilFree('owner/model:router');
 

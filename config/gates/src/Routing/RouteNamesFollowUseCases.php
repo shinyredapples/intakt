@@ -71,17 +71,12 @@ final readonly class RouteNamesFollowUseCases
      */
     public function findingsIn(RouteCollection $routes): array
     {
-        $findings = [];
+        // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key, whatever its docblock says.
+        /** @var array<int|string, Route> $all */
+        $all = $routes->all();
+        $findings = array_map(fn (int|string $name): ?string => $this->findingFor((string) $name, $all[$name]) ?? $this->numericNameFindingFor($name), array_keys($all));
 
-        foreach ($routes as $name => $route) {
-            $finding = $this->findingFor($name, $route);
-
-            if (null !== $finding) {
-                $findings[] = $finding;
-            }
-        }
-
-        return $findings;
+        return array_values(array_filter($findings, is_string(...)));
     }
 
     /**
@@ -135,6 +130,12 @@ final readonly class RouteNamesFollowUseCases
         }
 
         return $this->useCases->classFindingFor($name, $usedClass, $declaredClass);
+    }
+
+    // Because a numeric name is no <module>_<use_case> name and reaches every reader as an integer key, it is refused whatever serves the route.
+    private function numericNameFindingFor(int|string $name): ?string
+    {
+        return is_int($name) ? sprintf('Route "%d" has a numeric name, which PHP keeps as an integer array key: give it a name with letters, <module>_<use_case> for an Intakt controller.', $name) : null;
     }
 
     /**

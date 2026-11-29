@@ -20,6 +20,12 @@ budget:
         gpt-6.2-sol: { input: 2, output: 10 }
         gpt-6.1-terra: { input: 1, output: 5 }
         gpt-6-luna: { input: 0.1, output: 0.5 }
+# Optional: which new Composer packages are routine for every project (`php bin/console intakt:dependencies:decide alpha <head>`).
+# A new package from a trusted vendor, of one of these types, at its upstream tag, without binaries, autoload files or classmap, is routine;
+# anything else waits for the owner. Each list replaces its default; these are the defaults.
+composer_policy:
+    trusted_vendors: [symfony, doctrine]
+    package_types: [library, symfony-bundle, symfony-ai-platform, symfony-ai-store, symfony-ai-message-store, symfony-ai-tool, symfony-ai-mate]
 # Optional: the share of the GitHub installation's hourly allowance kept for the calls Intakt cannot do without, a whole number from 0 (no reserve) to 100 (default 20);
 # while less is left, each project's open pull requests are listed once a minute on average.
 github:

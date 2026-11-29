@@ -5,37 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Gates;
 
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
-use JsonException;
-use stdClass;
-use Symfony\Component\Routing\Route;
-use Symfony\Component\Routing\RouteCollection;
 
 final class RouteNamesGate implements RunsTheChangesCode
 {
-    // Because the shipped routes are the ones a user reaches; the dev and test environments only add other vendors' tools.
-    private const string ENVIRONMENT = 'prod';
-
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service; classes are read only after every name was autoloaded, since loading a later route's class may declare an earlier route's under another spelling.
-    private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
-        <?php
-
-        register_shutdown_function(static function (): void {
-            $declared = ['classes' => [], 'functions' => []];
-            $names = json_decode((string) file_get_contents(%s), true, 512, JSON_THROW_ON_ERROR);
-            foreach (array_filter($names, function_exists(...)) as $name) {
-                $declared['functions'][] = new ReflectionFunction($name)->getName();
-            }
-            array_map(class_exists(...), $names);
-            foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $name) {
-                $declared['classes'][] = [$name, new ReflectionClass($name)->getName()];
-            }
-            file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
-        });
-
-        PHP;
-
-    private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
-
     public function name(): string
     {
         return 'routes';
@@ -54,7 +26,7 @@ final class RouteNamesGate implements RunsTheChangesCode
         }
 
         try {
-            $outcome = $this->outcomeIn($workspace, $cache);
+            $outcome = $this->outcomeIn(new BootedConsole($workspace, $cache));
         } finally {
             $cache->discard();
         }
@@ -65,32 +37,22 @@ final class RouteNamesGate implements RunsTheChangesCode
     /**
      * @return list<string>|string
      */
-    private function outcomeIn(Workspace $workspace, ScratchDirectory $cache): array|string
+    private function outcomeIn(BootedConsole $console): array|string
     {
-        $console = $workspace->root.'/bin/console';
-        // Because a warmed prod container is never compiled again, it can hold routes the tree no longer has; each run builds the kernel in a cache of its own.
-        $environment = ['APP_CACHE_DIR' => $cache->path, 'APP_BUILD_DIR' => $cache->path, 'APP_DEBUG' => false, 'SHELL_VERBOSITY' => false];
+        $routes = $console->routes();
 
-        $listing = $workspace->command([PHP_BINARY, $console, 'debug:router', ...self::OPTIONS], $environment);
-
-        if (!$listing->succeeded()) {
-            return 'debug:router exited with '.$listing->exitCode.': '.$listing->firstErrorLine();
+        if (is_string($routes)) {
+            return $routes;
         }
 
-        $routes = $this->routesFrom($listing->output);
-
-        if (!$routes instanceof RouteCollection) {
-            return 'debug:router printed no route list in JSON, so the routes cannot be read';
-        }
-
-        $classOfService = $this->classOfServiceIn($workspace, $console, $environment);
+        $classOfService = $this->classOfServiceIn($console);
 
         if (is_string($classOfService)) {
             return $classOfService;
         }
 
         $controllers = new RouteNamesFollowUseCases($classOfService, [], [])->controllerNamesIn($routes);
-        $reflected = $this->reflectedNamesOf($workspace, $controllers, $environment);
+        $reflected = $console->reflectedNamesOf($controllers);
 
         if (null === $reflected) {
             return 'the controllers\' classes could not be reflected in the booted console, so their declared spelling cannot be read';
@@ -99,145 +61,19 @@ final class RouteNamesGate implements RunsTheChangesCode
         return new RouteNamesFollowUseCases($classOfService, $reflected['classes'], $reflected['functions'])->findingsIn($routes);
     }
 
-    private function routesFrom(string $json): ?RouteCollection
-    {
-        $listed = $this->decoded($json);
-
-        if (!is_array($listed)) {
-            return null;
-        }
-
-        $routes = new RouteCollection();
-
-        foreach ($listed as $name => $route) {
-            if (!is_string($name) || !is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null)) {
-                return null;
-            }
-
-            $routes->add($name, new Route($route['path'], $route['defaults']));
-        }
-
-        return $routes;
-    }
-
-    private function decoded(string $json): mixed
-    {
-        try {
-            return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return null;
-        }
-    }
-
     /**
-     * @param array<string, string|false> $environment
-     *
      * @return array<int|string, string>|string
      */
-    private function classOfServiceIn(Workspace $workspace, string $console, array $environment): array|string
+    private function classOfServiceIn(BootedConsole $console): array|string
     {
-        $listings = [
-            // Because a route may name its controller by service ID, the services' classes say which use case serves it.
-            $workspace->command([PHP_BINARY, $console, 'debug:container', ...self::OPTIONS], $environment),
-            // Because Symfony serves a route from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
-            $workspace->command([PHP_BINARY, $console, 'debug:container', '--show-hidden', ...self::OPTIONS], $environment),
-        ];
+        // Because a route may name its controller by service ID, the services' classes say which use case serves it.
+        $listings = $console->containerListing();
 
-        foreach ($listings as $listed) {
-            if (!$listed->succeeded()) {
-                return 'debug:container exited with '.$listed->exitCode.': '.$listed->firstErrorLine();
-            }
+        if (is_string($listings)) {
+            return $listings;
         }
 
-        return RouteNamesFollowUseCases::classOfServiceFrom(...array_map(fn (ProcessResult $listed): mixed => $this->decoded($listed->output), $listings))
+        return RouteNamesFollowUseCases::classOfServiceFrom(...$listings)
             ?? 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
-    }
-
-    /**
-     * @param list<string>                $controllers
-     * @param array<string, string|false> $environment
-     *
-     * @return array{classes: array<array-key, string>, functions: list<string>}|null
-     */
-    private function reflectedNamesOf(Workspace $workspace, array $controllers, array $environment): ?array
-    {
-        if ([] === $controllers) {
-            return ['classes' => [], 'functions' => []];
-        }
-
-        $scratch = ScratchDirectory::create('intakt-route-classes');
-
-        if (!$scratch instanceof ScratchDirectory) {
-            return null;
-        }
-
-        try {
-            // Because many class names exceed what one command line argument may hold, they go through a file, and the answer goes to a file so nothing the console prints can mix into it.
-            $list = $scratch->path.'/classes.json';
-            $answer = $scratch->path.'/declared.json';
-            $hook = $scratch->path.'/reflect.php';
-            file_put_contents($list, json_encode($controllers, JSON_THROW_ON_ERROR));
-            file_put_contents($hook, sprintf(self::REFLECT_AT_SHUTDOWN, var_export($list, true), var_export($answer, true)));
-            $booted = $workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hook, $workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $environment);
-            $declared = $booted->succeeded() && is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
-        } finally {
-            $scratch->discard();
-        }
-
-        $classes = $this->declaredClassesIn($declared);
-        $functions = $this->namesIn($declared, 'functions');
-
-        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
-    }
-
-    // Because decoding JSON objects as arrays turns {"0": a, "1": b} into the list [a, b], the answer keeps its objects, so only a JSON array counts as a pair.
-    private function answerFrom(string $json): ?stdClass
-    {
-        try {
-            $answer = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return null;
-        }
-
-        return $answer instanceof stdClass ? $answer : null;
-    }
-
-    /**
-     * @return array<array-key, string>|null
-     */
-    private function declaredClassesIn(?stdClass $declared): ?array
-    {
-        $pairs = $declared->classes ?? null;
-
-        if (!is_array($pairs) || !array_is_list($pairs)) {
-            return null;
-        }
-
-        $classes = [];
-
-        // Because the hook sends [used name, declared name] pairs, a numeric class alias such as "123" never becomes a JSON object key that decodes to an integer.
-        foreach ($pairs as $pair) {
-            if (!is_array($pair) || !array_is_list($pair) || 2 !== count($pair) || !is_string($pair[0]) || !is_string($pair[1])) {
-                return null;
-            }
-
-            $classes[$pair[0]] = $pair[1];
-        }
-
-        return $classes;
-    }
-
-    /**
-     * @return list<string>|null
-     */
-    private function namesIn(?stdClass $declared, string $kind): ?array
-    {
-        $names = $declared->{$kind} ?? null;
-
-        if (!is_array($names) || !array_is_list($names)) {
-            return null;
-        }
-
-        return array_values(array_filter($names, is_string(...)));
     }
 }
