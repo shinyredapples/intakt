@@ -8,6 +8,7 @@ use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
 use Intakt\Core\Dashboard\UseCase\ShowReviewRecord\ShowReviewRecordController;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
+use Intakt\Gates\Routing\UseCaseRouteNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -15,6 +16,7 @@ use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
 #[CoversClass(RouteNamesFollowUseCases::class)]
+#[CoversClass(UseCaseRouteNames::class)]
 final class RouteNamesFollowUseCasesTest extends TestCase
 {
     private const string SHOW_DEMO = 'Intakt\Core\Dashboard\UseCase\PlayDemo\ShowDemoController';
