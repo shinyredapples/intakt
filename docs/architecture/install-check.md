@@ -17,6 +17,7 @@
 ## Output and exit codes
 
 One line per step, `passed`, `failed` or `skipped`, then the last 40 lines of a failed step's log. Logs, the demo screenshot, the screenshots of `bin/ui-check` (`var/ui-check/`) and `bin/journey-check` (`var/journey-check/<run>/`) copied from the clone, and `report.json` go to `var/install-check/<date>-<time>-<6 hex digits>/`, one folder a workflow can upload. Exit 0: every step passed or was skipped, and the report reached `bin/journey-alarm` when it was asked to. Exit 1: a step failed. Exit 2: the check could not run (`InstallCheckCouldNotRun`: no `docker compose`, the first clone failed, the README block is missing), or every step passed but `bin/journey-alarm` failed.
+A could-not-run stop still prints its line and exits 2, but first writes `report.json` (creating the logs folder) with one failed step `could not run` holding the stop's message (`InstallReport::couldNotRun()`), which Reporting below files as one task; a later report without that step closes it, even when one of its steps fails.
 
 ## Reporting
 
