@@ -229,7 +229,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame(0, $publishedWhileHeld);
         self::assertSame([], $log->cleanLogs());
         // The same worker publishes once the lock is free, so only the held lock kept it silent before.
-        self::assertCount(1, $second->events);
+        self::assertCount(1, $this->onTheShellTopic($second->events));
     }
 
     public function testTheHolderPublishesTheCardsThatChangedWhileItPublishedLast(): void
@@ -276,7 +276,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertSame(
             [['alpha', 'beta']],
-            array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $events->events),
+            array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $this->onTheShellTopic($events->events)),
         );
     }
 
@@ -289,7 +289,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $this->cardsOfAnotherWorker($hub, $log)->publishLatest();
 
         self::assertSame(1, $hub->refused);
-        self::assertCount(1, $hub->events);
+        self::assertCount(1, $this->onTheShellTopic($hub->events));
         self::assertSame([], $log->cleanLogs());
     }
 
@@ -308,11 +308,12 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         $this->cardsOfAnotherWorker(new MercureLiveUpdates($hub, $log), $log)->publishLatest();
 
-        self::assertSame(2, $sends);
+        // The refused send, its retry and the project page's own update.
+        self::assertSame(3, $sends);
         self::assertSame(['info'], array_map(static fn (mixed $record): mixed => is_array($record) ? ($record[0] ?? null) : null, $log->cleanLogs()));
     }
 
-    // The second send changes the cards while another worker yields to the holder, so the third send carries cards that other worker counts on reaching the page.
+    // The second send changes the cards while another worker yields to the holder, so the fourth send, after the project page's update, carries cards that other worker counts on reaching the page.
     public function testNewerCardsAreSentOnceMoreAfterAnEarlierRefusalWasRecovered(): void
     {
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
@@ -336,7 +337,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
             #[Override]
             public function publish(LiveEvent $event): bool
             {
-                if (in_array(++$this->sends, [1, 3], true)) {
+                if (in_array(++$this->sends, [1, 4], true)) {
                     return false;
                 }
 
@@ -351,7 +352,7 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertSame(
             [['alpha'], ['alpha', 'beta']],
-            array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $hub->taken),
+            array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('article[data-project]')->each(static fn (Crawler $card): string => (string) $card->attr('data-project')), $this->onTheShellTopic($hub->taken)),
         );
         self::assertSame([], $log->cleanLogs());
     }
@@ -405,6 +406,17 @@ final class ProjectsPageLiveUpdatesTest extends DashboardPageTestCase
         $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = $secret;
         $this->removeTheStandIns();
         parent::tearDown();
+    }
+
+    // The project pages' own updates go out on their topics beside the cards, so a count of the cards looks at the shell topic only.
+    /**
+     * @param list<LiveEvent> $events
+     *
+     * @return list<LiveEvent>
+     */
+    private function onTheShellTopic(array $events): array
+    {
+        return array_values(array_filter($events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic));
     }
 
     private function pushedCardsAfterAReviewerStarted(): Crawler

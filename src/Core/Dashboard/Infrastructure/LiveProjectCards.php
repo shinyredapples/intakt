@@ -20,6 +20,8 @@ final readonly class LiveProjectCards
 {
     public const string TEMPLATE = 'dashboard/stream/project_cards.stream.html.twig';
 
+    public const string PAGE_TEMPLATE = 'dashboard/stream/project_page.stream.html.twig';
+
     // One for the install, because every worker publishes the same cards on the same topic.
     private const string LOCK = 'dashboard-project-cards';
 
@@ -85,6 +87,12 @@ final readonly class LiveProjectCards
         // A send the hub did not take fails like a failed render, because a worker that yielded counts on these cards reaching the open pages.
         if (!$this->updates->publish(new LiveEvent(DashboardTopics::SHELL, $this->twig->render(self::TEMPLATE, ['projects' => $cards]), refusals: RefusalLogging::ByCaller))) {
             throw new ProjectCardsNotSent();
+        }
+
+        foreach ($cards as $card) {
+            if (!$this->updates->publish(new LiveEvent(DashboardTopics::projectPage($card->elementId()), $this->twig->render(self::PAGE_TEMPLATE, ['project' => $card]), refusals: RefusalLogging::ByCaller))) {
+                throw new ProjectCardsNotSent();
+            }
         }
 
         return $this->signatureOf($cards);

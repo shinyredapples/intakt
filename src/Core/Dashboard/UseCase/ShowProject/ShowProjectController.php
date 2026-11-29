@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Dashboard\UseCase\ShowProject;
+
+use Intakt\Core\Dashboard\Contract\DashboardRoutes;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
+use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
+use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Routing\Attribute\Route;
+
+final readonly class ShowProjectController
+{
+    public function __construct(
+        private ProjectCards $cards,
+        private LivePageRendering $pages,
+    ) {
+    }
+
+    // A fixed segment such as the Health page's can be routed first because the name takes one path segment only.
+    #[Route('/projects/{name}', name: DashboardRoutes::SHOW_PROJECT, requirements: ['name' => '[^/]+'], methods: ['GET'])]
+    public function __invoke(Request $request, string $name): Response
+    {
+        $project = $this->cards->of($name) ?? throw new NotFoundHttpException('No such project.');
+
+        return new Response($this->pages->render($request, 'dashboard/project.html.twig', ['project' => $project, 'topics' => [DashboardTopics::projectPage($project->elementId())]]));
+    }
+}
