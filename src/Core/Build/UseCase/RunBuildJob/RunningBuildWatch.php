@@ -17,7 +17,12 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class RunningBuildWatch implements JobWatcher
 {
+    // build.sh's own line, logged only when its trap ended a session that still ran, because the engine also takes the signal during the hand-back, after the session ended by itself.
+    private const string SESSION_STOPPED = '/^claude stopped by the orchestrator, its commits are kept$/m';
+
     private BuildWatch $watch;
+
+    private bool $signalled = false;
 
     public function __construct(
         private readonly BuildJob $job,
@@ -41,10 +46,18 @@ final class RunningBuildWatch implements JobWatcher
         return BuildStopCause::NoProgress === $this->rule->stopCause($this->watch);
     }
 
-    // Recorded only now, because a job that ended by itself between the look and the signal was not stopped.
+    // Only noted, because a job that ended by itself between the look and the signal was not stopped.
     public function signalled(): void
     {
-        $this->stops->record($this->job, BuildStopCause::NoProgress);
+        $this->signalled = true;
+    }
+
+    // Recorded only when both hold, because neither the engine's answer nor the job's output alone proves that a session was stopped: the engine takes the signal during the hand-back too, and the builder can write the log line.
+    public function recordTheStopShownIn(JobOutput $ended): void
+    {
+        if ($this->signalled && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
+            $this->stops->record($this->job, BuildStopCause::NoProgress);
+        }
     }
 
     private function progressIn(JobOutput $soFar): BuildProgress
@@ -52,6 +65,6 @@ final class RunningBuildWatch implements JobWatcher
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');
         $tokens = $usage->usage?->total() ?? 0;
 
-        return $this->observer->observeRunning($soFar, $usage)->progress($tokens, $tokens);
+        return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $tokens);
     }
 }

@@ -35,15 +35,15 @@ final readonly class BuildJobObserver
         );
     }
 
-    // From build.sh's report, because the bundle exists only once the session ended; a missing or malformed report shows no content and no command, so breaking it only makes the build look idle.
+    // From build.sh's report, because the bundle exists only once the session ended; a missing or malformed report shows the last fingerprint and no command, so it is nothing new: breaking the report only makes the build look idle.
     #[NoDiscard]
-    public function observeRunning(JobOutput $soFar, SessionUsage $usage): BuildObservation
+    public function observeRunning(JobOutput $soFar, SessionUsage $usage, string $lastFingerprint): BuildObservation
     {
         $matched = 1 === preg_match(self::PROGRESS_REPORT, $soFar->contents(RunBuildJob::PROGRESS) ?? '', $report);
 
         return new BuildObservation(
             new TrustedBuildFigures($this->clock->now()),
-            new UntrustedBuildFigures($usage, $matched ? $report[1] : '', [], $matched && 'running' === $report[2]),
+            new UntrustedBuildFigures($usage, $matched ? $report[1] : $lastFingerprint, [], $matched && 'running' === $report[2]),
         );
     }
 }

@@ -122,6 +122,8 @@ final class RunBuildJobTest extends TestCase
 
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
+    private const string SESSION_STOPPED = "claude stopped by the orchestrator, its commits are kept\n";
+
     private string $folder = '';
 
     private ?JobSpec $ran = null;
@@ -606,10 +608,32 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], signalTaken: false);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], signalTaken: false, log: "claude exited with 137\n".self::SESSION_STOPPED);
 
         self::assertSame([true], $looks);
         self::assertNull($outcome->stopCause);
+    }
+
+    public function testAStopSignalTheEngineTookAfterTheScriptHadTakenItsSessionStoppedResultLeavesNoCause(): void
+    {
+        // The job's log is what build.sh writes when the signal reaches its trap during the hand-back: the session had exited by itself, so no stop line follows.
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], log: "claude exited with 0\n");
+
+        self::assertSame([true], $looks);
+        self::assertSame([BuildVerdict::Built, null], [$outcome->verdict, $outcome->stopCause]);
+    }
+
+    public function testAMissingProgressReportAfterAReportOfContentIsNothingNewAndTheIdleStopStillComes(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nidle\n"];
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[300, $committed], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
     }
 
     public function testAJobWithoutAStopCarriesNoCause(): void
@@ -941,27 +965,30 @@ final class RunBuildJobTest extends TestCase
         return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $outputTokens)];
     }
 
-    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled, as build.sh does after a stop.
+    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
     /**
      * @param list<array{int, array<string, string>}> $looks
      *
      * @return array{BuildJobOutcome, list<bool>}
      */
-    private function whenTheWatchLooks(array $looks, bool $signalTaken = true): array
+    private function whenTheWatchLooks(array $looks, bool $signalTaken = true, ?string $log = null): array
     {
         $answers = [];
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, $signalTaken, &$answers): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, $signalTaken, $log, &$answers): JobResult {
             self::assertInstanceOf(JobWatcher::class, $watcher);
+            $stopped = false;
             foreach ($looks as [$seconds, $files]) {
                 $this->clock->sleep($seconds);
                 $answers[] = $windDown = $watcher->shouldWindDown(OutputFiles::of($files));
                 if ($windDown && $signalTaken) {
                     $watcher->signalled();
+                    $stopped = true;
                 }
             }
+            $log ??= "claude exited with 137\n".($stopped ? self::SESSION_STOPPED : '');
 
-            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n"]));
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => $log]));
         });
 
         $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
