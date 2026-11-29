@@ -90,13 +90,14 @@ final readonly class HighlightLines
     }
 
     /**
-     * @param non-empty-list<array<string, string>> $lines the line that holds the commit, then the lines it was merged into
+     * @param non-empty-list<array<string, string>> $lines
      * @param list<string>                          $paths
      *
      * @return array<string, string>|string
      */
     private function keysAddedBy(array $lines, string $commit, array $paths): array|string
     {
+        // The first line holds the commit, so its key is there; the lines after it are those it was merged into.
         $key = $lines[0][$commit] ?? '';
         $parents = $this->graph->parentsOf($commit);
 
@@ -124,15 +125,20 @@ final readonly class HighlightLines
         $range = $this->graph->rangeOf($merge->first, $merge->merged);
         $sinceFork = $this->log->lastAdditionsOn($range, $onParent);
         $brought = $this->keysIn([$this->keysOfLine($range, $merge->key), ...$lines], $sinceFork);
+
+        if (is_string($brought)) {
+            return $brought;
+        }
+
         $restoring = array_values(array_diff($onParent, ...array_values($sinceFork)));
-        $restored = is_string($brought) || [] === $restoring ? $brought : $this->keysRestored($lines, $merge, [$mergedLine, $restoring]);
+        $restored = [] === $restoring ? [] : $this->keysRestored($lines, $merge, [$mergedLine, $restoring]);
 
         return is_string($restored) ? $restored : [...$restored, ...$brought, ...$own];
     }
 
     /**
      * @param non-empty-list<array<string, string>> $lines
-     * @param array{list<string>, list<string>}     $restoring the merged parent's whole line, then the paths the merge restores
+     * @param array{list<string>, list<string>}     $restoring
      *
      * @return array<string, string>|string
      */

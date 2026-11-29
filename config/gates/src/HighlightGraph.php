@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// The parents of every commit, read in one call, because the first-parent line of each merged parent is walked in memory.
+// The parents of every commit, read in one call, because the first-parent line of each merged parent is walked in memory; a line runs oldest first, like the log.
 final readonly class HighlightGraph
 {
     /**
@@ -42,7 +42,7 @@ final readonly class HighlightGraph
     }
 
     /**
-     * @return list<string> oldest first
+     * @return list<string>
      */
     public function lineOf(string $tip): array
     {
@@ -50,10 +50,11 @@ final readonly class HighlightGraph
     }
 
     /**
-     * @return list<string> the commits of the tip's line that the base cannot reach, oldest first
+     * @return list<string>
      */
     public function rangeOf(string $base, string $tip): array
     {
+        // Only the commits of the tip's line that the base cannot reach, because those are what a merge of the tip brought in.
         return $this->firstParentsUntil($tip, $this->ancestorsOf($base));
     }
 

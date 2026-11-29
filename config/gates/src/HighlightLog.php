@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// Read once for the whole history, because every merge's lines are walked in memory and a git call per merge would make the gate slow.
+// Read once for the whole history, because every merge's lines are walked in memory and a git call per merge would make the gate slow; a line is a list of commits, oldest first.
 final readonly class HighlightLog
 {
     public const string COMMIT = '/^[0-9a-f]{40,64}$/';
@@ -39,24 +39,14 @@ final readonly class HighlightLog
     }
 
     /**
-     * @param list<string> $line  commits oldest first
+     * @param list<string> $line
      * @param list<string> $paths
      *
      * @return array<string, list<string>>
      */
     public function lastAdditionsOn(array $line, array $paths): array
     {
-        $addedBy = [];
-
-        // Oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change takes the place of that change.
-        foreach ($line as $commit) {
-            foreach ($this->events[$commit] ?? [] as $path => $added) {
-                if ($added && in_array($path, $paths, true)) {
-                    $addedBy[$path] = $commit;
-                }
-            }
-        }
-
+        $addedBy = $this->lastAdderOfEachPath($line, $paths);
         $additions = [];
 
         foreach ($line as $commit) {
@@ -71,7 +61,7 @@ final readonly class HighlightLog
     }
 
     /**
-     * @param list<string> $line commits oldest first
+     * @param list<string> $line
      */
     public function holdsAtTheEnd(array $line, string $path): bool
     {
@@ -83,5 +73,24 @@ final readonly class HighlightLog
         }
 
         return false;
+    }
+
+    /**
+     * @param list<string> $line
+     * @param list<string> $paths
+     *
+     * @return array<string, string>
+     */
+    private function lastAdderOfEachPath(array $line, array $paths): array
+    {
+        $addedBy = [];
+
+        // Oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change takes the place of that change.
+        foreach ($line as $commit) {
+            $added = array_keys(array_filter($this->events[$commit] ?? []));
+            $addedBy = [...$addedBy, ...array_fill_keys(array_intersect(array_map(strval(...), $added), $paths), $commit)];
+        }
+
+        return $addedBy;
     }
 }
