@@ -45,7 +45,7 @@ final class ContractArrayTypes
         return TypeTraverser::map($type, static function (Type $member, callable $traverse) use ($arguments): Type {
             $argument = $member instanceof TemplateType ? $arguments->getType($member->getName()) : null;
 
-            return null === $argument || $argument instanceof ErrorType ? $traverse($member) : $argument;
+            return !$argument instanceof Type || $argument instanceof ErrorType ? $traverse($member) : $argument;
         });
     }
 
