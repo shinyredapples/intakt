@@ -11,7 +11,7 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * @phpstan-type Step array{id?: string, run?: string, env?: array<string, string>}
- * @phpstan-type Job array{permissions?: array<string, string>, needs?: string|list<string>, if?: string, steps?: list<Step>}
+ * @phpstan-type Job array{permissions?: array<string, string>, needs?: string|list<string>, if?: string, concurrency?: array{group?: string, 'cancel-in-progress'?: bool}, steps?: list<Step>}
  * @phpstan-type WorkflowFile array{on: array<string, mixed>, concurrency: array{group: string}, permissions: array<string, string>, jobs: array<string, Job>}
  */
 // The nightly and on-demand full run of ci.yml on main and its failure issue; the steps run from the workflow file itself, so a test cannot pass on a copy that drifted.
@@ -103,6 +103,14 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
         self::assertSame("failure() && needs.ref.outputs.main == 'true'", $job['if'] ?? null);
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
+    }
+
+    // Nightly and manual runs have separate run groups; one fixed reporter group that never cancels makes the second reporter find the issue the first opened.
+    public function testTheReportersOfOverlappingRunsTakeTurns(): void
+    {
+        $job = $this->workflow()['jobs']['nightly-failed'];
+
+        self::assertSame(['group' => 'nightly-failed-issue', 'cancel-in-progress' => false], $job['concurrency'] ?? null);
     }
 
     /** @return iterable<string, array{string}> */

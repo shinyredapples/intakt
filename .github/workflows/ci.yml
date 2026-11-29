@@ -544,6 +544,11 @@ jobs:
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
     if: failure() && needs.ref.outputs.main == 'true'
+    # Nightly and manual runs have separate run groups, so their reporters could both find no open issue and both open
+    # one; one fixed group without cancelling runs them one after the other.
+    concurrency:
+      group: nightly-failed-issue
+      cancel-in-progress: false
     # GitHub's image has gh.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
