@@ -12,23 +12,19 @@ use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\StructuredOutput\PlatformSubscriber;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactoryInterface;
-use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
-final readonly class StrictVerdictSubscriber implements EventSubscriberInterface
+// Ahead of Symfony AI's structured output (priority 10 against its 0), because it unwraps a fenced block and lets fields go missing or unknown.
+#[AsEventListener(event: ResultEvent::class, method: 'processResult', priority: 10)]
+final readonly class StrictVerdictListener
 {
     public function __construct(
         private ResponseFormatFactoryInterface $responseFormats,
         private SerializerInterface $serializer,
         private ValidatorInterface $validator,
     ) {
-    }
-
-    public static function getSubscribedEvents(): array
-    {
-        // Ahead of Symfony AI's structured output, because it unwraps a fenced block and lets fields go missing or unknown.
-        return [ResultEvent::class => ['processResult', 10]];
     }
 
     public function processResult(ResultEvent $event): void
