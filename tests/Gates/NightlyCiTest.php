@@ -131,14 +131,14 @@ final class NightlyCiTest extends SandboxTestCase
         yield 'a run on demand on an upper-case main' => ['workflow_dispatch', 'refs/heads/MAIN', false];
         yield 'a run on demand on a topic branch' => ['workflow_dispatch', 'refs/heads/topic', false];
         yield 'a run on demand on a tag' => ['workflow_dispatch', 'refs/tags/main', false];
-        // No atom stands for branch protection: a push to main runs every job whether main is protected or not.
+        // Branch protection has no atom because the push guard must not depend on it (an unprotected main would skip every job).
         yield 'a push to main' => ['push', 'refs/heads/main', true];
     }
 
     #[DataProvider('runRefs')]
     public function testOutsideAPullRequestTheFullRunJobsStartOnMainOnly(string $event, string $ref, bool $runs): void
     {
-        $scheduled = \in_array($event, ['schedule', 'workflow_dispatch'], true);
+        $scheduled = in_array($event, ['schedule', 'workflow_dispatch'], true);
         $atoms = [
             'cancelled()' => 'false',
             'failure()' => 'false',
@@ -147,7 +147,7 @@ final class NightlyCiTest extends SandboxTestCase
             'github.event.pull_request.head.repo.full_name == github.repository' => 'false',
             "github.event_name == 'push'" => 'push' === $event ? 'true' : 'false',
             "github.ref == 'refs/heads/main'" => 0 === strcasecmp('refs/heads/main', $ref) ? 'true' : 'false',
-            // A skipped ref job (pull requests and pushes) has an empty output.
+            // False outside the nightly and manual runs because pull requests and pushes skip the ref job, so its output is empty.
             "needs.ref.outputs.main == 'true'" => $scheduled && 'true' === $this->refOutput($ref) ? 'true' : 'false',
         ];
         $jobs = $this->workflow()['jobs'];
@@ -203,7 +203,7 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertFileDoesNotExist($sandbox->root.'/calls');
     }
 
-    // The group of a run as GitHub names it, in lower case, from the expression in the workflow file.
+    // Read from the workflow file so a test cannot pass on a copy that drifted; lower case because GitHub ignores case in group names.
     private function group(string $event, string $ref, string $runId): string
     {
         $expression = $this->workflow()['concurrency']['group'];
