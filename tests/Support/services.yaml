@@ -43,3 +43,8 @@ services:
 
     Intakt\Tests\Support\UnsyncedSqlite:
         tags: ['doctrine.middleware']
+
+    # The size limits service is unused until a caller injects it, so the container removes it; this public alias lets a test resolve it.
+    test.review_size_limits:
+        alias: Intakt\Core\Review\Contract\ReviewSizeLimits
+        public: true

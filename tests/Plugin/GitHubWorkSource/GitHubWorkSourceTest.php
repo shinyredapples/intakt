@@ -162,7 +162,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
-        self::assertEquals(new Task(30, 'Task 30', null), $pick->task);
+        self::assertEquals(new Task(30, 'Task 30', null, null), $pick->task);
         self::assertSame([7], array_column($this->closes->closed, 'number'));
         self::assertSame('All parts are closed (#201, #202), so this umbrella is closed.', $this->closes->closed[0]['comment']->body);
     }
@@ -185,7 +185,30 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
-        self::assertEquals(new Task(8, 'Task 8', 12), $pick->task);
+        self::assertEquals(new Task(8, 'Task 8', 12, 'chore/tidy-up'), $pick->task);
+    }
+
+    public function testATaskPassedOverIsSkippedWithoutAnyCheckAndTheNextOneIsPicked(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+        $source = $this->source();
+        $source->queue('alpha');
+        $this->reads->listsUnchanged();
+        $this->historiesRead = [];
+
+        $pick = $source->nextWork('alpha', WorkerState::Free, [7]);
+
+        self::assertEquals(new Task(8, 'Task 8', null, null), $pick->task);
+        self::assertSame([8], $this->historiesRead);
+    }
+
+    public function testNothingIsPickedWhenEveryReadyTaskIsPassedOver(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(8)]);
+
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, [7, 8]);
+
+        self::assertSame(NothingPicked::NoTaskReady, $pick->nothing);
     }
 
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsPickedAsAReworkOfIt(): void
@@ -195,7 +218,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $pick->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'feat/7-add-intake'), $pick->task);
         self::assertSame(2, $this->branches->reads);
     }
 
@@ -211,7 +234,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $pick = $source->nextWork('alpha', WorkerState::Free);
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $pick->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'feat/7-add-intake'), $pick->task);
         self::assertNotSame([], $this->historiesRead);
     }
 
@@ -233,7 +256,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $pick = $this->source()->nextWork('alpha', WorkerState::Free);
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $pick->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'feat/7-add-intake'), $pick->task);
     }
 
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsQueuedBeforeAFreshTaskOfHigherPriority(): void
@@ -243,7 +266,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $queue = $this->source()->queue('alpha');
 
-        self::assertEquals([new Task(7, 'Task 7', 12), new Task(8, 'Task 8', null)], $queue->ready());
+        self::assertEquals([new Task(7, 'Task 7', 12, 'feat/7-add-intake'), new Task(8, 'Task 8', null, null)], $queue->ready());
     }
 
     public function testATaskWhosePullRequestIsFoundOnlyByItsBranchIsQueuedAsAReworkOfIt(): void
@@ -253,8 +276,8 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $queue = $this->source()->queue('alpha');
 
-        self::assertEquals([new Task(7, 'Task 7', null)], $queue->ready());
-        self::assertEquals([new HeldTask(new Task(8, 'Task 8', 12), 'waits for #7')], $queue->held());
+        self::assertEquals([new Task(7, 'Task 7', null, null)], $queue->ready());
+        self::assertEquals([new HeldTask(new Task(8, 'Task 8', 12, 'feat/8-add-intake'), 'waits for #7')], $queue->held());
     }
 
     public function testATaskQueuedAgainAfterItsStoredRowIsRemovedIsQueuedAsAReworkOfItsPullRequestFoundByBranch(): void
@@ -273,7 +296,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $queue = $source->queue('alpha');
 
-        self::assertEquals([new Task(7, 'Task 7', 12)], $queue->ready());
+        self::assertEquals([new Task(7, 'Task 7', 12, 'feat/7-add-intake')], $queue->ready());
         self::assertSame(2, $this->branches->reads);
     }
 
@@ -297,7 +320,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
 
         $queue = $this->source()->queue('alpha');
 
-        self::assertEquals([new Task(7, 'Task 7', 10), new Task(8, 'Task 8', 12)], $queue->ready());
+        self::assertEquals([new Task(7, 'Task 7', 10, 'feat/7-first-try'), new Task(8, 'Task 8', 12, 'chore/tidy-up')], $queue->ready());
     }
 
     public function testAPullRequestOnABranchThatNamesAnotherTaskDoesNotMakeTheTaskARework(): void
@@ -313,7 +336,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->branches->branchOf = [11 => 'feat/7-from-a-stranger', 12 => 'feat/7-add-intake'];
         $this->reads->lists([Issues::task(7), Issues::pullRequest(11, '', 'mallory'), Issues::pullRequest(12, '')]);
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'feat/7-add-intake'), $this->source()->nextWork('alpha', WorkerState::Free)->task);
         self::assertNotContains(11, $this->historiesRead);
     }
 
@@ -323,7 +346,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->branches->branchOf = [12 => 'feat/7-add-intake'];
         $this->reads->lists([Issues::task(7), Issues::pullRequest(12, '')]);
 
-        self::assertEquals(new Task(7, 'Task 7', null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', null, null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestClosingTheTaskWhoseAuthorLostWriteAccessSinceTheListingDoesNotMakeTheTaskARework(): void
@@ -401,7 +424,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #8';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'fix/7-intake'), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedToCloseAnotherTaskByAnAccountWithoutWriteAccessCountsForNothing(): void
@@ -412,7 +435,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editorOf[12] = 'mallory';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', null, null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedToCloseTheTaskWhileTheBranchesAreReadMakesTheTaskARework(): void
@@ -423,7 +446,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #7';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'chore/tidy-up'), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     // The update time has whole seconds, so both reads show the same one: only the body the branch listing returns tells that the pull request closes the task now.
@@ -434,7 +457,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Closes #7';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', 12), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', 12, 'chore/tidy-up'), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedInTheSecondItWasListedInToCloseAnotherTaskDoesNotMakeTheTaskARework(): void
@@ -445,7 +468,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->historiesRead = [];
         };
 
-        self::assertEquals(new Task(7, 'Task 7', null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', null, null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
         self::assertNotContains(12, $this->historiesRead);
     }
 
@@ -457,7 +480,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editedBodies[12] = $this->branches->bodyOf[12] = 'Refers to #7 without closing it.';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', null, null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedToCloseTheTaskByAnAccountWithoutWriteAccessWhileTheBranchesAreReadCountsForNothing(): void
@@ -469,7 +492,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
             $this->editorOf[12] = 'mallory';
         };
 
-        self::assertEquals(new Task(7, 'Task 7', null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
+        self::assertEquals(new Task(7, 'Task 7', null, null), $this->source()->nextWork('alpha', WorkerState::Free)->task);
     }
 
     public function testAPullRequestEditedWhileTheBranchesAreReadHasItsHistoryReadOnceForAllTasks(): void

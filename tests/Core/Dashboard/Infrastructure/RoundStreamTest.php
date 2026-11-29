@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Infrastructure\LiveBoardHeadline;
+use Intakt\Core\Dashboard\Infrastructure\LiveProjectCards;
 use Intakt\Core\Dashboard\Infrastructure\PublishFirstReview;
 use Intakt\Core\Dashboard\Infrastructure\PublishHistoryRow;
 use Intakt\Core\Dashboard\Infrastructure\PublishProjectFilter;
@@ -25,7 +26,7 @@ final class RoundStreamTest extends TestCase
 
     public function testEveryTemplateFileBelongsToARoundStreamOrAShellPublisher(): void
     {
-        $streams = [...array_map(static fn (RoundStream $stream): string => $stream->template(), RoundStream::cases()), PublishProjectFilter::TEMPLATE, PublishFirstReview::TEMPLATE, LiveBoardHeadline::TEMPLATE, TourCaptionUpdates::TEMPLATE, TourCaptionUpdates::REFUSAL_TEMPLATE, PublishHistoryRow::TEMPLATE];
+        $streams = [...array_map(static fn (RoundStream $stream): string => $stream->template(), RoundStream::cases()), PublishProjectFilter::TEMPLATE, PublishFirstReview::TEMPLATE, LiveBoardHeadline::TEMPLATE, TourCaptionUpdates::TEMPLATE, TourCaptionUpdates::REFUSAL_TEMPLATE, PublishHistoryRow::TEMPLATE, LiveProjectCards::TEMPLATE, LiveProjectCards::PAGE_TEMPLATE];
         $files = glob(dirname(__DIR__, 4).'/templates/dashboard/stream/[!_]*.stream.html.twig');
         self::assertIsArray($files);
 

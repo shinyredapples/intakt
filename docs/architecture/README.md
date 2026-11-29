@@ -88,7 +88,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Pull requests handed to Intakt](handed-to-intakt.md): how Intakt decides which pull requests are its own to review and publish on.
 - [Work intake from GitHub issues](work-intake.md): how labeled issues become tasks, and how `GitHubWorkSource` picks the next one.
 - [The Maintainer's flow report](maintainer.md): how plain code counts hand-overs, overdue milestones and the priority mix.
-- [Dependency policy](dependency-policy.md): the `language` plugin's Composer rules (what counts as a setting, what cannot be read), and the owner's trusted vendors and package types.
+- [Dependency policy](dependency-policy.md): the `language` plugin's Composer rules (what counts as a setting, what cannot be read), the upstream tag check, `intakt:dependencies:decide` against each merge base with main, and the owner's trusted vendors and package types.
 - [Workflow risk scan](workflow-risk-scan.md): how a change to the CI workflows is checked, and held for the owner when risky.
 
 ### Builds
@@ -100,7 +100,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Builder prompt](builder-prompt.md): what a builder is told, with every untrusted input fenced.
 - [Hand-back checks](hand-back.md): the checks on what a build returns before anything is pushed.
 - [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, and the pull request text rule (Evidence references, body cap).
-- [The build lane](lanes.md): the state machine of a task in the lane, and when a new build may start (review cap and in-flight limit).
+- [The build lane](lanes.md): the state machine of a task in the lane, the build slots on Messenger (one task per branch), and when a new build may start (review cap and in-flight limit).
 - [When a build over its allowance stops](build-allowance.md): the progress stop, the runaway ceiling and the per-task total, with their causes; the build job keeps a stopped job's commits and carries its cause, but nothing watches a running build yet.
 - [Bare mirror](mirror.md): the local copy of each project's repository.
 - [Build clone](build-clone.md): the fresh clone a build works in.

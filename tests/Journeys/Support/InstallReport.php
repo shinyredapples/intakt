@@ -9,11 +9,19 @@ use JsonException;
 // The report is the hand-off between bin/install-check and bin/journey-alarm, so it is read as untrusted input.
 final readonly class InstallReport
 {
+    public const string COULD_NOT_RUN = 'could not run';
+
     /**
      * @param list<InstallStepResult> $steps
      */
     public function __construct(public array $steps)
     {
+    }
+
+    // A check that never started still hands the alarm a report, so the stop files a task.
+    public static function couldNotRun(string $message): self
+    {
+        return new self([new InstallStepResult(self::COULD_NOT_RUN, InstallStatus::Failed, $message)]);
     }
 
     public static function fromJson(string $json): self
@@ -33,11 +41,12 @@ final readonly class InstallReport
         return new self(array_map(self::stepFrom(...), $steps));
     }
 
+    // A log tail holds whatever bytes a command printed, so invalid UTF-8 is replaced rather than lose the whole report.
     public function toJson(): string
     {
         return json_encode(
             ['steps' => array_map(static fn (InstallStepResult $step): array => ['name' => $step->name, 'status' => $step->status->value, 'tail' => $step->tail], $this->steps)],
-            JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT,
+            JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE,
         )."\n";
     }
 

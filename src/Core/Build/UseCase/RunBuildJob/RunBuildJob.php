@@ -95,6 +95,7 @@ final readonly class RunBuildJob
         private RecordedBuildStops $stops,
         public BuildLimits $limits,
         private IsolatedSessionLog $sessionLog,
+        private BuildJobObserver $observer,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -135,7 +136,7 @@ final readonly class RunBuildJob
             $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck);
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
-            $outcome = $this->outcomeOfRunning($spec);
+            $outcome = $this->outcomeOfRunning($spec, $clone->hostPath);
         } catch (JobRefused $failure) {
             // Cleared, because a job the runner refused never started, so the cause belongs to the build that holds the branch's job id.
             $reachedRunner = false;
@@ -220,7 +221,7 @@ final readonly class RunBuildJob
         return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
     }
 
-    private function outcomeOfRunning(JobSpec $spec): BuildJobOutcome
+    private function outcomeOfRunning(JobSpec $spec, string $clone): BuildJobOutcome
     {
         try {
             $result = $this->jobs->run($spec);
@@ -230,7 +231,9 @@ final readonly class RunBuildJob
         }
 
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
-        return $this->outcomeOf($result)->withUsage($this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? ''));
+        $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
+
+        return $this->outcomeOf($result)->withUsage($usage)->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
