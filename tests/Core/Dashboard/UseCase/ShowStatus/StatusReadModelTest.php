@@ -10,6 +10,7 @@ use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Dashboard\Domain\Board;
@@ -70,6 +71,7 @@ use Symfony\Component\Messenger\Transport\Receiver\ReceiverInterface;
 #[CoversClass(LedgerBuildSteps::class)]
 #[CoversClass(ParkedQuestionTexts::class)]
 #[UsesClass(ParkedQuestion::class)]
+#[UsesClass(ParkedChoice::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
 #[UsesClass(ReplayMarks::class)]
@@ -150,7 +152,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testATaskParkedAtTheBuildJobShowsTheAskedStepWithItsQuestionAndValidatesAgainstTheSchema(): void
     {
-        $this->parked = new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $this->ledger->passBuildStep('alpha', '12', 'task');
         $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '12', 'run' => self::PARKING_RUN, 'step' => 'build_job', 'outcome' => 'asked', 'failure' => null]);
 
@@ -172,7 +174,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testATaskBuiltAgainAfterItWasParkedShowsNoQuestion(): void
     {
-        $this->parked = new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '12', 'run' => self::PARKING_RUN, 'step' => 'build_job', 'outcome' => 'asked', 'failure' => null]);
         $this->ledger->passBuildStep('alpha', '12', 'task');
 
@@ -181,7 +183,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testAnOlderRunThatAsksAfterANewerOneParkedLeavesTheNewerRunsQuestionInTheStatus(): void
     {
-        $this->parked = new ParkedQuestion('Newer question?', ['a', 'b'], 'a', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Newer question?', [new ParkedChoice('a'), new ParkedChoice('b')],'a', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $older = 'f1d0e2c4-5b6a-4c8d-9e0f-000000000002';
 
         foreach ([[$older, 'task', 'passed'], [self::PARKING_RUN, 'task', 'passed'], [self::PARKING_RUN, 'build_job', 'asked'], [$older, 'build_job', 'asked']] as [$run, $step, $outcome]) {
@@ -193,7 +195,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testAQuestionAnotherRunParkedIsNotReportedForTheRunWhoseStepIsShown(): void
     {
-        $this->parked = new ParkedQuestion('Keep the old flag?', ['keep it', 'drop it'], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Keep the old flag?', [new ParkedChoice('keep it'), new ParkedChoice('drop it')], 'drop it', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '12', 'run' => 'f1d0e2c4-5b6a-4c8d-9e0f-000000000002', 'step' => 'build_job', 'outcome' => 'asked', 'failure' => null]);
 
         self::assertSame([['asked', null]], array_map(static fn (array $task): array => [$task['outcome'], $task['question']], $this->projectOf($this->read(), 'alpha')['lanes']['build']));
@@ -201,7 +203,7 @@ final class StatusReadModelTest extends TestCase
 
     public function testTheTextsOfAParkedQuestionAreRedactedBeforeTheyAreReported(): void
     {
-        $this->parked = new ParkedQuestion('Use token-abc?', ['token-abc', 'no'], 'token-abc', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
+        $this->parked = new ParkedQuestion('Use token-abc?', [new ParkedChoice('token-abc'), new ParkedChoice('no')], 'token-abc', new DateTimeImmutable('2026-11-20 10:00:00'), self::PARKING_RUN);
         $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '12', 'run' => self::PARKING_RUN, 'step' => 'build_job', 'outcome' => 'asked', 'failure' => null]);
 
         $json = $this->readModel(redacting: 'token-abc')->json();
