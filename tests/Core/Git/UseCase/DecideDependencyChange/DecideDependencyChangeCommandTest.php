@@ -128,16 +128,6 @@ final class DecideDependencyChangeCommandTest extends TestCase
         );
     }
 
-    private function commit(ComposerFiles $files): string
-    {
-        $head = '';
-        foreach ($files->files()->contents as $path => $contents) {
-            $head = $this->repository->commitFile($path, $contents);
-        }
-
-        return $head;
-    }
-
     public function testTheCommandSaysWhenTheChangeIsRoutine(): void
     {
         $head = $this->repository->commitFile('composer.json', '{"require": {"symfony/console": "^8.1"}}');
@@ -174,6 +164,16 @@ final class DecideDependencyChangeCommandTest extends TestCase
     {
         new Filesystem()->remove($this->mirrors);
         $this->repository->remove();
+    }
+
+    private function commit(ComposerFiles $files): string
+    {
+        $head = '';
+        foreach ($files->files()->contents as $path => $contents) {
+            $head = $this->repository->commitFile($path, $contents);
+        }
+
+        return $head;
     }
 
     private function whenTheCommandRuns(string $head, string $project = 'alpha'): CommandTester
