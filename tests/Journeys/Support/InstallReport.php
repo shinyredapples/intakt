@@ -18,7 +18,7 @@ final readonly class InstallReport
     {
     }
 
-    // A check that never started still hands the alarm a report, so the stop files a task instead of only turning the run red.
+    // A check that never started still hands the alarm a report, so the stop files a task.
     public static function couldNotRun(string $message): self
     {
         return new self([new InstallStepResult(self::COULD_NOT_RUN, InstallStatus::Failed, $message)]);
