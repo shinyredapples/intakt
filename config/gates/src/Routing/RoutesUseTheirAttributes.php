@@ -47,6 +47,25 @@ final readonly class RoutesUseTheirAttributes
     /**
      * @return list<string>
      */
+    public function servicesToBuildIn(RouteCollection $routes): array
+    {
+        $ids = [];
+
+        // Because a service built by a factory serves whatever the factory returns, a service declared with a class outside the Intakt\ namespace may still serve an application class, so the booted console builds it and answers with the class it is.
+        foreach ($routes as $route) {
+            $target = $this->targetIn($route->getDefault('_controller'))[0] ?? null;
+
+            if (null !== $target && isset($this->classOfService[$target]) && !$this->isOwn($this->classOfService[$target])) {
+                $ids[] = $target;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * @return list<string>
+     */
     public function findingsIn(RouteCollection $routes): array
     {
         // Because the collection keeps its routes in a PHP array, which turns a route name such as "123" into an integer key, whatever its docblock says.
@@ -62,6 +81,16 @@ final readonly class RoutesUseTheirAttributes
      */
     private function controllerIn(mixed $controller): ?array
     {
+        $target = $this->targetIn($controller);
+
+        return null === $target ? null : [ltrim($this->classOfService[$target[0]] ?? $target[0], '\\'), $target[1]];
+    }
+
+    /**
+     * @return array{string, string}|null
+     */
+    private function targetIn(mixed $controller): ?array
+    {
         // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::createController() and then ContainerControllerResolver::instantiateController() of the locked version, where [class, method] serves the route just like Class::method.
         if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1])) {
             $controller = $controller[0].'::'.$controller[1];
@@ -75,9 +104,7 @@ final readonly class RoutesUseTheirAttributes
         // Because Symfony calls a class or service named without a method as an invokable controller.
         [$target, $method] = [...explode('::', $controller, 2), '__invoke'];
         // Because ContainerControllerResolver strips every leading backslash before it looks up the service ID, \probe.show names the service probe.show.
-        $target = ltrim($target, '\\');
-
-        return [ltrim($this->classOfService[$target] ?? $target, '\\'), $method];
+        return [ltrim($target, '\\'), $method];
     }
 
     private function findingFor(string $name, Route $route): ?string

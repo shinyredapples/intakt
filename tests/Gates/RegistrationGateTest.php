@@ -90,6 +90,39 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_by_backslash" (path /from-backslash) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingAServiceWhoseFactoryBuildsAnApplicationControllerFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $source = str_replace('final class Kernel', "interface Endpoint\n{\n}\n\nfinal class Kernel", (string) file_get_contents($kernel));
+        $source = str_replace('$container->services()->set(', "\$container->services()->set('probe.factory', Endpoint::class)->factory([self::class, 'makeController'])->public();\n        \$container->services()->set(", $source);
+        $factory = "public static function makeController(): Endpoint\n    {\n        return new \\".self::CONTROLLER."();\n    }\n\n    protected function configureRoutes";
+        $sandbox->write('src/Kernel.php', str_replace('protected function configureRoutes', $factory, $source));
+        $controller = $sandbox->root.'/src/ShowProbeController.php';
+        $sandbox->write('src/ShowProbeController.php', str_replace('final class ShowProbeController', 'final class ShowProbeController implements \Fixture\Endpoint', (string) file_get_contents($controller)));
+        $sandbox->write('config/routes/probe.yaml', "probe_factory:\n    path: /edge\n    controller: probe.factory\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_factory" (path /edge) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteNamingAServiceWhoseFactoryThrowsFailsTheGateWithItsError(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $source = str_replace('$container->services()->set(', "\$container->services()->set('probe.broken', 'Fixture\\Kernel')->factory([self::class, 'makeController'])->public();\n        \$container->services()->set(", (string) file_get_contents($kernel));
+        $factory = "public static function makeController(): never\n    {\n        throw new \\RuntimeException('factory broke: fixture error');\n    }\n\n    protected function configureRoutes";
+        $sandbox->write('src/Kernel.php', str_replace('protected function configureRoutes', $factory, $source));
+        $sandbox->write('config/routes/probe.yaml', "probe_broken:\n    path: /broken\n    controller: probe.broken\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: debug:router exited with 1: service probe.broken cannot be built: factory broke: fixture error', $run->findingsOf('registration'));
+    }
+
     public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdPassesTheGate(): void
     {
         $sandbox = $this->attributeSandbox();

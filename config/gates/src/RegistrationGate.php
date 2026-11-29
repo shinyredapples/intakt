@@ -31,6 +31,30 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
+    private const string BUILD_SERVICES = <<<'PHP'
+        <?php
+
+        register_shutdown_function(static function (): void {
+            $ids = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $kernelClass = array_shift($ids);
+            $kernel = new $kernelClass(%3$s, false);
+            $kernel->boot();
+            $container = $kernel->getContainer();
+            $served = [];
+            foreach (array_filter($ids, $container->has(...)) as $id) {
+                try {
+                    $served[$id] = get_class($container->get($id));
+                } catch (Throwable $error) {
+                    fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage().PHP_EOL);
+                    exit(1);
+                }
+            }
+            file_put_contents(%2$s, json_encode($served, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT));
+        });
+
+        PHP;
+
     public function name(): string
     {
         return 'registration';
@@ -68,10 +92,16 @@ final class RegistrationGate implements RunsTheChangesCode
             return $routes;
         }
 
-        $classOfService = $console->classOfService();
+        $listed = $console->classOfService();
+
+        if (is_string($listed)) {
+            return $listed;
+        }
+
+        $classOfService = $this->servedClassesOf(new RoutesUseTheirAttributes($listed, [], [])->servicesToBuildIn($routes), $listed, $console);
 
         if (is_string($classOfService)) {
-            return $classOfService;
+            return 'the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: '.$classOfService;
         }
 
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], [])->namesToReadIn($routes), $console);
@@ -81,6 +111,35 @@ final class RegistrationGate implements RunsTheChangesCode
         }
 
         return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'])->findingsIn($routes);
+    }
+
+    /**
+     * @param list<string>              $ids
+     * @param array<int|string, string> $listed
+     *
+     * @return array<int|string, string>|string
+     */
+    private function servedClassesOf(array $ids, array $listed, BootedConsole $console): array|string
+    {
+        if ([] === $ids) {
+            return $listed;
+        }
+
+        $kernel = $listed['kernel'] ?? null;
+
+        if (null === $kernel) {
+            return 'the service list names no kernel class';
+        }
+
+        $answer = $console->answerAtShutdown(self::BUILD_SERVICES, [$kernel, ...$ids]);
+
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        $served = array_filter($answer, is_string(...));
+
+        return $served === $answer ? $served + $listed : 'the answer holds no class for each service';
     }
 
     /**
