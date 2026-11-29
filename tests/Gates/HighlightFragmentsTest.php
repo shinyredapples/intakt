@@ -239,7 +239,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertStringContainsString("| Gates | done | T1 (#1) |\n| Lock | planned | T2 (#2832) |\n\n", $assembly->text);
     }
 
-    public function testAMergeThatKeepsAFragmentMainDeletedNextToItsReplacementFailsTheAssembly(): void
+    public function testAMergeThatKeepsAFragmentMainDeletedNextToItsReplacementAppliesThemInTheMergedParentsOrder(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | planned | T1 (#90) |\n");
@@ -254,7 +254,10 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->git('checkout', 'side', '--', 'docs/highlights.d/90-lock.md');
         $this->sandbox->commitAll('merge and keep both side fragments');
 
-        self::assertSame([self::UNORDERED_SHORT_LOCK], $this->assembled()->findings);
+        $assembly = $this->assembled();
+
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("|---|---|---|\n| Lock | done | T2 (#20) |\n\n", $assembly->text);
     }
 
     public function testAMergeOfMainThatRestoresAnUnrelatedFragmentKeepsTheOrderOfMainsFragments(): void
@@ -281,20 +284,48 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertSame($before->text, $after->text);
     }
 
-    public function testAFragmentAMergeRestoresForTheRowOfTheLaterOfTwoFragmentsItBroughtInFailsTheAssembly(): void
+    public function testAFragmentFromBeforeTheForkThatAMergeOfMainRestoresAppliesBeforeMainsLaterFragmentForItsRow(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
         $this->sandbox->git('branch', 'train');
         $this->mergeLockFragmentsIntoMain();
+        $before = $this->assembled();
         $this->sandbox->git('checkout', '--quiet', 'train');
         $this->sandbox->git('rm', '--quiet', 'docs/highlights.d/90-lock.md');
         $this->sandbox->commitAll('remove the old lock row');
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
         $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/90-lock.md');
         $this->sandbox->commitAll('merge main and restore the old lock row');
+        $this->sandbox->git('checkout', '--quiet', 'main');
+        $this->sandbox->git('merge', '--quiet', '--ff-only', 'train');
 
-        self::assertSame(['docs/highlights.d/90-lock.md and docs/highlights.d/2022-lock-done.md set row "Lock" of section "Tooling" at one place in the first-parent history (one commit or merge added them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'], $this->assembled()->findings);
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString("| Lock | done | T2 (#2022) |\n\n", $after->text);
+        self::assertSame($before->text, $after->text);
+    }
+
+    public function testTwoFragmentsFromBeforeTheForkThatAMergeOfMainRestoresApplyInTheirOrderOnMain(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
+        $this->commitFragment('20-lock-done.md', "## Tooling\n| Lock | done | T2 (#20) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n", 'main');
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('rm', '--quiet', 'docs/highlights.d/90-lock.md', 'docs/highlights.d/20-lock-done.md');
+        $this->sandbox->commitAll('remove both lock rows');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
+        $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/90-lock.md', 'docs/highlights.d/20-lock-done.md');
+        $this->sandbox->commitAll('merge main and restore both lock rows');
+
+        $assembly = $this->assembled();
+
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("| Lock | done | T2 (#20) |\n| Gates | done | T1 (#1) |\n\n", $assembly->text);
     }
 
     public function testAFragmentDeletedAndAddedAgainOnTheBranchAppliesWhereItWasAddedAgain(): void

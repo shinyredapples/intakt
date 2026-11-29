@@ -196,8 +196,8 @@ final readonly class HighlightFragments
             foreach ($this->rowKeysOf($rows) as [$section, $key]) {
                 $latest = $setBy[$section][$key][2] ?? [];
 
-                // A fragment at a later place sets the row's final value, so a tie before it does not matter; one that may stand anywhere in a merge stays tied with every fragment of that merge.
-                $setBy[$section][$key] = [$section, $key, [...array_values(array_filter($latest, static fn (string $earlier): bool => !$order->knowsWhichCameFirst($earlier, $name))), $name]];
+                // A fragment at a later place sets the row's final value, so a tie before it does not matter.
+                $setBy[$section][$key] = [$section, $key, [] !== $latest && !$order->knowsWhichCameFirst($latest[0], $name) ? [...$latest, $name] : [$name]];
             }
         }
 
