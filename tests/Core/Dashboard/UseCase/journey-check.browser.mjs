@@ -398,15 +398,36 @@ test('a finding link reading to amount > 100.50. fails the first journey at step
     assert.deepEqual([result.failure.step, FIRST_RUN.steps[4].name], ['see the recorded finding on the review page', 'see the recorded finding on the review page']);
 });
 
-test('a verdict heading reading Checked, but the outcome was not recorded ends the verdict wait and fails step 4 after a click\'s wait', async () => {
+test('a verdict heading reading Checked, but the outcome was not recorded ends the verdict wait and fails step 4 at once', async () => {
     const started = performance.now();
 
     const result = await runJourney(routedSite(demoSite({ verdict: 'Checked, but the outcome was not recorded', delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);
 
     const elapsed = performance.now() - started;
     assert.equal(result.failure.step, 'wait for the verdict of the demo run');
-    assert.match(result.failure.error, /Timeout 10000ms exceeded/);
-    assert.ok(elapsed < 2 * STEP_TIMEOUT_MS && 2 * STEP_TIMEOUT_MS < VERDICT_TIMEOUT_MS, `the journey took ${Math.round(elapsed)} ms`);
+    assert.equal(result.failure.error, 'the verdict was "Checked, but the outcome was not recorded", not "Changes needed"');
+    assert.ok(elapsed < STEP_TIMEOUT_MS && STEP_TIMEOUT_MS < VERDICT_TIMEOUT_MS, `the journey took ${Math.round(elapsed)} ms`);
+});
+
+test('a review page that shows Approved and a second later Changes needed fails the first journey at step 4 naming Approved', async () => {
+    const pages = demoSite({ verdict: 'Approved', delayMs: 0 });
+    pages['/reviews/r1'] = pages['/reviews/r1'].replace('</main>', '<script>setTimeout(() => { document.querySelector(\'h2\').textContent = \'Changes needed\'; }, 1000);</script></main>');
+
+    const result = await runJourney(routedSite(pages), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure.step, 'wait for the verdict of the demo run');
+    assert.equal(result.failure.error, 'the verdict was "Approved", not "Changes needed"');
+});
+
+test('a demo page that reloads at the same address and answers HTTP 500 with its heading fails the first journey at step 3', async () => {
+    const pages = demoSite();
+    pages['/demo'] = '<!doctype html><html lang="en"><head><title>The demo run</title></head><body><main></main>'
+        + '<script>if (sessionStorage.getItem(\'loaded\') === null) { sessionStorage.setItem(\'loaded\', \'yes\'); setTimeout(() => location.reload(), 300); } else { document.querySelector(\'main\').innerHTML = \'<h1>The demo run</h1>\'; }</script></body></html>';
+
+    const result = await runJourney(routedSite(pages, { '/demo': [200, 500] }), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure.step, 'reach /demo and see the demo run');
+    assert.equal(result.failure.error, '/demo http://localhost/demo reported HTTP 500 after the match');
 });
 
 test('a demo page that is missing fails the first journey at step 3', async () => {
