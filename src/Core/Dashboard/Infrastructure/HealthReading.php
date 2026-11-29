@@ -36,7 +36,6 @@ final readonly class HealthReading
         private Redactor $redactor,
         private HealthSince $since,
         private UrlGeneratorInterface $urls,
-        private HealthObservations $observations,
     ) {
     }
 
@@ -44,12 +43,12 @@ final readonly class HealthReading
     {
         $verdict = $this->forge->latest();
 
-        return $this->observations->observed(new Health([
+        return new Health([
             ...array_map($this->tracked(...), $this->serverPieces()),
             // A check still running says nothing about the forge, so it neither starts nor ends the forge's failure clock.
             $verdict instanceof ForgeConnectionVerdict ? $this->tracked($this->forgePiece($verdict)) : HealthPiece::idle(self::FORGE, 'Checking now.'),
             ...array_map($this->tracked(...), $this->logins->now()),
-        ]));
+        ]);
     }
 
     // Redacted because a cause or a fix quotes an exception or an answer from outside, which can carry a credential, as the board does.

@@ -18,6 +18,8 @@ use Intakt\Core\Dashboard\Infrastructure\AccountLoginPieces;
 use Intakt\Core\Dashboard\Infrastructure\HealthObservations;
 use Intakt\Core\Dashboard\Infrastructure\HealthReading;
 use Intakt\Core\Dashboard\Infrastructure\HealthSince;
+use Intakt\Core\Dashboard\Infrastructure\HealthWorkerUpdates;
+use Intakt\Core\Dashboard\Infrastructure\LiveHealth;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
@@ -34,8 +36,12 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Cache\CacheItemPoolInterface;
+use stdClass;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 
 #[CoversClass(ShowHealthController::class)]
 #[CoversClass(HealthReading::class)]
@@ -49,6 +55,8 @@ use Symfony\Component\Lock\LockFactory;
 #[UsesClass(ListProjectsController::class)]
 #[UsesClass(RememberedForgeVerdict::class)]
 #[UsesClass(ForgeConnectionVerdict::class)]
+#[UsesClass(LiveHealth::class)]
+#[UsesClass(HealthWorkerUpdates::class)]
 final class ShowHealthControllerTest extends DashboardPageTestCase
 {
     /** @var list<string> */
@@ -134,7 +142,7 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
     public function testTheProjectsPageShowsTheLastKeptBrokenCountWithoutReadingTheServerOrCheckingTheForge(): void
     {
         $this->loginless = ['work'];
-        $this->reading()->now();
+        $this->afterASchedulerMessage();
         $this->forgetTheForgeVerdict();
         $this->forgeRefusesChecks = true;
         $this->server = self::createStub(ServerStatus::class);
@@ -153,6 +161,25 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $projects = $this->browser->request('GET', '/projects');
 
         self::assertSame('Health', $projects->filter('.subtabs a:not([aria-current])')->text());
+    }
+
+    // Only the scheduler's push keeps the badge, under its lock, so a Health page load can never overwrite a newer count.
+    public function testReadingTheHealthLeavesTheProjectsBadgeToTheSchedulersPush(): void
+    {
+        $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
+
+        $broken = $this->reading()->now()->brokenCount();
+
+        self::assertSame([1, 0], [$broken, $this->observations()->lastBrokenCount()]);
+    }
+
+    public function testTheSchedulersPushKeepsTheBrokenCountForTheProjectsBadge(): void
+    {
+        $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
+
+        $this->afterASchedulerMessage();
+
+        self::assertSame(1, $this->observations()->lastBrokenCount());
     }
 
     public function testABrokenLoginHasNoBoardLinkBecauseTheBoardDoesNotShowLogins(): void
@@ -234,8 +261,8 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         $this->loginless = ['work'];
         $this->server = new RecordedAdminApi()->answering('/mercure/health/ready', '{"status":"down"}', 503)->status();
 
-        // The reading stands in for the scheduler's push, read before any request because the kernel resets the in-memory pools before each later one.
-        $this->reading()->now();
+        // Before any request, because the kernel resets the in-memory pools before each later one.
+        $this->afterASchedulerMessage();
         $projects = $this->browser->request('GET', '/projects');
         $health = $this->browser->request('GET', '/projects/health');
 
@@ -328,6 +355,21 @@ final class ShowHealthControllerTest extends DashboardPageTestCase
         self::assertInstanceOf(HealthReading::class, $reading);
 
         return $reading;
+    }
+
+    private function afterASchedulerMessage(): void
+    {
+        $dispatcher = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->dispatch(new WorkerMessageHandledEvent(new Envelope(new stdClass()), 'scheduler_watcher'));
+    }
+
+    private function observations(): HealthObservations
+    {
+        $observations = self::getContainer()->get(HealthObservations::class);
+        self::assertInstanceOf(HealthObservations::class, $observations);
+
+        return $observations;
     }
 
     private function forgeOf(Health $health): HealthPiece
