@@ -69,7 +69,7 @@ final readonly class ComposerState
     {
         $added = array_diff_key($this->requirements, $before->requirements) + array_diff_key($this->locked, $before->locked);
 
-        return array_map(static fn (int|string $name): NewPackage => new NewPackage((string) $name), array_keys($added));
+        return array_map(static fn (string $name): NewPackage => new NewPackage($name), array_map(strval(...), array_keys($added)));
     }
 
     /**

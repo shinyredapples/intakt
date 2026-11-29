@@ -175,19 +175,19 @@ final class DecideDependencyChangeTest extends TestCase
         return $head;
     }
 
-    /**
-     * @return list<string>
-     */
-    private function packagesOf(DependencyDecision $decision): array
-    {
-        return array_map(static fn (NewPackage $package): string => $package->name, $decision->newPackages);
-    }
-
     private function decide(string $head): DependencyDecision
     {
         $this->repository->checkout('main');
         $decide = new DecideDependencyChange(new ChangedPaths(new HardenedGit()), new RevisionFiles(new HardenedGit()), new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library']));
 
         return $decide->of($this->repository->path.'/.git', $head);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function packagesOf(DependencyDecision $decision): array
+    {
+        return array_map(static fn (NewPackage $package): string => $package->name, $decision->newPackages);
     }
 }
