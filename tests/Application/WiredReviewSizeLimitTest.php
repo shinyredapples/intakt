@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Intakt\Core\Review\Contract\ReviewServices;
+use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
@@ -37,6 +38,17 @@ final class WiredReviewSizeLimitTest extends KernelTestCase
     public function testAProjectWithItsOwnLimitBootsWithThatLimit(): void
     {
         self::assertSame(['alpha' => 350000], $this->limitsFor('        review_size_limit: 350000'));
+    }
+
+    public function testTheSizeLimitsServiceGivesAConfiguredProjectItsLimitAndAnotherTheDefault(): void
+    {
+        $this->limitsFor('        review_size_limit: 350000');
+
+        $limits = self::getContainer()->get('test.review_size_limits');
+
+        self::assertInstanceOf(ReviewSizeLimits::class, $limits);
+        self::assertSame(350000, $limits->for('alpha')->characters);
+        self::assertSame(200000, $limits->for('other')->characters);
     }
 
     public function testAnInvalidLimitStopsBootWithAPlainMessage(): void

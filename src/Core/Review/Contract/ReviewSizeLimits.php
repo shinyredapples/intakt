@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Contract;
 final readonly class ReviewSizeLimits
 {
     /**
-     * @param array<string, ReviewSizeLimit> $limits
+     * @param array<int|string, ReviewSizeLimit> $limits
      */
     public function __construct(private array $limits)
     {

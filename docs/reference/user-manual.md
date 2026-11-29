@@ -808,7 +808,7 @@ projects:
         review_size_limit: 350000
 ```
 
-A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project.
+A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project. A project named with digits only, such as `2024`, keeps its own limit like any other.
 
 ### The check before a push
 
