@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\DiffLine;
+use Intakt\Core\Build\UseCase\RunBuildJob\DiffLineMode;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
 use Intakt\Core\Git\Contract\GitEnvironment;
@@ -18,6 +19,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BundleTrees::class)]
 #[UsesClass(DiffLine::class)]
+#[UsesClass(DiffLineMode::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(GitCommand::class)]

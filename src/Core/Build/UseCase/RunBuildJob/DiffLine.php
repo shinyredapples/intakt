@@ -12,20 +12,18 @@ final readonly class DiffLine
     // Lines that name blobs or positions rather than content, because whitespace moves positions and changes blob ids.
     private const array NO_CONTENT = ['index ', '@@', '\\'];
 
-    // A line of only "+" or "-" adds or removes a blank line, which is whitespace.
+    // Left out because a line of only "+" or "-" adds or removes a blank line, and a blank line is whitespace.
     private const array BLANK = ['', '+', '-'];
 
     private function __construct(
-        private ?string $start,
-        private bool $header,
-        private string $kept,
-        private bool $hashing,
+        private DiffLineMode $mode,
+        private string $held,
     ) {
     }
 
     public static function begun(): self
     {
-        return new self('', false, '', false);
+        return new self(DiffLineMode::Starting, '');
     }
 
     public function fed(HashContext $context, string $output): self
@@ -34,38 +32,59 @@ final readonly class DiffLine
         $pieces = preg_split('/(?<=\n)/', $output, -1, PREG_SPLIT_NO_EMPTY);
 
         foreach (false === $pieces ? [] : $pieces as $piece) {
-            $line = null === $line->start ? $line->continued($context, $piece) : $line->started($context, $line->start.$piece);
+            $line = $line->next($context, $piece);
         }
 
         return $line;
     }
 
-    private function started(HashContext $context, string $start): self
+    private function next(HashContext $context, string $piece): self
     {
-        if (!str_ends_with($start, "\n") && strlen($start) < max(array_map(strlen(...), self::NO_CONTENT))) {
-            return new self($start, false, '', false);
-        }
-
-        $header = array_any(self::NO_CONTENT, static fn (string $prefix): bool => str_starts_with($start, $prefix));
-
-        return new self(null, $header, '', false)->continued($context, $start);
+        return match ($this->mode) {
+            DiffLineMode::Starting => $this->started($context, $this->held.$piece),
+            DiffLineMode::Header => str_ends_with($piece, "\n") ? self::begun() : $this,
+            DiffLineMode::Pending => $this->pending($context, $this->held.$this->stripped($piece)),
+            DiffLineMode::Hashing => $this->hashed($context, $this->stripped($piece)),
+        };
     }
 
-    private function continued(HashContext $context, string $piece): self
+    private function started(HashContext $context, string $start): self
     {
-        $ended = str_ends_with($piece, "\n");
+        $ended = str_ends_with($start, "\n");
 
-        if ($this->header) {
-            return $ended ? self::begun() : $this;
+        if (!$ended && strlen($start) < max(array_map(strlen(...), self::NO_CONTENT))) {
+            return new self(DiffLineMode::Starting, $start);
         }
 
-        $kept = ($this->hashing ? '' : $this->kept).preg_replace('/\s+/', '', $piece);
-        $hashing = $this->hashing || strlen($kept) > 1 || ($ended && !in_array($kept, self::BLANK, true));
-
-        if ($hashing) {
-            hash_update($context, $ended ? $kept."\n" : $kept);
+        if (array_any(self::NO_CONTENT, static fn (string $prefix): bool => str_starts_with($start, $prefix))) {
+            return $ended ? self::begun() : new self(DiffLineMode::Header, '');
         }
 
-        return $ended ? self::begun() : new self(null, false, $hashing ? '' : $kept, $hashing);
+        return $this->pending($context, $this->stripped($start));
+    }
+
+    private function pending(HashContext $context, string $kept): self
+    {
+        $ended = str_ends_with($kept, "\n");
+        $content = $ended ? substr($kept, 0, -1) : $kept;
+
+        if (strlen($content) > 1 || ($ended && !in_array($content, self::BLANK, true))) {
+            return $this->hashed($context, $kept);
+        }
+
+        return $ended ? self::begun() : new self(DiffLineMode::Pending, $kept);
+    }
+
+    private function hashed(HashContext $context, string $text): self
+    {
+        hash_update($context, $text);
+
+        return str_ends_with($text, "\n") ? self::begun() : new self(DiffLineMode::Hashing, '');
+    }
+
+    // The line break stays, so the hash still tells the lines apart.
+    private function stripped(string $text): string
+    {
+        return (string) preg_replace('/[^\S\n]+/', '', $text);
     }
 }

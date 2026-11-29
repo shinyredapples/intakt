@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Build\UseCase\RunBuildJob\DiffLine;
+use Intakt\Core\Build\UseCase\RunBuildJob\DiffLineMode;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(DiffLine::class)]
+#[UsesClass(DiffLineMode::class)]
 final class DiffLineTest extends TestCase
 {
     public function testALineSplitAcrossChunksHashesAsTheWholeLine(): void
