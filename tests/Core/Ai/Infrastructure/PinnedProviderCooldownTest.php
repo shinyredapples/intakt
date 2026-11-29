@@ -86,7 +86,7 @@ final class PinnedProviderCooldownTest extends TestCase
             return self::PINNED === $name ? throw new RateLimitExceededException(60) : 'fallback';
         });
         $accounts = new AccountWindowsOnAClock($this->clock, [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], $accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking());
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], $accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
 
         $limited = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
         $whileCooling = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
@@ -113,7 +113,7 @@ final class PinnedProviderCooldownTest extends TestCase
 
             throw new RateLimitExceededException(0);
         });
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], new NoCooldowns(), $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking());
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], new NoCooldowns(), $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
 
         $limited = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
         $whileCooling = $this->failureOf(static fn (): object => $platform->invoke(self::PINNED, 'Review.'));
