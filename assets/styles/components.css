@@ -1112,4 +1112,23 @@ a.lane:hover { background: var(--tint-2); }
   /* A line of 44 px and no flex box, because text-overflow cuts a long name with an ellipsis only in a block. */
   .pblock .plink { display: block; line-height: 44px; }
   .pblock .label-sm { font-size: var(--t15); }
+  .pblock .pdetail { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Project page: a summary of three columns that stack below 1100 px (docs/design/mocks/project.html). */
+.psum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s32); padding: var(--s24) 0; border-bottom: 1px solid var(--hairline); margin-top: var(--s8); }
+.psum .stat { font: 600 var(--t21)/1.1 var(--f-body); overflow-wrap: anywhere; }
+.status-row { display: flex; gap: var(--s8); align-items: baseline; margin-bottom: var(--s8); overflow-wrap: anywhere; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--s4) var(--s16); margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.psum .tiers, .section .now { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s8); font-size: var(--t15); overflow-wrap: anywhere; }
+.section .now a { color: var(--ink); text-decoration: none; }
+.section .now a:hover { text-decoration: underline; }
+@media (max-width: 1100px) {
+  .psum { grid-template-columns: 1fr; gap: var(--s24); }
+}
+@media (max-width: 760px) {
+  .psum .label-sm { font-size: var(--t15); }
+  .section .now a, .section .all-reviews { display: inline-flex; align-items: center; min-height: 44px; }
 }

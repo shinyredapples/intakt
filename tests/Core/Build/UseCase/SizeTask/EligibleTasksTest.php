@@ -8,6 +8,7 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\SizingRequest;
 use Intakt\Core\Build\UseCase\SizeTask\EligibleTasks;
 use Intakt\Core\Build\UseCase\SizeTask\TaskNotSized;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Core\Watcher\Contract\ProjectNamesNoEligibilityLabel;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(EligibleTasks::class)]
 #[UsesClass(TaskNotSized::class)]
 #[UsesClass(SizingRequest::class)]
+#[UsesClass(Labels::class)]
 #[UsesClass(EligibilityLabels::class)]
 #[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(ProjectNamesNoEligibilityLabel::class)]
@@ -35,7 +37,7 @@ final class EligibleTasksTest extends TestCase
     {
         $request = $this->fixture()->eligibleTasks()->requestFor('alpha', 7);
 
-        self::assertEquals(new SizingRequest('alpha', 7, 'Add a cart page', SampleIssue::BODY, [SampleIssue::LABEL]), $request);
+        self::assertEquals(new SizingRequest('alpha', 7, 'Add a cart page', SampleIssue::BODY, new Labels(SampleIssue::LABEL)), $request);
     }
 
     public function testATaskWithoutTheEligibilityLabelIsRefused(): void
