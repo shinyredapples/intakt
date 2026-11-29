@@ -33,7 +33,10 @@ final readonly class InstallCheckAlarm
             // Only issues the alarm's own account opened are its to edit or close, because anyone can copy a marker into an issue.
             $owned = $this->issues->openedBy($this->issues->account($this->account));
 
-            foreach ($report->steps as $step) {
+            // A report without the could-not-run step got past the stop, so that step counts as passed.
+            $started = array_any($report->steps, static fn (InstallStepResult $step): bool => InstallReport::COULD_NOT_RUN === $step->name) ? [] : [new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')];
+
+            foreach ([...$report->steps, ...$started] as $step) {
                 // An install step is known by its place in the README block, so a fixed command closes the task its broken spelling filed.
                 $identity = str_starts_with($step->name, self::INSTALL) ? self::INSTALL.' #'.++$installs : $step->name;
                 $markers[] = $this->markerOf($identity);

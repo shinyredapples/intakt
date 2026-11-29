@@ -14,7 +14,9 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -54,6 +56,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(Labels::class)]
 #[UsesClass(AccountPick::class)]
 #[UsesClass(LeftOutAccount::class)]
+#[UsesClass(AccountHandOff::class)]
 final class ShowTeamCommandTest extends TestCase
 {
     public function testTheCommandPrintsEveryAccountWithItsStateAndRoles(): void
@@ -117,6 +120,28 @@ final class ShowTeamCommandTest extends TestCase
         $picks = $this->recorded(new Account(Provider::ClaudeCode, 'default'));
 
         self::assertStringEndsWith("picked claude_code.default; left out: none\n", $this->printed([Provider::ClaudeCode->value => ['default']], $picks)->getDisplay());
+    }
+
+    public function testTheLastHandOffNamesTheAccountLeftItsCauseAndTheAccountThatTookTheCall(): void
+    {
+        $picks = new PicksInMemory();
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'default'), HandOffCause::Limit, new Account(Provider::ClaudeCode, 'team'), new DateTimeImmutable('2026-11-28T14:30:00+02:00')));
+
+        self::assertStringEndsWith(
+            "claude_code.team: ready: Developer\nLast hand-off from claude_code at 2026-11-28 12:30 UTC: claude_code.default (limit) to claude_code.team\n",
+            $this->printed([Provider::ClaudeCode->value => ['default', 'team']], $picks)->getDisplay(),
+        );
+    }
+
+    public function testTheLastHandOffFollowsTheLastPick(): void
+    {
+        $picks = $this->recorded(new Account(Provider::ClaudeCode, 'default'));
+        $picks->recordHandOff(new AccountHandOff(new Account(Provider::ClaudeCode, 'default'), HandOffCause::KeyRejected, new Account(Provider::ClaudeCode, 'team'), new DateTimeImmutable('2026-11-28T12:05:00+00:00')));
+
+        self::assertStringEndsWith(
+            "left out: none\nLast hand-off from claude_code at 2026-11-28 12:05 UTC: claude_code.default (key-rejected) to claude_code.team\n",
+            $this->printed([Provider::ClaudeCode->value => ['default', 'team']], $picks)->getDisplay(),
+        );
     }
 
     public function testAnAccountWithoutARoleSaysSo(): void
