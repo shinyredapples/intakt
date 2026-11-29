@@ -35,7 +35,7 @@ final readonly class VendorAccountLimit
      */
     public function run(Provider $account, Closure $call): mixed
     {
-        $semaphore = $this->semaphores->createSemaphore('vendor-account-'.$account->value, $this->parallelCalls, ttlInSecond: self::CALL_CEILING_SECONDS);
+        $semaphore = $this->semaphores->createSemaphore(self::semaphoreKey($account), $this->parallelCalls, ttlInSecond: self::CALL_CEILING_SECONDS);
 
         if (!$semaphore->acquire()) {
             throw VendorAccountBusy::at($account->value);
@@ -46,5 +46,11 @@ final readonly class VendorAccountLimit
         } finally {
             $semaphore->release();
         }
+    }
+
+    // Public, so a journey that holds places of an account takes the very semaphore the calls count against.
+    public static function semaphoreKey(Provider $account): string
+    {
+        return 'vendor-account-'.$account->value;
     }
 }

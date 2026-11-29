@@ -16,7 +16,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
-// The test environment's HTTP client: with a script directory it answers every call but those to the review server from the armed script after holding it for the script's weight, so a consumer's model calls overlap measurably and reach no provider while its reviewers still read the change; without one it is the real client.
+// The test environment's HTTP client: with a script directory it answers every call but those to the review server from the armed script after holding it for the script's weight and for as long as the journey holds the calls, so a consumer's model calls overlap measurably and reach no provider while its reviewers still read the change; without one it is the real client.
 final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInterface
 {
     private MockHttpClient $scripted;
@@ -105,6 +105,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         ['weight' => $weight, 'answers' => $answers] = $this->kept->readFrom($scripts);
         $call = $scripts->callStarted();
         $this->clock->sleep($weight);
+        $scripts->waitWhileHeld();
         $scripts->callEnded($call);
         $answer = $answers[($call - 1) % count($answers)];
 

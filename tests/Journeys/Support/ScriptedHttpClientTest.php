@@ -47,6 +47,19 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertEquals([new ScriptedCall(1, (int) getmypid(), (int) new ProcParents()->startOf((int) getmypid()), 1000.0, 1002.0)], new ScriptDirectory($this->path, $clock)->calls());
     }
 
+    public function testAHeldCallEndsOnlyAfterItsWeightAndTheHold(): void
+    {
+        $clock = new MockClock('@1000');
+        $scripts = new ScriptDirectory($this->path, $clock);
+        $scripts->arm(2.0, [['content_type' => 'text/plain', 'body' => 'held']]);
+        $scripts->hold();
+        $client = new ScriptedHttpClient(new MockHttpClient(), $clock, $this->path, self::REVIEW_SERVER);
+
+        $client->request('POST', 'https://localhost/v1/messages')->getContent();
+
+        self::assertEqualsWithDelta(1062.0, $scripts->calls()[0]->endedAt, 0.1);
+    }
+
     public function testTheScriptReadByTheFirstCallStaysForTheWholeProcess(): void
     {
         $clock = new MockClock('@1000');

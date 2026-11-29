@@ -12,6 +12,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
 use Intakt\Tests\Journeys\Support\InstanceDatabase;
 use Intakt\Tests\Journeys\Support\JourneyTestCase;
@@ -37,7 +38,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Not a credential, because the scripted API ignores it; the seed only checks that a key is present.
     private const string PLACEHOLDER_KEY = 'journey-placeholder';
     private const int CONCURRENCY = 2;
-    // Held this long so a stop request lands while the call runs, and no longer so the whole journey stays well inside its limit.
+    // Each call lasts at least this long, so two reviewers in two workers overlap by construction, and no longer so the whole journey stays well inside its limit; the cap and stop steps hold their calls on top of it until they release them.
     private const float CALL_SECONDS = 4.0;
     // Longer than the entrypoint's grace, so SIGTERM reaches the consumer while a review is in flight and stays so.
     private const float LONG_CALL_SECONDS = 30.0;
@@ -146,15 +147,17 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
     }
 
-    // The account's cap is 3; the journey holds two places of the same semaphore, so the two reviewers in two workers compete for the last one, and the one refused waits on the transport for its retry.
+    // The account's cap is 3; the journey holds two places of the same semaphore, so the two reviewers in two workers compete for the last one, and the one refused waits on the transport for its retry. The winner's call is held until both are seen, so the step does not depend on which of the two happens first.
     private function holdTheAccountCap(): void
     {
         $this->takeAccountPlaces($this->accountCap() - 1);
         $before = count($this->scripts()->calls());
+        $this->scripts()->hold();
         $this->openRound();
 
-        $this->waitUntil(fn (): bool => 1 <= $this->database()->retried(ReviewWithReviewer::class), 'the call over the cap was not sent back for a retry');
+        $this->waitUntil(fn (): bool => 1 <= count(array_slice($this->scripts()->calls(), $before)) && 1 <= $this->database()->retried(ReviewWithReviewer::class), 'no call started under the cap with the one over it sent back for a retry');
         self::assertCount(1, array_slice($this->scripts()->calls(), $before), 'a call started over the account cap');
+        $this->scripts()->release();
         $this->waitForTheJudge();
         $calls = array_slice($this->scripts()->calls(), $before);
         $this->releaseAccountPlaces();
@@ -164,10 +167,12 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertGreaterThanOrEqual($calls[0]->endedAt, $calls[1]->startedAt);
     }
 
+    // The calls are held until the Stop answer is in, so the stop is asked during the targeted reviewer's call whatever the request takes, and recorded once the call returns, because the reviewer's stop check runs at each streamed delta.
     private function stopARunningReviewer(): void
     {
         $stopped = $this->database()->ledgerRows('reviewer_stopped');
         $before = count($this->scripts()->calls());
+        $this->scripts()->hold();
         $this->openRound();
         // Booted and served once before the calls start, because booting the kernel and its first page take about as long as a held call.
         $dashboard = $this->dashboardWith($this->environment());
@@ -177,12 +182,16 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $reviewer = $this->database()->payloads('reviewer_started', 1)[0]['reviewer'] ?? null;
         // The full record, because the review page's own view offers only the round's Stop, and the reviewer's Stop form sits in the round's table there.
         $page = $dashboard->request('GET', '/reviews/'.$this->roundId.'/record');
-        $stop = $page->filter('#round-'.$this->roundId.'-reviewer-'.(is_string($reviewer) ? $reviewer : self::fail('no reviewer started')).'-stop form.stop-reviewer');
+        $reviewer = is_string($reviewer) ? $reviewer : self::fail('no reviewer started');
+        $stop = $page->filter('#round-'.$this->roundId.'-reviewer-'.$reviewer.'-stop form.stop-reviewer');
         $answer = $dashboard->submit($stop->form());
 
         self::assertStringContainsString('Asked the reviewer to stop.', $answer->text());
+        self::assertSame([null, null], array_map(static fn (ScriptedCall $call): ?float => $call->endedAt, array_slice($this->scripts()->calls(), $before)), 'a call of the round ended before the stop was asked');
+        $this->scripts()->release();
         $this->waitForTheJudge();
         self::assertSame($stopped + 1, $this->database()->ledgerRows('reviewer_stopped'));
+        self::assertSame($reviewer, $this->database()->payloads('reviewer_stopped', 1)[0]['reviewer'] ?? null);
     }
 
     private function endTheIdleConsumer(): void
@@ -366,7 +375,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         $factory = $this->serviceWith(SemaphoreFactory::class, $this->environment());
 
         for ($place = 0; $place < $places; ++$place) {
-            $semaphore = $factory->createSemaphore('vendor-account-'.Provider::Anthropic->value, $cap, ttlInSecond: 3600.0);
+            $semaphore = $factory->createSemaphore(VendorAccountLimit::semaphoreKey(Provider::Anthropic), $cap, ttlInSecond: 3600.0);
             self::assertTrue($semaphore->acquire(), 'the journey could not take a place of the account');
             $this->held[] = $semaphore;
         }

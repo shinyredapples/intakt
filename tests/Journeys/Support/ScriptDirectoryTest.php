@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -227,6 +229,45 @@ final class ScriptDirectoryTest extends TestCase
         $this->expectException(ScriptNotArmed::class);
 
         $this->scripts()->script();
+    }
+
+    public function testACallThatIsNotHeldGoesOnAtOnce(): void
+    {
+        $clock = new MockClock('@1000');
+
+        new ScriptDirectory($this->path, $clock)->waitWhileHeld();
+
+        self::assertSame(1000, $clock->now()->getTimestamp());
+    }
+
+    public function testAHeldCallGoesOnOnceTheHoldIsReleased(): void
+    {
+        $sleeps = 0;
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new DateTimeImmutable('@1000'));
+        // Released at the second look, as by the journey while a worker waits.
+        $clock->method('sleep')->willReturnCallback(function () use (&$sleeps): void {
+            if (2 === ++$sleeps) {
+                new ScriptDirectory($this->path, new MockClock())->release();
+            }
+        });
+        $scripts = new ScriptDirectory($this->path, $clock);
+        $scripts->hold();
+
+        $scripts->waitWhileHeld();
+
+        self::assertSame(2, $sleeps);
+    }
+
+    public function testAHoldThatIsNeverReleasedEndsAtItsCeiling(): void
+    {
+        $clock = new MockClock('@1000');
+        $scripts = new ScriptDirectory($this->path, $clock);
+        $scripts->hold();
+
+        $scripts->waitWhileHeld();
+
+        self::assertEqualsWithDelta(1060.0, (float) $clock->now()->format('U.u'), 0.1);
     }
 
     protected function setUp(): void

@@ -12,6 +12,10 @@ use Symfony\Component\Filesystem\Filesystem;
 final readonly class ScriptDirectory
 {
     private const string SCRIPT = 'script.json';
+    private const string HOLD = 'hold';
+    // Well over any wait of a journey step and well under its 120 seconds, so a journey that fails before its release leaves no worker waiting for ever.
+    private const float HOLD_CEILING_SECONDS = 60.0;
+    private const float POLL_SECONDS = 0.05;
 
     /**
      * @param Closure(string, string): bool $link
@@ -29,6 +33,31 @@ final readonly class ScriptDirectory
     public function arm(float $weight, array $answers): void
     {
         new Filesystem()->dumpFile($this->path.'/'.self::SCRIPT, json_encode(['weight' => $weight, 'answers' => $answers], JSON_THROW_ON_ERROR));
+    }
+
+    // A file of its own, read at every call and never kept with the script, so a journey can hold the calls of workers that read their script long before.
+    public function hold(): void
+    {
+        new Filesystem()->touch($this->path.'/'.self::HOLD);
+    }
+
+    public function release(): void
+    {
+        new Filesystem()->remove($this->path.'/'.self::HOLD);
+    }
+
+    public function waitWhileHeld(): void
+    {
+        $file = $this->path.'/'.self::HOLD;
+        $until = $this->now() + self::HOLD_CEILING_SECONDS;
+
+        while ($this->isHeld($file)) {
+            if ($this->now() >= $until) {
+                return;
+            }
+
+            $this->clock->sleep(self::POLL_SECONDS);
+        }
     }
 
     /**
@@ -98,6 +127,19 @@ final readonly class ScriptDirectory
         usort($calls, static fn (ScriptedCall $one, ScriptedCall $other): int => $one->number <=> $other->number);
 
         return $calls;
+    }
+
+    private function now(): float
+    {
+        return (float) $this->clock->now()->format('U.u');
+    }
+
+    // The stat cache cleared at each look, because PHP would otherwise keep seeing a hold file the journey already removed.
+    private function isHeld(string $file): bool
+    {
+        clearstatcache(true, $file);
+
+        return is_file($file);
     }
 
     /**
