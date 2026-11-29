@@ -62,7 +62,7 @@ A build finished, and you want to know how many tokens it used. A Claude subscri
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). The same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account. `intakt:team` then shows that hand-off. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account. A streamed answer cut off by a limit after its first chunk is not continued on another account. `intakt:team` then shows that hand-off. A tier can also list substitutes from other providers, used only when its own provider cannot answer.
 
 ## Reading the cost
 

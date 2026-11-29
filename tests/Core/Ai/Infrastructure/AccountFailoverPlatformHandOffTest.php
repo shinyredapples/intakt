@@ -265,7 +265,7 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
         self::assertSame([], $this->picks->handOffs);
     }
 
-    public function testAPickSkippedForATemporaryFailureOfAnotherWorkerRightBeforeItSentRecordsNoLimitHandOff(): void
+    public function testAPickSkippedForATemporaryFailureOfAnotherWorkerRightBeforeItSentRecordsNoHandOff(): void
     {
         $this->cooledAfterTheFirstRead(rejected: false);
 
