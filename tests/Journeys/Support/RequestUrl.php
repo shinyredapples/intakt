@@ -18,6 +18,6 @@ final class RequestUrl
             return $url;
         }
 
-        return implode('', self::resolveUrl(self::parseUrl($url), self::parseUrl($baseUri)));
+        return implode('', array_filter(self::resolveUrl(self::parseUrl($url), self::parseUrl($baseUri)), is_string(...)));
     }
 }

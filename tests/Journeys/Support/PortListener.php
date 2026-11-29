@@ -39,16 +39,21 @@ final readonly class PortListener
             $lines = @file($this->proc.'/net/'.$table, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 
             foreach (array_slice(false === $lines ? [] : $lines, 1) as $line) {
-                $fields = preg_split('/\s+/', trim($line));
-                $local = is_array($fields) ? explode(':', $fields[1] ?? '') : [];
-
-                if (2 === count($local) && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '') && isset($fields[9])) {
-                    $inodes[] = $fields[9];
-                }
+                $inodes[] = $this->listeningInode($line, $port);
             }
         }
 
-        return $inodes;
+        return array_values(array_filter($inodes, is_string(...)));
+    }
+
+    // By column position (local address, state, inode), because the table's header names do not line up with its value columns.
+    private function listeningInode(string $line, int $port): ?string
+    {
+        $fields = preg_split('/\s+/', trim($line));
+        $local = explode(':', is_array($fields) ? $fields[1] ?? '' : '');
+        $listens = 2 === count($local) && hexdec($local[1]) === $port && self::LISTEN === ($fields[3] ?? '');
+
+        return $listens ? $fields[9] ?? null : null;
     }
 
     /**

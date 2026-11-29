@@ -19,7 +19,7 @@ final class PortListenerTest extends TestCase
         $port = (int) array_last(explode(':', trim($child->getOutput())));
 
         try {
-            self::assertTrue(new PortListener()->boundBy($port, (int) $child->getPid(), getmypid()));
+            self::assertTrue(new PortListener()->boundBy($port, (int) $child->getPid(), posix_getpid()));
         } finally {
             $child->stop(0);
         }
@@ -32,7 +32,7 @@ final class PortListenerTest extends TestCase
         $child->start();
 
         try {
-            self::assertFalse(new PortListener()->boundBy($port, (int) $child->getPid(), getmypid()));
+            self::assertFalse(new PortListener()->boundBy($port, (int) $child->getPid(), posix_getpid()));
         } finally {
             $child->stop(0);
             fclose($socket);
@@ -44,7 +44,7 @@ final class PortListenerTest extends TestCase
         [$socket, $port] = $this->listening();
 
         try {
-            self::assertFalse(new PortListener()->boundBy($port, 1, getmypid()));
+            self::assertFalse(new PortListener()->boundBy($port, 1, posix_getpid()));
         } finally {
             fclose($socket);
         }
@@ -55,12 +55,12 @@ final class PortListenerTest extends TestCase
         [$socket, $port] = $this->listening();
         fclose($socket);
 
-        self::assertNull(new PortListener()->boundBy($port, getmypid(), 1));
+        self::assertNull(new PortListener()->boundBy($port, posix_getpid(), 1));
     }
 
     public function testWithoutReadableTablesNoPortIsListenedOn(): void
     {
-        self::assertNull(new PortListener(__DIR__.'/missing-proc')->boundBy(80, getmypid(), 1));
+        self::assertNull(new PortListener(__DIR__.'/missing-proc')->boundBy(80, posix_getpid(), 1));
     }
 
     /**

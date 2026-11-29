@@ -256,23 +256,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         self::assertSame($queued, $this->database()->queued(ReviewWithReviewer::class), 'an interrupted message left the transport');
     }
 
-    /**
-     * @param list<ScriptedCall> $calls
-     */
-    private function report(string $what, array $calls): void
-    {
-        $first = $calls[0]->startedAt ?? 0.0;
-        $intervals = array_map(static fn (ScriptedCall $call): string => sprintf('call %d in worker %d from %.2f s to %.2f s', $call->number, $call->pid, $call->startedAt - $first, ($call->endedAt ?? INF) - $first), $calls);
-
-        $this->measured($what.': '.implode('; ', $intervals));
-    }
-
-    // On standard error, so the measured times reach the run's log without counting as output of the test.
-    private function measured(string $line): void
-    {
-        fwrite(STDERR, 'journey measured: '.$line."\n");
-    }
-
     private function scripts(): ScriptDirectory
     {
         return new ScriptDirectory($this->scriptPath(), new MonotonicClock());
@@ -377,6 +360,23 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     /**
      * @param list<ScriptedCall> $calls
      */
+    private function report(string $what, array $calls): void
+    {
+        $first = $calls[0]->startedAt ?? 0.0;
+        $intervals = array_map(static fn (ScriptedCall $call): string => sprintf('call %d in worker %d from %.2f s to %.2f s', $call->number, $call->pid, $call->startedAt - $first, ($call->endedAt ?? INF) - $first), $calls);
+
+        $this->measured($what.': '.implode('; ', $intervals));
+    }
+
+    // On standard error, so the measured times reach the run's log without counting as output of the test.
+    private function measured(string $line): void
+    {
+        fwrite(STDERR, 'journey measured: '.$line."\n");
+    }
+
+    /**
+     * @param list<ScriptedCall> $calls
+     */
     private function mostAtOnce(array $calls): int
     {
         $most = 0;
@@ -387,6 +387,30 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
         }
 
         return $most;
+    }
+
+    /**
+     * @param callable(): bool $condition
+     */
+    private function waitUntil(callable $condition, string $failure): void
+    {
+        $clock = new MonotonicClock();
+        $until = $clock->now()->modify(sprintf('+%d seconds', (int) self::WAIT_SECONDS));
+
+        while ($clock->now() < $until) {
+            if ($condition()) {
+                return;
+            }
+
+            $clock->sleep(0.05);
+        }
+
+        self::fail($failure);
+    }
+
+    private function waitForTheJudge(): void
+    {
+        $this->waitUntil(fn (): bool => $this->round === $this->database()->ledgerRows('judge_done'), 'round '.$this->round.' was not judged');
     }
 
     private function consumer(): ConsumerProcess
@@ -418,30 +442,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function database(): InstanceDatabase
     {
         return InstanceDatabase::ofTheInstance();
-    }
-
-    /**
-     * @param callable(): bool $condition
-     */
-    private function waitUntil(callable $condition, string $failure): void
-    {
-        $clock = new MonotonicClock();
-        $until = $clock->now()->modify(sprintf('+%d seconds', (int) self::WAIT_SECONDS));
-
-        while ($clock->now() < $until) {
-            if ($condition()) {
-                return;
-            }
-
-            $clock->sleep(0.05);
-        }
-
-        self::fail($failure);
-    }
-
-    private function waitForTheJudge(): void
-    {
-        $this->waitUntil(fn (): bool => $this->round === $this->database()->ledgerRows('judge_done'), 'round '.$this->round.' was not judged');
     }
 
     private function openRoundWithQueuedReviewers(): void

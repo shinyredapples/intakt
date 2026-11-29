@@ -22,8 +22,11 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
 {
     private MockHttpClient $scripted;
 
+    /** @var WeakMap<ResponseInterface, true> */
+    private WeakMap $madeByTheScript;
+
     /**
-     * @param WeakMap<ResponseInterface, true> $madeByTheScript
+     * @param ?WeakMap<ResponseInterface, true> $madeByTheScript
      */
     public function __construct(
         private HttpClientInterface $inner,
@@ -33,9 +36,12 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         private KeptScript $kept = new KeptScript(),
         ?MockHttpClient $scripted = null,
         private ?string $baseUri = null,
-        private WeakMap $madeByTheScript = new WeakMap(),
+        ?WeakMap $madeByTheScript = null,
     ) {
         $this->scripted = $scripted ?? new MockHttpClient($this->answer(...));
+        /** @var WeakMap<ResponseInterface, true> $made */
+        $made = $madeByTheScript ?? new WeakMap();
+        $this->madeByTheScript = $made;
     }
 
     // By the address the request really goes to, its URL resolved against the base_uri, because a relative URL under a base_uri of the review server is a review-server call too.

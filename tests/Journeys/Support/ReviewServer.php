@@ -51,7 +51,7 @@ final readonly class ReviewServer
                 throw new ReviewServerExited($port, $process->getErrorOutput().$process->getOutput());
             }
 
-            $bound = $listener->boundBy($port, (int) $process->getPid(), getmypid());
+            $bound = $listener->boundBy($port, (int) $process->getPid(), posix_getpid());
 
             if (false === $bound) {
                 $server->stop();
