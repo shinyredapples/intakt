@@ -80,6 +80,16 @@ final class ShowProjectControllerTest extends DashboardPageTestCase
         self::assertSame('/projects/alpha', $page->filter('[data-project="alpha"] a:contains("Open project page")')->attr('href'));
     }
 
+    public function testTheAddProjectPageIsNotTakenForAProjectNamedNew(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+
+        $page = $this->browser->request('GET', '/projects/new');
+
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $page->filter('[data-project]'));
+    }
+
     public function testTheProjectPageRendersWhenTheHubCannotAuthorizeAListener(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
