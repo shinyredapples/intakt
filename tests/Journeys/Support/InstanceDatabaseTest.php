@@ -8,6 +8,10 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use stdClass;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 #[CoversClass(InstanceDatabase::class)]
 final class InstanceDatabaseTest extends TestCase
@@ -30,10 +34,32 @@ final class InstanceDatabaseTest extends TestCase
     public function testOnlyMessagesOfTheClassThatCarryARedeliveryStampCountAsRetried(): void
     {
         $this->message('default', null);
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'O:1:"x":0:{}\', \'{"type":"Intakt\\\\Core\\\\Review\\\\UseCase\\\\RunReviewRound\\\\ReviewWithReviewer","X-Message-Stamp-Symfony\\\\Component\\\\Messenger\\\\Stamp\\\\RedeliveryStamp":"[{}]"}\', \'default\')');
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'O:1:"y":0:{}\', \'{"type":"Other","X-Message-Stamp-Symfony\\\\Component\\\\Messenger\\\\Stamp\\\\RedeliveryStamp":"[{}]"}\', \'default\')');
+        $this->envelope(new Envelope(new ReviewWithReviewer('reviewer'), [new RedeliveryStamp(1)]), 'default');
+        $this->envelope(new Envelope(new stdClass(), [new RedeliveryStamp(1)]), 'default');
 
         self::assertSame(1, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
+    }
+
+    public function testAMessageThatNamesTheClassOnlyInItsFieldsIsNotQueued(): void
+    {
+        $this->envelope(new Envelope(new ReviewWithReviewer(self::MESSAGE)), 'default');
+        $this->envelope(new Envelope((object) ['mention' => self::MESSAGE]), 'default');
+
+        self::assertSame(1, new InstanceDatabase($this->pdo)->queued(self::MESSAGE));
+    }
+
+    public function testAMessageThatNamesTheRedeliveryStampOnlyInItsFieldsIsNotRetried(): void
+    {
+        $this->envelope(new Envelope(new ReviewWithReviewer(RedeliveryStamp::class)), 'default');
+
+        self::assertSame(0, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
+    }
+
+    public function testARowTheTransportsSerializerCannotDecodeIsNoMessage(): void
+    {
+        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'not serialized '.addslashes(self::MESSAGE).'\', \'[]\', \'default\')');
+
+        self::assertSame(0, new InstanceDatabase($this->pdo)->queued(self::MESSAGE));
     }
 
     public function testFetchedMessagesOfEveryClassAreCountedInTheDefaultQueueOnly(): void
@@ -85,7 +111,13 @@ final class InstanceDatabaseTest extends TestCase
 
     private function message(string $queue, ?string $deliveredAt): void
     {
+        $this->envelope(new Envelope(new ReviewWithReviewer('reviewer')), $queue, $deliveredAt);
+    }
+
+    // Encoded as the async transport encodes a message, by Messenger's native PHP serializer, which writes no headers.
+    private function envelope(Envelope $envelope, string $queue, ?string $deliveredAt = null): void
+    {
         $statement = $this->pdo->prepare('INSERT INTO messenger_messages (body, headers, queue_name, delivered_at) VALUES (?, ?, ?, ?)');
-        $statement->execute(['O:1:"x":0:{}', json_encode(['type' => self::MESSAGE]), $queue, $deliveredAt]);
+        $statement->execute([new PhpSerializer()->encode($envelope)['body'], '[]', $queue, $deliveredAt]);
     }
 }

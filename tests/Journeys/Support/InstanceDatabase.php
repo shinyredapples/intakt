@@ -6,6 +6,10 @@ namespace Intakt\Tests\Journeys\Support;
 
 use PDO;
 use RuntimeException;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 // Reads the instance's own SQLite file (the DATABASE_URL bin/instance gives the journey), so a journey sees the transport and the ledger as the consumer left them.
 final readonly class InstanceDatabase
@@ -29,15 +33,16 @@ final readonly class InstanceDatabase
         return new self(new PDO('sqlite:'.substr($url, strlen(self::SCHEME)), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]));
     }
 
+    // By the class of the decoded message, never by the text of a row, because a message may name any class in its fields.
     public function queued(string $messageClass): int
     {
-        return $this->count('SELECT COUNT(*) FROM '.self::QUEUE.' WHERE queue_name = ? AND (body || headers) LIKE ?', [self::DEFAULT_QUEUE, '%'.str_replace('\\', '%', $messageClass).'%']);
+        return count($this->envelopesOf($messageClass));
     }
 
-    // A message the transport took back for a retry carries Messenger's RedeliveryStamp, so a message of the class with it is one that waits for its next try.
+    // A message the transport took back for a retry carries Messenger's RedeliveryStamp, so a message of the class with that stamp is one that waits for its next try.
     public function retried(string $messageClass): int
     {
-        return $this->count('SELECT COUNT(*) FROM '.self::QUEUE.' WHERE queue_name = ? AND (body || headers) LIKE ? AND (body || headers) LIKE ?', [self::DEFAULT_QUEUE, '%'.str_replace('\\', '%', $messageClass).'%', '%RedeliveryStamp%']);
+        return count(array_filter($this->envelopesOf($messageClass), static fn (Envelope $envelope): bool => null !== $envelope->last(RedeliveryStamp::class)));
     }
 
     public function waiting(): int
@@ -70,6 +75,36 @@ final readonly class InstanceDatabase
         $statement->execute([$kind]);
 
         return array_values(array_filter(array_map(static fn (mixed $payload): mixed => is_string($payload) ? json_decode($payload, true) : null, $statement->fetchAll(PDO::FETCH_COLUMN)), is_array(...)));
+    }
+
+    // Decoded by the async transport's own serializer (Messenger's native PHP one, which writes no headers and keeps the stamps in the body), so the class and the stamps are read as the consumer reads them; a row it cannot decode is no message of any class.
+    /**
+     * @return list<Envelope>
+     */
+    private function envelopesOf(string $messageClass): array
+    {
+        $statement = $this->pdo->prepare('SELECT body FROM '.self::QUEUE.' WHERE queue_name = ?');
+        $statement->execute([self::DEFAULT_QUEUE]);
+        $envelopes = [];
+
+        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $body) {
+            $envelope = is_string($body) ? $this->decoded($body) : null;
+
+            if ($envelope?->getMessage()::class === $messageClass) {
+                $envelopes[] = $envelope;
+            }
+        }
+
+        return $envelopes;
+    }
+
+    private function decoded(string $body): ?Envelope
+    {
+        try {
+            return new PhpSerializer()->decode(['body' => $body]);
+        } catch (MessageDecodingFailedException) {
+            return null;
+        }
     }
 
     /**
