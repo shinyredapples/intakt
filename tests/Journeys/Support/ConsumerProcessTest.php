@@ -40,7 +40,7 @@ final class ConsumerProcessTest extends TestCase
     public function testAnExitWithinTheLimitReturnsTheMeasuredSeconds(): void
     {
         $clock = new MockClock('@1000');
-        $consumer = new ConsumerProcess($this->runningUntil($clock, 1000.5), $clock, $this->entries([]));
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 1000.5), $clock, $this->entries([]), $this->stopped());
         $consumer->signal(SIGTERM);
 
         self::assertEqualsWithDelta(0.5, $consumer->endedWithin(1.0), 0.001);
@@ -49,7 +49,7 @@ final class ConsumerProcessTest extends TestCase
     public function testAnExitObservedAfterTheDeadlineCountsAsLate(): void
     {
         $clock = new MockClock('@1000');
-        $consumer = new ConsumerProcess($this->exitsBetweenTheLastPollAndTheCheck($clock, 1001.0), $clock, $this->entries([]));
+        $consumer = new ConsumerProcess($this->exitsBetweenTheLastPollAndTheCheck($clock, 1001.0), $clock, $this->entries([]), $this->stopped());
         $consumer->signal(SIGTERM);
 
         self::assertNull($consumer->endedWithin(1.0));
@@ -58,7 +58,7 @@ final class ConsumerProcessTest extends TestCase
     public function testAConsumerStillRunningAtTheDeadlineCountsAsLate(): void
     {
         $clock = new MockClock('@1000');
-        $consumer = new ConsumerProcess($this->runningUntil($clock, 2000.0), $clock, $this->entries([]));
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 2000.0), $clock, $this->entries([]), $this->stopped());
         $consumer->signal(SIGTERM);
 
         self::assertNull($consumer->endedWithin(1.0));
@@ -67,7 +67,7 @@ final class ConsumerProcessTest extends TestCase
     public function testAnExitRightAtTheLimitIsInTime(): void
     {
         $clock = new MockClock('@1000');
-        $consumer = new ConsumerProcess($this->runningUntil($clock, 1001.0), $clock, $this->entries([]));
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 1001.0), $clock, $this->entries([]), $this->stopped());
         $consumer->signal(SIGTERM);
 
         self::assertEqualsWithDelta(1.0, $consumer->endedWithin(1.0), 0.001);
@@ -110,7 +110,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testNoProcessIsAWorkerOfAConsumerThatHasEnded(): void
     {
-        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]));
+        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $this->stopped());
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }
@@ -122,7 +122,7 @@ final class ConsumerProcessTest extends TestCase
 
         try {
             $proc = new ProcParents();
-            $consumer = new ConsumerProcess($this->runningAs((int) getmypid()), new MockClock(), $proc->entryOf(...));
+            $consumer = new ConsumerProcess($this->runningAs((int) getmypid()), new MockClock(), $proc->entryOf(...), $proc->stateOf(...));
             $pid = (int) $child->getPid();
 
             self::assertTrue($consumer->isWorker($pid, (int) $proc->startOf($pid)));
@@ -238,7 +238,7 @@ final class ConsumerProcessTest extends TestCase
 
             return true;
         };
-        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $send);
+        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $this->stopped(), $send);
 
         self::assertFalse($consumer->killWorker(200, self::START));
         self::assertSame([], $signals);
@@ -252,7 +252,7 @@ final class ConsumerProcessTest extends TestCase
         $shell->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
         $proc = new ProcParents();
         $pid = (int) trim($shell->getOutput());
-        $consumer = new ConsumerProcess($shell, new MonotonicClock(), $proc->entryOf(...));
+        $consumer = new ConsumerProcess($shell, new MonotonicClock(), $proc->entryOf(...), $proc->stateOf(...));
 
         try {
             self::assertTrue($consumer->killWorker($pid, (int) $proc->startOf($pid)));
@@ -262,9 +262,54 @@ final class ConsumerProcessTest extends TestCase
         }
     }
 
+    public function testAStopThatCannotBeSentEndsTheKillWithoutAnotherSignal(): void
+    {
+        $signals = [];
+        $consumer = $this->refusingStopsOf([self::CONSUMER], $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $signals);
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $signals);
+    }
+
+    public function testOnlyTheProcessesThatWereStoppedAreContinuedWhenAStopBelowThemFails(): void
+    {
+        $signals = [];
+        $consumer = $this->refusingStopsOf([150], $this->entries([200 => new ProcessEntry(150, self::START), 150 => new ProcessEntry(self::CONSUMER, self::START)]), $signals);
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+    }
+
+    public function testAProcessThatNeverReadsAsStoppedEndsTheKillAfterASecond(): void
+    {
+        $signals = [];
+        $clock = new MockClock('@1000');
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 2000.0), $clock, $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), static fn (int $pid): string => 'S', $this->recording($signals));
+
+        self::assertFalse($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $signals);
+        self::assertEqualsWithDelta(1001.0, (float) $clock->now()->format('U.u'), 0.1);
+    }
+
+    public function testTheKillWaitsUntilAStoppedProcessReadsAsStopped(): void
+    {
+        $signals = [];
+        $reads = 0;
+        $clock = new MockClock('@1000');
+        // Running at the first two reads and stopped from the third, because a SIGSTOP takes hold some time after the send.
+        $stateOf = static function (int $pid) use (&$reads): string {
+            return 2 > $reads++ ? 'R' : 'T';
+        };
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 2000.0), $clock, $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]), $stateOf, $this->recording($signals));
+
+        self::assertTrue($consumer->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [200, SIGKILL], [self::CONSUMER, SIGCONT]], $signals);
+        self::assertSame(3, $reads);
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
-        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);
+        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $this->stopped());
     }
 
     /**
@@ -272,13 +317,45 @@ final class ConsumerProcessTest extends TestCase
      */
     private function runningWith(Closure $entryOf, array &$signals): ConsumerProcess
     {
-        $send = static function (int $pid, int $signal) use (&$signals): bool {
+        return $this->refusingStopsOf([], $entryOf, $signals);
+    }
+
+    // A stop sent to one of $refused fails, as posix_kill() does for a process the sender may not signal.
+    /**
+     * @param list<int>             $refused
+     * @param list<array{int, int}> $signals
+     */
+    private function refusingStopsOf(array $refused, Closure $entryOf, array &$signals): ConsumerProcess
+    {
+        $send = static function (int $pid, int $signal) use ($refused, &$signals): bool {
+            $signals[] = [$pid, $signal];
+
+            return SIGSTOP !== $signal || !in_array($pid, $refused, true);
+        };
+
+        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $this->stopped(), $send);
+    }
+
+    /**
+     * @param list<array{int, int}> $signals
+     *
+     * @return Closure(int, int): bool
+     */
+    private function recording(array &$signals): Closure
+    {
+        return static function (int $pid, int $signal) use (&$signals): bool {
             $signals[] = [$pid, $signal];
 
             return true;
         };
+    }
 
-        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf, $send);
+    /**
+     * @return Closure(int): string
+     */
+    private function stopped(): Closure
+    {
+        return static fn (int $pid): string => 'T';
     }
 
     private function runningUntil(MockClock $clock, float $end): Process

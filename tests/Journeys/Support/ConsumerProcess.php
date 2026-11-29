@@ -20,16 +20,24 @@ final class ConsumerProcess
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
     private const int WORKER_DEPTH = 4;
 
+    // The kernel's state of a process stopped by a signal, as /proc/<pid>/stat spells it.
+    private const string STOPPED = 'T';
+
+    // A SIGSTOP takes hold asynchronously, so a process may run on for a moment after the send returned; a second is far more than the kernel needs.
+    private const float STOP_SECONDS = 1.0;
+
     private ?float $signalledAt = null;
 
     /**
      * @param Closure(int): ?ProcessEntry $entryOf
+     * @param Closure(int): ?string       $stateOf
      * @param Closure(int, int): bool     $send
      */
     public function __construct(
         private readonly Process $process,
         private readonly ClockInterface $clock,
         private readonly Closure $entryOf,
+        private readonly Closure $stateOf,
         private readonly Closure $send = posix_kill(...),
     ) {
     }
@@ -52,7 +60,9 @@ final class ConsumerProcess
         $process = new Process($command, $projectDirectory, $variables, null, null);
         $process->start();
 
-        return new self($process, new MonotonicClock(), new ProcParents()->entryOf(...));
+        $proc = new ProcParents();
+
+        return new self($process, new MonotonicClock(), $proc->entryOf(...), $proc->stateOf(...));
     }
 
     // Further options after the entrypoint's, so a journey can set a low message limit or a fetch size for one run.
@@ -79,7 +89,7 @@ final class ConsumerProcess
         }
     }
 
-    // The consumer and every process between it and the worker are stopped (SIGSTOP) from the top down before the check, because a stopped parent cannot reap its child, so the PID that passed the check is still the worker's when SIGKILL reaches it; each is checked as the child of the one stopped above it before it is stopped itself.
+    // The consumer and every process between it and the worker are stopped (SIGSTOP) from the top down before the check, because a stopped parent cannot reap its child, so the PID that passed the check is still the worker's when SIGKILL reaches it; each is checked as the child of the one stopped above it before it is stopped itself, and a stop that cannot be sent or never takes hold ends the kill, since a running parent could reap the worker and free its PID.
     public function killWorker(int $pid, int $processStart): bool
     {
         $line = $this->lineDownTo($pid);
@@ -91,8 +101,15 @@ final class ConsumerProcess
                     return false;
                 }
 
-                ($this->send)($process, SIGSTOP);
+                if (!($this->send)($process, SIGSTOP)) {
+                    return false;
+                }
+
                 $stopped[] = $process;
+
+                if (!$this->readsAsStopped($process)) {
+                    return false;
+                }
             }
 
             return [] !== $line && ($this->entryOf)($pid)?->parent === array_last($line) && $this->isWorker($pid, $processStart) && ($this->send)($pid, SIGKILL);
@@ -183,6 +200,21 @@ final class ConsumerProcess
         }
 
         return [];
+    }
+
+    private function readsAsStopped(int $pid): bool
+    {
+        $until = $this->now() + self::STOP_SECONDS;
+
+        while (self::STOPPED !== ($this->stateOf)($pid)) {
+            if ($this->now() >= $until) {
+                return false;
+            }
+
+            $this->clock->sleep(self::POLL_SECONDS);
+        }
+
+        return true;
     }
 
     private function now(): float

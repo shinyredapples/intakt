@@ -106,6 +106,44 @@ final class ProcParentsTest extends TestCase
         }
     }
 
+    public function testAProcessStoppedBySigstopReadsAsStopped(): void
+    {
+        $child = new Process(['sleep', '5']);
+        $child->start();
+
+        try {
+            $pid = (int) $child->getPid();
+            $proc = new ProcParents();
+            posix_kill($pid, SIGSTOP);
+            $clock = new MonotonicClock();
+
+            for ($tries = 0; $tries < 100 && 'T' !== $proc->stateOf($pid); ++$tries) {
+                $clock->sleep(0.01);
+            }
+
+            self::assertSame('T', $proc->stateOf($pid));
+        } finally {
+            $child->stop(0);
+        }
+    }
+
+    public function testARunningProcessDoesNotReadAsStopped(): void
+    {
+        $child = new Process(['sleep', '5']);
+        $child->start();
+
+        try {
+            self::assertNotSame('T', new ProcParents()->stateOf((int) $child->getPid()));
+        } finally {
+            $child->stop(0);
+        }
+    }
+
+    public function testAPidThatNoProcessHasHasNoState(): void
+    {
+        self::assertNull(new ProcParents()->stateOf(self::NO_PROCESS));
+    }
+
     private function waitUntilNamed(int $pid, string $name): void
     {
         $clock = new MonotonicClock();

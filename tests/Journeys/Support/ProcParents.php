@@ -23,6 +23,14 @@ final readonly class ProcParents
         return $this->entryOf($pid)?->start;
     }
 
+    // The kernel's one-letter state ("T" for a process stopped by a signal), so a caller can wait until a SIGSTOP it sent has taken hold.
+    public function stateOf(int $pid): ?string
+    {
+        $state = $this->fieldsOf($pid)[0] ?? '';
+
+        return 1 === strlen($state) ? $state : null;
+    }
+
     public function entryOf(int $pid): ?ProcessEntry
     {
         $fields = $this->fieldsOf($pid);
