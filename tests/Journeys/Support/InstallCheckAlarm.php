@@ -33,23 +33,44 @@ final readonly class InstallCheckAlarm
             // Only issues the alarm's own account opened are its to edit or close, because anyone can copy a marker into an issue.
             $owned = $this->issues->openedBy($this->issues->account($this->account));
 
-            // A report without the could-not-run step got past the stop, so that step counts as passed.
-            $started = array_any($report->steps, static fn (InstallStepResult $step): bool => InstallReport::COULD_NOT_RUN === $step->name) ? [] : [new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')];
-
-            foreach ([...$report->steps, ...$started] as $step) {
+            foreach ($this->stepsToSettle($report) as $step) {
                 // An install step is known by its place in the README block, so a fixed command closes the task its broken spelling filed.
                 $identity = str_starts_with($step->name, self::INSTALL) ? self::INSTALL.' #'.++$installs : $step->name;
                 $markers[] = $this->markerOf($identity);
                 $lines[] = $this->settle($owned, $step, $this->body($step, array_last($markers), $link));
             }
 
-            $installed = $installs > 0 && !array_any($report->steps, static fn (InstallStepResult $step): bool => str_starts_with($step->name, self::INSTALL) && InstallStatus::Failed === $step->status);
-            $lines = array_values(array_filter([...$lines, ...($installed ? $this->closeMissing($owned, $markers) : [])], static fn (?string $line): bool => null !== $line));
+            $lines = array_values(array_filter([...$lines, ...($this->installedEverything($report) ? $this->closeMissing($owned, $markers) : [])], static fn (?string $line): bool => null !== $line));
 
             return [] === $lines ? 'no install step failed: nothing filed' : implode("\n", $lines);
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * @return list<InstallStepResult>
+     */
+    private function stepsToSettle(InstallReport $report): array
+    {
+        // Only a report with an install step that ran got past the stop, because an empty, skipped or hand-made report proves nothing, so only then does the could-not-run step count as passed.
+        $started = $this->reachedTheInstall($report) ? [new InstallStepResult(InstallReport::COULD_NOT_RUN, InstallStatus::Passed, '')] : [];
+        // A could-not-run step in a report only ever failed, so one claiming otherwise is not taken as proof of anything.
+        $reported = array_filter($report->steps, static fn (InstallStepResult $step): bool => InstallReport::COULD_NOT_RUN !== $step->name || InstallStatus::Failed === $step->status);
+
+        return [...array_values($reported), ...$started];
+    }
+
+    private function reachedTheInstall(InstallReport $report): bool
+    {
+        return $this->ranAnInstallStep($report)
+            && !array_any($report->steps, static fn (InstallStepResult $step): bool => InstallReport::COULD_NOT_RUN === $step->name);
+    }
+
+    // A skipped install step never ran, so only a passed or failed one shows the run got as far as the install.
+    private function ranAnInstallStep(InstallReport $report): bool
+    {
+        return array_any($report->steps, static fn (InstallStepResult $step): bool => str_starts_with($step->name, self::INSTALL) && InstallStatus::Skipped !== $step->status);
     }
 
     // The identity is hashed, so no step name can break the marker line.
@@ -119,6 +140,13 @@ final readonly class InstallCheckAlarm
         $numbers = array_keys($owned->openIssuesOpeningWith('/\A'.preg_quote($marker, '/').'\z/'));
 
         return [] === $numbers ? null : min($numbers);
+    }
+
+    // A report that still holds a could-not-run step contradicts itself, so it is no proof that the missing steps are gone.
+    private function installedEverything(InstallReport $report): bool
+    {
+        return $this->reachedTheInstall($report)
+            && !array_any($report->steps, static fn (InstallStepResult $step): bool => str_starts_with($step->name, self::INSTALL) && InstallStatus::Failed === $step->status);
     }
 
     // A README that lost a command shifts or drops the places after it, so once every install command passes, a task for a step this run did not have is closed.

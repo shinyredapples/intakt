@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { PAGES, jobsFor, measureFloors, report, failed, openSearch, searchSettled, pagesRowShown } = createRequire(import.meta.url)('../../../../bin/ui-check');
+const { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown } = createRequire(import.meta.url)('../../../../bin/ui-check');
 
 const floors = { text: 15, target: 44 };
 
@@ -95,6 +95,18 @@ test('the Status page at /lanes is checked', () => {
 
 test('the History page at /history is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'history' && page.path === '/history'));
+});
+
+test('the page of the first project the Projects cards link to is checked', () => {
+    assert.deepEqual(projectPageOf(['/projects/owner/repo', '/projects/new/overview'], 'http://localhost:7780'), { name: 'project', path: '/projects/owner/repo' });
+});
+
+test('a project whose plain address is taken is checked at its overview address', () => {
+    assert.deepEqual(projectPageOf(['/projects/new/overview'], 'http://localhost:7780'), { name: 'project', path: '/projects/new/overview' });
+});
+
+test('no project on /projects stops the check before it runs', () => {
+    assert.throws(() => projectPageOf([], 'http://localhost:7780'), /^Error: no project on http:\/\/localhost:7780\/projects, so the page of a project cannot be checked: add a project first$/);
 });
 
 test('the Waiting on you page at /waiting is checked', () => {
