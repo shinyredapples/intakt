@@ -64,6 +64,40 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
     }
 
+    public function testARouteWhoseControllerIsANumericServiceIdFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":"123::__invoke"}}}'
+                : '{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseControllerIsANumericServiceAliasFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_show_demo":{"path":"/demo","defaults":{"_controller":["456","__invoke"]}}}'
+                : '{"definitions":{"123":{"class":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\PlayDemo\\\\PlayDemoController"}},"aliases":{"456":{"service":"123","public":true}}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_show_demo" is served by Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController, so it must be named "dashboard_play_demo"', $run->findingsOf('routes'));
+    }
+
     public function testARouteWhoseControllerIsAHiddenServiceIdFailsTheGate(): void
     {
         $sandbox = $this->kernelSandbox();

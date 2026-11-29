@@ -140,7 +140,7 @@ final readonly class GitHubIssueComments
         $appId = is_array($app) ? ($app['id'] ?? null) : null;
 
         // An App acting with a person's token keeps that person's login and `User` type, so only a comment with no App on it is the person's own.
-        return new IssueComment($login, self::PERSON === $type && null === $app, $created !== $updated, is_int($appId) && (string) $appId === $this->appId, $body);
+        return new IssueComment($login, self::PERSON === $type && null === $app, $created !== $updated, is_int($appId) && (string) $appId === $this->appId, $body, $created);
     }
 
     /**
