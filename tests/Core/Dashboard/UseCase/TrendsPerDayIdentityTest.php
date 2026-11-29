@@ -49,14 +49,6 @@ final class TrendsPerDayIdentityTest extends KernelTestCase
     }
 
     /**
-     * @return list<string|null>
-     */
-    private function barIds(Crawler $page): array
-    {
-        return $page->filter('#chart-per-day rect.c-hit')->each(static fn (Crawler $bar): ?string => $bar->attr('id'));
-    }
-
-    /**
      * @param list<string> $days
      */
     private function page(array $days): Crawler
@@ -73,6 +65,14 @@ final class TrendsPerDayIdentityTest extends KernelTestCase
         ];
 
         return new Crawler($twig->render(self::PARTIAL, ['trends' => $trends, 'bench' => null, 'sample_can_start' => false]));
+    }
+
+    /**
+     * @return list<string|null>
+     */
+    private function barIds(Crawler $page): array
+    {
+        return $page->filter('#chart-per-day rect.c-hit')->each(static fn (Crawler $bar): ?string => $bar->attr('id'));
     }
 
     private function priced(string $round, string $at): ReviewedRound
