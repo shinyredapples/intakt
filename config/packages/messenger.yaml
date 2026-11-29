@@ -48,3 +48,5 @@ framework:
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
             # One message per slot, so the slots fill in parallel workers and two consumers share no state beyond the slot and task rows, whose unique indexes decide a race.
             Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
+            # Queued like the fill it queues, so a consumer killed between the release and that fill gets the release again and queues the fill then.
+            Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
