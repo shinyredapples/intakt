@@ -28,7 +28,7 @@ final readonly class ProjectPaths
     private function leadsTo(string $path, string $name): bool
     {
         try {
-            $route = $this->router->match(rawurldecode(substr($path, \strlen($this->router->getContext()->getBaseUrl()))));
+            $route = $this->router->match(rawurldecode(substr($path, strlen($this->router->getContext()->getBaseUrl()))));
         } catch (ExceptionInterface) {
             return false;
         }
