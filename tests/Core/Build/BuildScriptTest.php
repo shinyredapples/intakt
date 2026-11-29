@@ -482,6 +482,36 @@ final class BuildScriptTest extends TestCase
         self::assertStringContainsString("claude cut after 3 seconds, its commits are kept\n", $this->outputFile('build.log'));
     }
 
+    public function testASessionTheOrchestratorStopsAfterCommittingHandsBackABundleOfItsCommitsAndIsNotLoggedAsCut(): void
+    {
+        // The session sends the stop itself once it has committed, as the orchestrator's SIGUSR1 to the job's first process would, so the order is forced without a timing guess.
+        $this->preamble = 'echo "$$" > "$RECORD/script"';
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            kill -s USR1 "$(cat "$RECORD/script")"
+            sleep 30
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+        self::assertStringContainsString("claude exited with 137\nclaude stopped by the orchestrator, its commits are kept\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('cut after', $this->outputFile('build.log'));
+    }
+
+    public function testASessionThatEndsBeforeAStopIsNotLoggedAsStopped(): void
+    {
+        $this->givenTheCliRecordsThatItRan();
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
     public function testATermReachingTheWatchdogAfterItsKillWasSentStillCountsAsACut(): void
     {
         // The stand-in shell holds the watchdog after its kill until the build has sent its TERM, so the TERM always arrives inside the window between the kill and the exit.

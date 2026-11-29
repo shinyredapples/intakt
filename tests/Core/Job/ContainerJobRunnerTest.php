@@ -22,6 +22,7 @@ use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Infrastructure\ContainerEnd;
 use Intakt\Core\Job\Infrastructure\ContainerHealth;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
@@ -46,6 +47,7 @@ use Intakt\Core\Job\Infrastructure\StartCheck;
 use Intakt\Core\Job\Infrastructure\StartCheckFailure;
 use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Closure;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -108,6 +110,8 @@ final class ContainerJobRunnerTest extends TestCase
     private FakeDockerEngine $engine;
     private InMemoryLedger $ledger;
     private InMemoryStore $locks;
+    /** @var list<array{int, list<string>}> */
+    private array $looks = [];
 
     public function testAJobRunsWithAReadOnlyRootAndAWorkAreaOnTmpfs(): void
     {
@@ -339,6 +343,64 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertGreaterThan(1, $this->engine->waitsOf('build-1'));
         self::assertSame([['job' => 'build-1', 'cause' => 'timed_out', 'exit_code' => 137]], $this->ledger->payloads());
         self::assertSame([], $this->engine->containerIds());
+    }
+
+    public function testAWatchedJobAskedToWindDownIsSignalledNotKilledAndEndsWithTheOutputItWrote(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->windDownOnSignal('build-1');
+        $this->engine->behaveAs('build-1', static function (string $output): array {
+            file_put_contents($output.'/usage.log', 'so far');
+
+            return [0, false];
+        });
+
+        $result = $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->watcherSaying(false, true));
+
+        self::assertEquals(new JobEnd(JobCause::Exited, 0), $result->end);
+        self::assertSame(['SIGUSR1'], $this->engine->signalsOf('build-1'));
+        self::assertFalse($this->engine->wasKilled('build-1'));
+        self::assertSame([[30, ['usage.log']], [60, ['usage.log']]], $this->looks);
+        self::assertSame(['usage.log'], $this->namesOf($result->output));
+    }
+
+    public function testAWatchedJobThatIsNeverAskedToWindDownRunsToItsDeadlineUnsignalled(): void
+    {
+        $this->engine->hang('build-1');
+
+        $result = $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->watcherSaying(false));
+
+        self::assertEquals(new JobEnd(JobCause::TimedOut, 137), $result->end);
+        self::assertSame([], $this->engine->signalsOf('build-1'));
+        self::assertSame(range(30, 600, 30), array_column($this->looks, 0));
+    }
+
+    public function testAWatchedJobWhoseWaitsKeepBreakingOffIsStillLookedAtOnlyOncePerInterval(): void
+    {
+        $this->engine->cutOffWaits('build-1', PHP_INT_MAX);
+
+        (void) $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(false));
+
+        self::assertSame([30], array_column($this->looks, 0));
+    }
+
+    public function testAWatchedJobWhoseRunningOutputTheRunnerWouldRefuseIsNotLookedAtAndNotSignalled(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->windDownOnSignal('build-1');
+        $this->engine->behaveAs('build-1', static function (string $output): array {
+            mkdir($output.'/planted');
+
+            return [0, false];
+        });
+
+        try {
+            (void) $this->whenJobRuns($this->spec('build-1'), watcher: $this->watcherSaying(true));
+            self::fail('the output at the end must still be refused');
+        } catch (JobOutputRefused) {
+        }
+
+        self::assertSame([[], []], [$this->looks, $this->engine->signalsOf('build-1')]);
     }
 
     public function testAnImageThatDeclaresVolumesIsRefusedBeforeAContainerIsCreated(): void
@@ -999,7 +1061,37 @@ final class ContainerJobRunnerTest extends TestCase
         return $entrypoint[4];
     }
 
-    private function whenJobRuns(JobSpec $spec, string $startCheck = self::START_CHECK): JobResult
+    private function longSpec(string $job): JobSpec
+    {
+        return new JobSpec(new JobId($job), 'sample:latest', new JobCommand('composer', 'test'), [], new JobLimits(self::MEMORY, 1.0, 600), JobEgress::none());
+    }
+
+    // Answers each look in turn and repeats its last answer, recording when it looked and which files it saw.
+    private function watcherSaying(bool ...$answers): JobWatcher
+    {
+        $started = $this->engine->clock->now()->getTimestamp();
+
+        return new class($answers, function (JobOutput $soFar) use ($started): void {
+            $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $this->namesOf($soFar)];
+        }) implements JobWatcher {
+            /**
+             * @param list<bool>                $answers
+             * @param Closure(JobOutput): void $record
+             */
+            public function __construct(private array $answers, private readonly Closure $record)
+            {
+            }
+
+            public function shouldWindDown(JobOutput $soFar): bool
+            {
+                ($this->record)($soFar);
+
+                return count($this->answers) > 1 ? (bool) array_shift($this->answers) : (bool) array_first($this->answers);
+            }
+        };
+    }
+
+    private function whenJobRuns(JobSpec $spec, string $startCheck = self::START_CHECK, ?JobWatcher $watcher = null): JobResult
     {
         $engine = new DockerEngine($this->engine->client(), FakeDockerEngine::SOCKET);
         $outputs = new JobOutputDirectories($this->root);
@@ -1019,7 +1111,7 @@ final class ContainerJobRunnerTest extends TestCase
             new StartCheckLog(),
         );
 
-        return $runner->run($spec);
+        return $runner->run($spec, $watcher);
     }
 
     private function restoreOwnerAccess(string $path): void

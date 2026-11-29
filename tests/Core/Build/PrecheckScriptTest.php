@@ -10,6 +10,7 @@ use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 // The script runs in the builder's session inside the job's container, so it is tested by running it with sh in a clone, as the builder does.
@@ -273,6 +274,23 @@ final class PrecheckScriptTest extends TestCase
 
         self::assertSame(1, $run->getExitCode());
         self::assertSame(HandBackRefusal::NotFastForward->reason()."\n", $run->getOutput());
+    }
+
+    public function testThePrecheckMarksItselfRunningInTheJobsOutputWhileItRunsAndRemovesTheMarkWhenItRefuses(): void
+    {
+        $output = $this->history->folder.'/output';
+        $bin = $this->history->folder.'/bin';
+        new Filesystem()->mkdir([$output, $bin]);
+        // A git that lists the output before it runs, so the listing is taken while the check runs.
+        file_put_contents($bin.'/git', sprintf("#!/bin/sh\nls \"\$INTAKT_JOB_OUTPUT\" >> %s\nexec %s \"\$@\"\n", escapeshellarg($this->history->folder.'/seen'), escapeshellarg((string) new ExecutableFinder()->find('git'))));
+        chmod($bin.'/git', 0o755);
+
+        $run = new Process(['/bin/sh', self::SCRIPT], $this->history->work, [...$this->environment($this->base), 'INTAKT_JOB_OUTPUT' => $output, 'PATH' => $bin.':'.getenv('PATH')], timeout: 20);
+        $run->run();
+
+        self::assertSame(1, $run->getExitCode(), $run->getOutput());
+        self::assertStringStartsWith("check-running\n", (string) file_get_contents($this->history->folder.'/seen'));
+        self::assertSame([], array_values(array_diff((array) scandir($output), ['.', '..'])));
     }
 
     protected function setUp(): void

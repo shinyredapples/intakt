@@ -5,9 +5,15 @@
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
-# The session ends at its turn limit or when the allowance is used up, and the script outlives it, so what it committed before is still bundled.
+# The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
 # Writes build.log, usage.log (the id and usage of each of the session's messages), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
+
+# The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
+# The orchestrator sends it again at each of its looks, so a signal that came before the session's group existed is not the last one.
+session=''
+stopped=0
+trap 'stopped=1; [ -z "$session" ] || kill -s KILL -- "-$session" 2>/dev/null' USR1
 
 source="$1"
 prompt="$2"
@@ -293,6 +299,10 @@ exec 8>&-
 # In a session of its own, so the processes it leaves running can be ended with it.
 setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
 session=$!
+# A stop that arrived before the session's id was known ends it now.
+if [ "$stopped" -eq 1 ]; then
+    kill -s KILL -- "-$session" 2>/dev/null
+fi
 exec 5>&-
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
 # It reports the cut by its exit status, not by a file, because the builder can write anywhere a file could be and so stop the kill or fake a cut.
@@ -308,6 +318,13 @@ setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) 
 watchdog=$!
 wait "$session"
 status=$?
+# A trapped stop ends the wait before the session has ended, so the session is waited for again for its own status; kill -0 fails once a wait has reaped it.
+while [ "$stopped" -eq 1 ] && kill -0 "$session" 2>/dev/null; do
+    wait "$session"
+    status=$?
+done
+# Taken now, because a stop that arrives after the session ended stopped nothing.
+session_stopped="$stopped"
 # Every command from here on is looked up in the system folders only, because the builder may have planted one of the same name in a folder of the PATH the job started with.
 PATH="$system_path"
 export PATH
@@ -368,6 +385,9 @@ if ! printf 'claude exited with %d\n' "$status" >> "$log"; then
 fi
 if [ "$cut" -eq 0 ]; then
     printf 'claude cut after %d seconds, its commits are kept\n' "$allowance" >> "$log"
+fi
+if [ "$session_stopped" -eq 1 ]; then
+    echo 'claude stopped by the orchestrator, its commits are kept' >> "$log"
 fi
 
 # The builder can write git's global and system settings too, for example an include that waits on a pipe or runs a command, so git no longer reads them.
