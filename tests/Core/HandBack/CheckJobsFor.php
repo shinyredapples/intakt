@@ -39,11 +39,11 @@ final readonly class CheckJobsFor
 
     public const string INSTALL_SCRIPT = __DIR__.'/../../../docker/job/install.sh';
 
-    public function __construct(private string $folder)
+    public function __construct(private string $folder, private ?StoredCheckResults $results = null)
     {
     }
 
-    public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null, ?StoredCheckResults $results = null): RunCheckJob
+    public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
         $gate ??= new PhpGate();
@@ -56,7 +56,7 @@ final readonly class CheckJobsFor
             $gate,
             new Filesystem(),
             $clock ?? new MockClock('2026-11-20 10:00:00 UTC'),
-            $results ?? $this->unkeptResults(),
+            $this->results ?? $this->unkeptResults(),
             self::CHECK_SCRIPT,
         );
     }
