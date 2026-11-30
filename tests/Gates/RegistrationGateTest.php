@@ -220,6 +220,49 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
     }
 
+    #[DataProvider('failuresThatHoldASecret')]
+    public function testWhatAFailingFactorySaysNeverReachesTheOutputOfTheGate(string $factoryBody, string $finding): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.failure', \\stdClass::class)->factory([self::class, 'makeController'])", $factoryBody);
+        $sandbox->write('config/routes/probe.yaml', "probe_failure:\n    path: /failure\n    controller: probe.failure\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString($finding, $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->output());
+        self::assertStringNotContainsString($sandbox->root.'/src', $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function failuresThatHoldASecret(): iterable
+    {
+        yield 'a message' => ["throw new \\RuntimeException('password=fixture-sensitive-value');", 'service probe.failure cannot be built: RuntimeException'];
+        yield 'the message of a previous error' => ["throw new \\LogicException('outer', 0, new \\RuntimeException('password=fixture-sensitive-value'));", 'service probe.failure cannot be built: LogicException'];
+        yield 'an anonymous class, whose name holds its path' => ["throw new class('password=fixture-sensitive-value') extends \\RuntimeException {};", 'service probe.failure cannot be built: RuntimeException@anonymous'];
+        yield 'a warning before the error' => ["trigger_error('password=fixture-sensitive-value', E_USER_WARNING); throw new \\RuntimeException('failed');", 'cannot be told: '];
+        yield 'the error output of a factory that ends the console' => ["fwrite(STDERR, 'password=fixture-sensitive-value'); exit(1);", 'the console run that looks them up and builds them failed'];
+    }
+
+    public function testALazyServiceTheBootingKernelFetchedDoesNotHideTheServiceOfAnotherRoute(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, 'final class Kernel', "interface VendorEndpoint\n{\n    public function __invoke(): void;\n}\n\nfinal class VendorController implements VendorEndpoint\n{\n    public function __invoke(): void\n    {\n    }\n}\n\nfinal class Kernel");
+        $this->replaceIn($kernel, '$container->extension', "\$container->services()->set('probe.lazy', VendorEndpoint::class)->lazy()->public()->factory([self::class, 'makeVendor'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('service_container')]);\n        \$container->extension");
+        $this->replaceIn($kernel, 'protected function configureRoutes', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('probe.lazy');\n    }\n\n    public static function makeVendor(object \$container): VendorEndpoint\n    {\n        \$container->set('probe.show', new VendorController());\n\n        return new VendorController();\n    }\n\n    protected function configureRoutes");
+        $sandbox->write('config/routes/probe.yaml', "probe_lazy:\n    path: /lazy\n    controller: probe.lazy\nprobe_show_probe:\n    path: /config-only\n    controller: probe.show\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('probe_lazy', $run->findingsOf('registration'));
+    }
+
     public function testAnAttributeRouteOfAControllerThatIsAPublicServicePassesTheGateWithoutBuildingIt(): void
     {
         $sandbox = $this->attributeSandbox();
@@ -258,7 +301,7 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_reversed" (path /reversed) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
     }
 
-    public function testAConfigRouteNamingAServiceWhoseFactoryThrowsFailsTheGateWithItsError(): void
+    public function testAConfigRouteNamingAServiceWhoseFactoryThrowsFailsTheGateWithTheClassOfItsError(): void
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
@@ -270,7 +313,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: debug:router exited with 1: service probe.broken cannot be built: factory broke: fixture error', $run->findingsOf('registration'));
+        self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: service probe.broken cannot be built: RuntimeException', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdFailsTheGate(): void

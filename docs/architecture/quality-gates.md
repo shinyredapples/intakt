@@ -173,7 +173,7 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. One more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod`, anew for each service it builds, so no factory changes what another route is judged by, and answers with the class of each object.
+A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. One more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod`, anew for each service or lazy object it builds, so no factory changes what another route is judged by, and answers with the class of each object.
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
@@ -201,7 +201,7 @@ These fail the gate:
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a console that does not boot, named by its exit code and first error line;
 - output that is no JSON route or service list, named with the console's first error line;
-- a service run that fails (for example a factory that throws) or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
+- a service run that fails, such as a factory that throws, named by the service and the error's class and never by a message, which may hold a password, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code and first error line, or writes no `routes` object.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
