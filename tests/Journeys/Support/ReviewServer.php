@@ -13,7 +13,7 @@ final readonly class ReviewServer
     private const string ROOT = __DIR__.'/../../..';
     private const float BOOT_SECONDS = 20.0;
 
-    // The review route answers a call without a credential with 401, which no other server on the port does.
+    // The review route answers a call without a credential with 401, because its firewall demands a bearer token, which no other server on the port does.
     private const string DASHBOARD_PAGE = '/mcp/review';
     private const int DASHBOARD_STATUS = 401;
 
@@ -27,7 +27,7 @@ final readonly class ReviewServer
     }
 
     /**
-     * @param Closure(int): Process $launch starts the server on the port it is given
+     * @param Closure(int): Process $launch
      */
     public static function startedBy(Closure $launch, float $bootSeconds): self
     {
@@ -55,6 +55,9 @@ final readonly class ReviewServer
         return new Process([PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', '127.0.0.1:'.$port, '-t', self::ROOT.'/public', self::ROOT.'/public/index.php'], self::ROOT, ['DASHBOARD_PORT' => (string) $port]);
     }
 
+    /**
+     * @param Closure(int): Process $launch
+     */
     private static function attempt(Closure $launch, float $bootSeconds): self
     {
         $port = self::freePort();
@@ -79,17 +82,6 @@ final readonly class ReviewServer
         throw new DashboardDidNotStart('The dashboard on port '.$port.' '.$reason.': '.$output);
     }
 
-    private static function dashboardAnswers(int $port): bool
-    {
-        $context = stream_context_create(['http' => ['timeout' => 1.0, 'ignore_errors' => true]]);
-
-        if (false === @file_get_contents('http://127.0.0.1:'.$port.self::DASHBOARD_PAGE, false, $context)) {
-            return false;
-        }
-
-        return 1 === preg_match('~^HTTP/\S+ '.self::DASHBOARD_STATUS.'\b~', $http_response_header[0] ?? '');
-    }
-
     private static function freePort(): int
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0', $code, $message);
@@ -102,5 +94,16 @@ final readonly class ReviewServer
         fclose($socket);
 
         return $port;
+    }
+
+    private static function dashboardAnswers(int $port): bool
+    {
+        $context = stream_context_create(['http' => ['timeout' => 1.0, 'ignore_errors' => true]]);
+
+        if (false === @file_get_contents('http://127.0.0.1:'.$port.self::DASHBOARD_PAGE, false, $context)) {
+            return false;
+        }
+
+        return 1 === preg_match('~^HTTP/\S+ '.self::DASHBOARD_STATUS.'\b~', $http_response_header[0] ?? '');
     }
 }

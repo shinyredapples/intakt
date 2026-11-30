@@ -16,17 +16,6 @@ final class CallRecordsTest extends TestCase
 {
     private string $directory = '';
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/intakt-calls-'.bin2hex(random_bytes(6));
-        mkdir($this->directory.'/calls', 0o777, true);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->directory);
-    }
-
     public function testTwoCallsThatRanAtTheSameMomentOverlap(): void
     {
         $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
@@ -123,6 +112,17 @@ final class CallRecordsTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         CallRecords::in($this->directory);
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-calls-'.bin2hex(random_bytes(6));
+        mkdir($this->directory.'/calls', 0o777, true);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
     }
 
     /**

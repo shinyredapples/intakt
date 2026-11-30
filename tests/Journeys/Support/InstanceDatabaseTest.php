@@ -16,13 +16,6 @@ final class InstanceDatabaseTest extends TestCase
 
     private PDO $pdo;
 
-    protected function setUp(): void
-    {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $this->pdo->exec('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY, body TEXT, headers TEXT, queue_name TEXT, delivered_at TEXT)');
-        $this->pdo->exec('CREATE TABLE ledger_event (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)');
-    }
-
     public function testQueuedMessagesAreCountedByTheirClassInTheDefaultQueueOnly(): void
     {
         $this->message('default', null);
@@ -51,14 +44,14 @@ final class InstanceDatabaseTest extends TestCase
 
     public function testAMessageThatOnlyMentionsTheRedeliveryStampInItsBodyIsNotRetried(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'RedeliveryStamp\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE])).', \'default\')');
+        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'RedeliveryStamp\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE], JSON_THROW_ON_ERROR)).', \'default\')');
 
         self::assertSame(0, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
     }
 
     public function testAMessageWithTheRedeliveryStampHeaderIsRetried(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'x\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE, 'X-Message-Stamp-Symfony\\Component\\Messenger\\Stamp\\RedeliveryStamp' => '[]'])).', \'default\')');
+        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'x\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE, 'X-Message-Stamp-Symfony\\Component\\Messenger\\Stamp\\RedeliveryStamp' => '[]'], JSON_THROW_ON_ERROR)).', \'default\')');
         $this->message('default', null);
 
         self::assertSame(1, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
@@ -102,6 +95,13 @@ final class InstanceDatabaseTest extends TestCase
 
         self::assertSame(2, $database->ledgerRows('reviewer_started'));
         self::assertSame([['reviewer' => 'b']], $database->payloads('reviewer_started', 1));
+    }
+
+    protected function setUp(): void
+    {
+        $this->pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $this->pdo->exec('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY, body TEXT, headers TEXT, queue_name TEXT, delivered_at TEXT)');
+        $this->pdo->exec('CREATE TABLE ledger_event (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)');
     }
 
     private function message(string $queue, ?string $deliveredAt): void

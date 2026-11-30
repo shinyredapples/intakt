@@ -38,15 +38,10 @@ final readonly class InstanceDatabase
     // Redelivered after a failure, told by the stamp's header key, so a message that only names the stamp in its body is not counted.
     public function retried(string $messageClass): int
     {
-        return count(array_filter($this->headersOf($messageClass), static function (array $headers): bool {
-            foreach (array_keys($headers) as $name) {
-                if (str_starts_with((string) $name, self::STAMP_PREFIX) && str_ends_with((string) $name, 'RedeliveryStamp')) {
-                    return true;
-                }
-            }
-
-            return false;
-        }));
+        return count(array_filter($this->headersOf($messageClass), static fn (array $headers): bool => array_any(
+            array_keys($headers),
+            static fn (int|string $name): bool => str_starts_with((string) $name, self::STAMP_PREFIX) && str_ends_with((string) $name, 'RedeliveryStamp'),
+        )));
     }
 
     public function waiting(): int
@@ -104,7 +99,7 @@ final readonly class InstanceDatabase
         foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $json) {
             $headers = is_string($json) ? json_decode($json, true) : null;
 
-            // Exactly the class: a type that only starts with it, or a body that names it, is another message.
+            // Exactly the class, because a type that only starts with it or a body that names it is another message.
             if (is_array($headers) && ($headers['type'] ?? null) === $messageClass) {
                 $matching[] = $headers;
             }

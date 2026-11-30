@@ -19,9 +19,11 @@ final readonly class PortListener
     // The table prints an IPv4 address as its 32-bit value in the machine's byte order, so the same text is derived rather than typed.
     public static function loopback(): string
     {
-        $packed = inet_pton(self::ADDRESS);
+        $packed = (string) inet_pton(self::ADDRESS);
 
-        return sprintf('%08X', unpack('L', false === $packed ? '' : $packed)[1] ?? 0);
+        $value = unpack('L', $packed)[1] ?? 0;
+
+        return sprintf('%08X', is_int($value) ? $value : 0);
     }
 
     public function listensOn(int $port): bool
@@ -29,7 +31,8 @@ final readonly class PortListener
         $table = @file($this->proc.'/net/tcp', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 
         foreach (false === $table ? [] : $table as $row) {
-            $fields = preg_split('/\s+/', trim($row)) ?: [];
+            $fields = preg_split('/\s+/', trim($row));
+            $fields = false === $fields ? [] : $fields;
             [$address, $listeningPort] = explode(':', $fields[1] ?? ':') + [1 => ''];
 
             // An IPv6 row has a longer address, so it never matches here.

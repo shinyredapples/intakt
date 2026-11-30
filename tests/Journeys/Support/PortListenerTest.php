@@ -12,19 +12,6 @@ final class PortListenerTest extends TestCase
 {
     private string $proc;
 
-    protected function setUp(): void
-    {
-        $this->proc = sys_get_temp_dir().'/proc-'.bin2hex(random_bytes(4));
-        mkdir($this->proc.'/net', recursive: true);
-    }
-
-    protected function tearDown(): void
-    {
-        @unlink($this->proc.'/net/tcp');
-        @rmdir($this->proc.'/net');
-        @rmdir($this->proc);
-    }
-
     public function testTheLoopbackValueIsTheAddressInTheByteOrderOfTheMachine(): void
     {
         $expected = "\x01\x00" === pack('S', 1) ? '0100007F' : '7F000001';
@@ -70,6 +57,19 @@ final class PortListenerTest extends TestCase
     public function testAMissingTableMeansNothingListens(): void
     {
         self::assertFalse(new PortListener($this->proc)->listensOn(8080));
+    }
+
+    protected function setUp(): void
+    {
+        $this->proc = sys_get_temp_dir().'/proc-'.bin2hex(random_bytes(4));
+        mkdir($this->proc.'/net', recursive: true);
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->proc.'/net/tcp');
+        @rmdir($this->proc.'/net');
+        @rmdir($this->proc);
     }
 
     private function row(string $address, int $port, string $state): string

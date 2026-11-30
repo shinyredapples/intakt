@@ -56,7 +56,11 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         $rest = array_filter($list, static fn (ResponseInterface $response): bool => !$response instanceof MockResponse);
 
         // A real response cannot be read through the mock client, so a list of both is read part by part.
-        return [] === $rest || [] === $own ? ($rest ? $this->inner : $this->scripted)->stream($list, $timeout) : new ResponseStream($this->chunksOf($own, $rest, $timeout));
+        if ([] === $own) {
+            return $this->inner->stream($list, $timeout);
+        }
+
+        return [] === $rest ? $this->scripted->stream($list, $timeout) : new ResponseStream($this->chunksOf($own, $rest, $timeout));
     }
 
     // The scripted client takes the options too, so a scripted request is sent with the same defaults (a base_uri, headers) the real one would be.
@@ -79,8 +83,8 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
     }
 
     /**
-     * @param array<int, ResponseInterface> $own
-     * @param array<int, ResponseInterface> $rest
+     * @param array<ResponseInterface> $own
+     * @param array<ResponseInterface> $rest
      *
      * @return Generator<ResponseInterface, ChunkInterface>
      */

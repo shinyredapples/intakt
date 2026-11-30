@@ -17,7 +17,7 @@ final class ConsumerProcess
 
     private const float POLL_SECONDS = 0.05;
 
-    // Long enough for a stop to land on a busy machine, short enough that a journey step stays far below its limit.
+    // A second, because a stop lands within milliseconds even on a busy machine while a journey step must stay far below its limit.
     private const float STOP_WAIT_SECONDS = 1.0;
 
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
@@ -110,7 +110,7 @@ final class ConsumerProcess
 
     // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones running again, when a stop could not be sent or a process did not read as stopped in time; and the recorded PID may by now belong to another process, which the start time read after the stop would show.
     /**
-     * @param ?Closure(int, int): bool $send sends a signal to a PID, true when it was sent
+     * @param ?Closure(int, int): bool $send
      */
     public function killWorker(int $pid, int $processStart, ?Closure $send = null): bool
     {
@@ -145,7 +145,7 @@ final class ConsumerProcess
     }
 
     /**
-     * @return list<WorkerLevel> from the one just below the consumer down to the worker, empty when the worker is none
+     * @return list<WorkerLevel>
      */
     private function chainOf(int $pid, int $processStart): array
     {
@@ -156,21 +156,30 @@ final class ConsumerProcess
         $consumer = $this->process->getPid();
         $chain = [];
         $current = $pid;
-        $start = $processStart;
 
         for ($depth = 1; $depth <= self::WORKER_DEPTH && $current !== $consumer; ++$depth) {
             $entry = ($this->entryOf)($current);
 
-            if (null === $entry || $entry->start !== $start) {
+            if (null === $entry || ($current === $pid && $entry->start !== $processStart)) {
                 return [];
             }
 
-            array_unshift($chain, new WorkerLevel($current, $start));
+            array_unshift($chain, new WorkerLevel($current, $entry->start));
             $current = $entry->parent;
-            $start = ($this->entryOf)($current)?->start ?? 0;
         }
 
         return $chain;
+    }
+
+    /**
+     * @param list<WorkerLevel>       $stopped
+     * @param Closure(int, int): bool $send
+     */
+    private function resume(array $stopped, Closure $send): void
+    {
+        foreach ($stopped as $level) {
+            $send($level->pid, SIGCONT);
+        }
     }
 
     private function readsAsStopped(WorkerLevel $level): bool
@@ -180,7 +189,7 @@ final class ConsumerProcess
         do {
             $entry = ($this->entryOf)($level->pid);
 
-            // Another start time means the PID went to another process before the stop arrived.
+            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
             if (null === $entry || $entry->start !== $level->start) {
                 return false;
             }
@@ -193,17 +202,6 @@ final class ConsumerProcess
         } while ($this->now() < $until);
 
         return false;
-    }
-
-    /**
-     * @param list<WorkerLevel>        $stopped
-     * @param Closure(int, int): bool $send
-     */
-    private function resume(array $stopped, Closure $send): void
-    {
-        foreach ($stopped as $level) {
-            $send($level->pid, SIGCONT);
-        }
     }
 
     private function now(): float

@@ -70,7 +70,7 @@ final class ProcParentsTest extends TestCase
             $pid = (int) $child->getPid();
             $proc = new ProcParents();
 
-            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid), $proc->entryOf($pid)?->state ?? ''), $proc->entryOf($pid));
+            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid), (string) $proc->entryOf($pid)?->state), $proc->entryOf($pid));
         } finally {
             $child->stop(0);
         }
