@@ -30,6 +30,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Throwable;
 
 #[AsCommandHandler]
@@ -115,17 +116,7 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
-        // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
-        if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
-            $this->leases->recordInterrupted($reviewer);
-
-            return;
-        }
-
-        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
-        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
-            $this->progress->publishStopOf($reviewer);
-        }
+        $this->recordAnswer($reviewer, $brief, $review);
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
@@ -196,6 +187,22 @@ final readonly class ReviewWithReviewerHandler
     private function isOffline(): bool
     {
         return Reachability::Offline === $this->connectivity->reachability();
+    }
+
+    // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
+    private function recordAnswer(RoundReviewer $reviewer, ReviewBrief $brief, VendorReview $review): void
+    {
+        if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $lane = ReviewLane::ofRole($reviewer->roleName());
+        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
+            $this->progress->publishStopOf($reviewer);
+        }
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

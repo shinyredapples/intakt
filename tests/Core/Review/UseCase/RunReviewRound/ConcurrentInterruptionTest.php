@@ -36,7 +36,7 @@ final class ConcurrentInterruptionTest extends KernelTestCase
         $meanwhile = new AfterFirstLookAt('round_reviewer', static fn () => $leases->recordInterrupted($secondAttempt));
         $connection = DriverManager::getConnection($fixture->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([$meanwhile]));
         $worker = new EntityManager($connection, $fixture->entities->getConfiguration());
-        $registry = $this->createStub(ManagerRegistry::class);
+        $registry = self::createStub(ManagerRegistry::class);
         $registry->method('getManager')->willReturn($worker);
         $registry->method('resetManager')->willReturn($worker);
         $fixture->leases($worker, new DoctrineLedger($registry, $fixture->clock))->recordInterrupted($firstAttempt);
