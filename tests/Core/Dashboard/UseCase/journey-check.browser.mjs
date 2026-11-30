@@ -460,9 +460,9 @@ test('a heading that reads Changes needed only with its transparent text, before
     assert.equal(result.failure.error, 'the verdict was "Changes needed (with elements inside its heading)", not "Changes needed"');
 });
 
-for (const [order, demo, failing] of [
-    ['after a working one', '/demo?play=p1', '/demo?play=p2'],
-    ['before a working one', '/demo?play=p2', '/demo?play=p1'],
+for (const [order, failing] of [
+    ['after a working one', '/demo?play=p2'],
+    ['before a working one', '/demo?play=p1'],
 ]) {
     test(`a demo page that answers HTTP 500 ${order} at another address, and sends its visitor on at once, fails the first journey at step 3`, async () => {
         const pages = demoSite();
@@ -601,7 +601,7 @@ test('a /demo document answered HTTP 500, an unrendered Turbo answer of another 
     const result = await runJourney(routedSite(pages, { '/demo': [500] }), ORIGIN, FIRST_RUN, scratch(), 1);
 
     assert.equal(result.failure.step, 'reach /demo and see the demo run');
-    assert.match(result.failure.error, /it led to http:\/\/localhost\/demo \(no answer seen\), then /);
+    assert.match(result.failure.error, /it led to http:\/\/localhost\/demo \(HTTP 500\), then /);
 });
 
 test('a /demo document answered HTTP 500, a Turbo answer of /demo and a restoration of /demo from the cache fail the first journey at step 3', async () => {
@@ -610,7 +610,19 @@ test('a /demo document answered HTTP 500, a Turbo answer of /demo and a restorat
     const result = await runJourney(routedSite(pages, { '/demo': [500] }), ORIGIN, FIRST_RUN, scratch(), 1);
 
     assert.equal(result.failure.step, 'reach /demo and see the demo run');
-    assert.match(result.failure.error, /it led to http:\/\/localhost\/demo \(no answer seen\), then /);
+    assert.match(result.failure.error, /it led to http:\/\/localhost\/demo \(HTTP 500\), then /);
+});
+
+test('a /demo document answered HTTP 500, rendered again without a fetch, and another /demo address that works and follows to the review fail the first journey at step 3 naming HTTP 500', async () => {
+    const pages = demoSite();
+    // Neither page has the heading, so step 3 waits until the visitor was sent on.
+    pages['/demo?play=p1'] = `<!doctype html><html lang="en"><head><title>The demo run</title></head><body>${TURBO_EVENTS}<script>turboRender(); setTimeout(() => location.assign('/demo?play=p2'), 100);</script></body></html>`;
+    pages['/demo?play=p2'] = '<!doctype html><html lang="en"><head><title>The demo run</title></head><body><script>location.assign(\'/reviews/r1\');</script></body></html>';
+
+    const result = await runJourney(routedSite(pages, { '/demo?play=p1': [500] }), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure?.step, 'reach /demo and see the demo run');
+    assert.match(result.failure.error, /\/demo \(HTTP 500\), then /);
 });
 
 test('a demo page that shows the verdict and the finding and pushes a review address without rendering it fails the first journey at step 4', async () => {

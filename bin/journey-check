@@ -182,7 +182,11 @@ function isSuccess(status) {
 
 // A page that failed and sent the person on is a defect they saw, so a success at one address never covers a failure at another, whichever came first; only a later success at the same address does. No status seen is no failure, as a page may be left before it reports.
 function failedAddress(trail) {
-  return trail.visits.find((visit) => trail.statuses.get(visit) !== undefined && !isSuccess(trail.statuses.get(visit)));
+  return trail.visits.find((visit) => hasFailed(trail, visit));
+}
+
+function hasFailed(trail, address) {
+  return trail.statuses.get(address) !== undefined && !isSuccess(trail.statuses.get(address));
 }
 
 function expectNoFailure(trail) {
@@ -295,10 +299,11 @@ const REPORTER = `(() => {
   report(performance.getEntriesByType('navigation')[0]?.responseStatus);
 })()`;
 
-// The latest report for an address is the page that shows it; no status, or 0, is no answer seen.
+// The latest report for an address is the page that shows it; no status, or 0, is no answer seen, but it never clears a failure, as only a later success says that the address works.
 // How many visits came before the report is kept with it, so a wait can tell a report of the latest arrival at an address from one of an earlier arrival there.
 function recordStatus(trail, address, code) {
-  trail.statuses.set(address, Number.isInteger(code) && code > 0 ? code : undefined);
+  const reported = Number.isInteger(code) && code > 0 ? code : undefined;
+  if (reported !== undefined || !hasFailed(trail, address)) trail.statuses.set(address, reported);
   trail.reportedAfter.set(address, trail.visits.length);
 }
 
