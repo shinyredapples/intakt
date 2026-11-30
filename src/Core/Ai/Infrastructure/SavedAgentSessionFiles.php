@@ -48,20 +48,32 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
             return [];
         }
 
+        $claudeHomes = $this->entriesOf($var, static fn (string $name): bool => 'claude-code' === $name || str_starts_with($name, 'claude-code-'));
+        $codexHomes = $this->entriesOf($var.'/codex/homes', static fn (string $name): bool => !str_starts_with($name, '.'));
+
         return array_values(array_filter(
-            [...$this->foldersMatching($var.'/claude-code{,-*}/.claude/projects'), ...$this->foldersMatching($var.'/codex/homes/*/sessions')],
-            $this->hasNoLinkOnTheWay(...),
+            [...array_map(static fn (string $home): string => $home.'/.claude/projects', $claudeHomes), ...array_map(static fn (string $home): string => $home.'/sessions', $codexHomes)],
+            fn (string $folder): bool => is_dir($folder) && $this->hasNoLinkOnTheWay($folder),
         ));
     }
 
+    // Listed by name rather than with glob(), because the configured path may itself hold pattern characters that would match a sibling folder.
     /**
+     * @param callable(string): bool $nameMatches
+     *
      * @return list<string>
      */
-    private function foldersMatching(string $pattern): array
+    private function entriesOf(string $folder, callable $nameMatches): array
     {
-        $found = glob($pattern, GLOB_BRACE | GLOB_ONLYDIR);
+        $names = is_dir($folder) ? scandir($folder) : false;
 
-        return false === $found ? [] : $found;
+        if (false === $names) {
+            return [];
+        }
+
+        $matching = array_filter($names, static fn (string $name): bool => '.' !== $name && '..' !== $name && $nameMatches($name));
+
+        return array_values(array_map(static fn (string $name): string => $folder.'/'.$name, $matching));
     }
 
     // The CLI that writes these folders runs an agent, so any part of the path may have become a link to a folder outside the store since the listing.

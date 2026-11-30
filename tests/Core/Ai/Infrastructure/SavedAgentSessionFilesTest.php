@@ -77,6 +77,23 @@ final class SavedAgentSessionFilesTest extends TestCase
         self::assertFileDoesNotExist($old);
     }
 
+    public function testAVarPathWithPatternCharactersExpiresOnlyItsOwnSessions(): void
+    {
+        $patterned = dirname($this->var).'/var[a]';
+        $sibling = dirname($this->var).'/vara';
+        $own = $patterned.'/codex/homes/team/sessions/rollout-0b9e.jsonl';
+        $other = $sibling.'/codex/homes/team/sessions/rollout-0b9e.jsonl';
+
+        foreach ([$own, $other] as $file) {
+            new Filesystem()->dumpFile($file, '{}');
+            touch($file, $this->cutoff()->modify('-1 day')->getTimestamp());
+        }
+
+        new SavedAgentSessionFiles($patterned)->deleteLastChangedBefore($this->cutoff());
+
+        self::assertSame([false, true], [is_file($own), is_file($other)]);
+    }
+
     public function testASessionFolderThatLinksOutsideTheStoreIsNotEmptied(): void
     {
         $outside = $this->outsideFile('notes/0b9c.jsonl');
