@@ -931,6 +931,8 @@ A reviewer may raise it again only to show its reason no longer holds, citing th
 
 A finding settled again after its file changed is kept as a separate entry, so a late or repeated settlement never replaces the reason given for the current code. When the notes cannot be read (no OpenAI account, or the table was not created) the review goes on without them and a warning is logged. Reviewers can only read the notes, never change them.
 
+The dashboard lists a project's settled findings at `/memory?project=<name>`, linked from the project's page as **Settled findings of <name>**: each with its file, text and reason. **Delete** (pressed twice) removes one from the store, so the next reviewer's briefing no longer lists it. Without an OpenAI account the page shows the missing-model message instead of a list.
+
 ## The ledger
 
 Intakt has a ledger that can store review events (review started, reviewer started, verdict received, judge done, usage recorded) in one SQLite table, `ledger_event`, and read them back in the order they were stored, even if the system clock is set back in between. Each event gets an id that carries the time it was stored (a UUID version 7) and keeps the moment it was stored in UTC, and reads it back the same whatever time zone PHP is set to. A reviewer started event names the model the reviewer's tier pointed to when it started (none when the tier could not be resolved, and none in events stored before Intakt recorded it, which still read). So far the model calls of the vendor write to it (their token usage), and so do job containers (how each job ended, and containers removed after a crash; see below). Create the table with:
