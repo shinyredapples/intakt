@@ -81,8 +81,6 @@ Listeners are declared with Symfony's `#[AsEventListener]` attribute: the `archi
 
 A reviewer's role prompt must come from the owner's panel configuration or the sample project's fixed roles, so the `phpstan` gate of `bin/check` limits where the objects that carry it are built: `new ReviewerRole` only in `ConfiguredPanels` and `SampleProject`, `new RoundReviewer` only in `ReviewRound` (`intakt.reviewerRole`), and `new ReviewerConversation` only in `ReviewWithReviewerHandler` and `SymfonyAiVendor` (`intakt.reviewerConversation`). A class string typed with an interface or parent class of one of these objects, such as `class-string<HasPlace>`, counts as naming that object; one typed with several (`class-string<HasPlace&Countable>`) counts only when the object has every one of them. Code under `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
-Code in a trait counts as outside, even when an allowed class uses the trait. In a trait that a class uses, `new self`, `new static` or `new $class` is judged in each class that uses it, and is refused when it may build one of these objects or its type names no class. In a trait no class uses, all three are refused, except a `new self` or `new static` inside an anonymous class in the trait, which builds that anonymous class. An anonymous class (`new class () {}`) builds none of these objects and passes.
-
 Looking for a setting, a command option or an exact rule? The [complete reference](../reference/user-manual.md) keeps every detail.
 
 The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
