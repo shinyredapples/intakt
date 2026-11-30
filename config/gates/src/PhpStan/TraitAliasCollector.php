@@ -7,7 +7,6 @@ namespace Intakt\Gates\PhpStan;
 use PhpParser\Modifiers;
 use PhpParser\Node;
 use PhpParser\Node\Name;
-use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
@@ -140,11 +139,12 @@ final readonly class TraitAliasCollector implements Collector
         // because only the place of a test method whose name is no sentence is ever reported, a trait that takes no method and declares no such one is not parsed
         $isParsed = [] !== $trait->getTraits() || array_any($methods, fn (ReflectionMethod $method): bool => PhpUnitTestMethod::isNamedOrMarked($method) && !$this->names->isSentence($method->getName()));
         $declarations = $isParsed ? $this->declarationsOf($trait) : [];
+        $lines = $this->nameLines($declarations);
 
         return [
             'name' => $trait->getName(),
             'file' => (string) $trait->getFileName(),
-            'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method, $this->nameLine($method, $declarations)), $methods),
+            'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method, $lines[$method->getStartLine().':'.$method->getName()] ?? (int) $method->getStartLine()), $methods),
             'taken' => [] === $trait->getTraits() ? [] : $this->takenBy($trait, $declarations, $known),
         ];
     }
@@ -165,16 +165,21 @@ final readonly class TraitAliasCollector implements Collector
         ));
     }
 
-    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
+    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name; one index per trait, so the method list is read once and not for each method
     /**
      * @param list<Trait_> $declarations
+     *
+     * @return array<string, int>
      */
-    private function nameLine(ReflectionMethod $method, array $declarations): int
+    private function nameLines(array $declarations): array
     {
-        $start = (int) $method->getStartLine();
-        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
+        $lines = [];
 
-        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
+        foreach (array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations)) as $method) {
+            $lines[$method->getStartLine().':'.$method->name->toString()] ??= $method->name->getStartLine();
+        }
+
+        return $lines;
     }
 
     /**
