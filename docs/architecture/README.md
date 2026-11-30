@@ -129,6 +129,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Development setup](development-setup.md): the compose override that watches files and reloads the workers.
 - [Instance and probes](instance-and-probes.md): running an install, and probing it with network access cut.
 - [Connectivity check and outage state](outage.md): when Intakt counts itself as offline.
+- [Network outages](network-outages.md): when a reviewer step that ends counts as interrupted rather than failed.
 - [Disk floors](disk-floors.md): when a folder's free bytes or free inodes are too low for new work.
 - [Persistence](persistence.md): the supported databases.
 - [Job containers](job-containers.md): a fresh container per job, with a network allowlist.
