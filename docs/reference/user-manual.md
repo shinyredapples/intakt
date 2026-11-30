@@ -280,7 +280,7 @@ If the reviewer cannot be blocked for any reason (the ledger cannot store it, th
 
 A reviewer whose call to the model fails is recorded as failed, with the kind of failure (for example a refused key), and the round goes on.
 
-When the call ends without a result (also a stream cut before its answer ended, such as a command-line agent that exits before its final result, which is otherwise blocked with `incomplete-stream`) and no outside host answers right after, the reviewer waits for the network instead (`outage_began` and `step_interrupted` in the ledger): no failure is counted, no restart is used and its agent session is kept. Picking it up again once the network is back is planned; until then its round waits.
+When the call ends without a result (also a cut stream, otherwise blocked with `incomplete-stream`) and no outside host answers right after, the reviewer waits for the network instead (`outage_began` and `step_interrupted` in the ledger): no failure is counted, no restart is used and its agent session is kept. Picking it up again once the network is back is planned; until then its round waits.
 
 ## Checking that an install boots
 

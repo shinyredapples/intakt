@@ -36,7 +36,9 @@ In the same transaction `RoundLedger::stepInterrupted()` appends two rows, with 
 - `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session.
 - `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session.
 
-The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. A refused append rolls the move back and the record is tried again, as for every other move: on SQLite, a snapshot another worker made stale is refused at the ledger's flush, the ledger resets the shared entity manager, and the next transaction stores the move and both rows (`ConcurrentInterruptionTest`). `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
+The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
+
+A refused append rolls the move back and the record is tried again, as for every other move. On SQLite, a snapshot another worker made stale is refused at the ledger's flush, the ledger resets the shared entity manager, and the next transaction stores the move and both rows (`ConcurrentInterruptionTest`).
 
 ## What does not happen yet
 
