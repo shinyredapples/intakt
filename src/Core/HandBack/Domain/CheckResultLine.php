@@ -11,8 +11,6 @@ final readonly class CheckResultLine
 {
     private const string GATE_NAME = '/\A[a-z][a-z0-9-]{0,63}\z/D';
 
-    private const string STEP_HEADER = '$ ';
-
     /**
      * @param list<string> $passedGates
      */
@@ -22,13 +20,13 @@ final readonly class CheckResultLine
     ) {
     }
 
-    // The last result line with the unbroken run of gate lines right before it, because a log holds the output of every step and bin/check prints its gate lines and then its result line with nothing between them.
-    public static function in(string $log): ?self
+    // The last result line with the unbroken run of gate lines right before it, because bin/check prints its gate lines and then its result line with nothing between them, and a run may print more than one.
+    public static function in(string $stepOutput): ?self
     {
         $gates = [];
         $read = null;
 
-        foreach (explode("\n", self::lastStepOf($log)) as $line) {
+        foreach (explode("\n", $stepOutput) as $line) {
             $fields = self::fieldsOf($line);
 
             if (null !== $fields && array_key_exists('gate', $fields)) {
@@ -42,14 +40,6 @@ final readonly class CheckResultLine
         }
 
         return $read;
-    }
-
-    // The check script writes a header line before each step, so a result line counts only for the step it follows: a last step that prints none leaves none.
-    private static function lastStepOf(string $log): string
-    {
-        $header = strrpos("\n".$log, "\n".self::STEP_HEADER);
-
-        return false === $header ? $log : substr($log, $header);
     }
 
     // Null for a line of another step's output. Objects inside stay objects, so an empty object never passes for an empty list.

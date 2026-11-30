@@ -48,6 +48,10 @@ final readonly class RunCheckJob implements CheckJobs
 
     public const string LOG = 'check.log';
 
+    private const string STEP = 'check-step';
+
+    private const string STEP_OFFSET = '/\A(?:0|[1-9]\d{0,17})\n\z/D';
+
     // Room for a fresh dependency install and a whole project check, which a build's limits would not leave.
     private const int MEMORY_BYTES = 4 * 1024 ** 3;
 
@@ -110,8 +114,9 @@ final readonly class RunCheckJob implements CheckJobs
             );
 
             $started = hrtime(true);
-            $outcome = $this->outcomeOf($this->ranJob($spec));
-            $this->results->record($accepted->head, $this->resultOf($outcome, $started));
+            $result = $this->ranJob($spec);
+            $outcome = $this->outcomeOf($result);
+            $this->results->record($accepted->head, $this->resultOf($outcome, $this->lastStepOf($result, $outcome->log), $started));
 
             return $outcome;
         } finally {
@@ -214,9 +219,21 @@ final readonly class RunCheckJob implements CheckJobs
         return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log);
     }
 
-    private function resultOf(CheckJobOutcome $outcome, int $started): HeadCheckResult
+    // Only the output of the step that ran last, from the offset the check script writes before it starts the step, so a result line of an earlier step never stands for a last step that printed none.
+    private function lastStepOf(?JobResult $result, string $log): ?string
     {
-        $line = CheckResultLine::in($outcome->log);
+        $offset = $result?->output->contents(self::STEP) ?? '';
+
+        if (1 !== preg_match(self::STEP_OFFSET, $offset) || (int) $offset > strlen($log)) {
+            return null;
+        }
+
+        return substr($log, (int) $offset);
+    }
+
+    private function resultOf(CheckJobOutcome $outcome, ?string $lastStep, int $started): HeadCheckResult
+    {
+        $line = null === $lastStep ? null : CheckResultLine::in($lastStep);
 
         return new HeadCheckResult($outcome->verdict, intdiv(hrtime(true) - $started, 1_000_000), $line?->passedGates, $line?->testCount);
     }

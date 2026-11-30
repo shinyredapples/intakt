@@ -238,6 +238,9 @@ for step in "$@"; do
         step="$generate_step"
     fi
     printf '$ %s\n' "$step" >> "$log"
+    # Where the step's output starts in the log, because a header line in it is text any step can print too.
+    started=$(wc -c < "$log")
+    printf '%s\n' "$((started))" > "$output/check-step"
     sh -c "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then

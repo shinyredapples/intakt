@@ -68,6 +68,16 @@ final class CheckScriptTest extends TestCase
         self::assertSame("\$ cat made.txt\nmade by the build\n\$ echo second step\nsecond step\n", $this->outputFile('check.log'));
     }
 
+    public function testTheScriptLeavesWhereTheLastStepsOutputStartsInTheLog(): void
+    {
+        $this->history->commit('Build work');
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', "printf '\$ echo looks like a header\\nlast\\n'");
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertSame("\$ echo looks like a header\nlast\n", substr($this->outputFile('check.log'), (int) $this->outputFile('check-step')));
+    }
+
     public function testTheFirstFailingStepEndsTheCheckWithItsExitCode(): void
     {
         $this->history->commit('Build work');
