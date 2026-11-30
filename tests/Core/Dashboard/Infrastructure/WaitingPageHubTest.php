@@ -43,6 +43,7 @@ use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\Grant;
 use Symfony\Component\Mercure\Jwt\LcobucciFactory;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -93,7 +94,6 @@ final class WaitingPageHubTest extends KernelTestCase
         $received = $this->receivedWithin($stream, 'target="waiting-side"', self::SECONDS_TO_WAIT);
         self::assertStringContainsString('data: <turbo-stream action="replace" method="morph" target="waiting-head">', $received);
         self::assertStringContainsString('target="waiting-list"', $received);
-        self::assertStringContainsString('target="waiting-side"', $received);
         self::assertSame([], $this->logger->cleanLogs());
     }
 
@@ -172,7 +172,7 @@ final class WaitingPageHubTest extends KernelTestCase
         $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
         $hub = new Hub($this->url, new StaticTokenProvider($this->token()), httpClient: $this->client);
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter());
+        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter(), self::createStub(MessageBusInterface::class));
     }
 
     private function token(): string

@@ -10,6 +10,8 @@ use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
+use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
+use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -17,6 +19,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Throwable;
 use Twig\Environment;
 
@@ -48,11 +51,13 @@ final readonly class LiveWaitingPage
         private LoggerInterface $logger,
         #[Autowire(service: DashboardServices::WAITING_PAGES)]
         private CacheItemPoolInterface $marks,
+        private MessageBusInterface $commands,
     ) {
     }
 
     // Heard only after the Budget module committed the change, so the page read here already holds it.
     #[AsEventListener(event: OwnerNoticesChanged::class)]
+    #[AsCommandHandler(handles: PublishWaitingPage::class)]
     public function publishTheWaitingPage(): void
     {
         try {
@@ -67,14 +72,19 @@ final readonly class LiveWaitingPage
     {
         $lock = $this->locks->createLock(self::LOCK);
 
-        do {
+        for ($pass = 0; $pass < self::PASSES; ++$pass) {
             if (!$this->acquiredOrMarked($lock)) {
                 return;
             }
 
-            $cleared = $this->publishedHolding($lock);
-            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here; never after a mark that could not be deleted, because that mark would keep this worker publishing for good.
-        } while ($cleared && $this->marks->hasItem(self::OUT_OF_DATE));
+            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here; never after a mark that could not be deleted, because that mark would keep the page being published for good.
+            if (!$this->publishedHolding($lock) || !$this->marks->hasItem(self::OUT_OF_DATE)) {
+                return;
+            }
+        }
+
+        // To a queue worker, because the caller may be a start, which a page that keeps changing must not hold up.
+        $this->commands->dispatch(new PublishWaitingPage());
     }
 
     // Tried without waiting first, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.

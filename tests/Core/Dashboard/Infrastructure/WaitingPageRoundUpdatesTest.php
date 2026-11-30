@@ -38,6 +38,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Uid\Uuid;
 use Twig\Environment;
 
@@ -132,7 +133,7 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
         $pages = new LedgerReviewPages($clock, $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
-        $page = new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter());
+        $page = new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter(), self::createStub(MessageBusInterface::class));
 
         return new WaitingPageRoundUpdates($this->round, $page);
     }

@@ -30,6 +30,7 @@ use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageRoundUpdates;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
+use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Override;
@@ -41,12 +42,16 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Mercure\MockHub;
 use Symfony\Component\Mercure\Update;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 #[CoversClass(ListWaitingController::class)]
 #[CoversClass(LiveWaitingPage::class)]
 #[CoversClass(WaitingPageRoundUpdates::class)]
+#[CoversClass(PublishWaitingPage::class)]
 #[UsesClass(LivePageRendering::class)]
 #[UsesClass(MercureLiveUpdates::class)]
 #[UsesClass(LiveEvent::class)]
@@ -182,6 +187,21 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame(['A live dashboard update was not published.'], array_map(static fn (mixed $record): mixed => is_array($record) ? $record[1] ?? null : null, $this->hubLog->cleanLogs()));
         self::assertSame([], $this->published);
         self::assertCount(1, $page->filter('#waiting-list .wait-item'));
+    }
+
+    // Unrouted, the hand-off would run inside the caller it is meant to free.
+    public function testTheHandOffWaitsInTheQueueAndAWorkerPublishesThePage(): void
+    {
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+        $commands->dispatch(new PublishWaitingPage());
+
+        self::assertQueuedMessageCount(1, 'async', PublishWaitingPage::class);
+        self::assertSame([], $this->published);
+
+        $commands->dispatch(new Envelope(new PublishWaitingPage(), [new ReceivedStamp('async')]));
+
+        self::assertStringContainsString('waiting-list', $this->lastWaitingUpdate());
     }
 
     #[Override]

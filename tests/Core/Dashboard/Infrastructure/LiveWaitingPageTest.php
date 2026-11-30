@@ -26,6 +26,7 @@ use Intakt\Core\Dashboard\Infrastructure\LiveWaitingPage;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
+use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -35,7 +36,6 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use Intakt\Tests\Support\UnpricedRoundCosts;
-use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -45,9 +45,12 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Twig\Environment;
 
 #[CoversClass(LiveWaitingPage::class)]
+#[CoversClass(PublishWaitingPage::class)]
 #[UsesClass(WaitingPageReading::class)]
 #[UsesClass(WaitingPage::class)]
 #[UsesClass(WaitingItem::class)]
@@ -75,6 +78,11 @@ final class LiveWaitingPageTest extends KernelTestCase
     private LockFactory $locks;
 
     private SteppedMarks $marks;
+
+    /** @var list<object> */
+    private array $handedOn = [];
+
+    private bool $queueTakesMessages = true;
 
     public function testTheWaitingPageIsPublishedOnItsOwnTopic(): void
     {
@@ -113,7 +121,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         $this->pageOn($failing)->publishTheWaitingPage();
 
-        self::assertSame([['warning', 'The Waiting on you page was not published.']], $this->logged());
+        $this->assertOnlyLogged('The Waiting on you page was not published.');
     }
 
     public function testAWorkerThatFindsThePageLockTakenMarksThePageOutOfDateForItsHolder(): void
@@ -132,35 +140,24 @@ final class LiveWaitingPageTest extends KernelTestCase
     public function testANoticeOpenedWhileTheHoldersRenderFailsIsStillPublished(): void
     {
         $secondWorker = $this->pageOn($this->live);
-        $failingOnce = new class($this->live, function () use ($secondWorker): void {
+        $failed = false;
+        $failingOnce = self::createStub(LiveUpdates::class);
+        $failingOnce->method('publish')->willReturnCallback(function (LiveEvent $event) use (&$failed, $secondWorker): bool {
+            if ($failed) {
+                return $this->live->publish($event);
+            }
+
+            $failed = true;
             $this->waiting = [$this->noticeOf('main')];
             $secondWorker->publishTheWaitingPage();
-        }) implements LiveUpdates {
-            /** @param (Closure(): void)|null $meanwhile */
-            public function __construct(private readonly LiveUpdates $live, private ?Closure $meanwhile)
-            {
-            }
 
-            #[Override]
-            public function publish(LiveEvent $event): bool
-            {
-                $meanwhile = $this->meanwhile;
-                if (!$meanwhile instanceof Closure) {
-                    return $this->live->publish($event);
-                }
-
-                $this->meanwhile = null;
-                $meanwhile();
-
-                throw new RuntimeException('The first render failed.');
-            }
-        };
+            throw new RuntimeException('The first render failed.');
+        });
 
         $this->pageOn($failingOnce)->publishTheWaitingPage();
 
-        self::assertCount(1, $this->live->events);
-        self::assertCount(1, new Crawler($this->live->events[0]->turboStream)->filter('.wait-item'));
-        self::assertSame([['warning', 'The Waiting on you page was not published.']], $this->logged());
+        self::assertSame([1], $this->waitingItemsOfEachPush());
+        $this->assertOnlyLogged('The Waiting on you page was not published.');
     }
 
     // The second worker finds the lock taken and marks the page out of date, so the holder must read again after it lets go, or the notice opened meanwhile would never reach an open page.
@@ -174,9 +171,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         $this->pageOn($live)->publishTheWaitingPage();
 
-        self::assertCount(2, $this->live->events);
-        self::assertCount(0, new Crawler($this->live->events[0]->turboStream)->filter('.wait-item'));
-        self::assertCount(1, new Crawler($this->live->events[1]->turboStream)->filter('.wait-item'));
+        self::assertSame([0, 1], $this->waitingItemsOfEachPush());
     }
 
     // The other worker shows the notice while the lock is free, so the holder's own last push no longer says what the open pages show, and the page without the notice must be pushed again.
@@ -229,7 +224,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         self::assertCount(1, $this->live->events);
         self::assertLessThan(2, $this->marks->looks);
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be deleted.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be deleted.');
     }
 
     public function testAWorkerWhoseMarkCannotBeSavedWaitsForTheHolderAndPublishesAfterIt(): void
@@ -243,9 +238,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $holder->start();
         $this->waiting = [$this->noticeOf('main')];
         $pauses = 0;
-        $clock = self::createStub(ClockInterface::class);
-        $clock->method('now')->willReturn(new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
-        $clock->method('sleep')->willReturnCallback(static function () use (&$pauses, $holder): void {
+        $clock = $this->clockPausing(static function () use (&$pauses, $holder): void {
             if (1 === ++$pauses) {
                 $holder->resume();
             }
@@ -256,7 +249,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertTrue($holder->isTerminated());
         self::assertSame(1, $pauses);
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be saved.');
     }
 
     // The holder cannot go on before this worker does, as with a hub that hangs, so the wait ends and the page goes out all the same.
@@ -272,7 +265,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->pageOn($live)->publishTheWaitingPage();
 
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be saved.');
     }
 
     public function testAHolderThatLetsGoDuringTheLastPauseHandsItsLockOn(): void
@@ -281,9 +274,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $held = $this->locks->createLock('dashboard-waiting-page');
         self::assertTrue($held->acquire(false));
         $pauses = 0;
-        $clock = self::createStub(ClockInterface::class);
-        $clock->method('now')->willReturn(new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
-        $clock->method('sleep')->willReturnCallback(static function () use (&$pauses, $held): void {
+        $clock = $this->clockPausing(static function () use (&$pauses, $held): void {
             if (50 === ++$pauses) {
                 $held->release();
             }
@@ -297,7 +288,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         self::assertCount(1, $this->live->events);
         self::assertFalse($free);
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be saved.');
     }
 
     public function testAChangeDuringAPushWithoutTheLockIsPushedAfterIt(): void
@@ -311,7 +302,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->pageOn($live)->publishTheWaitingPage();
 
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be saved.');
     }
 
     public function testAChangedPageTheHubRefusesWithoutTheLockIsPushedAgain(): void
@@ -329,7 +320,37 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->pageOn($refusingTheSecond)->publishTheWaitingPage();
 
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+        $this->assertOnlyLogged('The mark of an out-of-date Waiting on you page could not be saved.');
+    }
+
+    public function testACallerWhosePageKeepsChangingHandsTheRestOnAfterThreePushes(): void
+    {
+        $this->pageOn($this->changingDuringPushes(70))->publishTheWaitingPage();
+
+        self::assertCount(3, $this->live->events);
+        self::assertEquals([new PublishWaitingPage()], $this->handedOn);
+        self::assertTrue($this->marks->hasItem('waiting-page-out-of-date'));
+        self::assertSame([], $this->logged());
+    }
+
+    public function testTheHandOffsTurnPublishesTheLastChange(): void
+    {
+        $page = $this->pageOn($this->changingDuringPushes(3));
+        $page->publishTheWaitingPage();
+        $page->publishTheWaitingPage();
+
+        self::assertSame([0, 1, 2, 3], $this->waitingItemsOfEachPush());
+        self::assertCount(1, $this->handedOn);
+    }
+
+    public function testAHandOffTheQueueDoesNotTakeIsLoggedOnceAndEndsThePublishing(): void
+    {
+        $this->queueTakesMessages = false;
+
+        $this->pageOn($this->changingDuringPushes(70))->publishTheWaitingPage();
+
+        self::assertCount(3, $this->live->events);
+        $this->assertOnlyLogged('The Waiting on you page was not published.');
     }
 
     protected function setUp(): void
@@ -340,9 +361,41 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->marks = new SteppedMarks();
     }
 
+    private function changingDuringPushes(int $changes): LiveUpdates
+    {
+        $secondWorker = $this->pageOn($this->live);
+        $changing = self::createStub(LiveUpdates::class);
+        $changing->method('publish')->willReturnCallback(function (LiveEvent $event) use (&$changes, $secondWorker): bool {
+            $delivered = $this->live->publish($event);
+            if (0 < $changes--) {
+                $this->waiting[] = $this->noticeOf('account-'.$changes);
+                $secondWorker->publishTheWaitingPage();
+            }
+
+            return $delivered;
+        });
+
+        return $changing;
+    }
+
     private function noticeOf(string $account): OutageNotice
     {
         return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+    }
+
+    /** @param Closure(): void $onPause */
+    private function clockPausing(Closure $onPause): ClockInterface
+    {
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
+        $clock->method('sleep')->willReturnCallback($onPause);
+
+        return $clock;
+    }
+
+    private function assertOnlyLogged(string $warning): void
+    {
+        self::assertSame([['warning', $warning]], $this->logged());
     }
 
     /** @return list<int> */
@@ -363,8 +416,14 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertInstanceOf(Environment::class, $twig);
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturnCallback(fn (): OwnerNoticesOfTheDay => new OwnerNoticesOfTheDay($this->waiting, []));
+        $commands = self::createStub(MessageBusInterface::class);
+        $commands->method('dispatch')->willReturnCallback(function (object $message): Envelope {
+            $this->handedOn[] = $message;
+
+            return $this->queueTakesMessages ? new Envelope($message) : throw new RuntimeException('The queue is down.');
+        });
         $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks);
+        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks, $commands);
     }
 }
