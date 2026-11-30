@@ -116,6 +116,13 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame('{"round":"'.self::ROUND.'","project":"alpha","reviewers":2,"change":"feat\/x","number":3,"task":"T7","quorum":"one-strong-plus-one"}', $this->written($started));
     }
 
+    public function testAStartWithLabelsIsWrittenWithThemAndReadBack(): void
+    {
+        $started = new ReviewStarted(self::ROUND, 'alpha', 2, 'feat/x', 3, 'T7', labels: ['review:full']);
+
+        self::assertSame('{"round":"'.self::ROUND.'","project":"alpha","reviewers":2,"change":"feat\/x","number":3,"task":"T7","labels":["review:full"]}', $this->written($started));
+    }
+
     public function testAStartWithoutASourceHasNoRepositoryOrBaseKey(): void
     {
         $started = new ReviewStarted(self::ROUND, 'alpha', 1, 'feat/x', 1, 'T7');
@@ -540,6 +547,11 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
     public function testAnEscalationVerdictReusedIsWrittenWithItsRoundFindingKeyOutcomeAndVerdictRound(): void
     {
         self::assertSame('{"round":"'.self::ROUND.'","finding":"F1","key":"abc","outcome":"confirmed","verdict_round":"r1"}', $this->written(new EscalationVerdictReused(self::ROUND, 'F1', 'abc', EscalationOutcome::Confirmed, 'r1')));
+    }
+
+    public function testAnEscalationVerdictReusedByTheEscalationHandlerSaysItSettledAQueuedEscalation(): void
+    {
+        self::assertSame('{"round":"'.self::ROUND.'","finding":"F1","key":"abc","outcome":"rejected","verdict_round":"r1","settled_queued":true}', $this->written(new EscalationVerdictReused(self::ROUND, 'F1', 'abc', EscalationOutcome::Rejected, 'r1', settledQueued: true)));
     }
 
     public function testAnEscalationVerdictKeptIsWrittenWithItsRoundFindingKeyOutcomeAndReasons(): void

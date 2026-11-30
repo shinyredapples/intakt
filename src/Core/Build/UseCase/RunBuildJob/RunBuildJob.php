@@ -11,6 +11,7 @@ use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -51,6 +52,9 @@ final readonly class RunBuildJob
 
     // Apart from the log, because the log is printed when a build fails and the session's stream holds its tool results: the build script hands back only the id and usage of each message.
     public const string USAGE = 'usage.log';
+
+    // Written by build.sh while the session runs, so the watch of the running build sees its commits' content and whether a command of the session runs, which the bundle shows only once the session ended.
+    public const string PROGRESS = 'progress';
 
     // An exit code, because a builder that can plant files in the output can plant any marker there too, but cannot set the script's exit code.
     public const int OUTPUT_NOT_CLEARED = 3;
@@ -95,6 +99,8 @@ final readonly class RunBuildJob
         private RecordedBuildStops $stops,
         public BuildLimits $limits,
         private IsolatedSessionLog $sessionLog,
+        private BuildJobObserver $observer,
+        private BuildStopRule $stopRule,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -135,7 +141,7 @@ final readonly class RunBuildJob
             $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck);
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
-            $outcome = $this->outcomeOfRunning($spec);
+            $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
         } catch (JobRefused $failure) {
             // Cleared, because a job the runner refused never started, so the cause belongs to the build that holds the branch's job id.
             $reachedRunner = false;
@@ -220,17 +226,23 @@ final readonly class RunBuildJob
         return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
     }
 
-    private function outcomeOfRunning(JobSpec $spec): BuildJobOutcome
+    private function outcomeOfRunning(BuildJob $job, JobSpec $spec, string $clone): BuildJobOutcome
     {
+        $watch = new RunningBuildWatch($job, $this->limits, $this->stopRule, $this->stops, $this->sessionLog, $this->observer);
+
         try {
-            $result = $this->jobs->run($spec);
+            $result = $this->jobs->run($spec, $watch);
         } catch (JobOutputRefused) {
             // The reason is fixed because the job's log is part of what was refused, its standard error is the builder's to write, and the runner's message quotes a name the builder chose.
             return new BuildJobOutcome(BuildVerdict::NoResult, log: self::REFUSED_OUTPUT);
         }
 
+        $watch->recordTheStopShownIn($result->output);
+
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
-        return $this->outcomeOf($result)->withUsage($this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? ''));
+        $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
+
+        return $this->outcomeOf($result)->withUsage($usage)->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.

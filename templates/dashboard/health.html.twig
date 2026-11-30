@@ -1,0 +1,14 @@
+{% extends 'dashboard/base.html.twig' %}
+
+{% block title %}Health - Intakt{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>Projects</h1>
+        <p class="lead">What Intakt itself needs to run work: the server, the hub, access to your forge and the logins of your accounts.</p>
+    </div>
+</div>
+{{ include('dashboard/_projects_subtabs.html.twig', {current: 'health', broken: health.brokenCount}, with_context = false) }}
+{{ include('dashboard/_health_pieces.html.twig', {health: health}, with_context = false) }}
+{% endblock %}

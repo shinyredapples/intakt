@@ -37,19 +37,13 @@ final class ComposerCooldownPolicyTest extends TestCase
         self::assertSame('1.1.0', $this->lockedVersionAfterAnUpdate());
     }
 
-    public function testTheRepositoryPolicyExceptsOnlyTheOneTimeVersionsOfSymfonyAndTwig(): void
+    public function testTheRepositoryPolicyHoldsNoCooldownExceptions(): void
     {
         $policy = $this->repositoryPolicy();
         self::assertIsArray($policy);
         self::assertIsArray($policy['cooldown'] ?? null);
 
-        $ignore = $policy['cooldown']['ignore'] ?? null;
-        self::assertIsArray($ignore);
-        self::assertSame(['symfony/*', 'twig/twig'], array_keys($ignore));
-        self::assertIsArray($ignore['symfony/*']);
-        self::assertSame('8.2.0-BETA2', $ignore['symfony/*']['constraint'] ?? null);
-        self::assertIsArray($ignore['twig/twig']);
-        self::assertSame('3.31.1', $ignore['twig/twig']['constraint'] ?? null);
+        self::assertArrayNotHasKey('ignore', $policy['cooldown']);
         self::assertSame('3 days', $policy['cooldown']['period'] ?? null);
         self::assertTrue($policy['cooldown']['block'] ?? null);
         self::assertSame('fail', $policy['cooldown']['audit'] ?? null);

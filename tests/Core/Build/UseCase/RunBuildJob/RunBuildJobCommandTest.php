@@ -12,25 +12,35 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TrustedBuildFigures;
+use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Build\UseCase\RunBuildJob\TierNotKnown;
+use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -46,14 +56,18 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
+use Intakt\Tests\Support\ConsoleDisplay;
 use IntlChar;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -65,6 +79,14 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
+#[UsesClass(BuildObservation::class)]
+#[UsesClass(TrustedBuildFigures::class)]
+#[UsesClass(UntrustedBuildFigures::class)]
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
@@ -93,6 +115,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(SessionUsage::class)]
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class RunBuildJobCommandTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -106,6 +129,8 @@ final class RunBuildJobCommandTest extends TestCase
 
     private ?JobRunner $runner = null;
 
+    private int $verbosity = OutputInterface::VERBOSITY_NORMAL;
+
     public function testABuiltJobWritesTheBundleAndPrintsThePullRequestText(): void
     {
         $tester = $this->executed(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: <b>x</b>\n\n## Summary\n"]), []);
@@ -113,6 +138,55 @@ final class RunBuildJobCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertSame('BUNDLE', file_get_contents($this->folder.'/out.bundle'));
         self::assertSame('bundle '.$this->folder."/out.bundle\npull request text:\nfeat: <b>x</b>\n\n## Summary\n", $tester->getDisplay());
+    }
+
+    public function testAVerboseRunPrintsTheObservedFiguresTrustedAndUntrustedApart(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":300,"cache_read_input_tokens":0,"cache_creation_input_tokens":500}}}'."\n";
+
+        $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
+
+        $tester = $this->executed(OutputFiles::of(['build.log' => "log\n", 'usage.log' => $usage]), []);
+
+        self::assertStringStartsWith(
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content none, 0 failing tests, check running: no\n",
+            $tester->getDisplay(),
+        );
+    }
+
+    public function testAVerboseRunOfAScriptedBuildPrintsItsClockUsageAndContentHash(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":300,"cache_read_input_tokens":0,"cache_creation_input_tokens":500}}}'."\n";
+        $history = new BuildHistory();
+        $history->commitFile('src.txt', "one\n", 'Add a file');
+        $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
+
+        try {
+            $tester = $this->executed(OutputFiles::of(['usage.log' => $usage, 'handback.bundle' => (string) file_get_contents($history->bundle('main..task'))]), ['clone' => $history->inputClone()]);
+        } finally {
+            $history->remove();
+        }
+
+        self::assertStringContainsString(
+            "observed at 2026-11-28T10:00:00+00:00 (trusted: the orchestrator's clock)\nbuilder's figures (untrusted): 2000 tokens, content eb50e85bf30a05d7f86cc091132a0fb2111e62e9946c0679ec2381d7c60d0f44, 0 failing tests, check running: no\n",
+            $tester->getDisplay(),
+        );
+    }
+
+    public function testAVerboseRunWithoutAUsageLogPrintsWhyItHasNoTokens(): void
+    {
+        $this->verbosity = OutputInterface::VERBOSITY_VERBOSE;
+
+        $tester = $this->executed(OutputFiles::of(['build.log' => '{"type":"result","usage":{"input_tokens":1}}'."\n"]), []);
+
+        self::assertStringContainsString("builder's figures (untrusted): tokens not_reported, content none", $tester->getDisplay());
+    }
+
+    public function testARunThatIsNotVerbosePrintsNoFigures(): void
+    {
+        $tester = $this->executed(OutputFiles::of(['build.log' => '{"type":"result","usage":{"input_tokens":1}}'."\n"]), []);
+
+        self::assertStringNotContainsString('observed at', $tester->getDisplay());
     }
 
     public function testTheTaskFileAndEachDecisionReachThePromptFenced(): void
@@ -247,7 +321,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), ['task' => $this->folder.'/missing.md']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing.md', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing.md'));
         self::assertNull($this->ran);
     }
 
@@ -256,7 +330,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), ['clone' => $this->folder.'/missing']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing" is no folder.', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing" is no folder.'));
         self::assertNull($this->ran);
     }
 
@@ -322,6 +396,8 @@ final class RunBuildJobCommandTest extends TestCase
             new RecordedBuildStops(),
             new BuildLimits(1, 1, 1, 1),
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
+            new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
+            new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([
@@ -332,7 +408,7 @@ final class RunBuildJobCommandTest extends TestCase
             'image' => 'intakt-job-demo:1',
             'bundle' => $this->folder.'/out.bundle',
             ...$arguments,
-        ]);
+        ], ['verbosity' => $this->verbosity]);
 
         return $tester;
     }
