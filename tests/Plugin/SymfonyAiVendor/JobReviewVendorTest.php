@@ -237,12 +237,12 @@ final class JobReviewVendorTest extends TestCase
         $clock = new MockClock('2026-11-19 10:00:00');
         $usage = new UsageLedger($this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
-        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class), $jobs);
+        $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
         $request = new ReviewRequest(
             new Checkout(sys_get_temp_dir()),
             new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
             new ReviewerConversation('Review correctness', new UuidV7()),
-            new JobReview(new CommitId(str_repeat('a', 40)), 'correctness'),
+            new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
         );
 
         return $vendor->review('alpha', Tier::Strong, $request)->verdict;

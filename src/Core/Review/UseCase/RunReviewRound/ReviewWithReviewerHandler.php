@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
@@ -41,6 +42,7 @@ final readonly class ReviewWithReviewerHandler
         private GoalpostRule $goalposts,
         private LiveRoundProgress $progress,
         private ContainerEngine $engine,
+        private JobReviewer $jobs,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -137,7 +139,7 @@ final readonly class ReviewWithReviewerHandler
             return null;
         }
 
-        return new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName());
+        return new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName(), $this->jobs);
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.

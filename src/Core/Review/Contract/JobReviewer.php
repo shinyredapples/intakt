@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Contract;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use NoDiscard;
 
-// The interface exists because Plugin/SymfonyAiVendor may use only the module's Contract; the vendor calls it for a request that names a review job.
+// The interface exists because JobReview, which Plugin/SymfonyAiVendor uses, may use only the module's Contract.
 interface JobReviewer
 {
     /**

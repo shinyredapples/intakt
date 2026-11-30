@@ -36,7 +36,9 @@ final class ReviewInJobOrInProcessTest extends KernelTestCase
         $vendor = $this->reviewedOn($fixture);
 
         $reviewer = $fixture->reviewer($fixture->bus->messages[0]->reviewerId);
-        self::assertEquals([new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName())], $vendor->jobs);
+        self::assertCount(1, $vendor->jobs);
+        self::assertEquals($reviewer->round()->identity()->commits->head, $vendor->jobs[0]?->head);
+        self::assertSame($reviewer->roleName(), $vendor->jobs[0]?->reviewer);
     }
 
     public function testAnEngineIntaktDoesNotKnowRecordsTheReviewerAsFailed(): void

@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\JobReview;
+use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\ReviewBrief;
@@ -489,7 +490,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness'): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.'), new JobReview(new CommitId($head ?? $this->head), $role), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.'), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function reviewer(JobRunner $runner): ReviewerInJob
@@ -515,7 +516,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function docsJobVerdictOf(JobRunner $runner, string $task = 'Add a cart.'): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Docs, $task), new JobReview(new CommitId($this->head), 'technical-writer'), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Docs, $task), new JobReview(new CommitId($this->head), 'technical-writer', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function loggedIn(): AccountLogins
