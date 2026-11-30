@@ -29,7 +29,13 @@ final readonly class GitignoreCheckout
     public function withAmbiguousValues(array $attributes, string $attributeSources): array
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
-        $found = $this->assignmentsIn($attributeSources, array_values(array_unique(array_merge([], ...array_values(array_map($this->printedLookalikes(...), $attributes))))));
+        // A list and not a map by attribute name, because two files can need the two words of one attribute (`text=set` and `text=unset`).
+        $needed = [];
+        foreach ($attributes as $values) {
+            $needed = [...$needed, ...array_values($this->printedLookalikes($values))];
+        }
+
+        $found = $this->assignmentsIn($attributeSources, array_values(array_unique($needed)));
 
         return array_map(
             fn (array $values): array => array_merge($values, array_fill_keys(array_keys(array_intersect($this->printedLookalikes($values), $found)), self::AMBIGUOUS)),
@@ -105,7 +111,7 @@ final readonly class GitignoreCheckout
             }
         }
 
-        return array_values($found);
+        return $found;
     }
 
     /**
