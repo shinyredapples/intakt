@@ -38,8 +38,7 @@ final readonly class PrePushCheck
     ) {
     }
 
-    // Fixed text for each way the check fails, never its log, because the log holds what model-written code printed.
-    // A bundle that cannot be removed after the check fails the step but keeps the check job's seconds, because that job still ran in full.
+    // Fixed text for each way the check fails, never its log, because the log holds what model-written code printed; a bundle that cannot be removed after the check keeps the job's seconds, because that job still ran in full.
     public function resultOf(BuildTaskRequest $request, string $bundle, TaskKind $kind): PrePushResult
     {
         $checked = null;

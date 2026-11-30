@@ -147,6 +147,9 @@ final class PrePushCheckTest extends TestCase
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder.'/mirror');
         $files = new class extends Filesystem {
+            /**
+             * @param string|iterable<mixed> $files
+             */
             public function remove(string|iterable $files): void
             {
                 throw new IOException('bundle cleanup failed');
