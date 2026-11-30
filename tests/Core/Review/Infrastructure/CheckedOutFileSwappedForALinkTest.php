@@ -67,6 +67,13 @@ namespace Intakt\Tests\Core\Review\Infrastructure {
             self::assertNull(CheckedOutFile::contentBehindNoLinkOf($this->checkout(), 'checked-then-swapped.txt'));
         }
 
+        public function testAFileSwappedForALinkBetweenItsCheckAndItsOpenIsNotHashed(): void
+        {
+            $this->prepareSwap('checked-then-swapped.txt');
+
+            self::assertNull(CheckedOutFile::hashBehindNoLinkOf($this->checkout(), 'checked-then-swapped.txt', 'sha256'));
+        }
+
         public function testTheQuoteCheckReadsNoTextOfALinkSwappedInBetweenItsCheckAndItsOpen(): void
         {
             $this->prepareSwap('checked-then-swapped.txt');

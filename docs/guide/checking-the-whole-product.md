@@ -43,7 +43,9 @@ A run that times out files or updates a task that says so; a run you cancel file
 
 The `ci` workflow also runs them every night and when started by hand, on main. When the nightly run is red, it opens or updates the issue "Nightly CI failed on main". A run started by hand opens no issue, and on another branch it fails at once.
 
-`bin/install-check` tries the install the README describes and, when `GITHUB_REPOSITORY` is set, hands its report to `bin/journey-alarm --install-check=<report.json>` itself: one task per failing step, closed when the step passes ([the install check](../architecture/install-check.md)). When the check cannot even start (no Docker, or the clone fails), it files one task for that. A later run that gets as far as the install closes it, even if an install step then fails, because that failure gets its own task. A daily run is planned.
+`bin/install-check` tries the install the README describes and, when `GITHUB_REPOSITORY` is set, hands its report to `bin/journey-alarm --install-check=<report.json>` itself: one task per failing step, closed when the step passes ([the install check](../architecture/install-check.md)). When the check cannot even start (no Docker, or the clone fails), it files one task for that. A later run that gets as far as the install closes it, even if an install step then fails, because that failure gets its own task.
+
+GitHub also runs the install check every day with the `install-check` workflow, and you can start it yourself with its **Run workflow** button. The run's artifact `install-check` holds the logs and screenshots, and the workflow's separate `alarm` job files or closes the tasks. In this repository the check also tries a Claude or GPT key when one is set as a repository secret.
 
 The technical side is in [Journeys](../architecture/journeys.md).
 
