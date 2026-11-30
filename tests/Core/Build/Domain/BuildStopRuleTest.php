@@ -366,6 +366,48 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
     }
 
+    public function testABuildStartedAtAMomentWithMicrosecondsStopsAtTheCeilingExactlyAtTheSessionAllowance(): void
+    {
+        $clock = new MockClock('2038-01-19T02:24:08.000003Z');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(10, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), $this->nothingEarlier());
+
+        $clock->sleep(BuildLimits::SESSION_SECONDS);
+
+        self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
+    }
+
+    public function testATaskStartedAtAMomentWithMicrosecondsStopsAtItsTotalOfSecondsExactlyAtTheLimit(): void
+    {
+        $clock = new MockClock('2038-01-19T02:24:08.000003Z');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(10, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), new TaskSoFar(7_000, 0));
+
+        $clock->sleep(1_999.999999);
+        $justBefore = $rule->stopCause($watch);
+        $clock->sleep(0.000001);
+
+        self::assertNull($justBefore);
+        self::assertSame(BuildStopCause::PerTaskTotal, $rule->stopCause($watch));
+    }
+
+    public function testAnEarlierTotalOfTokensNearTheLargestIntegerStopsWithThePerTaskTotal(): void
+    {
+        $watch = $this->rule->startWatching(new BuildLimits(1, 600, 1, PHP_INT_MAX, 9000), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), new TaskSoFar(0, PHP_INT_MAX - 1));
+
+        $justBefore = $this->rule->stopCause($watch);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 1,
+            content: 'b',
+        ));
+
+        self::assertNull($justBefore);
+        self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
+    }
+
     public function testARunningCheckKeepsTheBuildGoingPastTheIdleLimit(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(

@@ -45,10 +45,11 @@ final readonly class BuildStopRule
     }
 
     // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; a token count may only bring the stop forward.
+    // Subtracted from the limit instead of added to the figure, because a huge earlier total from the ledger would turn the sum into a float.
     private function reachedTheTaskTotal(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $watch->earlier->seconds + $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->taskTotalSeconds
-            || $watch->earlier->tokens + $watch->latest->tokensUsed >= $watch->limits->taskTotalTokens;
+        return $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->taskTotalSeconds - $watch->earlier->seconds
+            || $watch->latest->tokensUsed >= $watch->limits->taskTotalTokens - $watch->earlier->tokens;
     }
 
     private function reachedTheCeiling(BuildWatch $watch, DateTimeImmutable $now): bool
@@ -67,9 +68,12 @@ final readonly class BuildStopRule
         return $this->secondsBetween($watch->lastProgressAt, $now) >= $watch->limits->idleSeconds;
     }
 
-    // From Unix timestamps with their microseconds, because adding seconds in a zone's local time can gain an hour when daylight saving time ends, and a limit of PHP_INT_MAX seconds is past any date.
-    private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): float
+    // Whole seconds from Unix timestamps and microseconds in integers, because a zone's local time can gain an hour when daylight saving time ends, and floats round a difference of exactly a limit to just below it.
+    private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): int
     {
-        return (float) $now->format('U.u') - (float) $then->format('U.u');
+        $seconds = $now->getTimestamp() - $then->getTimestamp();
+        $microseconds = (int) $now->format('u') - (int) $then->format('u');
+
+        return $microseconds < 0 ? $seconds - 1 : $seconds;
     }
 }
