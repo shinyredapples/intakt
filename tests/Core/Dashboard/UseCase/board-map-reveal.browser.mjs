@@ -76,7 +76,7 @@ const FORMS = [
     ['desktop map', { width: 839, height: 700 }, '.stagemap'],
     ['desktop map in a short window', { width: 839, height: 160 }, '.stagemap'],
     ['phone switcher', { width: 390, height: 700 }, '.colswitch'],
-    ['phone switcher in a short window', { width: 390, height: 256 }, '.colswitch'],
+    ['phone switcher in a short window', { width: 390, height: 216 }, '.colswitch'],
 ];
 const PLACES = [['flush with the bottom of the viewport', 0], ['just above the bottom of the viewport', 60], ['below the viewport', -300], ['in the middle of the viewport', 350], ['scrolled far above', 2000]];
 

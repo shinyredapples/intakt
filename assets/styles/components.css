@@ -389,6 +389,11 @@ html { scroll-padding-bottom: var(--s8); }
   .meta .term { min-height: 44px; }
   .toast { right: var(--s16); bottom: calc(var(--bar) + var(--s16) + env(safe-area-inset-bottom)); left: var(--s16); justify-content: space-between; transform: none; animation-name: toast-in-phone; }
 }
+
+/* Pinned in a window this short, the switcher would leave a column no room above the bottom bar and the demo caption, so it scrolls with the page (assets/board-map.js then aims as for the map). */
+@media (max-width: 760px) and (max-height: 320px) {
+  .colswitch:has(~ .board-wrap[data-mapped]) { position: static; }
+}
 @keyframes toast-in-phone { from { opacity: 0; transform: translateY(8px); } }
 
 /* Every disclosure on the dashboard shows the same turning chevron, so the browser's own marker would be a second sign for one control. */

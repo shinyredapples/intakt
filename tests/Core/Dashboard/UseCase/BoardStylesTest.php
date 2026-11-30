@@ -76,6 +76,12 @@ final class BoardStylesTest extends TestCase
         self::assertMatchesRegularExpression('/^\s*flex:\s*0 0 100%;\s*min-width:\s*0;\s*scroll-snap-align:\s*start;\s*$/', $rules['.board .col, .board .col.col-needs'] ?? '');
     }
 
+    // Pinned there, it would leave a column the reader jumped to no room above the bottom bar and the demo caption.
+    public function testInAShortWindowThePhonesSwitcherIsNotPinned(): void
+    {
+        self::assertMatchesRegularExpression('/@media \(max-width: 760px\) and \(max-height: 320px\) \{\s*\.colswitch:has\(~ \.board-wrap\[data-mapped\]\) \{ position: static; \}/', $this->sheet());
+    }
+
     // Sticky, because the switcher must stay in reach while a long column scrolls; 44 px, because that is the phone floor of DESIGN.md.
     public function testOnAPhoneTheColumnSwitcherIsStickyWith44PxButtonsAndOnlyThere(): void
     {
