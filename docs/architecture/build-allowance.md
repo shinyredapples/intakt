@@ -13,11 +13,15 @@ The watch of a running build feeds it while the job runs and stops a build at th
 
 ## The watch of a running build
 
-`RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds, and sooner when `JobWatcher::lookAgainBy()` names an earlier time ([Job containers, a watched job](job-containers.md#a-watched-job)). The watch names `BuildStopRule::clockLimitOf()`, the earlier of the ceiling and the per-task total on the clock, until it has a cause, then none. So the watch stops a session at the ceiling before `build.sh`'s own cut at the same allowance, which starts later, with the script.
+`RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds, and sooner when `JobWatcher::lookAgainBy()` names an earlier time ([Job containers, a watched job](job-containers.md#a-watched-job)).
+
+The watch names `BuildStopRule::clockLimitOf()`, the earlier of the ceiling and the per-task total on the clock, until it has a cause, then none. So the watch stops a session at the ceiling before `build.sh`'s own cut at the same allowance, which starts later, with the script.
 
 The watch starts with the job, from no session tokens and no progress, so a build that never shows progress is idle from its start. It takes the configured `BuildLimits` and the job's `TaskSoFar` (`BuildJob::$earlier`): the seconds and tokens of the task's earlier build jobs ([below](#the-task-so-far)). The time since the watch started, on the injected clock, is this build's time for both time stops.
 
-At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's tokens and the earlier jobs' tokens plus the session's (no usage read counts as 0), then asks `stopCause()`. When the runner would refuse the output, the watch gets none: it observes nothing new, so nothing counts as progress, and still asks `stopCause()`:
+At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's tokens and the earlier jobs' tokens plus the session's (no usage read counts as 0), then asks `stopCause()`.
+
+When the runner would refuse the output, the watch gets none: it observes nothing new, so nothing counts as progress, and still asks `stopCause()`. Its answer:
 
 1. Any cause: the watch keeps the first one and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)).
 2. No cause: the build goes on.
@@ -32,7 +36,9 @@ A forged `usage.log` or progress report can only change when its own build stops
 
 `EarlierBuildJobs` in `src/Core/Build/UseCase/BuildTask/` reads the task's `build_step_ended` rows from the ledger (narrowed with `BuildRun::taskMention()`, then matched on project and task) and leaves out the current run. `BuildTask` hands its `TaskSoFar` to the `BuildJob`; a job run with `intakt:build:run` has none.
 
-An earlier job's seconds run from its run's `clone` row to its `build_job` row, both stamped by the ledger with the orchestrator's clock, never from anything the job handed back. A `build_job` row without a `clone` row of its run before it, or without a run id, counts as one full session (`BuildLimits::SESSION_SECONDS`, 3000). So does a run whose `clone` passed and that has no `build_job` row: its job may still run, or the orchestrator stopped before recording its end. An `asked` row whose `usage` key is null counts no time, because only a bug parked for missing parts before its job started writes one. The tokens are the totals of the rows' `usage` keys; a row without readable counts adds none.
+An earlier job's seconds run from its run's `clone` row to its `build_job` row, both stamped by the ledger with the orchestrator's clock, never from anything the job handed back. A `build_job` row without a `clone` row of its run before it, or without a run id, counts as one full session (`BuildLimits::SESSION_SECONDS`, 3000).
+
+So does a run whose `clone` passed and that has no `build_job` row: its job may still run, or the orchestrator stopped before recording its end. An `asked` row whose `usage` key is null counts no time, because only a bug parked for missing parts before its job started writes one. The tokens are the totals of the rows' `usage` keys; a row without readable counts adds none.
 
 `BuildTask` reads the task so far after it recorded the run's `clone` row. Of two runs of a task that overlap, the one that reads last therefore sees the other's `clone` row and counts it as a full session, so they cannot both spend the same time left.
 
