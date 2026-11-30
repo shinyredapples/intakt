@@ -106,7 +106,7 @@ final readonly class HighlightLines
         $firstLine = $this->graph->lineOf($first);
         $unplaced = $this->unplacedOn($firstLine, $groups);
 
-        return null !== $unplaced ? $unplaced : [...$groups, ...$this->writtenBy(array_values(array_diff($paths, $held)), [...$firstLine, ...$mergedLine])];
+        return $unplaced ?? [...$groups, ...$this->writtenBy(array_values(array_diff($paths, $held)), [...$firstLine, ...$mergedLine])];
     }
 
     /**
