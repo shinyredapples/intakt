@@ -9,12 +9,16 @@ use Intakt\Core\Ai\Contract\Account;
 final readonly class TeamAccount
 {
     /**
-     * @param list<TeamRole> $roles
+     * @param list<TeamRole>      $roles
+     * @param list<AccountWindow> $windows
      */
+    // No paid spend for a subscription, because it bills no use.
     public function __construct(
         public Account $account,
         public AccountState $state,
         public array $roles,
+        public array $windows,
+        public ?PaidSpend $spend,
     ) {
     }
 }
