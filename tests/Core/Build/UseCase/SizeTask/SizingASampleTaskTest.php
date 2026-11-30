@@ -144,7 +144,7 @@ final class SizingASampleTaskTest extends KernelTestCase
         $fixture = new SizingFixture($registry, new InMemoryLedger(), 12, $ledger);
         $parts = ['Read the cart | done-when: /cart lists the items | verify: bin/check --fast | files: src/Cart.php | depends on: none', 'Show the total | done-when: /cart shows the total | verify: bin/check --fast | files: src/Total.php | depends on: part 1'];
 
-        $outcome = $this->sizing('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":'.json_encode($parts, JSON_THROW_ON_ERROR).'}', $fixture)->run('sample', 12);
+        $outcome = $this->sizing('{"ready":true,"missing":[],"size":"split","estimated_lines":900,"reason":"Two changes.","parts":'.json_encode(array_map(static fn (string $line): array => ['line' => $line], $parts), JSON_THROW_ON_ERROR).'}', $fixture)->run('sample', 12);
 
         self::assertSame(SizingOutcome::Split, $outcome);
         $records = array_map(static fn (RecordedEvent $recorded): array => [$recorded->event->kind->value, self::payloadOf($recorded)], [...$ledger->readInOrder()]);

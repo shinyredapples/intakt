@@ -1,0 +1,2 @@
+{#- Replaced from the page's own partial, and morphed so a push that carries what the page already shows keeps the links and the keyboard focus they hold. -#}
+<turbo-stream action="replace" method="morph" target="{{ project.elementId }}-detail"><template>{{ include('dashboard/_project_detail.html.twig', {project: project}, with_context = false) }}</template></turbo-stream>

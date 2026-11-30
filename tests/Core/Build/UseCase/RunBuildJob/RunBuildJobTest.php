@@ -12,6 +12,7 @@ use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
@@ -20,16 +21,24 @@ use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TrustedBuildFigures;
+use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -56,6 +65,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -67,6 +77,14 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(RecordedBuildStops::class)]
 #[CoversClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
+#[UsesClass(BuildObservation::class)]
+#[UsesClass(TrustedBuildFigures::class)]
+#[UsesClass(UntrustedBuildFigures::class)]
 #[UsesClass(IsolatedSessionLog::class)]
 #[UsesClass(SessionLog::class)]
 #[UsesClass(SessionUsage::class)]
@@ -131,6 +149,16 @@ final class RunBuildJobTest extends TestCase
         self::assertSame("log\n", $outcome->log);
     }
 
+    public function testAJobThatEndedCarriesWhatItsOutputShowedWithTheUsageAsUntrusted(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['build.log' => "log\n", 'usage.log' => $usage]))->run($this->job());
+
+        self::assertSame(42, $outcome->observation?->untrusted->usage->usage?->total());
+        self::assertSame('2026-11-28T10:00:00+00:00', $outcome->observation->trusted->observedAt->format(DATE_ATOM));
+    }
+
     public function testTheUsageOfTheCliMessagesInTheUsageLogIsCarriedInTheOutcome(): void
     {
         $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}'."\n";
@@ -168,13 +196,14 @@ final class RunBuildJobTest extends TestCase
         self::assertEquals(SessionUsage::read(new BuildUsage(5, 6, 7, 8)), $outcome->usage);
     }
 
-    public function testAnOutputTheRunnerRefusedCarriesNoUsage(): void
+    public function testAnOutputTheRunnerRefusedCarriesNoUsageAndNoObservation(): void
     {
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willThrowException(JobOutputRefused::unlisted());
 
         $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
 
+        self::assertNull($outcome->observation);
         self::assertSame(BuildVerdict::NoResult, $outcome->verdict);
         self::assertNull($outcome->usage);
     }
@@ -815,6 +844,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, new BuildLimits(1, 1, 1, 1), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'));
+        return new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, new BuildLimits(1, 1, 1, 1), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())));
     }
 }

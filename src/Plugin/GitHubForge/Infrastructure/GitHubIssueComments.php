@@ -11,6 +11,8 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
+use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
+use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use JsonException;
@@ -18,7 +20,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // Every comment of an issue or a failure, because an owner's approval on a page left unread would read as no approval, and a request on one as none posted.
-final readonly class GitHubIssueComments
+final readonly class GitHubIssueComments implements IssueCommentReads
 {
     private const int PAGE_SIZE = 100;
     private const int MAX_PAGES = 30;
@@ -53,6 +55,11 @@ final readonly class GitHubIssueComments
         }
 
         throw new ForgeReadFailed('The issue holds more comments than this forge reads.');
+    }
+
+    public function writtenOn(string $project, int $number): array
+    {
+        return array_map(static fn (IssueComment $comment): WrittenComment => new WrittenComment($comment->author, $comment->byPerson, $comment->byThisApp, $comment->body), $this->of(new TaskIssue($project, $number)));
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\SizeTask;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\PartLine;
 use Intakt\Core\Build\Contract\SizingRequest;
 use Intakt\Core\Build\Contract\SizingVerdict;
 use Intakt\Core\Build\Domain\SplitLines;
@@ -43,8 +44,9 @@ final readonly class SplitPlan
             'estimated_lines' => $verdict->estimated_lines,
             'text' => SizingRecords::textOf($request),
             'run' => $run,
-            'parts' => $verdict->parts,
-            'labels' => $request->labels,
+            // Lists of texts, as before the contract typed them, so a plan recorded earlier still resumes.
+            'parts' => array_map(static fn (PartLine $part): string => $part->line, $verdict->parts),
+            'labels' => [...$request->labels],
         ], JSON_THROW_ON_ERROR);
     }
 
