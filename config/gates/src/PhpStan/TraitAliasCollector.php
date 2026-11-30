@@ -205,7 +205,7 @@ final readonly class TraitAliasCollector implements Collector
      */
     private function usesIn(array $declarations): array
     {
-        $uses = array_merge([], ...array_map(static fn (Trait_ $declaration): array => array_values($declaration->getTraitUses()), $declarations));
+        $uses = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getTraitUses(), $declarations));
 
         return [] === $uses ? [new TraitUse([])] : $uses;
     }

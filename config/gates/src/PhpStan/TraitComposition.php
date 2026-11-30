@@ -190,9 +190,8 @@ final readonly class TraitComposition
 
         foreach (array_merge([], ...array_values($uses['aliases'])) as $alias) {
             $name = $alias['name'];
-            $found = array_any($brought, static fn (array $method): bool => (null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $method[0])) && 0 === strcasecmp($alias['method'], $method[1]));
 
-            if (null !== $name && !$found && !in_array(strtolower($name), $uses['own'], true)) {
+            if (null !== $name && !in_array(strtolower($name), $uses['own'], true) && !$this->isBrought($alias, $brought)) {
                 $place = [$uses['declarer'][0], $alias['line'], $uses['declarer'][1]];
                 $fact = ['name' => $name, 'line' => $alias['line'], 'visibility' => 0 === $alias['visibility'] ? Modifiers::PUBLIC : $alias['visibility'], 'abstract' => false, 'marked' => false, 'provider' => false];
                 $unresolved[strtolower($name)] = new ComposedTraitMethod($fact, $place, $place);
@@ -200,5 +199,14 @@ final readonly class TraitComposition
         }
 
         return $unresolved;
+    }
+
+    /**
+     * @param AliasRecord                 $alias
+     * @param list<array{string, string}> $brought
+     */
+    private function isBrought(array $alias, array $brought): bool
+    {
+        return array_any($brought, static fn (array $method): bool => (null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $method[0])) && 0 === strcasecmp($alias['method'], $method[1]));
     }
 }
