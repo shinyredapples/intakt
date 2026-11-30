@@ -240,8 +240,8 @@ final class SavedAgentSessionFilesTest extends TestCase
     // The application's error handler turns a warning into an exception, which would stop the expiry of the other stores.
     private function expireWithWarningsAsErrors(): void
     {
-        set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
-            throw new ErrorException($message, 0, $severity, $file, $line);
+        set_error_handler(static function (int $severity, string $message): never {
+            throw new ErrorException($message, 0, $severity);
         });
 
         try {
