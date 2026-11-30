@@ -9,6 +9,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\HandBack\Contract\CheckJob;
+use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
@@ -35,6 +36,7 @@ use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
@@ -54,12 +56,15 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(RunCheckJob::class)]
 #[CoversClass(LostContentCheck::class)]
 #[CoversClass(ChangedFile::class)]
 #[CoversClass(CheckJobOutcome::class)]
 #[CoversClass(CheckVerdict::class)]
+#[CoversClass(CheckJobNotRecorded::class)]
+#[CoversClass(JobEventNotRecorded::class)]
 #[UsesClass(CheckJob::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(LostContent::class)]
@@ -253,6 +258,115 @@ final class RunCheckJobTest extends TestCase
         $outcome = $this->checkJob($runner)->run($this->job($this->history->bundle('main..task'), null, []));
 
         self::assertEquals(new CheckJobOutcome(CheckVerdict::NoResult), $outcome);
+    }
+
+    public function testTheOutcomeNamesTheSecondsTheJobRanAndNothingBeforeIt(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): JobResult {
+            $clock->sleep(60);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n"]));
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertSame(60, $outcome->jobSeconds);
+    }
+
+    public function testAJobWhoseOutputTheRunnerRefusedStillNamesItsSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): never {
+            $clock->sleep(30);
+
+            throw JobOutputRefused::tooMany(1000);
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertSame([CheckVerdict::NoResult, 30], [$outcome->verdict, $outcome->jobSeconds]);
+    }
+
+    public function testAJobOfLessThanASecondThatCrossesASecondBoundaryNamesZeroSeconds(): void
+    {
+        $outcome = $this->outcomeOfAPassedJobThatRan(0.2);
+
+        self::assertSame(0, $outcome->jobSeconds);
+    }
+
+    public function testAJobOfSixtyAndAFifthSecondsNamesSixtySeconds(): void
+    {
+        $outcome = $this->outcomeOfAPassedJobThatRan(60.2);
+
+        self::assertSame(60, $outcome->jobSeconds);
+    }
+
+    public function testAJobWhoseEndTheLedgerDidNotRecordStillNamesItsSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): never {
+            $clock->sleep(60);
+
+            throw JobEventNotRecorded::for('job_ended', 'insert failed');
+        });
+
+        try {
+            $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+            self::fail(sprintf('The check job ended as %s.', get_debug_type($outcome)));
+        } catch (CheckJobNotRecorded $failure) {
+            self::assertSame([60, 'The ledger did not record the job event "job_ended": insert failed'], [$failure->jobSeconds, $failure->getMessage()]);
+        }
+    }
+
+    public function testAJobWhoseEgressRefusalTheLedgerDidNotRecordStillNamesItsSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): never {
+            $clock->sleep(60);
+
+            throw JobEventNotRecorded::for('job_egress_refused', 'insert failed');
+        });
+
+        try {
+            $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+            self::fail(sprintf('The check job ended as %s.', get_debug_type($outcome)));
+        } catch (CheckJobNotRecorded $failure) {
+            self::assertSame([60, 'The ledger did not record the job event "job_egress_refused": insert failed'], [$failure->jobSeconds, $failure->getMessage()]);
+        }
+    }
+
+    public function testALedgerFailureBeforeTheJobStartedNamesNoSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(JobEventNotRecorded::for('job_container_removed', 'insert failed'));
+
+        $this->expectException(JobEventNotRecorded::class);
+
+        $outcome = $this->checkJob($runner)->run($this->job($this->history->bundle('main..task'), null, []));
+        self::fail(sprintf('The check job ended as %s.', get_debug_type($outcome)));
+    }
+
+    public function testACheckThatEndedBeforeAnyJobStartedNamesNoSeconds(): void
+    {
+        $this->givenMainHolds('docs/guide.md', $this->lines(120));
+        $this->history->commitFile('docs/guide.md', "1\n", 'Shorten the guide');
+
+        $outcome = $this->checkJob(self::createStub(JobRunner::class))->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertNull($outcome->jobSeconds);
     }
 
     public function testARefusedHandBackStartsNoJob(): void
@@ -500,6 +614,24 @@ final class RunCheckJobTest extends TestCase
         });
 
         return $runner;
+    }
+
+    // Started late in a second, so measuring each moment in whole seconds would add the second the job crossed.
+    private function outcomeOfAPassedJobThatRan(float $seconds): CheckJobOutcome
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00.900000 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock, $seconds): JobResult {
+            $clock->sleep($seconds);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n"]));
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+
+        return $outcome;
     }
 
     /**
