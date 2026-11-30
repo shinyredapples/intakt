@@ -33,7 +33,7 @@ When an account is spent, blocked at the vendor or backing off while a job runs 
 - *A build or any other job but a review* continues on the account the ranking picks next over the whole pool, as above (any vendor, within the tiers its role allows), with no preference for its own vendor. A change of model across vendors is recorded on the task.
 - *A review stays with its vendor, and is never continued by another vendor:* a review cut off by a limit before its answer starts streaming starts again on another account of the same vendor its role may use, in the order of use, paid ones included.
 
-  Only when all of them are out does the panel substitute a reviewer from the same tier of another vendor, with a catch-up review owed ([Reviews](07-reviews.md), as below).
+  Only when all of them are out for the model is the review answered elsewhere: first by a pinned fallback of the same model on the same provider, which owes nothing, else by a substitute, a reviewer from the same tier on another model of the same provider or of another vendor, with a catch-up review owed ([Reviews](07-reviews.md), as below).
 
   Among the substitutes vendor diversity comes first, then the order of use: a vendor not yet reviewing the head is taken first, its paid accounts included, before a subscription of a vendor already on the panel.
 
