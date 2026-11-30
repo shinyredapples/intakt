@@ -1091,16 +1091,17 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertSame('tests/SlotChecks.php:6 intakt.testMethodSentence Test method Intakt\Sample\Provided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
-    /**
-     * @param list<string> $expected
-     */
     #[DataProvider('wrappersAnalyzedAndLeftOut')]
-    public function testAWrapperThatIsNotAnalyzedGivesTheFindingsOfTheSameWrapperAnalyzed(string $folder, string $class, string $sources, string $wrapper, string $adaptation, string $members, array $expected): void
+    public function testAWrapperThatIsNotAnalyzedGivesTheFindingsOfTheSameWrapperAnalyzed(string $folder, string $class, string $case): void
     {
+        // because PHP keeps a class for the whole process, each run declares its classes under names of its own
+        $named = static fn (string $source): string => (string) preg_replace('/\bP(?=Required|Provided|Wrapper|Inner|::)/', $class, $source);
+        [$sources, $wrapper, $adaptation, $expected] = self::parityCases()[$case];
+        $members = 'an original beside an alias the class overrides' === $case ? "    public function testTheCheckRuns(): void {}\n" : '';
         $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Parity.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$sources);
-        $sandbox->write($folder.'/Wrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$wrapper);
-        $sandbox->write('tests/ParityCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class {$class} extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$adaptation}\n{$members}}\n");
+        $sandbox->write('src/Parity.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$named($sources));
+        $sandbox->write($folder.'/Wrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$named($wrapper));
+        $sandbox->write('tests/ParityCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class {$class} extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$named($adaptation)}\n{$members}}\n");
 
         foreach (['src/Parity.php', $folder.'/Wrapper.php', 'tests/ParityCase.php'] as $file) {
             require_once $sandbox->root.'/'.$file;
@@ -1110,49 +1111,18 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         $findings = array_map(static fn (string $place, string $name): string => $place.' '.$name, $found[1], $found[2]);
         sort($findings);
 
-        self::assertSame($expected, $findings);
+        self::assertSame(array_map($named, $expected), $findings);
         self::assertTrue(array_all($found[3], static fn (string $name): bool => new ReflectionMethod('Intakt\Sample\\'.$class, $name)->isPublic()), 'PHP runs every reported name as a test.');
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string, string, string, list<string>}>
+     * @return iterable<string, array{string, string, string}>
      */
     public static function wrappersAnalyzedAndLeftOut(): iterable
     {
-        $required = static fn (string $visibility, string $name): string => "trait PRequired { abstract {$visibility} function {$name}(): void; }\n";
-        $provided = static fn (string $methods): string => "trait PProvided { {$methods} }\n";
-        $runs = 'public function testRuns(): void {}';
-        $go = 'public function testGo(): void {}';
-        $own = "    public function testTheCheckRuns(): void {}\n";
-        $try = 'PWrapper { testGo as testTry; }';
-        $taken = ['tests/ParityCase.php:7 P::testGo', 'tests/ParityCase.php:7 P::testTry'];
-        $aliased = ['Wrapper.php:5 PWrapper::testGo', 'tests/ParityCase.php:7 P::testTry'];
-        $cases = [
-            'an original beside an alias the class overrides' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', $own, ['Wrapper.php:5 PWrapper::testGo']],
-            'an original beside an alias the class keeps' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', '', ['Wrapper.php:5 PWrapper::testGo']],
-            'an original beside two aliases' => [$provided($go), "trait PWrapper {\n    use PProvided {\n        testGo as testTheCheckRuns;\n        testGo as testTheCheckEnds;\n    }\n}", 'PWrapper;', '', ['Wrapper.php:7 PWrapper::testGo']],
-            'an original an inner wrapper aliases' => [$provided($go), 'trait PInner { use PProvided { testGo as testTheCheckRuns; } } trait PWrapper { use PInner; }', 'PWrapper;', '', ['Wrapper.php:5 PInner::testGo']],
-            'a concrete method beside an abstract one' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided; }', 'PWrapper { testGo as testTheCheckRuns; }', '', ['tests/ParityCase.php:7 P::testGo']],
-            'one alias for an abstract and a concrete method' => [$required('protected', 'testRuns').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as testGo; PProvided::testRuns as testGo; } }', $try, '', ['Wrapper.php:5 PWrapper::testGo', 'Wrapper.php:5 PWrapper::testRuns', 'tests/ParityCase.php:7 P::testTry']],
-            'a direct method after an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as protected testGo; } }', $try, '', $taken],
-            'a direct method before an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as protected testGo; } }', $try, '', $taken],
-            'an alias after an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PProvided::testRuns as testGo; } }', $try, '', [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
-            'an alias before an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PProvided, PRequired { PProvided::testRuns as testGo; } }', $try, '', [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
-            'a protected direct method after a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as public testGo; } }', $try, '', []],
-            'a protected direct method before a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as public testGo; } }', $try, '', []],
-            'a protected alias after a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PRequired, PProvided { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
-            'a protected alias before a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PProvided, PRequired { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
-            'an alias an inner wrapper gives' => [$provided('public function helper(): void {}'), 'trait PInner { use PProvided { helper as testGo; } } trait PWrapper { use PInner; }', $try, '', ['Wrapper.php:5 PInner::testGo', 'tests/ParityCase.php:7 P::testTry']],
-            'a wrapper that shares its line with its sources' => ['', 'trait PRequired { abstract protected function testGo(): void; } trait PProvided { public function helper(): void {} } trait PWrapper { use PProvided, PRequired { PProvided::helper as public testGo; } }', $try, '', $aliased],
-        ];
-
-        foreach (array_values($cases) as $number => [$sources, $wrapper, $adaptation, $members, $expected]) {
-            foreach (['tests/Parity' => 'ParityAnalyzed', 'tests/Gates/Fixtures' => 'ParityLeftOut'] as $folder => $run) {
-                // because PHP keeps a class for the whole process, each run declares its classes under names of its own
-                $named = static fn (string $source): string => (string) preg_replace('/\bP(?=Required|Provided|Wrapper|Inner|::)/', $run.$number, $source);
-
-                yield array_keys($cases)[$number].', '.$run => [$folder, $run.$number, $named($sources), $named($wrapper), $named($adaptation), $members, array_map($named, $expected)];
-            }
+        foreach (array_keys(self::parityCases()) as $number => $case) {
+            yield $case.', analyzed' => ['tests/Parity', 'ParityAnalyzed'.$number, $case];
+            yield $case.', left out' => ['tests/Gates/Fixtures', 'ParityLeftOut'.$number, $case];
         }
     }
 
@@ -1191,5 +1161,38 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         require_once $sandbox->root."/tests/Gates/Fixtures/{$prefix}Wrapper.php";
 
         return $this->ruleFindingsIn($sandbox);
+    }
+
+    // because each wrapper is judged twice, the sources, the wrapper, the test class's `use` and the expected findings name their classes with a prefix each run replaces
+    /**
+     * @return array<string, array{string, string, string, list<string>}>
+     */
+    private static function parityCases(): array
+    {
+        $required = static fn (string $visibility, string $name): string => "trait PRequired { abstract {$visibility} function {$name}(): void; }\n";
+        $provided = static fn (string $methods): string => "trait PProvided { {$methods} }\n";
+        $runs = 'public function testRuns(): void {}';
+        $go = 'public function testGo(): void {}';
+        $try = 'PWrapper { testGo as testTry; }';
+        $taken = ['tests/ParityCase.php:7 P::testGo', 'tests/ParityCase.php:7 P::testTry'];
+        $aliased = ['Wrapper.php:5 PWrapper::testGo', 'tests/ParityCase.php:7 P::testTry'];
+        return [
+            'an original beside an alias the class overrides' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', ['Wrapper.php:5 PWrapper::testGo']],
+            'an original beside an alias the class keeps' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', ['Wrapper.php:5 PWrapper::testGo']],
+            'an original beside two aliases' => [$provided($go), "trait PWrapper {\n    use PProvided {\n        testGo as testTheCheckRuns;\n        testGo as testTheCheckEnds;\n    }\n}", 'PWrapper;', ['Wrapper.php:7 PWrapper::testGo']],
+            'an original an inner wrapper aliases' => [$provided($go), 'trait PInner { use PProvided { testGo as testTheCheckRuns; } } trait PWrapper { use PInner; }', 'PWrapper;', ['Wrapper.php:5 PInner::testGo']],
+            'a concrete method beside an abstract one' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided; }', 'PWrapper { testGo as testTheCheckRuns; }', ['tests/ParityCase.php:7 P::testGo']],
+            'one alias for an abstract and a concrete method' => [$required('protected', 'testRuns').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as testGo; PProvided::testRuns as testGo; } }', $try, ['Wrapper.php:5 PWrapper::testGo', 'Wrapper.php:5 PWrapper::testRuns', 'tests/ParityCase.php:7 P::testTry']],
+            'a direct method after an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as protected testGo; } }', $try, $taken],
+            'a direct method before an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as protected testGo; } }', $try, $taken],
+            'an alias after an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PProvided::testRuns as testGo; } }', $try, [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
+            'an alias before an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PProvided, PRequired { PProvided::testRuns as testGo; } }', $try, [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
+            'a protected direct method after a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as public testGo; } }', $try, []],
+            'a protected direct method before a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as public testGo; } }', $try, []],
+            'a protected alias after a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PRequired, PProvided { PProvided::testTheCheckRuns as protected testGo; } }', $try, []],
+            'a protected alias before a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PProvided, PRequired { PProvided::testTheCheckRuns as protected testGo; } }', $try, []],
+            'an alias an inner wrapper gives' => [$provided('public function helper(): void {}'), 'trait PInner { use PProvided { helper as testGo; } } trait PWrapper { use PInner; }', $try, ['Wrapper.php:5 PInner::testGo', 'tests/ParityCase.php:7 P::testTry']],
+            'a wrapper that shares its line with its sources' => ['', 'trait PRequired { abstract protected function testGo(): void; } trait PProvided { public function helper(): void {} } trait PWrapper { use PProvided, PRequired { PProvided::helper as public testGo; } }', $try, $aliased],
+        ];
     }
 }

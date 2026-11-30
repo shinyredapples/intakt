@@ -55,18 +55,25 @@ final readonly class TraitAliasCollector implements Collector
             return null;
         }
 
-        return $this->block($node, $class, $scope->getTraitReflection() ?? $class, []);
+        return ['class' => $this->place($class), ...$this->block($node, $scope->getTraitReflection() ?? $class, [])];
+    }
+
+    /**
+     * @return Place
+     */
+    private function place(ClassReflection $class): array
+    {
+        return [(string) $class->getFileName(), $class->getNativeReflection()->getStartLine(), $class->getName()];
     }
 
     /**
      * @param list<string> $path
      *
-     * @return UseBlock
+     * @return array{declarer: array{string, string}, statement: string, own: list<string>, traits: list<UsedTrait>, aliases: list<AliasRecord>, exclusions: list<Exclusion>}
      */
-    private function block(TraitUse $node, ClassReflection $class, ClassReflection $declarer, array $path): array
+    private function block(TraitUse $node, ClassReflection $declarer, array $path): array
     {
         return [
-            'class' => [(string) $class->getFileName(), $class->getNativeReflection()->getStartLine(), $class->getName()],
             'declarer' => [(string) $declarer->getFileName(), $declarer->getName()],
             // with the file position, because two `use` statements on one line are two statements PHP applies one after the other
             'statement' => $node->getStartFilePos().':'.$node->getStartLine().':'.implode(',', array_map(static fn (Name $trait): string => $trait->toString(), $node->traits)),
@@ -104,6 +111,21 @@ final readonly class TraitAliasCollector implements Collector
         ];
     }
 
+    /**
+     * @return MethodFact
+     */
+    private function fact(ClassReflection $trait, ReflectionMethod $method): array
+    {
+        return [
+            'name' => $method->getName(),
+            'line' => (int) $method->getStartLine(),
+            'visibility' => $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE,
+            'abstract' => $method->isAbstract(),
+            'marked' => PhpUnitTestMethod::isMarked($method),
+            'provider' => $this->names->mayBeProvider($trait, $method),
+        ];
+    }
+
     // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places; the path ends a cycle of traits that use each other
     /**
      * @param non-empty-list<string> $path
@@ -112,7 +134,7 @@ final readonly class TraitAliasCollector implements Collector
      */
     private function takenBy(ClassReflection $wrapper, array $path): array
     {
-        $blocks = array_map(fn (TraitUse $use): array => $this->block($use, $wrapper, $wrapper, $path), $this->usesIn($wrapper));
+        $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $path)], $this->usesIn($wrapper));
 
         return array_map(
             static fn (ComposedTraitMethod $method): array => ['fact' => $method->fact, 'source' => $method->source, 'named' => $method->namedAt, 'aliased' => $method->aliasedAt],
@@ -132,24 +154,9 @@ final readonly class TraitAliasCollector implements Collector
             $this->parser->parseFile($file),
             static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && 0 === strcasecmp((string) $node->namespacedName?->toString(), $wrapper->getName()),
         );
-        $uses = $declaration instanceof Trait_ ? array_values($declaration->getTraitUses()) : [];
+        $uses = $declaration instanceof Trait_ ? $declaration->getTraitUses() : [];
 
         return [] === $uses ? [new TraitUse([])] : $uses;
-    }
-
-    /**
-     * @return MethodFact
-     */
-    private function fact(ClassReflection $trait, ReflectionMethod $method): array
-    {
-        return [
-            'name' => $method->getName(),
-            'line' => (int) $method->getStartLine(),
-            'visibility' => $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE,
-            'abstract' => $method->isAbstract(),
-            'marked' => PhpUnitTestMethod::isMarked($method),
-            'provider' => $this->names->mayBeProvider($trait, $method),
-        ];
     }
 
     // because BetterReflection gives a method that one block both aliases and changes the visibility of the wrong visibility (upstream/phpstan-trait-alias-drops-visibility/), the adaptations are recorded as the block writes them
