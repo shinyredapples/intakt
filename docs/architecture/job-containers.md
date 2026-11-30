@@ -80,7 +80,7 @@ flowchart TD
 
   Because a watched job is read while it runs and can change a file after any check by its path, each file is opened without waiting (`fopen` mode `rbn`, so a named pipe never holds the read).
 
-  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode; at most one byte past what the 16 MiB leave is read, and a file that grew past them is refused.
+  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run); at most one byte past what the 16 MiB leave is read, and a file that grew past them is refused.
 - Before an output directory is removed (after the run, or by the sweep), every folder under it that is not a link is set to mode 0700, because a job can leave a folder without any permission, which would otherwise stop its own cleanup and every later sweep. Links are never touched: `chmod` would follow one to the file it points at.
 
 ## Egress

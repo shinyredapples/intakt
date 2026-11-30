@@ -116,7 +116,7 @@ The test shows the looks `[false, false, true]`, the stop line in `build.log`, t
 
 `ContainerJobRunnerTest` shows a watched job looked at every 30 seconds, signalled with `SIGUSR1` and never killed when its watcher asks, ending with the output it wrote. One never asked runs to its deadline unsignalled, and one whose waits keep breaking off is looked at once per interval. One whose running output the runner would refuse is not looked at, and one that ended before the engine took its signal (a 409) is not reported as signalled.
 
-`tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
+`tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, a file renamed away between its open and its check, refused under an error handler that throws like the orchestrator's, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
 
 `tests/Core/Build/UseCase/RunBuildJob/GitStreamTest.php` runs real processes: 64 MiB printed at full speed arrive whole in small pieces, and input longer than a pipe holds arrives whole. A failed or missing command and a reader that stops early give nothing. A command is killed once its output is refused or its time is over, also after it closed its output, and one that ends after its time gives nothing. A reader that throws leaves no command running.
 
