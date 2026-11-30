@@ -5,7 +5,7 @@
 {# Roomy, because DESIGN.md's split page puts the roles beside the accounts from 1500 px and grows to 1720 px. #}
 {% block content_width %} roomy{% endblock %}
 
-{# No windows, spend, reset times or ceilings yet: the bars come with part 3 of #3699, and reset times and ceilings wait for the owner session. #}
+{# Bars of the used share only, because the budget module measures neither a reserved nor a forecast share yet; no reset time or ceiling, because those wait for the owner session. #}
 {% block body %}
 <div class="page-head">
     <div>
@@ -23,11 +23,21 @@
             <p class="acct-kind">{{ row.account.provider.spendsAPlan ? 'Subscription' : 'API key' }}, {{ row.account.provider.value }}</p>
             {{ include('dashboard/components/chip.html.twig', {dot: row.state.dot, label: row.state.inWords, on_page: true}, with_context = false) }}
         </div>
-        {% if row.roles is empty %}
-        <p class="acct-roles muted">Serves no role.</p>
-        {% else %}
-        <p class="acct-roles"><span class="muted">Serves:</span> {{ row.roles|map(role => role.inWords)|join(', ') }}</p>
-        {% endif %}
+        <div>
+            {% for window in row.windows %}
+            {{ include('dashboard/components/bar.html.twig', {label: window.inWords, note: window.readingInWords, used: window.usedPercent, used_only: true}, with_context = false) }}
+            {% endfor %}
+            {% if row.spend is not null %}
+            <p class="acct-spend"><span class="muted">Paid API spend:</span> today {{ row.spend.today.reading }}{% if row.spend.today.priceDate is not null %} (estimated, {{ row.spend.today.priceDateReading }}){% endif %}, this week {{ row.spend.week.reading }}{% if row.spend.week.priceDate is not null %} (estimated, {{ row.spend.week.priceDateReading }}){% endif %}</p>
+            {% elseif row.windows is empty %}
+            <p class="acct-windows muted">No window measured yet.</p>
+            {% endif %}
+            {% if row.roles is empty %}
+            <p class="acct-roles muted">Serves no role.</p>
+            {% else %}
+            <p class="acct-roles"><span class="muted">Serves:</span> {{ row.roles|map(role => role.inWords)|join(', ') }}</p>
+            {% endif %}
+        </div>
     </article>
     {% else %}
     <p class="none">No account is listed.</p>
