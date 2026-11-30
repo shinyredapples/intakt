@@ -30,9 +30,9 @@ final readonly class SettledCode
     // Nothing for a deleted file, a link or a path outside the checkout, because a hash of another file would settle code nobody judged.
     public function in(Checkout $checkout, string $file): ?CodeSnapshot
     {
-        $content = CheckedOutFile::contentBehindNoLinkOf($checkout, $file);
+        $hash = CheckedOutFile::hashBehindNoLinkOf($checkout, $file, self::ALGORITHM);
 
-        return null === $content ? null : new CodeSnapshot($file, self::WHOLE_FILE, hash(self::ALGORITHM, $content));
+        return null === $hash ? null : new CodeSnapshot($file, self::WHOLE_FILE, $hash);
     }
 
     public function recorded(string $file, string $hash): CodeSnapshot
