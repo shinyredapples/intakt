@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\Argument;
@@ -84,7 +85,7 @@ final readonly class ShowFlowReportCommand
 
     private function waitsOnAPerson(string $project, OpenTask $task): bool
     {
-        return array_any($task->changes, fn (string $change): bool => ReviewStatus::WaitingOnYou === $this->rounds->of($project, $change));
+        return array_any($task->changes, fn (TaskChange $change): bool => ReviewStatus::WaitingOnYou === $this->rounds->of($project, $change->address));
     }
 
     // Raw and without control characters, because a title is issue text anyone can write and must not restyle or rewrite the terminal.
