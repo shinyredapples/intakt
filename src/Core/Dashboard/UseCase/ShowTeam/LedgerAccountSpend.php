@@ -35,27 +35,17 @@ final readonly class LedgerAccountSpend
     public function byAccount(): array
     {
         $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
-        $today = $now->setTime(0, 0);
-        $week = $now->modify('monday this week')->setTime(0, 0);
+        $startOfToday = $now->setTime(0, 0);
+        $startOfWeek = $now->modify('monday this week')->setTime(0, 0);
         $recorded = iterator_to_array($this->ledger->readOfKind(LedgerEventKind::UsageRecorded), false);
         $models = $this->modelsByCall($recorded);
+        $thisWeek = array_filter($recorded, static fn (RecordedEvent $row): bool => $row->recordedAt >= $startOfWeek);
+        $week = $this->costsByAccount($thisWeek, $models);
+        $today = $this->costsByAccount(array_filter($thisWeek, static fn (RecordedEvent $row): bool => $row->recordedAt >= $startOfToday), $models);
         $spends = [];
 
-        foreach ($recorded as $row) {
-            $ended = $row->recordedAt >= $week ? $this->endingOf($row) : null;
-
-            foreach ($ended->usages ?? [] as $usage) {
-                $key = $this->paidAccountOf($usage);
-
-                if (null === $key) {
-                    continue;
-                }
-
-                // Added in place, because a copy of the whole list per usage row would grow with the week's calls.
-                $cost = $this->costOf($usage, $models[$ended->call] ?? null);
-                $spend = $spends[$key] ?? PaidSpend::none();
-                $spends[$key] = $row->recordedAt >= $today ? $spend->plusToday($cost) : $spend->plusEarlierThisWeek($cost);
-            }
+        foreach ($week as $key => $cost) {
+            $spends[$key] = new PaidSpend($today[$key] ?? Cost::none(), $cost);
         }
 
         return $spends;
@@ -80,6 +70,45 @@ final readonly class LedgerAccountSpend
         }
 
         return $models;
+    }
+
+    /**
+     * @param array<array-key, RecordedEvent> $rows
+     * @param array<string, string|null>      $models
+     *
+     * @return array<string, Cost>
+     */
+    private function costsByAccount(array $rows, array $models): array
+    {
+        $costs = [];
+
+        foreach ($rows as $row) {
+            $this->addCostsOf($costs, $row, $models);
+        }
+
+        return $costs;
+    }
+
+    /**
+     * @param array<string, Cost>        $costs
+     * @param array<string, string|null> $models
+     */
+    // Added in place, because a copy of the whole list per usage row would grow with the week's calls.
+    private function addCostsOf(array &$costs, RecordedEvent $row, array $models): void
+    {
+        $ended = $this->endingOf($row);
+
+        if (null === $ended) {
+            return;
+        }
+
+        foreach ($ended->usages as $usage) {
+            $key = $this->paidAccountOf($usage);
+
+            if (null !== $key) {
+                $costs[$key] = ($costs[$key] ?? Cost::none())->plus($this->costOf($usage, $models[$ended->call] ?? null));
+            }
+        }
     }
 
     // Tried as settled first, because an unsettled row also reads into UsageSettled and only its phase tells the two apart.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase\ShowTeam;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\LedgerAccountSpend;
 use Intakt\Core\Ledger\Contract\AppendResult;
@@ -16,6 +17,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Tests\Support\StoredSerializerFactory;
+use InvalidArgumentException;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
@@ -36,7 +38,13 @@ final class UsageLedger implements Ledger
      */
     public function recordedAt(string $moment, array $payload): self
     {
-        $this->rows[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, json_encode($payload, JSON_THROW_ON_ERROR)), new DateTimeImmutable($moment));
+        $at = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $moment, new DateTimeZone('UTC'));
+
+        if (false === $at) {
+            throw new InvalidArgumentException('Not a UTC moment: '.$moment);
+        }
+
+        $this->rows[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::UsageRecorded, json_encode($payload, JSON_THROW_ON_ERROR)), $at);
 
         return $this;
     }

@@ -206,7 +206,7 @@ final readonly class TeamRoster
     /**
      * @param array<string, PaidSpend> $spends
      */
-    // A paid account without rows this week spent nothing, while a subscription has no paid spend at all.
+    // Null for a subscription, because it bills no use, so its row shows no paid spend rather than a spend of nothing.
     private function paidSpendOf(Account $account, array $spends): ?PaidSpend
     {
         return $account->provider->spendsAPlan() ? null : $spends[$account->key()] ?? PaidSpend::none();

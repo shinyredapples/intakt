@@ -375,14 +375,6 @@ final class TeamRosterTest extends TestCase
         return new TeamRoster($listed, $credentials, $cooldowns, new ConfiguredBuildRouting($install->routing, new ModelRouting()), $this->tiers($install), $this->panels($install), $picks, $measured ?? new ReadingsInMemory($clock), UsageLedger::spendOf($this->paidRows(), $clock))->now();
     }
 
-    // One priced call of the overflow key today, so a test can tell its spend from the nothing another key spent.
-    private function paidRows(): UsageLedger
-    {
-        return new UsageLedger()
-            ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c1', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
-            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [['account' => 'anthropic.overflow', 'model' => 'big', 'prompt' => 100_000, 'completion' => 10_000, 'thinking' => null, 'tool' => null, 'cached' => null, 'cache_creation' => null, 'cache_read' => null, 'total' => null, 'remaining' => null, 'remaining_minute' => null, 'remaining_month' => null]]]);
-    }
-
     private function tiers(GivenInstall $install): TierResolver
     {
         $tiers = self::createStub(TierResolver::class);
@@ -404,6 +396,14 @@ final class TeamRosterTest extends TestCase
         });
 
         return $panels;
+    }
+
+    // One priced call of the overflow key today, so a test can tell its spend from the nothing another key spent.
+    private function paidRows(): UsageLedger
+    {
+        return new UsageLedger()
+            ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c1', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [['account' => 'anthropic.overflow', 'model' => 'big', 'prompt' => 100_000, 'completion' => 10_000, 'thinking' => null, 'tool' => null, 'cached' => null, 'cache_creation' => null, 'cache_read' => null, 'total' => null, 'remaining' => null, 'remaining_minute' => null, 'remaining_month' => null]]]);
     }
 
     /**

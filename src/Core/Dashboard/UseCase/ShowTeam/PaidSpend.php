@@ -18,14 +18,4 @@ final readonly class PaidSpend
     {
         return new self(Cost::none(), Cost::none());
     }
-
-    public function plusToday(Cost $cost): self
-    {
-        return new self($this->today->plus($cost), $this->week->plus($cost));
-    }
-
-    public function plusEarlierThisWeek(Cost $cost): self
-    {
-        return new self($this->today, $this->week->plus($cost));
-    }
 }
