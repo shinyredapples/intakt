@@ -133,7 +133,7 @@ A build under its allowance and one without a readable usage log are not stopped
 
 `RunBuildJobTest` also shows a build that keeps making progress past its token allowance not stopped under every limit, and stopped with `runaway_ceiling` when the clock reaches 3000 seconds, not a second before. Token counts at the ceiling or the per-task total bring each stop forward.
 
-A usage log forged to zero, unreadable or removed, with a report of a running command, is still stopped at the ceiling, and with earlier jobs of 7000 seconds, with `per_task_total` at 2000 seconds. A running output the runner refuses is stopped at either time limit too. `EarlierBuildJobsTest` covers the earlier figures.
+A usage log forged to zero, unreadable or removed, with a report of a running command, is still stopped at the ceiling, and with earlier jobs of 7000 seconds, with `per_task_total` at 2000 seconds. A running output the runner refuses is stopped at either time limit too. A refused look (`BuildStopRule::observeNothing()`) is never progress: after a running check it stops with `no_progress` at the idle limit counted from the last readable look. `EarlierBuildJobsTest` covers the earlier figures.
 
 In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content. A stop the engine did not take leaves no cause, also when the log holds the stop line. So does a stop the engine took after the script had taken its result, so the log holds no stop line.
 

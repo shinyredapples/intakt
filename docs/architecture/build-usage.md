@@ -7,7 +7,7 @@ Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-ar
 - The build script filters the CLI's stream with `awk` into `usage.log`: the id and the four counts of each message, written as the session runs and again after it.
 - Intakt reads `usage.log` in a PHP child process with no environment, under byte, line, memory and time limits.
 - Each message counts once by its id. A log without counts reads as `not_reported`, `malformed`, `too_large`, `line_too_long` or `reader_failed`, never as zero.
-- The reading goes into the `usage` key of the build job's `build_step_ended` row. The per-task total adds these counts, which can only bring that stop forward.
+- The reading goes into the `usage` key of the build job's `build_step_ended` row. A running session's count can bring the runaway ceiling or the per-task total forward, never put either stop on the clock off; the per-task total also adds the counts of the earlier rows.
 
 ## What the job hands back
 
