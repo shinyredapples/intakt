@@ -117,11 +117,6 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function outcome(): mixed
-    {
-        return $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
-    }
-
     private function handedOverOnTheThirdHead(): void
     {
         $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
@@ -131,6 +126,11 @@ final class StandingHandOversTest extends KernelTestCase
         }
 
         self::assertContains(LedgerEventKind::RecurringP1HandedOver, $this->fixture->ledgerKinds());
+    }
+
+    private function outcome(): mixed
+    {
+        return $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
     // Only the judge_done, without the recording of recurrences, so a head can flag a key before its own hand-over is written.

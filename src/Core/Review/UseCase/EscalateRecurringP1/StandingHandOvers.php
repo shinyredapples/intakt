@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
 // Decided on the newest head of the change that has a finished judging, because a round that is only opened on a newer head (a merge of main is enough) has judged nothing and must not lift the refusal: a head whose rounds are collecting, waiting, failed or parked is skipped. Only a judged round on a newer head that no longer flags the key releases a hand-over.
@@ -24,22 +25,26 @@ final readonly class StandingHandOvers
 
     /**
      * @param list<ReviewRound> $newestFirst
+     *
+     * @throws TaskHandedOverOnRecurringP1
      */
-    public function standIn(array $newestFirst): bool
+    public function refuseWhenStandingIn(array $newestFirst, string $change): void
     {
-        $heads = $this->headsOf($newestFirst);
-        [$flagged, $handOvers] = $this->judgedAndHandedOver($heads);
-        $newestJudged = array_find_key($heads, static fn (?string $head, string $id): bool => isset($flagged[$id]));
-
-        if (null === $newestJudged || [] === $handOvers) {
-            return false;
+        if ([] !== $newestFirst && $this->standIn($this->headsOf($newestFirst))) {
+            throw TaskHandedOverOnRecurringP1::of($change);
         }
+    }
 
-        $onItsHead = $this->roundsOnTheHeadOf((string) $newestJudged, $heads);
-        $stillFlagged = $this->keysFlaggedIn($onItsHead, $flagged);
+    // True when the round's head was handed over for the key, in any round of the change on that head, because the hand-over is written for the head's first flagging round and a queued escalation of the head must find it.
+    /**
+     * @param list<ReviewRound> $ofChange
+     */
+    public function coverHeadOf(ReviewRound $round, array $ofChange, string $key): bool
+    {
+        $heads = $this->headsOf([$round, ...$ofChange]);
+        $onItsHead = $this->roundsOnTheHeadOf($round->id()->toRfc4122(), $heads);
 
-        // Also by key, because a newer head can be judged and flag the key again before its own hand-over is written (an earlier round still waits for its judging), and that head has not fixed the P1 either.
-        return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => isset($onItsHead[$handOver->round]) || isset($stillFlagged[$handOver->key]));
+        return array_any($this->eventsOf($onItsHead), static fn (object $event): bool => $event instanceof RecurringP1HandedOver && $key === $event->key);
     }
 
     // Null for a round stored before identities were recorded, so it shares no head with another round.
@@ -63,57 +68,24 @@ final readonly class StandingHandOvers
         return $heads;
     }
 
-    // One read of the ledger for both, so the judged rounds and the hand-overs are of one moment; each judged round's flagged P1 keys, and the hand-overs of the change's rounds.
     /**
      * @param array<string, ?string> $heads
-     *
-     * @return array{array<string, array<string, true>>, list<RecurringP1HandedOver>}
      */
-    private function judgedAndHandedOver(array $heads): array
+    private function standIn(array $heads): bool
     {
-        $flagged = [];
-        $handOvers = [];
+        $events = $this->eventsOf($heads);
+        $flagged = $this->flaggedIn($events);
+        $newestJudged = array_find_key($heads, static fn (?string $head, string $id): bool => isset($flagged[$id]));
 
-        if ([] === $heads) {
-            return [$flagged, $handOvers];
+        if (null === $newestJudged) {
+            return false;
         }
 
-        foreach ($this->ledger->readMentioning(new Mentions(...array_map(strval(...), array_keys($heads)))) as $recorded) {
-            $event = match ($recorded->event->kind) {
-                LedgerEventKind::JudgeDone => $this->payloads->of($recorded, JudgeDone::class),
-                LedgerEventKind::RecurringP1HandedOver => $this->payloads->of($recorded, RecurringP1HandedOver::class),
-                default => null,
-            };
+        $onItsHead = $this->roundsOnTheHeadOf($newestJudged, $heads);
+        $stillFlagged = $this->keysFlaggedIn($onItsHead, $flagged);
 
-            if ($event instanceof JudgeDone && array_key_exists($event->round, $heads)) {
-                $flagged[$event->round] = $this->keysOf($event);
-            }
-
-            if ($event instanceof RecurringP1HandedOver && array_key_exists($event->round, $heads)) {
-                $handOvers[] = $event;
-            }
-        }
-
-        return [$flagged, $handOvers];
-    }
-
-    // Only act entries with a key, as the recording of recurrences reads them, because a P1 that names no regular file gets none and is never handed over.
-    /**
-     * @return array<string, true>
-     */
-    private function keysOf(JudgeDone $done): array
-    {
-        $keys = [];
-
-        foreach ($done->act as $id) {
-            $key = $done->p1Keys->keyOf($id);
-
-            if (null !== $key) {
-                $keys[$key] = true;
-            }
-        }
-
-        return $keys;
+        // Also by key, because a newer head can be judged and flag the key again before its own hand-over is written (an earlier round still waits for its judging), and that head has not fixed the P1 either.
+        return array_any($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver && (isset($onItsHead[$event->round]) || isset($stillFlagged[$event->key])));
     }
 
     /**
@@ -133,6 +105,68 @@ final readonly class StandingHandOvers
         }
 
         return $onHead;
+    }
+
+    // One read of the ledger for both kinds, so the judged rounds and the hand-overs are of one moment; only the events of the given rounds, because the ledger holds the events of every round.
+    /**
+     * @param array<string, mixed> $rounds
+     *
+     * @return list<JudgeDone|RecurringP1HandedOver>
+     */
+    private function eventsOf(array $rounds): array
+    {
+        $events = [];
+
+        foreach ($this->ledger->readMentioning(new Mentions(...array_map(strval(...), array_keys($rounds)))) as $recorded) {
+            $event = match ($recorded->event->kind) {
+                LedgerEventKind::JudgeDone => $this->payloads->of($recorded, JudgeDone::class),
+                LedgerEventKind::RecurringP1HandedOver => $this->payloads->of($recorded, RecurringP1HandedOver::class),
+                default => null,
+            };
+
+            if (($event instanceof JudgeDone || $event instanceof RecurringP1HandedOver) && array_key_exists($event->round, $rounds)) {
+                $events[] = $event;
+            }
+        }
+
+        return $events;
+    }
+
+    /**
+     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function flaggedIn(array $events): array
+    {
+        $flagged = [];
+
+        foreach ($events as $event) {
+            if ($event instanceof JudgeDone) {
+                $flagged[$event->round] = $this->keysOf($event);
+            }
+        }
+
+        return $flagged;
+    }
+
+    // Only act entries with a key, as the recording of recurrences reads them, because a P1 that names no regular file gets none and is never handed over.
+    /**
+     * @return array<string, true>
+     */
+    private function keysOf(JudgeDone $done): array
+    {
+        $keys = [];
+
+        foreach ($done->act as $id) {
+            $key = $done->p1Keys->keyOf($id);
+
+            if (null !== $key) {
+                $keys[$key] = true;
+            }
+        }
+
+        return $keys;
     }
 
     /**
