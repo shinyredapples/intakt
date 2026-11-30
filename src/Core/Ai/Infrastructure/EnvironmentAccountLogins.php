@@ -68,12 +68,12 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
         $decision = $this->decision($waits);
-        $ends = $this->cooldownEnds($decision, $waits);
+        $ends = $this->cooldownEnds($decision);
         $rejected = $this->rejected();
         $this->refuseWhenEveryKeyIsIn($rejected);
         // Read again, because the cooldown of a key seen rejected here was read before the rejection landed.
         foreach ($rejected as $name) {
-            $ends[$name] = $this->cooldownEnd($this->logins[$name]->account, $waits);
+            $ends[$name] = $this->cooldownEnd($this->logins[$name]->account);
         }
 
         $seconds = $this->secondsUntilStart($ends, $decision, $rejected);
@@ -88,7 +88,8 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
     private function decision(ModelWaits $waits): RankedAccounts
     {
-        $read = $waits->withEnds(null);
+        // With the stored ends, because an end counted from whole seconds would be the ranking's recorded end, up to a second late.
+        $read = new AccountWaits($waits->withEnds(null)->waits, array_map(fn (AccountLogin $login): DateTimeImmutable => $this->cooldownEnd($login->account), $this->logins));
         $free = array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), array_keys($read->waits, 0, true));
         $cooling = new CoolingAccounts(Provider::ClaudeCode, $this->ranking);
 
@@ -118,22 +119,20 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     /**
      * @return array<string, DateTimeImmutable>
      */
-    private function cooldownEnds(RankedAccounts $decision, ModelWaits $waits): array
+    private function cooldownEnds(RankedAccounts $decision): array
     {
         $ends = [];
         foreach ([...$decision->inOrder, ...array_map(static fn (LeftOutAccount $left): Account => $left->account, $decision->leftOut)] as $account) {
-            $ends[$account->name] = $this->cooldownEnd($account, $waits);
+            $ends[$account->name] = $this->cooldownEnd($account);
         }
 
         return $ends;
     }
 
-    // The end and not the seconds, because the reads and checks that follow take time, which the seconds would not lose.
-    private function cooldownEnd(Account $account, ModelWaits $waits): DateTimeImmutable
+    // The stored instant and not the seconds, because the reads and checks that follow take time, which the seconds would not lose.
+    private function cooldownEnd(Account $account): DateTimeImmutable
     {
-        $seconds = $waits->ofAccount($account, null);
-
-        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+        return $this->cooldowns->freeAt($account) ?? $this->clock->now();
     }
 
     // Zero for an account that can start, also one whose cooldown ended meanwhile. All from one clock read after every other read, because a wait read earlier is too long by what the later reads took. However far a reset is, because a shorter wait would only be refused again.

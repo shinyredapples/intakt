@@ -65,6 +65,21 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
     }
 
+    public function testAFreeAccountHasNoInstantItIsFreeAt(): void
+    {
+        self::assertNull($this->cooldowns()->freeAt($this->default()));
+    }
+
+    public function testACoolingAccountIsFreeAtTheVendorsReset(): void
+    {
+        $cooldowns = $this->cooldowns();
+        $reset = new NativeClock()->now()->getTimestamp() + 300;
+
+        $cooldowns->coolDown($this->default(), 300);
+
+        self::assertEqualsWithDelta($reset, $cooldowns->freeAt($this->default())?->getTimestamp(), 1);
+    }
+
     public function testTheCooldownOfOneAccountLeavesTheOtherAccountOfItsVendorFree(): void
     {
         $cooldowns = $this->cooldowns();

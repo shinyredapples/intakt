@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -131,6 +132,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): ?DateTimeImmutable => $this->inSeconds(60));
         $cooldowns->method('isRejected')->willReturn(true);
 
         try {
@@ -145,6 +147,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => 'team' === $account->name ? 60 : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds('team' === $account->name ? 60 : 0));
         $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'team' === $account->name);
         $cooldowns->method('isEveryAccountRejected')->willReturn(false);
 
@@ -160,6 +163,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): ?DateTimeImmutable => $this->inSeconds(60));
         $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
 
         self::assertSame(60, $this->waitOf($this->logins($cooldowns)));
@@ -302,14 +306,24 @@ final class EnvironmentAccountLoginsTest extends TestCase
     }
 
     /**
-     * @param 'isRejected'|'secondsUntilFree' $slowRead
+     * @param 'isRejected'|'freeAt' $slowRead
      */
     #[TestWith(['isRejected', true], 'the check of a rejected key')]
     #[TestWith(['isRejected', false], 'the check of a key that is not rejected')]
-    #[TestWith(['secondsUntilFree', false], 'the read of the other account')]
+    #[TestWith(['freeAt', false], 'the read of the other account')]
     public function testTheWaitIsWhatIsLeftAfterTheLastRead(string $slowRead, bool $isRejected): void
     {
         self::assertSame(10, $this->waitOf($this->logins($this->cooldownsReadSlowly($slowRead, 50, $isRejected))));
+    }
+
+    public function testAWaitIsCountedToTheStoredResetOfAFractionalClock(): void
+    {
+        self::assertSame(10, $this->waitOf($this->logins($this->cooldownsThatEndAt('10:01:00', during: '10:00:50.1'), ['default' => 'PLANT-first'])));
+    }
+
+    public function testACooldownWhoseStoredResetHasPassedByAFractionGivesTheLogin(): void
+    {
+        self::assertSame('claude_code.default', $this->logins($this->cooldownsThatEndAt('10:01:00', during: '10:01:00.2'), ['default' => 'PLANT-first'])->claudeCode()->account->key());
     }
 
     public function testARejectedKeyLeftOutAtItsCeilingIsWaitedForUntilTheRecordedReset(): void
@@ -322,7 +336,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
     public function testACooldownThatEndsDuringALaterReadGivesTheLogin(): void
     {
-        self::assertSame('claude_code.default', $this->login($this->cooldownsReadSlowly('secondsUntilFree', 60))->account->key());
+        self::assertSame('claude_code.default', $this->login($this->cooldownsReadSlowly('freeAt', 60))->account->key());
     }
 
     public function testEveryKeyRejectedWhileThePickIsRecordedIsNothingToWaitFor(): void
@@ -395,6 +409,11 @@ final class EnvironmentAccountLoginsTest extends TestCase
         return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking ?? $this->measuredRanking(), $this->clock);
     }
 
+    private function inSeconds(int $seconds): ?DateTimeImmutable
+    {
+        return 0 < $seconds ? $this->clock->now()->modify(sprintf('+%d seconds', $seconds)) : null;
+    }
+
     private function waitOf(EnvironmentAccountLogins $logins): int
     {
         try {
@@ -415,9 +434,11 @@ final class EnvironmentAccountLoginsTest extends TestCase
         /** @var array<string, int> $windows */
         $windows = [];
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$windows, $teamSeconds): int {
+        $seconds = static function (Account $account) use (&$windows, $teamSeconds): int {
             return $windows[$account->name] ?? ('team' === $account->name ? $teamSeconds : 0);
-        });
+        };
+        $cooldowns->method('secondsUntilFree')->willReturnCallback($seconds);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds($seconds($account)));
         $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use (&$windows, $rejected): bool {
             if ([] === $this->picks->recorded || !in_array($account->name, $rejected, true)) {
                 return false;
@@ -433,31 +454,51 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
     // Slow once the pick is recorded and after the first account's last cooldown read, because only a read behind it can make that one old.
     /**
-     * @param 'isRejected'|'secondsUntilFree' $slowRead
+     * @param 'isRejected'|'freeAt' $slowRead
      */
     private function cooldownsReadSlowly(string $slowRead, int $seconds, bool $isRejected = false): AccountCooldowns
     {
         $ends = ['default' => $this->clock->now()->modify('+60 seconds'), 'team' => $this->clock->now()->modify('+300 seconds')];
         $reads = 0;
+        $inCheck = 'isRejected' === $slowRead ? $seconds : 0;
+        $left = fn (Account $account): int => max(0, $ends[$account->name]->getTimestamp() - $this->clock->now()->getTimestamp());
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(function (Account $account) use ($ends, &$reads, $slowRead, $seconds): int {
+        $cooldowns->method('secondsUntilFree')->willReturnCallback($left);
+        $cooldowns->method('freeAt')->willReturnCallback(function (Account $account) use ($left, &$reads, $slowRead, $seconds): ?DateTimeImmutable {
             // The second read after the pick, because the first is the decision's.
-            if ('secondsUntilFree' === $slowRead && 'team' === $account->name && [] !== $this->picks->recorded && 2 === ++$reads) {
+            if ('freeAt' === $slowRead && 'team' === $account->name && [] !== $this->picks->recorded && 2 === ++$reads) {
                 $this->clock->sleep($seconds);
             }
 
-            return max(0, $ends[$account->name]->getTimestamp() - $this->clock->now()->getTimestamp());
+            return $this->inSeconds($left($account));
         });
-        $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use ($slowRead, $seconds, $isRejected): bool {
+        $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use ($inCheck, $isRejected): bool {
             if ([] === $this->picks->recorded || 'default' !== $account->name) {
                 return false;
             }
 
-            if ('isRejected' === $slowRead) {
-                $this->clock->sleep($seconds);
-            }
+            $this->clock->sleep($inCheck);
 
             return $isRejected;
+        });
+
+        return $cooldowns;
+    }
+
+    // Read at a fraction of a second and moved on inside the last check, because only then do whole seconds added to the clock differ from the stored reset.
+    private function cooldownsThatEndAt(string $reset, string $during): AccountCooldowns
+    {
+        $this->clock->modify('10:00:00.8');
+        $end = $this->clock->now()->modify($reset);
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(fn (): int => max(1, $end->getTimestamp() - $this->clock->now()->getTimestamp()));
+        $cooldowns->method('freeAt')->willReturn($end);
+        $cooldowns->method('isRejected')->willReturnCallback(function () use ($during): bool {
+            if ([] !== $this->picks->recorded) {
+                $this->clock->modify($during);
+            }
+
+            return false;
         });
 
         return $cooldowns;
@@ -468,6 +509,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturnCallback(fn (): int => $this->isRejected ? 60 : $secondsBefore);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): ?DateTimeImmutable => $this->inSeconds($this->isRejected ? 60 : $secondsBefore));
         $cooldowns->method('isRejected')->willReturnCallback(fn (): bool => $this->isRejected);
         $cooldowns->method('isEveryAccountRejected')->willReturnCallback(fn (): bool => $this->isRejected);
 
