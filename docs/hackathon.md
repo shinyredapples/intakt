@@ -58,7 +58,7 @@ the dates from [the journey's milestones](journey.md#milestones) and, for 2026-1
   change instead, calling no model ([five-minute start](../README.md#five-minute-start),
   [timed run](bench.md#timed-run)).
 - **The review page:** the owl's verdict card first, with how many findings are left to fix, then the findings in three urgency groups, one row per
-  finding with its first sentence, file and line. **Full record** holds the timeline, each round's reviewers, the judge's
+  finding with its short title (the first sentence for an older finding recorded without one), file and line. **Full record** holds the timeline, each round's reviewers, the judge's
   call on every finding, the tokens and the cost ([reading the verdict](user/04-reading-the-verdict.md),
   [a tour of the dashboard](guide/a-tour-of-the-dashboard.md)).
 - **Trends:** figures about the reviews of every project as tiles ([the Trends page](reference/user-manual.md#the-trends-page)).
@@ -76,7 +76,7 @@ the dates from [the journey's milestones](journey.md#milestones) and, for 2026-1
 - **Built by an AI loop:** the repository itself, in figures and examples ([showcase](showcase/README.md)).
 
 Counted on 2026-11-22 from the repository: 8,501 commits on main (counted), 30 upstream reproductions in `upstream/`
-and 13 fixes (12 pull requests) merged upstream (counted on 2026-11-23, [upstream reproductions](../upstream/README.md)). Counted on
+and 11 pull requests of its own, fixing 12 bugs, merged upstream (counted on 2026-11-23, [upstream reproductions](../upstream/README.md)). Counted on
 2026-11-22 from the GitHub API: 1,211 merged pull requests (counted). Counted from the GitHub API
 to 2026-11-13, as listed in [the journey](journey.md): 773 closed issues (counted, 761 done and 12 dropped).
 

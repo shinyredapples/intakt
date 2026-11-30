@@ -27,6 +27,7 @@ use Intakt\Core\HandBack\UseCase\CheckPullRequestText\PullRequestTextRoutes;
 use Intakt\Core\HandBack\UseCase\CheckPullRequestText\RoutePullRequestText;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\HandBack\RecordingLedger;
+use Intakt\Tests\Support\ConsoleDisplay;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -58,6 +59,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PullRequestTextOutcome::class)]
 #[UsesClass(MissingEvidenceItems::class)]
 #[UsesClass(PullRequestTextVerdict::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class CheckPullRequestTextCommandTest extends TestCase
 {
     private const string TASK = "Build it.\n\nEvidence:\n- E1. A red check.\n- E2. A green check.\n";
@@ -116,7 +118,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester->execute(['task' => $this->folder.'/missing.md', 'pull-request-text' => $this->folder.'/missing.md', 'repository' => $this->folder, 'branch' => 'task']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing.md', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing.md'));
         self::assertSame([], $this->ledger->kinds());
     }
 
@@ -128,7 +130,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester->execute(['task' => $this->folder.'/task.md', 'pull-request-text' => $this->folder.'/PR.md', 'repository' => $this->folder.'/gone', 'branch' => 'task']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('/gone" cannot be found', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/gone" cannot be found'));
         self::assertSame([], $this->ledger->kinds());
     }
 

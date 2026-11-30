@@ -24,6 +24,8 @@ use Intakt\Core\Ai\Infrastructure\ProviderKeySource;
 use Intakt\Core\Ai\UseCase\ProbeCodexLogin\ProbeCodexLoginCommand;
 use Intakt\Core\BranchCleanup\Contract\BranchCleanupServices;
 use Intakt\Core\BranchCleanup\Infrastructure\BranchCleanupConfiguration;
+use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
@@ -33,6 +35,8 @@ use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
+use Intakt\Core\Maintainer\Contract\MaintainerServices;
+use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\PanelConfiguration;
@@ -48,6 +52,8 @@ use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Core\Watcher\Infrastructure\WatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubConfiguration;
+use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
+use Intakt\Plugin\PhpLanguage\Infrastructure\ComposerPolicyConfiguration;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
 use Psr\Log\LogLevel;
 use Symfony\AI\Platform\Bridge\Anthropic\Factory as AnthropicFactory;
@@ -176,6 +182,17 @@ return static function (ContainerConfigurator $container): void {
     unset($contents['disk']);
     /** @var array{disk: array{min_free_bytes: int, min_free_inodes: int}} $diskSettings */
     $diskSettings = new Processor()->processConfiguration(new DiskConfiguration(), [$disk]);
+    // The dependency rules are the owner's for every project too, so they go to the PHP language plugin's tree only.
+    $composerPolicy = array_key_exists('composer_policy', $contents) ? ['composer_policy' => $contents['composer_policy']] : [];
+    unset($contents['composer_policy']);
+    /** @var array{composer_policy: array{trusted_vendors: list<string>, package_types: list<string>}} $dependencyRules */
+    $dependencyRules = new Processor()->processConfiguration(new ComposerPolicyConfiguration(), [$composerPolicy]);
+
+    // The Maintainer's thresholds are the owner's for the installation too, so they sit beside the projects.
+    $maintainer = array_key_exists('maintainer', $contents) ? ['maintainer' => $contents['maintainer']] : [];
+    unset($contents['maintainer']);
+    /** @var array{maintainer: array{urgent_share: float}} $maintainerSettings */
+    $maintainerSettings = new Processor()->processConfiguration(new MaintainerConfiguration(), [$maintainer]);
 
     /** @var array{projects: array<string, array{tiers: array<string, array{provider: string, model: non-empty-string, substitutes: list<array{provider: string, model: non-empty-string}>}>}>, accounts: array<string, list<string>>, codex?: array{model: non-empty-string, effort: string}} $configuration */
     $configuration = new Processor()->processConfiguration(new ProjectsConfiguration(), [$contents]);
@@ -324,7 +341,7 @@ return static function (ContainerConfigurator $container): void {
         }
 
         $container->services()->set($provider->accountsId(), AccountFailoverPlatform::class)
-            ->args([$provider, $platforms, new ReferenceConfigurator(AccountCooldowns::class), new ReferenceConfigurator(ClockInterface::class), new ReferenceConfigurator('logger'), new ReferenceConfigurator(PinnedProviderCooldowns::class)]);
+            ->args([$provider, $platforms, new ReferenceConfigurator(AccountCooldowns::class), new ReferenceConfigurator(ClockInterface::class), new ReferenceConfigurator('logger'), new ReferenceConfigurator(PinnedProviderCooldowns::class), new ReferenceConfigurator(AccountRanking::class), new ReferenceConfigurator(AccountPicks::class)]);
         $enabledAccounts[$provider->value] = array_keys($enabled);
         $tierPlatforms[$provider->value] = new ReferenceConfigurator($provider->accountsId());
     }
@@ -380,6 +397,9 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(DiskServices::MIN_FREE_BYTES, $diskSettings['disk']['min_free_bytes']);
     $container->parameters()->set(DiskServices::MIN_FREE_INODES, $diskSettings['disk']['min_free_inodes']);
     $container->parameters()->set(GitHubForgeServices::RESERVE_PERCENT, $githubSettings['github']['reserve_percent']);
+    $container->parameters()->set(MaintainerServices::URGENT_SHARE, $maintainerSettings['maintainer']['urgent_share']);
+    $container->parameters()->set(PhpLanguageServices::TRUSTED_VENDORS, $dependencyRules['composer_policy']['trusted_vendors']);
+    $container->parameters()->set(PhpLanguageServices::PACKAGE_TYPES, $dependencyRules['composer_policy']['package_types']);
     // A Domain class carries no container attributes, so its ceilings are bound here; the scan builds BudgetGuard around it for the start guard.
     $container->services()->set(CeilingStartGuard::class)
         ->autowire()

@@ -12,21 +12,38 @@ use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
+use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TrustedBuildFigures;
+use Intakt\Core\Build\Domain\UntrustedBuildFigures;
+use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
+use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
+use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
@@ -48,6 +65,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -57,7 +75,21 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(BuilderNotOnClaudeCode::class)]
 #[CoversClass(BuildCloneIsNoFolder::class)]
 #[CoversClass(RecordedBuildStops::class)]
+#[CoversClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildJobObserver::class)]
+#[UsesClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
+#[UsesClass(ChangedFiles::class)]
+#[UsesClass(StrippedBlobs::class)]
+#[UsesClass(BuildObservation::class)]
+#[UsesClass(TrustedBuildFigures::class)]
+#[UsesClass(UntrustedBuildFigures::class)]
+#[UsesClass(IsolatedSessionLog::class)]
+#[UsesClass(SessionLog::class)]
+#[UsesClass(SessionUsage::class)]
+#[UsesClass(BuildUsage::class)]
+#[UsesClass(UsageReading::class)]
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(BuilderPrompt::class)]
@@ -81,6 +113,8 @@ final class RunBuildJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
 
+    private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
+
     private string $folder = '';
 
     private ?JobSpec $ran = null;
@@ -92,6 +126,8 @@ final class RunBuildJobTest extends TestCase
     private mixed $toolTimeLimit = 1500;
 
     private string $script = self::SCRIPT;
+
+    private string $precheck = self::PRECHECK;
 
     private RecordedBuildStops $stops;
 
@@ -111,6 +147,65 @@ final class RunBuildJobTest extends TestCase
         self::assertSame('BUNDLE', $outcome->bundle);
         self::assertSame("feat: x\n", $outcome->pullRequestText);
         self::assertSame("log\n", $outcome->log);
+    }
+
+    public function testAJobThatEndedCarriesWhatItsOutputShowedWithTheUsageAsUntrusted(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['build.log' => "log\n", 'usage.log' => $usage]))->run($this->job());
+
+        self::assertSame(42, $outcome->observation?->untrusted->usage->usage?->total());
+        self::assertSame('2026-11-28T10:00:00+00:00', $outcome->observation->trusted->observedAt->format(DATE_ATOM));
+    }
+
+    public function testTheUsageOfTheCliMessagesInTheUsageLogIsCarriedInTheOutcome(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "claude exited with 0\n", 'usage.log' => $usage]))->run($this->job());
+
+        self::assertEquals(SessionUsage::read(new BuildUsage(5, 6, 7, 8)), $outcome->usage);
+        self::assertSame("claude exited with 0\n", $outcome->log);
+    }
+
+    public function testUsageRecordsInTheBuildLogAreNotCounted(): void
+    {
+        $log = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => $log]))->run($this->job());
+
+        self::assertSame(UsageReading::NotReported, $outcome->usage?->reading);
+    }
+
+    public function testAKilledJobWithoutAUsageLogCarriesAUsageThatWasNotReported(): void
+    {
+        $outcome = $this->runBuilds(OutputFiles::of(['build.log' => "claude cut after 3000 seconds, its commits are kept\n"]), end: new JobEnd(JobCause::MemoryKilled, 137))->run($this->job());
+
+        self::assertSame(BuildVerdict::MemoryKilled, $outcome->verdict);
+        self::assertSame(UsageReading::NotReported, $outcome->usage?->reading);
+    }
+
+    public function testAJobKilledAtItsDeadlineStillCarriesTheUsageItsUsageLogHolds(): void
+    {
+        $usage = '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8}}}'."\n";
+
+        $outcome = $this->runBuilds(OutputFiles::of(['build.log' => '', 'usage.log' => $usage]), end: new JobEnd(JobCause::TimedOut, 137))->run($this->job());
+
+        self::assertSame(BuildVerdict::TimedOut, $outcome->verdict);
+        self::assertEquals(SessionUsage::read(new BuildUsage(5, 6, 7, 8)), $outcome->usage);
+    }
+
+    public function testAnOutputTheRunnerRefusedCarriesNoUsageAndNoObservation(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(JobOutputRefused::unlisted());
+
+        $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+
+        self::assertNull($outcome->observation);
+        self::assertSame(BuildVerdict::NoResult, $outcome->verdict);
+        self::assertNull($outcome->usage);
     }
 
     public function testTheTiersModelAndTheBranchReachTheBuildScript(): void
@@ -193,14 +288,40 @@ final class RunBuildJobTest extends TestCase
         self::assertGreaterThan((int) [...$this->ran->command][9], $this->ran->limits->seconds);
     }
 
-    public function testTheBuildClonedAndThePromptAreTheJobsOnlyInputs(): void
+    public function testTheBuildCloneThePromptAndTheBuildersCheckAreTheJobsOnlyInputs(): void
     {
         (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
 
         self::assertNotNull($this->ran);
         self::assertSame([$this->folder.'/clone', RunBuildJob::CLONE], [$this->ran->inputs[0]->hostPath, $this->ran->inputs[0]->containerPath]);
         self::assertSame(RunBuildJob::PROMPT, $this->ran->inputs[1]->containerPath);
-        self::assertCount(2, $this->ran->inputs);
+        self::assertSame([(string) realpath(self::PRECHECK), BuilderPrompt::PRECHECK], [$this->ran->inputs[2]->hostPath, $this->ran->inputs[2]->containerPath]);
+        self::assertCount(3, $this->ran->inputs);
+    }
+
+    public function testABuildersCheckThatIsNoFileLeavesNoPromptFileAndNeverReachesTheRunner(): void
+    {
+        $this->precheck = $this->folder.'/missing.sh';
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects($this->never())->method('run');
+
+        try {
+            (void) $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+            self::fail('a missing check script must stop the build');
+        } catch (IOException $failure) {
+            self::assertSame(sprintf('The builder\'s check script "%s" is not a readable file.', $this->precheck), $failure->getMessage());
+        }
+
+        self::assertDirectoryDoesNotExist($this->folder.'/prompts');
+    }
+
+    public function testABuildersCheckThatIsAFolderIsRefusedLikeAMissingOne(): void
+    {
+        $this->precheck = $this->folder.'/clone';
+
+        $this->expectExceptionObject(new IOException(sprintf('The builder\'s check script "%s" is not a readable file.', $this->folder.'/clone')));
+
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
     }
 
     public function testThePromptFileHoldsTheFencedTaskWhileTheJobRunsAndIsRemovedAfterwards(): void
@@ -410,6 +531,45 @@ final class RunBuildJobTest extends TestCase
         self::assertNull($this->stops->causeFor($this->job()));
     }
 
+    #[TestWith(['ledger'])]
+    #[TestWith(['engine'])]
+    public function testAJobEndFailureCarriesTheStopCauseTheOriginalFailureAndItsMessage(string $kind): void
+    {
+        $original = $this->jobEndFailure($kind);
+
+        try {
+            (void) $this->useCase($this->runnerThatStopsAndFails(BuildStopCause::PerTaskTotal, $original), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+            self::fail('the job-end failure was not passed on');
+        } catch (BuildJobEndFailed $failure) {
+            self::assertSame([BuildStopCause::PerTaskTotal, $original->getMessage(), $original], [$failure->stopCause, $failure->getMessage(), $failure->getPrevious()]);
+        }
+
+        self::assertSame([], glob($this->folder.'/prompts/*'));
+    }
+
+    public function testAJobEndFailureWithoutAStopCarriesNoCause(): void
+    {
+        try {
+            (void) $this->useCase($this->runnerThatStopsAndFails(null, $this->jobEndFailure('ledger')), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+            self::fail('the job-end failure was not passed on');
+        } catch (BuildJobEndFailed $failure) {
+            self::assertNull($failure->stopCause);
+        }
+    }
+
+    #[TestWith(['ledger'])]
+    #[TestWith(['engine'])]
+    public function testTheBranchsNextBuildAfterAStoppedJobEndFailureCarriesNoStopCause(string $kind): void
+    {
+        try {
+            (void) $this->useCase($this->runnerThatStopsAndFails(BuildStopCause::NoProgress, $this->jobEndFailure($kind)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+            self::fail('the job-end failure was not passed on');
+        } catch (BuildJobEndFailed) {
+        }
+
+        self::assertNull($this->runBuilds(OutputFiles::of([]))->run($this->job())->stopCause);
+    }
+
     public function testARefusedJobLeavesTheCauseOfTheBuildThatHoldsTheBranch(): void
     {
         $this->stops->record($this->job(), BuildStopCause::RunawayCeiling);
@@ -532,6 +692,44 @@ final class RunBuildJobTest extends TestCase
         self::assertNull($this->stops->causeFor($this->job()));
     }
 
+    public function testADockerFailureBeforeTheRunnerIsCalledLeavesTheCauseOfTheBuildThatHoldsTheBranch(): void
+    {
+        $this->stops->record($this->job(), BuildStopCause::NoProgress);
+        $original = DockerEngineFailed::notStoppedAfterKill('intakt-job-demo', 10);
+        $this->gate = self::createStub(Gate::class);
+        $this->gate->method('registryHosts')->willThrowException($original);
+
+        try {
+            (void) $this->useCase(self::createStub(JobRunner::class), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
+            self::fail('the setup failure was not passed on');
+        } catch (DockerEngineFailed $failure) {
+            self::assertSame($original, $failure);
+        }
+
+        self::assertSame(BuildStopCause::NoProgress, $this->stops->causeFor($this->job()));
+    }
+
+    public function testAFailedPromptRemovalDoesNotHideAJobEndFailureAndItsStopCause(): void
+    {
+        $original = JobEventNotRecorded::for('job_ended', 'the database is locked');
+        $filesystem = new class extends Filesystem {
+            /**
+             * @param string|iterable<mixed> $files
+             */
+            public function remove(string|iterable $files): void
+            {
+                throw new IOException('prompt cleanup failed');
+            }
+        };
+
+        try {
+            (void) $this->useCase($this->runnerThatStopsAndFails(BuildStopCause::NoProgress, $original), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), $filesystem)->run($this->job());
+            self::fail('the job end failure was not passed on');
+        } catch (BuildJobEndFailed $failure) {
+            self::assertSame([BuildStopCause::NoProgress, $original], [$failure->stopCause, $failure->getPrevious()]);
+        }
+    }
+
     public function testAStopCauseOfAnotherBranchIsNotCarried(): void
     {
         $this->stops->record(new BuildJob('demo', $this->folder.'/clone', 'other', new BuildBrief('x', new Decisions(), null), Tier::Standard, 'img'), BuildStopCause::PerTaskTotal);
@@ -617,6 +815,25 @@ final class RunBuildJobTest extends TestCase
         return $this->useCase($runner, $model ?? new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
+    private function jobEndFailure(string $kind): DockerEngineFailed|JobEventNotRecorded
+    {
+        return 'ledger' === $kind ? JobEventNotRecorded::for('job_ended', 'the database is locked') : DockerEngineFailed::notStoppedAfterKill('intakt-job-demo', 10);
+    }
+
+    private function runnerThatStopsAndFails(?BuildStopCause $cause, DockerEngineFailed|JobEventNotRecorded $failure): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($cause, $failure): never {
+            if ($cause instanceof BuildStopCause) {
+                $this->stops->record($this->job(), $cause);
+            }
+
+            throw $failure;
+        });
+
+        return $runner;
+    }
+
     private function job(Tier $tier = Tier::Standard): BuildJob
     {
         return new BuildJob('demo', $this->folder.'/clone', 'task', new BuildBrief('PLANT-task', new Decisions(), null), $tier, 'intakt-job-demo:1');
@@ -627,6 +844,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, new BuildLimits(1, 1, 1, 1));
+        return new RunBuildJob($tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, new BuildLimits(1, 1, 1, 1), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())));
     }
 }

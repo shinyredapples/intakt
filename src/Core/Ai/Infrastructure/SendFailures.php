@@ -68,6 +68,11 @@ final class SendFailures
         return is_a($this->failures[$account->key()] ?? '', AuthenticationException::class, true);
     }
 
+    public function wasLimited(Account $account): bool
+    {
+        return is_a($this->failures[$account->key()] ?? '', RateLimitExceededException::class, true);
+    }
+
     // Noted as the call goes out, because the accounts free after the call can include one whose cooldown ended during it and that was never sent to.
     public function tried(Account $account): void
     {
