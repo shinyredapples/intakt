@@ -16,8 +16,8 @@ final readonly class ReviewersAgree
     // CommonMark white space, Unicode mode because a nonbreaking space is prose white space too; a NUL is text, not white space.
     private const string WHITE_SPACE = '/\\s+/u';
 
-    // Matched also inside list items and block quotes, because an indented code block or a tilde fence there holds exact text without a backtick; a nested list item matches too, which costs one model call.
-    private const string CODE_LINE_START = '/(?:^|[\\r\\n])(?:[ >*+-]|[0-9]+[.)])*(?: {4}|\\t|~{3})/';
+    // A fence, an HTML tag and an indented line are each enough, also inside list items and block quotes, because code can run on from there without another backtick (an unclosed fence does); a nested list item or a fence that is closed matches too, which costs one model call.
+    private const string CODE_BEYOND_SPANS = '/~{3}|`{3}|<[a-z]|(?:^|[\\r\\n])(?:[ >*+-]|[0-9]+[.)])*(?: {4}|\\t)/i';
 
     /**
      * @param list<Verdict> $verdicts
@@ -95,8 +95,8 @@ final readonly class ReviewersAgree
      */
     private function words(string $text): array
     {
-        // Never lower-cased, because case counts in code; text that is not valid UTF-8 or may hold a code block without backticks is compared exactly, so two different texts of either never collapse into one. A check PCRE cannot finish counts as a code block, the safe side.
-        if (!mb_check_encoding($text, 'UTF-8') || 0 !== preg_match(self::CODE_LINE_START, $text)) {
+        // Never lower-cased, because case counts in code; text that is not valid UTF-8 or may hold code other than inline code spans is compared exactly, so two different texts of either never collapse into one. A check PCRE cannot finish counts as code, the safe side.
+        if (!mb_check_encoding($text, 'UTF-8') || 0 !== preg_match(self::CODE_BEYOND_SPANS, $text)) {
             return [$text];
         }
 
@@ -106,7 +106,7 @@ final readonly class ReviewersAgree
             return [trim($this->collapsed($text), ' '), '', ''];
         }
 
-        // White space is collapsed only before the first backtick and after the last, because outside them no Markdown code span starts and the check above kept code blocks out; the text between is kept byte for byte, because only a full Markdown parser could tell its spans from its prose and "A B" and "A  B" name different literals. A false "not shared" costs one model call, a false "shared" would skip a needed one.
+        // White space is collapsed only before the first backtick and after the last, because outside them no Markdown code span starts and the check above kept other code out; the text between is kept byte for byte, because only a full Markdown parser could tell its spans from its prose and "A B" and "A  B" name different literals. A false "not shared" costs one model call, a false "shared" would skip a needed one.
         return [
             ltrim($this->collapsed(substr($text, 0, $first)), ' '),
             substr($text, $first, $last - $first + 1),
