@@ -23,8 +23,6 @@ final readonly class InstallationToken
 
     public function value(): string
     {
-        $value = $this->held->getValue();
-
-        return is_string($value) ? $value : '';
+        return $this->held->getValue();
     }
 }

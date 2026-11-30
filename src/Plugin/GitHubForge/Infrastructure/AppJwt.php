@@ -56,8 +56,7 @@ final readonly class AppJwt
 
     private function signature(string $payload): string
     {
-        $held = $this->privateKey->getValue();
-        $key = is_string($held) ? openssl_pkey_get_private($held) : false;
+        $key = openssl_pkey_get_private($this->privateKey->getValue());
         $signature = null;
         // RSA only, because another key type signs as well but GitHub refuses its signature under RS256.
         if (false === $key || OPENSSL_KEYTYPE_RSA !== (openssl_pkey_get_details($key)['type'] ?? null) || !openssl_sign($payload, $signature, $key, OPENSSL_ALGO_SHA256) || !is_string($signature)) {
