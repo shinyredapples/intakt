@@ -60,11 +60,6 @@ final class TraitMethodVisibility
         return $names + $brought;
     }
 
-    private static function composed(?int $first, int $next): int
-    {
-        return null === $first || (0 !== ($first & Modifiers::ABSTRACT) && 0 === ($next & Modifiers::ABSTRACT)) ? $next : $first;
-    }
-
     private static function declarationOf(ReflectionClass $class): ?ClassLike
     {
         $file = $class->getFileName();
@@ -112,5 +107,10 @@ final class TraitMethodVisibility
         }
 
         return array_any($about, static fn (TraitUseAdaptation $adaptation): bool => $adaptation instanceof Precedence) ? array_diff_key($names, [$method => true]) : $names;
+    }
+
+    private static function composed(?int $first, int $next): int
+    {
+        return null === $first || (0 !== ($first & Modifiers::ABSTRACT) && 0 === ($next & Modifiers::ABSTRACT)) ? $next : $first;
     }
 }
