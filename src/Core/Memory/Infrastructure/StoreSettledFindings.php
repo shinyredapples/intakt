@@ -15,6 +15,8 @@ use Symfony\AI\Store\StoreInterface;
 
 final readonly class StoreSettledFindings implements SettledFindings
 {
+    public const string TABLE = 'project_memory';
+
     private const string NO_TABLE = 'no such table';
 
     public function __construct(
@@ -73,8 +75,8 @@ final readonly class StoreSettledFindings implements SettledFindings
      */
     private function nothingBeforeTheStoreIsSetUp(PDOException $failure): array
     {
-        // Only SQLite's missing table reads as an empty list, because a fresh install has none until something is indexed; a locked or broken file must still fail loudly, and a page load must not create the table.
-        if (!str_contains($failure->getMessage(), self::NO_TABLE)) {
+        // Only the store's own missing table reads as an empty list, because a fresh install has none until something is indexed; a locked file or a view over another missing table must still fail loudly, and a page load must not create the table.
+        if (1 !== preg_match('/'.self::NO_TABLE.': (?:main\.)?'.preg_quote(self::TABLE, '/').'(?!\w)/', $failure->getMessage())) {
             throw $failure;
         }
 

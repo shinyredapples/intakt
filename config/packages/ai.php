@@ -38,6 +38,7 @@ use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
+use Intakt\Core\Memory\Infrastructure\StoreSettledFindings;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\PanelConfiguration;
 use Intakt\Core\Review\Infrastructure\PlatformChosenPerReview;
@@ -359,7 +360,7 @@ return static function (ContainerConfigurator $container): void {
     // In the test worker's own cache directory, because the tests gate runs workers side by side and a test removes the file; the kernel creates that directory before the store opens its file, which it does not do for the share directory.
     $memoryFile = 'test' === $container->env() ? '%kernel.cache_dir%/memory.db' : '%kernel.project_dir%/var/memory_%kernel.environment%.db';
     $memory = [
-        'store' => ['sqlite' => ['memory' => ['dsn' => 'sqlite:'.$memoryFile, 'table_name' => 'project_memory']]],
+        'store' => ['sqlite' => ['memory' => ['dsn' => 'sqlite:'.$memoryFile, 'table_name' => StoreSettledFindings::TABLE]]],
         'vectorizer' => ['memory' => ['platform' => $embeddings, 'model' => 'text-embedding-3-small']],
         'indexer' => ['memory' => ['vectorizer' => 'ai.vectorizer.memory', 'store' => 'ai.store.sqlite.memory']],
         'retriever' => ['memory' => ['vectorizer' => 'ai.vectorizer.memory', 'store' => 'ai.store.sqlite.memory']],
