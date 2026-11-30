@@ -537,10 +537,19 @@ final class JudgeRoundTest extends KernelTestCase
         self::assertSame('model', $this->judgeDonePayloads()[0]['path']);
     }
 
-    public function testARoundWhoseSharedFindingsLeaveNothingToMarkRecordsThePlainCodePath(): void
+    public function testARoundThatReportedNoFindingsRecordsThePlainCodePath(): void
     {
-        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []);
-        $round = $this->roundOfTwo($shared, new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []));
+        $round = $this->fixture->start(1);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole([]));
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testARoundWhoseEveryFindingIsDroppedRecordsThePlainCodePath(): void
+    {
+        $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.')]);
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
 
