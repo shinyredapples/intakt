@@ -104,7 +104,7 @@ final class CheckRunsOfTaskTest extends TestCase
     {
         return new RecordedEvent(
             Uuid::v4(),
-            new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep($step, BuildStepOutcome::Passed, null, null, null))),
+            new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep($step, BuildStepOutcome::Passed, null, null))),
             new DateTimeImmutable('2026-11-20 '.$time.' UTC'),
         );
     }
