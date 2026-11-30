@@ -67,4 +67,8 @@ enum LedgerEventKind: string
     case PartIssueCreated = 'part_issue_created';
     case TaskSplitPlanned = 'task_split_planned';
     case TaskSplit = 'task_split';
+    case OutageBegan = 'outage_began';
+    case OutageEnded = 'outage_ended';
+    case StepInterrupted = 'step_interrupted';
+    case StepResumed = 'step_resumed';
 }

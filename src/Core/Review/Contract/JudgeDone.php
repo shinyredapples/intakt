@@ -30,6 +30,8 @@ final readonly class JudgeDone
         public P1Keys $p1Keys = new P1Keys(),
         // True when the fallback for an answer that cannot be read stood in for the judge (it acts on every P1 and P2 and marks no P3), so the dashboard counts no fallback's marks as the judge's calls; null on a row written before it was recorded.
         public ?bool $fallback = null,
+        // The model path by default, because before plain code ended the step every judge_done row with findings came from a model call.
+        public VerdictPath $path = VerdictPath::Model,
     ) {
     }
 }
