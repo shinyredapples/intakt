@@ -89,7 +89,7 @@ Every page sits in the same frame. On the left, the menu shows the Intakt logo, 
 
   Under the title "Task 42 in alpha", a meta line names the project, the issue number and when the latest step ended (UTC).
 
-  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed.
+  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed, or when an older run, recorded before that step existed, passed `push` as its last step.
 
   It says `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, and `Last recorded step: task passed.` otherwise.
 
@@ -1582,7 +1582,7 @@ The outcomes go to Intakt's log at info level (`The regression tests of a bug he
 
 A branch that adds no test, or whose new test passes on the base, fails this step with that reason and pushes nothing, like a red check; every other outcome leaves the step as the check job gave it ([Check job](../architecture/check-job.md#regression-tests-of-a-bug)).
 
-Last comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build), then opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
+Then comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build). The `pull_request` step comes last: it opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
 
 For an issue with the `bug` label whose pre-push check passed with the outcomes of its regression tests, that text also gets three lines: `- Regression tests: <paths>`, `- On the base: <outcome>` and `- On the head: <outcome>` (an outcome is one of the five above, or `not run`).
 
@@ -1608,7 +1608,7 @@ It stops at the first step that fails, prints that step and its reason, exits wi
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
-An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the push and exits with 0.
+An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
