@@ -16,6 +16,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use stdClass;
 
 // The judge_done rows are written directly, so each test names which head is judged and which key it flags, and a round that is only opened stays unjudged.
 #[Group('persistence')]
@@ -136,7 +137,7 @@ final class StandingHandOversTest extends KernelTestCase
     private function judgedAt(string $head, ?string $key): string
     {
         $round = $this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40));
-        $payload = ['round' => $round, 'act' => null === $key ? [] : ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => null === $key ? new \stdClass() : ['F1' => $key]];
+        $payload = ['round' => $round, 'act' => null === $key ? [] : ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => null === $key ? new stdClass() : ['F1' => $key]];
 
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
 
