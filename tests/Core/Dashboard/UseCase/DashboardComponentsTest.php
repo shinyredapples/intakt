@@ -480,6 +480,14 @@ final class DashboardComponentsTest extends KernelTestCase
         self::assertSame('Used 46%, reserved 12%, forecast 18%', $bar->filter('.bar')->attr('aria-label'));
     }
 
+    public function testABarOfOnlyTheUsedShareNamesNoReservedOrForecastShare(): void
+    {
+        $bar = $this->render('bar', ['label' => 'Weekly window', 'note' => '61% used, measured just now', 'used' => 61, 'used_only' => true])->filter('.bar');
+
+        self::assertSame('Used 61%', $bar->attr('aria-label'));
+        self::assertCount(0, $bar->filter('.reserved, .forecast'));
+    }
+
     public function testABarCutsSegmentsAtTheEndOfItsTrack(): void
     {
         $bar = $this->render('bar', ['label' => 'Full', 'note' => 'Share used up', 'used' => 130, 'reserved' => 10]);
