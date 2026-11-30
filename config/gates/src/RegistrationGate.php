@@ -110,7 +110,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         try {
-            $outcome = $this->outcomeIn(new BootedConsole($workspace, $cache, repeatsErrorOutput: false));
+            $outcome = $this->outcomeIn(new BootedConsole($workspace, $cache, ConsoleErrors::Withheld));
         } finally {
             $cache->discard();
         }

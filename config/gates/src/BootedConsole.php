@@ -37,8 +37,7 @@ final readonly class BootedConsole
 
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
-    // Because a gate whose findings must repeat nothing the change's code wrote can ask for each failed listing by its exit code alone.
-    public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private bool $repeatsErrorOutput = true)
+    public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
     {
     }
 
@@ -155,7 +154,7 @@ final readonly class BootedConsole
 
         $failure = $arguments[0].' exited with '.$result->exitCode;
 
-        return $this->repeatsErrorOutput ? $failure.': '.$result->firstErrorLine() : $failure;
+        return ConsoleErrors::Repeated === $this->errors ? $failure.': '.$result->firstErrorLine() : $failure;
     }
 
     /**
@@ -178,7 +177,7 @@ final readonly class BootedConsole
 
     private function unreadable(string $failure, ProcessResult $result): string
     {
-        $line = $this->repeatsErrorOutput ? $result->firstErrorLine() : '';
+        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
 
         // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
         return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;

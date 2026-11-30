@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\BootedConsole;
+use Intakt\Gates\ConsoleErrors;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
 #[UsesClass(BootedConsole::class)]
+#[UsesClass(ConsoleErrors::class)]
 final class RegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
