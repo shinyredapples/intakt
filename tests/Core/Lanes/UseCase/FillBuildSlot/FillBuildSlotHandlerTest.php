@@ -179,7 +179,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testASecondSlotSkipsATaskWhoseLongHeadAnotherSlotHolds(): void
     {
         $long = 'feat/7-'.str_repeat('x', 300);
-        $tasks = [new Task(7, 'First issue', 42, $long, TaskPriority::Normal), new Task(8, 'Second issue', 43, $long, TaskPriority::Normal),new Task(9, 'Independent issue', null, null, TaskPriority::Normal)];
+        $tasks = [new Task(7, 'First issue', 42, $long, TaskPriority::Normal), new Task(8, 'Second issue', 43, $long, TaskPriority::Normal), new Task(9, 'Independent issue', null, null, TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
