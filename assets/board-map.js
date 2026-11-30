@@ -90,32 +90,37 @@ function jumpTo(page, view, jump) {
     const bar = jump.closest(`${MAP}, ${SWITCHER}`);
     if (bar) {
         const top = column.getBoundingClientRect().top;
-        const landing = landingOf(page, view, bar, top);
-        if (top < landing || top + HEAD > visibleBottom(page, view, landing)) {
+        const bottom = visibleBottom(page, view, board);
+        const landing = landingOf(page, view, bar, top, bottom);
+        if (top < landing || top + HEAD > bottom) {
             view.scrollBy({ top: top - landing, behavior });
         }
     }
     column.focus({ preventScroll: true });
 }
 
-// The phone's switcher is sticky, so the column is aimed at the bottom of the pinned switcher. The map moves with the page, so the two keep their distance and the map is aimed at the document's scroll padding, which clears the sticky top bar.
-function landingOf(page, view, bar, top) {
+// The phone's switcher is sticky, so the column is aimed at the bottom of the pinned switcher. The map moves with the page, so the two keep their distance and the map is aimed at the document's scroll padding, which clears the sticky top bar; where that leaves the column no room, as with the demo caption in a short window, the column takes the map's place there.
+function landingOf(page, view, bar, top, bottom) {
     const rect = bar.getBoundingClientRect();
     const style = view.getComputedStyle(bar);
     if ('sticky' === style.position) {
         return Number.parseFloat(style.top) + rect.height;
     }
     const clear = Number.parseFloat(view.getComputedStyle(page.documentElement).scrollPaddingTop) || 0;
+    const landing = clear + (top - rect.top);
 
-    return clear + (top - rect.top);
+    return landing + HEAD > bottom ? clear : landing;
 }
 
-// A wide screen's rail runs down the side from the top of the viewport and covers nothing below, and a closed caption has no box; neither starts below the landing place.
-function visibleBottom(page, view, landing) {
+// A wide screen's rail also ends at the viewport's bottom, but stands beside the board and covers none of it; a closed caption has no box.
+function visibleBottom(page, view, board) {
+    const area = board.getBoundingClientRect();
+
     return BOTTOM_COVERS.reduce((bottom, selector) => {
         const cover = page.querySelector(selector)?.getBoundingClientRect();
+        const covers = cover && cover.left < area.right && cover.right > area.left && cover.bottom >= bottom - SLACK;
 
-        return cover && cover.top > landing && cover.bottom >= bottom - SLACK ? Math.min(bottom, cover.top) : bottom;
+        return covers ? Math.min(bottom, cover.top) : bottom;
     }, view.innerHeight);
 }
 

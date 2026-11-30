@@ -53,6 +53,11 @@ class FakeBoard {
         return this.columns;
     }
 
+    // Beside the 240 px rail of a wide screen; a phone's covers span all of it.
+    getBoundingClientRect() {
+        return { left: 240, right: 1376 };
+    }
+
     scrollTo(options) {
         this.scrolledTo = options;
         this.scrollLeft = options.left;
@@ -152,7 +157,7 @@ class FakePage extends FakeTarget {
     }
 
     // The rail, which runs down the side from the top of a wide screen.
-    rail = { getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
+    rail = { getBoundingClientRect: () => ({ top: 0, bottom: 800, left: 0, right: 240 }) };
 
     querySelector(selector) {
         return { '.board': this.board, '.stagemap': this.map, '.colswitch': this.switcher, '.rail-in': this.rail, '.tour-caption': this.caption }[selector];
@@ -323,7 +328,7 @@ test('a jump to a column that already starts below the map leaves the page where
 test('a switcher button near the bottom of a phone scrolls the page down until a column behind the bottom bar starts just below the switcher, pinned by then', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16 });
     // A 390 by 800 view with the phone's 64 px rail fixed along its bottom edge; the switcher has not pinned yet, so it moves up with the page until its bottom reaches 120 px.
-    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800 }) };
+    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800, left: 0, right: 1376 }) };
     switcher.bar.bottom = 700;
     board.columns.forEach((column) => { column.top = 760; });
 
@@ -335,7 +340,7 @@ test('a switcher button near the bottom of a phone scrolls the page down until a
 
 test('a column whose first line shows between the switcher and the phone\'s bottom bar leaves the page where it is, one with less in view comes up', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16 });
-    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800 }) };
+    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800, left: 0, right: 1376 }) };
     switcher.bar.bottom = 600;
     board.columns.forEach((column) => { column.top = 692; });
 
@@ -351,8 +356,8 @@ test('a column whose first line shows between the switcher and the phone\'s bott
 
 test('the demo caption above the phone\'s bottom bar covers the columns behind it too', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16 });
-    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800 }) };
-    page.caption = { getBoundingClientRect: () => ({ top: 676, bottom: 736 }) };
+    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800, left: 0, right: 1376 }) };
+    page.caption = { getBoundingClientRect: () => ({ top: 676, bottom: 736, left: 0, right: 1376 }) };
     board.columns.forEach((column) => { column.top = 680; });
 
     page.dispatch('click', { target: switcher.buttons[6] });
@@ -360,7 +365,7 @@ test('the demo caption above the phone\'s bottom bar covers the columns behind i
     assert.deepEqual(view.scrolledBy, { top: 560, behavior: 'smooth' });
 
     // Closed, the caption has no box.
-    page.caption = { getBoundingClientRect: () => ({ top: 0, bottom: 0 }) };
+    page.caption = { getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
     view.scrolledBy = null;
     page.dispatch('click', { target: switcher.buttons[6] });
 
@@ -391,6 +396,32 @@ for (const [where, mapBottom, columnTop] of [['flush with the bottom of the view
         assert.deepEqual(board.columns[6].focusedWith, { preventScroll: true });
     });
 }
+
+test('in a short window a column that would come to start behind the demo caption takes the map\'s place under the top bar', () => {
+    const { page, view, board, map } = boardOnAPage();
+    // 160 px high with the top bar's 64 px and the caption's 60 px: under the map the column would start at 104 px, below the caption's top edge.
+    view.innerHeight = 160;
+    page.rail = { getBoundingClientRect: () => ({ top: 0, bottom: 160, left: 0, right: 240 }) };
+    page.caption = { getBoundingClientRect: () => ({ top: 100, bottom: 160, left: 240, right: 1376 }) };
+    map.bar.height = 24;
+    map.bar.bottom = 152;
+    board.columns.forEach((column) => { column.top = 160; });
+
+    page.dispatch('click', { target: map.segments[6] });
+
+    assert.equal(160 - view.scrolledBy.top, 72);
+});
+
+test('a caption that leaves the map and the column\'s first line room keeps the map in view', () => {
+    const { page, view, board, map } = boardOnAPage();
+    page.caption = { getBoundingClientRect: () => ({ top: 168, bottom: 800, left: 240, right: 1376 }) };
+    board.columns.forEach((column) => { column.top = 160; });
+    map.bar.bottom = 152;
+
+    page.dispatch('click', { target: map.segments[6] });
+
+    assert.equal(160 - view.scrolledBy.top, 124);
+});
 
 test('under reduced motion the page comes back up at once too', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16, reducedMotion: true });
