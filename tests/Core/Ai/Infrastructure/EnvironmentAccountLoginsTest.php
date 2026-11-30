@@ -387,6 +387,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
      */
     private function cooldownsRejectedAtTheLastRead(array $rejected, int $teamSeconds = 0): AccountCooldowns
     {
+        /** @var array<string, int> $windows */
         $windows = [];
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$windows, $teamSeconds): int {
