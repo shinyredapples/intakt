@@ -122,7 +122,7 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
-        $verdict =$this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
         if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
             $this->progress->publishStopOf($reviewer);
         }

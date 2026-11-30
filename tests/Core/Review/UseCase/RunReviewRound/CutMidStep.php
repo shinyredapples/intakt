@@ -31,7 +31,7 @@ final readonly class CutMidStep implements Vendor
     {
         ($this->midStep)($request);
 
-        return new VendorReview(Verdict::incompleteStream('The Claude Code stream ended before its final result: exit code 143.', new Evidence('the call to claude_code, model sonnet', 'cut by: process')), null);
+        return new VendorReview(Verdict::incompleteStream('The Claude Code stream ended before its final result: exit code 143.', new Evidence('the call to claude_code, model sonnet', 'cut by: process')));
     }
 
     #[Override]
