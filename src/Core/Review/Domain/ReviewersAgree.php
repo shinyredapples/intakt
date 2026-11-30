@@ -70,7 +70,7 @@ final readonly class ReviewersAgree
             $key = $this->keyOf($finding);
             $nearest = $this->nearest($finding, $earlier[$key] ?? []);
 
-            if (null !== $nearest) {
+            if ($nearest instanceof Finding) {
                 $causes[$finding->id] = $nearest->id;
             }
 
