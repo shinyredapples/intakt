@@ -237,9 +237,41 @@ The address defaults to `http://localhost:7780`. `CHROME_PATH` names a Chrome or
 
 ### Walking user journeys with the journey check
 
-`bin/journey-check <dashboard address>` walks user journeys in a headless browser against a running Intakt, each journey from a fresh page (its own cookies and storage), and prints one line per journey (a query string or fragment on the address is dropped): `passed <journey>`, or `failed <journey> at step "<step>": <what broke>`. A failed journey also gets a screenshot where one can be saved, `var/journey-check/<run>/<position>-<journey>.png` (the run is named by its start in UTC and eight random hex digits, for example `2026-11-24T09-05-07-012Z-1a2b3c4d`, and the file by the journey's place in the run, two digits, and its name, for example `01-read-a-verdict.png`); when the folder cannot be created or the page cannot be captured, the line `no screenshot: <reason>` takes its place and the journey still counts as failed. The last line counts the journeys, those that passed and those that failed. The check has no journey of its own yet, so on a running dashboard it reports `Journey check: 0 journeys, 0 passed, 0 failed.`
+`bin/journey-check <dashboard address>` walks user journeys in a headless browser against a running Intakt, each journey from a fresh page (its own cookies and storage), and prints one line per journey (a query string or fragment on the address is dropped): `passed <journey>`, or `failed <journey> at step "<step>": <what broke>`.
 
-Before it opens a browser it asks the address for an answer and waits at most 10 seconds, the startup deadline. The same 10 seconds is the default timeout of each page action (a page load, a click, waiting for a text); the check has no deadline for a whole step. It ends with exit code 0 when every journey passed, 1 when one failed, and 2 when it could not run: no address, an address that is not an http or https URL (its text is not printed back), nothing answering within that time, or no browser. Any output names the address without a user name or password.
+A failed journey also gets a screenshot where one can be saved, `var/journey-check/<run>/<position>-<journey>.png` (the run is named by its start in UTC and eight random hex digits, for example `2026-11-24T09-05-07-012Z-1a2b3c4d`, and the file by the journey's place in the run, two digits, and its name, for example `01-first-run-without-a-key.png`); when the folder cannot be created or the page cannot be captured, the line `no screenshot: <reason>` takes its place and the journey still counts as failed.
+
+The last line counts the journeys, those that passed and those that failed.
+
+It walks one journey, **First run without a key**, in five steps:
+
+1. `open the last setup step and see the start`: the heading "See a real review" on the last step of the setup wizard (`/setup?step=5`), where a fresh dashboard sends its visitor.
+2. `press the button "Play the demo run"`: the button on that step.
+3. `reach /demo and see the demo run`: the press leads to `/demo` of the checked dashboard (not of another address) and the page there loads without an error. While the page is still on `/demo` it must show the heading "The demo run", and when it matched there, the page's latest status must still be a success, so a reload of `/demo` answered with an error fails.
+
+   The demo page follows the run to its review page as soon as the run started, so a page that already moved on passes this step only when it went to a review page (`/reviews/<round>`) of the checked dashboard.
+
+   A page that went anywhere else since it reached `/demo`, before or after a review page, also to a page below a review (such as its full record, however the address spells the slash), fails this step, and the report names where it went (address and path only).
+
+   A failure that any address reported since the press fails this step, even when another address worked and the page goes on to a working review page. Only a later success at the same address clears it. The same rule applies in steps 4 and 5, until the end of the journey.
+4. `wait for the verdict of the demo run`: the review page must first be shown with a success status (its own page load, or a render of its own answer since the page last arrived there); a page that leaves it before that fails at once.
+
+   A fragment change or a reload at the same address is no new arrival, but after the match the page's latest status must still be a success, so a reload answered with an error fails.
+
+   The step then waits for the first visible verdict heading on the review page itself ("Approved", "Changes needed", "Blocked: ...", "Failed: ..." or "Checked, but the outcome was not recorded"). That heading must be the recorded verdict, "Changes needed"; any other fails the step at once with `the verdict was "<verdict>", not "Changes needed"`, even when the page changes it later.
+
+   A verdict heading with elements inside it fails the step too, even when its text matches: the report then reads `<text> (with elements inside its heading)`.
+
+   From the arrival at `/demo` on, the page may only be on `/demo` or one review page of the checked dashboard; any other page, also the review page of another round, fails the step, and the report names it (address and path only).
+5. `see the recorded finding on the review page`: like step 4, it looks only once the review page has reported a success status, then for the link of the recorded finding "The check changed from amount >= 100 to amount > 100.". The same address rule and the failure rule of step 3 hold until the end of the journey.
+
+It needs an install that can play the demo run: the compose demo with its recording, a queue worker and live updates. The journey plays the run, so the next check fails at step 2 until `intakt:demo:remove` has removed it.
+
+Before it opens a browser it asks the address for an answer and waits at most 10 seconds, the startup deadline. The same 10 seconds is the default timeout of each page action (a page load, a click, waiting for a text), except the wait for any verdict of the demo run, which has 180 seconds.
+
+A whole step has no deadline of its own, except in steps 4 and 5: there the wait for the review page and the match share one deadline (180 seconds for the verdict, then 10 seconds for the finding).
+
+It ends with exit code 0 when every journey passed, 1 when one failed, and 2 when it could not run: no address, an address that is not an http or https URL (its text is not printed back), nothing answering within that time, or no browser. Any output names the address without a user name or password.
 
 It needs Node.js 22 or later and Playwright, like the UI check:
 
