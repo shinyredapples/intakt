@@ -491,7 +491,6 @@
     "docs/architecture/highlights-page.md": {
       "031c0a6099f64d8b": 193,
       "831eb909fd52ce56": 104,
-      "b9b6a07a71ff7762": 114,
       "e0f5b2ba0554f910": 115
     },
     "docs/architecture/install-check.md": {
@@ -1765,8 +1764,7 @@
       "ed8ea46ffaa6a803": 92
     },
     "docs/highlights.d/layout.md": {
-      "ba4eb4f1fa337cc2": 107,
-      "fc55d5e4b32250e6": 206
+      "ba4eb4f1fa337cc2": 107
     },
     "docs/journey.md": {
       "6c16ae11ff4c94fd": 90,
@@ -2079,7 +2077,6 @@
       "734b577fb92c5329": 502,
       "74738ad0a6780841": 266,
       "769094450154f301": 111,
-      "7700156e25ed576a": 435,
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
       "7aad081053e458c4": 157,
