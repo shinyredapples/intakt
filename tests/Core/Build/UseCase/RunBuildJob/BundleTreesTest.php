@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BlobStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
 #[UsesClass(ChangedFiles::class)]
 #[UsesClass(StrippedBlobs::class)]
 #[UsesClass(BlobStream::class)]
@@ -268,6 +270,6 @@ final class BundleTreesTest extends TestCase
 
     private function trees(): BundleTrees
     {
-        return new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs());
+        return new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream());
     }
 }
