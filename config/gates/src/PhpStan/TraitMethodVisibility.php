@@ -28,7 +28,7 @@ final class TraitMethodVisibility
         $class = $method->getDeclaringClass();
         $visibility = [] === $class->getTraits() ? null : self::visibilitiesOf($class)[strtolower($method->getName())] ?? null;
 
-        return null === $visibility ? $method->isPublic() : Modifiers::PUBLIC === $visibility;
+        return null === $visibility ? $method->isPublic() : 0 !== ($visibility & Modifiers::PUBLIC);
     }
 
     /**
@@ -44,14 +44,14 @@ final class TraitMethodVisibility
         $adaptations = array_merge([], ...array_map(static fn (TraitUse $use): array => $use->adaptations, $declaration->getTraitUses()));
         $names = [];
         foreach ($declaration->getMethods() as $method) {
-            $names[$method->name->toLowerString()] = self::visibilityIn($method->flags) ?? Modifiers::PUBLIC;
+            $names[$method->name->toLowerString()] = (self::visibilityIn($method->flags) ?? Modifiers::PUBLIC) | ($method->flags & Modifiers::ABSTRACT);
         }
 
         $brought = [];
         foreach ($class->getTraits() as $trait) {
             foreach (self::visibilitiesOf($trait) as $name => $visibility) {
                 foreach (self::namesOf($name, $visibility, self::about($adaptations, strtolower($trait->getName()), $name)) as $as => $found) {
-                    // Two traits may bring one name when one of them is abstract, so the most visible counts, because PHP's bits rise as visibility falls.
+                    // The smaller counts, because the abstract bit is above every visibility and PHP lets a concrete method win over an abstract one of the same name, whatever the visibilities.
                     $brought[$as] = min($found, $brought[$as] ?? $found);
                 }
             }
@@ -102,7 +102,7 @@ final class TraitMethodVisibility
         $names = [$method => $visibility];
         foreach ($about as $adaptation) {
             if ($adaptation instanceof Alias) {
-                $names[$adaptation->newName?->toLowerString() ?? $method] = self::visibilityIn($adaptation->newModifier) ?? $visibility;
+                $names[$adaptation->newName?->toLowerString() ?? $method] = (self::visibilityIn($adaptation->newModifier) ?? $visibility) | ($visibility & Modifiers::ABSTRACT);
             }
         }
 
