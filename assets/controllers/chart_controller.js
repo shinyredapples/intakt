@@ -10,6 +10,7 @@ export default class extends Controller {
     connect() {
         this.pointed = null;
         this.focused = null;
+        this.shown = null;
         this.dismissed = false;
     }
 
@@ -37,7 +38,7 @@ export default class extends Controller {
 
     dismiss() {
         this.dismissed = true;
-        this.tipTarget.hidden = true;
+        this.hide();
     }
 
     // After a pushed morph, which puts the tip back to hidden and empty while a hovered or focused mark gets no new event; the mark's value is read again, because the push may have changed it. Only the chart's own event counts, since the morph reports every element it touched.
@@ -48,7 +49,20 @@ export default class extends Controller {
 
         this.pointed = this.stillHeld(this.pointed);
         this.focused = this.stillHeld(this.focused);
-        this.settle();
+        this.showAgain();
+    }
+
+    // The mark shown before the push first, because settle() would move the tip to a resting pointer after Tab had moved it to another mark.
+    showAgain() {
+        const held = [this.pointed, this.focused].find((held) => null !== held && held.mark === this.shown);
+
+        if (undefined === held) {
+            this.settle();
+
+            return;
+        }
+
+        this.show(held);
     }
 
     // Dropped when the morph removed the mark, as when its bar went away.
@@ -67,12 +81,17 @@ export default class extends Controller {
         const held = this.pointed ?? this.focused;
 
         if (null === held || this.dismissed) {
-            this.tipTarget.hidden = true;
+            this.hide();
 
             return;
         }
 
         this.show(held);
+    }
+
+    hide() {
+        this.shown = null;
+        this.tipTarget.hidden = true;
     }
 
     // The value first and the detail second (DESIGN.md, Charts), placed above the mark so the pointer never covers it.
@@ -81,6 +100,7 @@ export default class extends Controller {
         tip.querySelector('strong').textContent = params.reading;
         tip.querySelector('span').textContent = params.detail;
         tip.hidden = false;
+        this.shown = mark;
 
         const chart = this.element.getBoundingClientRect();
         const box = mark.getBoundingClientRect();

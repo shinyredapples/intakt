@@ -196,6 +196,66 @@ test('a pushed morph keeps a tip dismissed with Escape hidden', () => {
     assert.equal(chart.tipTarget.hidden, true);
 });
 
+function tabbedAwayFromTheHoveredMark() {
+    const chart = chartOf(600);
+    const hovered = markOf(300, READING.reading, READING.detail);
+    const focused = markOf(500, OTHER.reading, OTHER.detail);
+    chart.pointerEnter({ currentTarget: hovered, params: READING });
+    chart.focusIn({ currentTarget: focused, params: OTHER });
+
+    return { chart, hovered, focused };
+}
+
+test('a pushed morph keeps the tip on the focused mark while the pointer rests on another', () => {
+    const { chart, focused } = tabbedAwayFromTheHoveredMark();
+    focused.dataset = { chartReadingParam: '2 P2 findings', chartDetailParam: OTHER.detail };
+
+    morphed(chart);
+    morphed(chart);
+
+    assert.equal(chart.tipTarget.hidden, false);
+    assert.equal(chart.tipTarget.querySelector('strong').textContent, '2 P2 findings');
+    assert.equal(chart.tipTarget.style.left, '390px');
+});
+
+test('a pushed morph keeps the tip on the hovered mark while the focus is on another', () => {
+    const chart = chartOf(600);
+    chart.focusIn({ currentTarget: markOf(500, OTHER.reading, OTHER.detail), params: OTHER });
+    chart.pointerEnter({ currentTarget: markOf(300, READING.reading, READING.detail), params: READING });
+
+    morphed(chart);
+
+    assert.equal(chart.tipTarget.querySelector('strong').textContent, '3 P1 findings');
+});
+
+test('a pushed morph that removed the shown mark goes back to the other held mark', () => {
+    const { chart, focused } = tabbedAwayFromTheHoveredMark();
+    focused.isConnected = false;
+
+    morphed(chart);
+
+    assert.equal(chart.tipTarget.hidden, false);
+    assert.equal(chart.tipTarget.querySelector('strong').textContent, '3 P1 findings');
+});
+
+test('a pushed morph keeps a tip dismissed over two held marks hidden', () => {
+    const { chart } = tabbedAwayFromTheHoveredMark();
+    chart.dismiss();
+
+    morphed(chart);
+
+    assert.equal(chart.tipTarget.hidden, true);
+});
+
+test('a pushed morph shows the hovered mark after the focus left the other', () => {
+    const { chart } = tabbedAwayFromTheHoveredMark();
+    chart.focusOut();
+
+    morphed(chart);
+
+    assert.equal(chart.tipTarget.querySelector('strong').textContent, '3 P1 findings');
+});
+
 test('a morph of an element inside the chart does not show the tip on its own', () => {
     const chart = chartOf(600);
     chart.pointerEnter({ currentTarget: markOf(300, READING.reading, READING.detail), params: READING });
