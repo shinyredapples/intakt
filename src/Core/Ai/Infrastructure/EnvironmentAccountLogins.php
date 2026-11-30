@@ -60,13 +60,19 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         $waits = new ModelWaits(Provider::ClaudeCode, array_keys($this->logins), $this->cooldowns, $this->pinnedCooldowns, $this->clock);
         $decision = $this->decision($waits);
+        // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
+        $this->refuseRejectedKeys();
         $this->ranking->record($decision);
         // Each account is read again right before its login is given, because another worker's limit can have cooled it since the decision read it.
         $account = array_find($decision->inOrder, static fn (Account $ranked): bool => 0 === $waits->ofAccount($ranked, null));
 
         if (!$account instanceof Account) {
             // Decided anew when accounts were free before, because the decision that found them free holds no wait for them.
-            throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsUntilStartable([] === $decision->inOrder ? $decision : $this->decision($waits)));
+            $left = [] === $decision->inOrder ? $decision : $this->decision($waits);
+            // Asked again after the last read of the cooldowns, because a call in flight can reject the last key while the pick is recorded.
+            $this->refuseRejectedKeys();
+
+            throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsUntilStartable($left));
         }
 
         return $this->logins[$account->name];
@@ -77,14 +83,16 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $read = $waits->withEnds(null);
         $free = array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), array_keys($read->waits, 0, true));
         $cooling = new CoolingAccounts(Provider::ClaudeCode, $this->ranking);
-        $decision = $cooling->pickOf($cooling->rankedWith($this->ranking->rank($free), $read->waits), $read);
 
-        // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
-        if ($this->cooldowns->isEveryAccountRejected(Provider::ClaudeCode)) {
+        return $cooling->pickOf($cooling->rankedWith($this->ranking->rank($free), $read->waits), $read);
+    }
+
+    // Over the usable logins only, because isEveryAccountRejected() also counts the accounts whose variable is empty, and one of those would hide that no login is left.
+    private function refuseRejectedKeys(): void
+    {
+        if (array_all($this->logins, fn (AccountLogin $login): bool => $this->cooldowns->isRejected($login->account))) {
             throw new EveryKeyRejected(Provider::ClaudeCode);
         }
-
-        return $decision;
     }
 
     // Until the first left-out account can start again, however far its reset is, because a shorter wait would only be refused again; an unknown end stands for the longest cooldown, and an account free again by now for a second.
