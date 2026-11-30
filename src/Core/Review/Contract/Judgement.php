@@ -14,7 +14,7 @@ final readonly class Judgement
     // Private and set only by the fallback, so the answer schema (public properties) and the deserializer leave it out and a model can never claim it.
     private bool $fallback;
 
-    // Private for the same reason: only plain code may claim the plain code path.
+    // Private because the answer schema reads public properties, so a model cannot claim the plain code path.
     private VerdictPath $path;
 
     /**
