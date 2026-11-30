@@ -316,12 +316,9 @@ function see(text) {
 
 // Playwright ignores exact for a pattern, so a pattern name must be anchored itself.
 function seeRole(role, name, timeout = STEP_TIMEOUT_MS) {
-  const locate = (page) => page.getByRole(role, { name, exact: true }).filter({ visible: true }).first();
-
   return {
     name: name instanceof RegExp ? `see the ${role} matching ${name}` : `see the ${role} "${name}"`,
-    locate,
-    run: (page) => locate(page).waitFor({ timeout }),
+    run: (page) => page.getByRole(role, { name, exact: true }).filter({ visible: true }).first().waitFor({ timeout }),
   };
 }
 
@@ -400,7 +397,7 @@ function seeVerdictSince(pathOnSite, verdict, timeout) {
   };
 }
 
-// A heading that changes between the match and a second read would have the second read name a verdict nobody matched, so the text is taken in the same evaluation that finds the heading: the first visible heading whose text, with its white space collapsed, matches the pattern.
+// A heading that changes between the match and a second read would have the second read name a verdict nobody matched, so the text is taken in the same evaluation that finds the heading: the first heading a person sees whose shown text, with its white space collapsed, matches the pattern.
 function seeHeadingText(role, pattern, timeout = STEP_TIMEOUT_MS) {
   return {
     name: `see the ${role} matching ${pattern}`,
@@ -408,8 +405,10 @@ function seeHeadingText(role, pattern, timeout = STEP_TIMEOUT_MS) {
       const found = await page.waitForFunction(([source, flags]) => {
         const wanted = new RegExp(source, flags);
         for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')) {
-          if (!heading.checkVisibility()) continue;
-          const text = heading.textContent.replace(/\s+/g, ' ').trim();
+          // checkVisibility() alone counts a heading with visibility: hidden, an empty box or aria-hidden as seen, and textContent would add the text of hidden descendants.
+          const box = heading.getBoundingClientRect();
+          if (!heading.checkVisibility({ visibilityProperty: true }) || box.width === 0 || box.height === 0 || heading.closest('[aria-hidden="true"]') !== null) continue;
+          const text = heading.innerText.replace(/\s+/g, ' ').trim();
           if (wanted.test(text)) return text;
         }
 
