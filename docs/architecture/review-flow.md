@@ -95,9 +95,15 @@ When no verdict is kept for the key, `RecordRecurringP1s` dispatches `EscalateRe
 
 Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` first asks `RecurringP1s::handOversWith()` for the change's `RecurringP1HandOvers`. Over the change's settled rounds, heads count per key in the order of their first flagging round, so an earlier head judged late still makes a later head the third. Every head from the third on is handed over once: `RoundLedger::recurringP1HandedOver()` appends `recurring_p1_handed_over` (`Contract\RecurringP1HandedOver`: its first round, `finding`, `key`, `earlier_rounds`) after the `recurring_p1_found` rows, in the judging's transaction.
 
-A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head. A P1 with no key never counts, and no model takes part. The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverOnRecurringP1` when a round on the latest head was handed over, before any outcome or pending check, so `intakt:build:tier` and `intakt:build:model` choose no tier. The Maintainer's decision is not built yet.
+A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head. A P1 with no key never counts, and no model takes part. The Maintainer's decision is not built yet.
 
-Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, two heads only, a return to an earlier head, no key), `EscalateRecurringP1Test` (the lookup after a hand-over, a newer head without the P1, the three-round ledger trace with the escalation review), `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
+The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` first asks `StandingHandOvers::standIn()` and throws `Contract\TaskHandedOverOnRecurringP1`, before any outcome or pending check, so `intakt:build:tier` and `intakt:build:model` choose no tier. `StandingHandOvers` decides on the newest head of the change that has a `judge_done`, not on the newest opened round: a head whose rounds are collecting, waiting, failed or parked is skipped, so a round only opened on a fourth head (a merge of main is enough) keeps the refusal.
+
+A hand-over stands while one of its rounds is on that newest judged head, or while a judged round on that head still flags its key (a head can be judged before its own hand-over is written). Only a judged round on a newer head that no longer flags the key releases it.
+
+An escalation review can be queued for a round before its head becomes the third (heads B and C judged while the round on head A still collects, then A). `EscalateRecurringP1Handler` asks `EscalationsOfChange::handedOver(round, key)` before it settles, and again under the round's and the change's locks before every write, and then asks no model, records nothing and starts no re-review.
+
+Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, with no key and with the same key, another change), `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses), `EscalateRecurringP1Test` (the lookup after a hand-over, a newer head without the P1, the three-round ledger trace with the escalation review), `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
 
 ## The escalation prompt
 
@@ -154,12 +160,14 @@ Otherwise `EscalationRequests::of()` builds the `EscalationRequest` from the one
 It calls `EscalationReviewer::review()` (the `EscalationAgent`).
 An `EscalationFailed` records `escalation_failed` (`Contract\EscalationReviewFailed`: `round`, `finding`, `key`, `reason`, Intakt's own reason) and keeps nothing.
 
-An `EscalationReviewed` is kept with `KeptVerdicts::keep()` under the round's lock (`ReviewRounds::withLockedRound()`), with `escalation_reviewed` (`Contract\EscalationVerdictKept`: `round`, `finding`, `key`, `outcome`, `reasons`, redacted) in the same transaction.
+An `EscalationReviewed` is kept with `KeptVerdicts::keep()` under the round's lock (`ReviewRounds::withLockedRoundAndChange()`), with `escalation_reviewed` (`Contract\EscalationVerdictKept`: `round`, `finding`, `key`, `outcome`, `reasons`, redacted) in the same transaction.
 When another round kept a verdict for the key first (`VerdictAlreadyKept`), this round records `escalation_verdict_reused` with that verdict instead, so a key holds one verdict and the answer this round paid for is dropped.
 
 After keeping, when the key's kept verdict is `rejected` and the finding has a recorded file hash (`codeHash` of the message), the handler queues the finding to be settled in project memory with that verdict's reasons (see [Project memory](project-memory.md)).
 
 Every write (`escalation_reviewed`, `escalation_verdict_reused`, `escalation_failed`) runs under the round's lock and reads `recordedFor()` again there first, so a second delivery of the same message that settled the round and key while the key's lock had expired leaves them one outcome.
+
+The handler's writes also take the change's lock after the round's (`ReviewRounds::withLockedRoundAndChange()`, the order a judging takes them) and read `handedOver()` there, so a round handed over during the call gets no write (see [The third time](#the-third-time)).
 
 Any other exception from the call is thrown on as `EscalationCallFailed`: its message holds the key, Intakt's words for the failure (`FailureInWords`) and the failure's class, never the provider's message or its chain, so the worker's log and a failed message hold no provider text.
 The queue retries it like any other failure (the `async` transport's `max_retries`, two).
@@ -175,7 +183,7 @@ It asks the `async` transport's retry strategy (injected as `messenger.retry.mul
 
 When the escalation is parked after its retries, for any error, `RecordFailedEscalationHandler` takes the key's lock (`EscalateRecurringP1Handler::lockNameOf()`; held, it throws `EscalationBusy` and comes back), then the round's lock, and records `escalation_failed` with `RecordFailedEscalationHandler::PARKED` only while `recordedFor()` holds nothing for the round and key, then logs an error.
 
-Once the key's lock is free again, the handler reads `EscalationsOfChange::outcomeFor(round, key)`; on `rejected` it calls `HolderReReviews::startAfterRejectionIn(round)` (issue #1759), so a redelivery whose first delivery stopped before the start still starts it.
+Once the key's lock is free again, the handler reads `EscalationsOfChange::outcomeFor(round, key)`; on `rejected` it calls `HolderReReviews::startAfterRejectionIn(round)` (issue #1759), so a redelivery whose first delivery stopped before the start still starts it. A round whose head was handed over starts none.
 `HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
@@ -209,7 +217,7 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-Before the pending check and any outcome, a `recurring_p1_handed_over` of those rounds throws `Contract\TaskHandedOverOnRecurringP1` (see [The third time](#the-third-time)).
+Before those rounds are read, a hand-over that stands on the change's newest judged head throws `Contract\TaskHandedOverOnRecurringP1` (`StandingHandOvers`, see [The third time](#the-third-time)); a `recurring_p1_handed_over` of those rounds throws it too, before the pending check and any outcome.
 
 Tests: `tests/Core/Review/UseCase/EscalateRecurringP1/EscalateRecurringP1Test.php` (group `persistence`: one escalation queued without a kept verdict and none with one, the finding alone with the round's diff in the call, confirmed and rejected verdicts kept and recorded, an unreadable answer, a finding the round did not report, a finding whose cited code is over the ceiling, a kept verdict reused without a call, a later round reusing at its judging, redeliveries after a review, a failure and a reuse, the race of two rounds forced during the call, a busy key retried, a redelivery after the key's lock expired (a review and a failure), a provider failure without its message in the log or the failed message, and `intakt:ledger:events` showing both outcomes, answered by the application's handler behind a queue worker on a Doctrine queue in SQLite, and a later reuse) and `RoundLedgerPayloadsTest` (both payloads as written).
 

@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
+
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\EscalationOutcome;
+use Intakt\Core\Review\Contract\EscalationVerdict;
+use Intakt\Core\Review\Contract\EscalationVerdictReused;
+use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Domain\KeptVerdict;
+use Intakt\Core\Review\Infrastructure\KeptVerdicts;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
+use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
+use Intakt\Plugin\Vendor\Contract\EscalationReviews;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+
+// Heads B and C are judged while the round on head A still collects, so C's escalation review is queued as a second head's and A's later judging makes C the third head: the queued message is handled after the hand-over.
+#[Group('persistence')]
+#[CoversClass(EscalateRecurringP1Handler::class)]
+#[CoversClass(EscalationsOfChange::class)]
+#[UsesClass(EscalateRecurringP1::class)]
+#[UsesClass(EscalationRequests::class)]
+#[UsesClass(HolderReReviews::class)]
+#[UsesClass(RecordRecurringP1s::class)]
+#[UsesClass(RecurringP1Found::class)]
+#[UsesClass(RecurringP1HandedOver::class)]
+#[UsesClass(EscalationVerdictReused::class)]
+#[UsesClass(KeptVerdicts::class)]
+#[UsesClass(KeptVerdict::class)]
+final class EscalationAfterHandOverTest extends KernelTestCase
+{
+    private const string CHANGE = 'handed-over-change';
+    private const string KEY = 'k';
+    private const array OUTCOMES = [LedgerEventKind::EscalationReviewed, LedgerEventKind::EscalationVerdictReused, LedgerEventKind::EscalationFailed];
+
+    private RoundFixture $fixture;
+
+    public function testTheRoundHandedOverAfterItsEscalationWasQueuedIsTheThirdHeads(): void
+    {
+        [, $c, $queued] = $this->queuedThenHandedOver();
+
+        self::assertSame($c, $queued->round);
+        self::assertSame([$c], array_column($this->handOvers(), 'round'));
+    }
+
+    public function testAQueuedEscalationOfAHandedOverRoundReusesNoKeptVerdict(): void
+    {
+        [$b, , $queued] = $this->queuedThenHandedOver();
+        $this->fixture->keptVerdicts()->keep(self::KEY, new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+
+        $this->fixture->escalate($queued, self::createStub(EscalationReviews::class));
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
+    public function testAQueuedEscalationOfAHandedOverRoundAsksNoModelAndRecordsNoOutcome(): void
+    {
+        [, , $queued] = $this->queuedThenHandedOver();
+        $reviews = $this->createMock(EscalationReviews::class);
+        $reviews->expects(self::never())->method(self::anything());
+
+        $this->fixture->escalate($queued, $reviews);
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
+    public function testAQueuedEscalationOfAHandedOverRoundStartsNoReReviewOnARejectionKeptForItsKey(): void
+    {
+        [$b, , $queued] = $this->queuedThenHandedOver();
+        $this->fixture->keptVerdicts()->keep(self::KEY, new EscalationVerdict(EscalationOutcome::Rejected, 'Seeded.'), $b);
+
+        $this->fixture->escalate($queued, self::createStub(EscalationReviews::class));
+
+        self::assertSame([], $this->fixture->reviewStarts->starts);
+    }
+
+    public function testAQueuedEscalationOfASecondHeadThatIsNotHandedOverStillReusesTheKeptVerdict(): void
+    {
+        $b = $this->judgedAt('a');
+        $c = $this->judgedAt('b');
+        $queued = $this->fixture->escalations->messages[0];
+        $this->fixture->keptVerdicts()->keep(self::KEY, new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+
+        $this->fixture->escalate($queued, self::createStub(EscalationReviews::class));
+
+        self::assertSame($c, $queued->round);
+        self::assertContains(LedgerEventKind::EscalationVerdictReused, $this->fixture->ledgerKinds());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    /**
+     * @return array{string, string, EscalateRecurringP1}
+     */
+    private function queuedThenHandedOver(): array
+    {
+        $a = $this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat('a', 40));
+        $b = $this->judgedAt('b');
+        $c = $this->judgedAt('c');
+        $this->judged($a);
+        $queued = $this->fixture->escalations->messages[0];
+        self::assertInstanceOf(EscalateRecurringP1::class, $queued);
+
+        return [$b, $c, $queued];
+    }
+
+    private function judgedAt(string $head): string
+    {
+        return $this->judged($this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat($head, 40)));
+    }
+
+    private function judged(string $round): string
+    {
+        $payload = ['round' => $round, 'act' => ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => ['F1' => self::KEY]];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($round));
+
+        return $round;
+    }
+
+    /**
+     * @return list<LedgerEventKind>
+     */
+    private function recordedOutcomes(): array
+    {
+        return array_values(array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $kind): bool => in_array($kind, self::OUTCOMES, true)));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function handOvers(): array
+    {
+        $payloads = [];
+
+        foreach ($this->fixture->ledger()->readOfKind(LedgerEventKind::RecurringP1HandedOver) as $recorded) {
+            /** @var array<string, mixed> $payload */
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+}

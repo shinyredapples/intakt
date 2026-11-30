@@ -44,12 +44,18 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         private KeptVerdicts $verdicts,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
+        private StandingHandOvers $handOvers,
     ) {
     }
 
     #[Override]
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome
     {
+        // Before the latest head is looked at, because the hand-over of the newest judged head stands while a newer head has only an opened round.
+        if ($this->handOvers->standIn($this->rounds->ofEverySpelling($project, $change))) {
+            throw TaskHandedOverOnRecurringP1::of($change);
+        }
+
         $rounds = $this->roundsAtTheLatestHead($project, $change);
 
         // Read again after the ledger, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, and a change that keeps moving has no settled outcome yet.
@@ -81,6 +87,14 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         }
 
         return null;
+    }
+
+    // True when the round's head was handed over for the key, in any round of the change on that head, because the hand-over is written for the head's first flagging round and a queued escalation of the head must find it.
+    public function handedOver(ReviewRound $round, string $key): bool
+    {
+        $events = $this->eventsOf($this->roundsAtTheHeadOf($round, $this->rounds->ofChange($round)));
+
+        return array_any($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver && $key === $event->key);
     }
 
     // Null while nothing is recorded, and for a failed escalation, because a failure must never count as a rejection.
