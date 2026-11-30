@@ -155,6 +155,108 @@ final class ConsumerProcessTest extends TestCase
         self::assertFalse($consumer->isWorker(200, self::START));
     }
 
+    public function testAWorkerIsKilledOnlyAfterItReadsAsStopped(): void
+    {
+        $table = [200 => new ProcessEntry(self::CONSUMER, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            return true;
+        };
+
+        self::assertTrue($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[200, SIGSTOP], [200, SIGKILL]], $sent);
+    }
+
+    public function testAShellAboveTheWorkerIsStoppedFirstAndBothAreKilled(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            return true;
+        };
+
+        self::assertTrue($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $sent);
+    }
+
+    public function testAStopThatCannotBeSentEndsTheKillAndResumesOnlyWhatWasStopped(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            if (200 === $pid && SIGSTOP === $signal) {
+                return false;
+            }
+
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            return true;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT]], $sent);
+    }
+
+    public function testAProcessThatNeverReadsAsStoppedIsNotKilled(): void
+    {
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            return true;
+        };
+        $clock = new MockClock('@1000');
+        $consumer = new ConsumerProcess($this->runningUntil($clock, 2000.0), $clock, $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
+
+        self::assertFalse($consumer->killWorker(200, self::START, $send));
+        self::assertSame([[200, SIGSTOP], [200, SIGCONT]], $sent);
+        self::assertEqualsWithDelta(1001.0, (float) $clock->now()->format('U.u'), 0.2);
+    }
+
+    public function testAPidTakenByAnotherProcessBeforeTheStopIsResumedAndNotKilled(): void
+    {
+        $table = [200 => new ProcessEntry(self::CONSUMER, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry(1, self::START + 9, 'T');
+
+            return true;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[200, SIGSTOP], [200, SIGCONT]], $sent);
+    }
+
+    public function testAProcessThatIsNoWorkerIsNeverSignalled(): void
+    {
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            return true;
+        };
+
+        self::assertFalse($this->running($this->entries([200 => new ProcessEntry(1, self::START, 'S')]))->killWorker(200, self::START, $send));
+        self::assertSame([], $sent);
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);

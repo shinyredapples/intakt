@@ -70,7 +70,29 @@ final class ProcParentsTest extends TestCase
             $pid = (int) $child->getPid();
             $proc = new ProcParents();
 
-            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid)), $proc->entryOf($pid));
+            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid), $proc->entryOf($pid)?->state ?? ''), $proc->entryOf($pid));
+        } finally {
+            $child->stop(0);
+        }
+    }
+
+    public function testAnEntryCarriesTheStateLetterOfTheSameRead(): void
+    {
+        $child = new Process(['sleep', '5']);
+        $child->start();
+
+        try {
+            $pid = (int) $child->getPid();
+            $proc = new ProcParents();
+            self::assertContains($proc->entryOf($pid)?->state, ['R', 'S']);
+
+            posix_kill($pid, SIGSTOP);
+
+            for ($tries = 0; $tries < 100 && 'T' !== $proc->entryOf($pid)?->state; ++$tries) {
+                usleep(10000);
+            }
+
+            self::assertSame('T', $proc->entryOf($pid)?->state);
         } finally {
             $child->stop(0);
         }

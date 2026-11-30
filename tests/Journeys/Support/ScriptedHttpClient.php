@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use Generator;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\Response\ResponseStream;
+use Symfony\Contracts\HttpClient\ChunkInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
@@ -48,7 +51,12 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
             return $this->inner->stream($responses, $timeout);
         }
 
-        return $this->scripted->stream($responses, $timeout);
+        $list = $responses instanceof ResponseInterface ? [$responses] : [...$responses];
+        $own = array_filter($list, static fn (ResponseInterface $response): bool => $response instanceof MockResponse);
+        $rest = array_filter($list, static fn (ResponseInterface $response): bool => !$response instanceof MockResponse);
+
+        // A real response cannot be read through the mock client, so a list of both is read part by part.
+        return [] === $rest || [] === $own ? ($rest ? $this->inner : $this->scripted)->stream($list, $timeout) : new ResponseStream($this->chunksOf($own, $rest, $timeout));
     }
 
     // The scripted client takes the options too, so a scripted request is sent with the same defaults (a base_uri, headers) the real one would be.
@@ -68,6 +76,18 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         if ($this->inner instanceof ResetInterface) {
             $this->inner->reset();
         }
+    }
+
+    /**
+     * @param array<int, ResponseInterface> $own
+     * @param array<int, ResponseInterface> $rest
+     *
+     * @return Generator<ResponseInterface, ChunkInterface>
+     */
+    private function chunksOf(array $own, array $rest, ?float $timeout): Generator
+    {
+        yield from $this->scripted->stream($own, $timeout);
+        yield from $this->inner->stream($rest, $timeout);
     }
 
     private function answer(): MockResponse

@@ -17,6 +17,9 @@ final class ConsumerProcess
 
     private const float POLL_SECONDS = 0.05;
 
+    // Long enough for a stop to land on a busy machine, short enough that a journey step stays far below its limit.
+    private const float STOP_WAIT_SECONDS = 1.0;
+
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
     private const int WORKER_DEPTH = 4;
 
@@ -103,6 +106,104 @@ final class ConsumerProcess
         }
 
         return false;
+    }
+
+    // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones running again, when a stop could not be sent or a process did not read as stopped in time; and the recorded PID may by now belong to another process, which the start time read after the stop would show.
+    /**
+     * @param ?Closure(int, int): bool $send sends a signal to a PID, true when it was sent
+     */
+    public function killWorker(int $pid, int $processStart, ?Closure $send = null): bool
+    {
+        $send ??= posix_kill(...);
+        $stopped = [];
+
+        foreach ($this->chainOf($pid, $processStart) as $level) {
+            if (!$send($level->pid, SIGSTOP)) {
+                $this->resume($stopped, $send);
+
+                return false;
+            }
+
+            $stopped[] = $level;
+
+            if (!$this->readsAsStopped($level)) {
+                $this->resume($stopped, $send);
+
+                return false;
+            }
+        }
+
+        if ([] === $stopped) {
+            return false;
+        }
+
+        foreach (array_reverse($stopped) as $level) {
+            $send($level->pid, SIGKILL);
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<WorkerLevel> from the one just below the consumer down to the worker, empty when the worker is none
+     */
+    private function chainOf(int $pid, int $processStart): array
+    {
+        if (!$this->isWorker($pid, $processStart)) {
+            return [];
+        }
+
+        $consumer = $this->process->getPid();
+        $chain = [];
+        $current = $pid;
+        $start = $processStart;
+
+        for ($depth = 1; $depth <= self::WORKER_DEPTH && $current !== $consumer; ++$depth) {
+            $entry = ($this->entryOf)($current);
+
+            if (null === $entry || $entry->start !== $start) {
+                return [];
+            }
+
+            array_unshift($chain, new WorkerLevel($current, $start));
+            $current = $entry->parent;
+            $start = ($this->entryOf)($current)?->start ?? 0;
+        }
+
+        return $chain;
+    }
+
+    private function readsAsStopped(WorkerLevel $level): bool
+    {
+        $until = $this->now() + self::STOP_WAIT_SECONDS;
+
+        do {
+            $entry = ($this->entryOf)($level->pid);
+
+            // Another start time means the PID went to another process before the stop arrived.
+            if (null === $entry || $entry->start !== $level->start) {
+                return false;
+            }
+
+            if ('T' === $entry->state) {
+                return true;
+            }
+
+            $this->clock->sleep(self::POLL_SECONDS);
+        } while ($this->now() < $until);
+
+        return false;
+    }
+
+    /**
+     * @param list<WorkerLevel>        $stopped
+     * @param Closure(int, int): bool $send
+     */
+    private function resume(array $stopped, Closure $send): void
+    {
+        foreach ($stopped as $level) {
+            $send($level->pid, SIGCONT);
+        }
     }
 
     private function now(): float

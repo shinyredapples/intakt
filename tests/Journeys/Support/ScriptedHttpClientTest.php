@@ -149,6 +149,24 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame("data: one\n\n", $chunks);
     }
 
+    public function testAMixedListOfScriptedAndRealResponsesYieldsEveryChunkOfBoth(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $real = new MockHttpClient(new MockResponse('real'));
+        $client = new ScriptedHttpClient($real, $clock, $this->path, scripted: new MockHttpClient(new MockResponse('scripted')));
+        $list = [$client->request('GET', 'https://localhost/a'), $real->request('GET', 'https://localhost/b')];
+        $bodies = [];
+
+        foreach ($client->stream($list) as $response => $chunk) {
+            $bodies[array_search($response, $list, true)] = ($bodies[array_search($response, $list, true)] ?? '').$chunk->getContent();
+        }
+
+        ksort($bodies);
+
+        self::assertSame(['scripted', 'real'], array_values($bodies));
+    }
+
     protected function setUp(): void
     {
         $this->path = new Filesystem()->tempnam(sys_get_temp_dir(), 'scripts-');
