@@ -145,7 +145,7 @@ Every refusal and failure is `BranchNotPushed`, whose reason never names the rem
 
 It is `Created` when it reported the new branch and the read after it failed or found another head (step 6). A credential (`RemoteCredential`, a user and a password kept in a `SensitiveParameterValue`) reaches git only as an `http.extraHeader` entry in its environment (`Authorization: Basic ...`), never on its command line or in the address, and the remote, git's arguments and processes are `#[SensitiveParameter]` on every call of the restore, so a trace shows neither.
 
-That holds for git's status output too, which names the remote, and for a rate-limited read of GitHub's branch API: `GitHubCalls` sends the call itself and takes no closure that could carry the token.
+That holds for git's status output too, which names the remote, and for a failed GitHub call before the push (minting the token, reading the installation back, reading the branch): `GitHubCalls` and `InstallationReader` send the call themselves and take no closure that could carry the token or the App's proof, and a dumped `InstallationToken` or `AppJwt` leaves out its value and its key.
 
 **On the forges.** Each forge calls the push with its own remote. A refusal or failure, the push's included, is a `ForgeWriteFailed` starting `The branch "<name>" was not restored:`. The one exception is a rate-limited read of GitHub's branch API, which throws `ForgeRateLimited` (below). A restore never deletes or moves a ref, on either forge (owner decision 5 of 2026-11-25): a ref left behind can be removed by hand, a deleted branch of someone else is lost.
 

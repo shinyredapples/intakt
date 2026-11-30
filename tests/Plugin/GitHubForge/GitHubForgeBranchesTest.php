@@ -51,6 +51,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Process\Process;
 use Symfony\Contracts\HttpClient\ResponseInterface;
+use Throwable;
 
 // Recorded GitHub answers keyed by method and URL (a body, or three digits for an HTTP status), with every request kept, because a test must see which pages were read and that no delete was sent.
 #[CoversClass(GitHubForgeBranches::class)]
@@ -664,6 +665,65 @@ final class GitHubForgeBranchesTest extends TestCase
         }
     }
 
+    /**
+     * @return iterable<string, array{list<array{string, int}>}>
+     */
+    public static function callsThatFailBeforeTheRestore(): iterable
+    {
+        $minted = ['{"token":"token-marker","expires_at":"2026-11-25T11:00:00Z"}', 201];
+        $granted = ['{"permissions":{"contents":"write","pull_requests":"write","workflows":"write"}}', 200];
+        $listed = ['{"total_count":2,"repositories":[{"full_name":"acme/widget"},{"full_name":"acme/gadget"}]}', 200];
+
+        yield 'the exchange is refused' => [[['', 401]]];
+        yield 'the exchange is unreachable' => [[['', 0]]];
+        yield 'the exchange answers no expiry' => [[['{"token":"token-marker"}', 201]]];
+        yield 'the minted token lapses too soon' => [[['{"token":"token-marker","expires_at":"2026-11-25T10:00:10Z"}', 201]]];
+        foreach (['the permissions read' => [$minted], 'the repositories read' => [$minted, $granted], 'the branch read' => [$minted, $granted, $listed]] as $call => $before) {
+            yield $call.' is rate-limited' => [[...$before, ['', 429]]];
+            yield $call.' is refused' => [[...$before, ['', 401]]];
+            yield $call.' is unreachable' => [[...$before, ['', 0]]];
+        }
+        yield 'the permissions are not JSON' => [[$minted, ['no JSON', 200]]];
+        yield 'the permissions are invalid' => [[$minted, ['{"permissions":{"contents":1}}', 200]]];
+        yield 'the repositories are not JSON' => [[$minted, $granted, ['no JSON', 200]]];
+        yield 'a repository has no name' => [[$minted, $granted, ['{"total_count":1,"repositories":[{}]}', 200]]];
+        yield 'the listing is short' => [[$minted, $granted, ['{"total_count":2,"repositories":[]}', 200]]];
+        yield 'the installation differs' => [[$minted, ['{"permissions":{"contents":"read"}}', 200], $listed]];
+    }
+
+    /**
+     * @param list<array{string, int}> $answers
+     */
+    #[DataProvider('callsThatFailBeforeTheRestore')]
+    public function testNoCredentialIsInATraceOfACallThatFailsBeforeTheRestore(array $answers): void
+    {
+        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $proofs = [];
+        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$answers, &$proofs): MockResponse {
+            $proofs = [...$proofs, ...preg_replace('/^.* /', '', $options['normalized_headers']['authorization'])];
+            [$body, $status] = array_shift($answers) ?? self::fail('A call was sent after the one that failed: '.$url);
+
+            return new MockResponse($body, 0 === $status ? ['error' => 'unreachable'] : ['http_code' => $status, 'response_headers' => ['Retry-After: 60']]);
+        });
+        $key = AppKey::generate()->private;
+        $jwt = new AppJwt('12345', $key, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $http, new NullLogger()), '678', $clock);
+        $calls = new GitHubCalls($http, FreshReadings::at($clock), $tokens);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, $calls), ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget'), new NullLogger());
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            new GitHubForgeBranches(new RepositoryAddress('acme', 'widget'), new GitHubBranchCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $push)->restore($this->restore());
+            self::fail('A restore whose call failed must not land.');
+        } catch (ForgeRateLimited|ForgeWriteFailed $failure) {
+            self::assertNoneInTheTracesOf($failure, substr($key, 40, 40), 'token-marker', ...$proofs);
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
     public function testARestoreWhosePushIsRefusedFailsAsAWrite(): void
     {
         $push = self::createStub(ArchivedHeadPush::class);
@@ -684,6 +744,19 @@ final class GitHubForgeBranchesTest extends TestCase
             self::fail('A branch name git never gives was restored.');
         } catch (ForgeWriteFailed) {
             self::assertSame([], $this->requests);
+        }
+    }
+
+    // Only the frames inside Intakt and the libraries it calls, because the test's own frames hold the answers of the data provider.
+    private static function assertNoneInTheTracesOf(Throwable $failure, string ...$secrets): void
+    {
+        for ($shown = $failure; $shown instanceof Throwable; $shown = $shown->getPrevious()) {
+            $own = array_find_key($shown->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
+            self::assertIsInt($own);
+            $trace = print_r(array_slice($shown->getTrace(), 0, $own), true);
+            foreach ($secrets as $secret) {
+                self::assertStringNotContainsString($secret, $trace);
+            }
         }
     }
 

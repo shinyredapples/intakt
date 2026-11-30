@@ -272,12 +272,13 @@ final class PushArchivedHeadTest extends TestCase
         self::assertTrue($this->locks->createLock(PushLockName::of('alpha', 'topic'), autoRelease: false)->acquire(false));
     }
 
-    public function testTheCredentialReachesGitAsAHeaderInItsEnvironmentAndNeverOnItsCommandLine(): void
+    public function testTheCredentialReachesEveryCallToTheRemoteAsAHeaderInItsEnvironmentAndNeverOnItsCommandLine(): void
     {
         $this->archiveTopicAndDeleteItOnTheForge();
         $calls = $this->root.'/calls';
         $programs = new ProgramOnPath();
-        $programs->runFirstOn('git', 'push', sprintf('{ echo "$@"; env; } >> %s', escapeshellarg($calls)));
+        // Only the calls to the remote end their options with "--".
+        $programs->runFirstOn('git', '--', sprintf('{ echo "$@"; env; echo "end of the call"; } >> %s', escapeshellarg($calls)));
 
         try {
             $this->restorer()->push($this->head('topic', $this->topicHead), $this->forge->path, new RemoteCredential('x-access-token', 'held-for-the-push'));
@@ -285,10 +286,13 @@ final class PushArchivedHeadTest extends TestCase
             $programs->remove();
         }
 
-        $recorded = (string) file_get_contents($calls);
-        self::assertStringNotContainsString('held-for-the-push', $recorded);
-        self::assertStringContainsString('=Authorization: Basic '.base64_encode('x-access-token:held-for-the-push'), $recorded);
-        self::assertStringContainsString('=http.extraHeader', $recorded);
+        $recorded = explode("end of the call\n", (string) file_get_contents($calls), -1);
+        self::assertSame(['ls-remote', 'push', 'ls-remote'], array_map(static fn (string $call): string => 1 === preg_match('/ (ls-remote|push) /', $call, $command) ? $command[1] : $call, $recorded));
+        foreach ($recorded as $call) {
+            self::assertStringNotContainsString('held-for-the-push', $call);
+            self::assertStringContainsString('=Authorization: Basic '.base64_encode('x-access-token:held-for-the-push'), $call);
+            self::assertStringContainsString('=http.extraHeader', $call);
+        }
     }
 
     public function testNoCredentialOfTheRemoteIsInTheTraceOfARefusedRestore(): void

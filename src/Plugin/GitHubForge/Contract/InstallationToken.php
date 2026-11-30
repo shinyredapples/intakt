@@ -15,4 +15,13 @@ final readonly class InstallationToken
         public DateTimeImmutable $expiresAt,
     ) {
     }
+
+    // Without the value, because a trace prints the objects its frames were called with and everything they hold.
+    /**
+     * @return array{expiresAt: DateTimeImmutable}
+     */
+    public function __debugInfo(): array
+    {
+        return ['expiresAt' => $this->expiresAt];
+    }
 }
