@@ -23,16 +23,13 @@ final readonly class StandingHandOvers
     ) {
     }
 
+    // Returned, not thrown, so the caller throws it only after reading the change's rounds again: a refusal decided on a list a newer judged head has since outgrown must not stand.
     /**
      * @param list<ReviewRound> $newestFirst
-     *
-     * @throws TaskHandedOverOnRecurringP1
      */
-    public function refuseWhenStandingIn(array $newestFirst, string $change): void
+    public function refusalStandingIn(array $newestFirst, string $change): ?TaskHandedOverOnRecurringP1
     {
-        if ([] !== $newestFirst && $this->standIn($this->headsOf($newestFirst))) {
-            throw TaskHandedOverOnRecurringP1::of($change);
-        }
+        return [] !== $newestFirst && $this->standIn($this->headsOf($newestFirst)) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
     // True when the round's head was handed over for any key, in any round of the change on that head, because the hand-over is written for the head's first flagging round, a queued escalation of the head must find it, and a head handed over for one P1 gets no escalation work for another.
