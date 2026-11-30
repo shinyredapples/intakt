@@ -142,7 +142,7 @@ final readonly class TraitAliasCollector implements Collector
         );
     }
 
-    // because several traits may start on one line, the declaration is matched by its name too; a declaration that is not found counts as a block without adaptations, so the names the wrapper takes are not lost
+    // because several traits may start on one line, the declaration is matched by its name too; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
     /**
      * @return non-empty-list<TraitUse>
      */
