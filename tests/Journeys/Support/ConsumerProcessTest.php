@@ -77,21 +77,21 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAChildOfTheConsumerIsItsWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
 
         self::assertTrue($consumer->isWorker(200, self::START));
     }
 
     public function testAProcessStartedThroughAShellOfTheConsumerIsItsWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START), 150 => new ProcessEntry(self::CONSUMER, self::START)]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'),150 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
 
         self::assertTrue($consumer->isWorker(200, self::START));
     }
 
     public function testARecordedPidReusedByAnotherProcessIsNoWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(1, self::START)]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(1, self::START, 'S')]));
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }
@@ -105,14 +105,14 @@ final class ConsumerProcessTest extends TestCase
 
     public function testTheConsumerItselfIsNoWorker(): void
     {
-        $consumer = $this->running($this->entries([self::CONSUMER => new ProcessEntry(1, self::START)]));
+        $consumer = $this->running($this->entries([self::CONSUMER => new ProcessEntry(1, self::START, 'S')]));
 
         self::assertFalse($consumer->isWorker(self::CONSUMER, self::START));
     }
 
     public function testNoProcessIsAWorkerOfAConsumerThatHasEnded(): void
     {
-        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START)]));
+        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->entries([200 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }
@@ -135,7 +135,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAReplacementWorkerOfTheSameConsumerThatGotTheRecordedPidIsNoWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START + 1)]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(self::CONSUMER, self::START + 1, 'S')]));
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }
@@ -145,7 +145,7 @@ final class ConsumerProcessTest extends TestCase
         $reads = 0;
         // Moved away from the consumer at the first read and replaced by a new worker of the consumer at every later one, because that is the order of a PID reused between two reads.
         $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
-            return 200 !== $pid ? null : (0 === $reads++ ? new ProcessEntry(1, self::START) : new ProcessEntry(self::CONSUMER, self::START + 1));
+            return 200 !== $pid ? null : (0 === $reads++ ? new ProcessEntry(1, self::START, 'S') : new ProcessEntry(self::CONSUMER, self::START + 1, 'S'));
         };
 
         self::assertFalse($this->running($entryOf)->isWorker(200, self::START));
@@ -153,17 +153,18 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAWorkerWhoseShellPidWasTakenByALaterChildOfTheConsumerIsNoWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START), 150 => new ProcessEntry(self::CONSUMER, self::START + 1)]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'),150 => new ProcessEntry(self::CONSUMER, self::START + 1, 'S')]));
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }
 
-    public function testAWorkerAndItsShellAreKilledOnlyOnceBothReadAsStopped(): void
+    // From before the first stop until after the last kill, because a killed process keeps its PID only while its parent cannot reap it.
+    public function testTheConsumerStaysStoppedWhileItsWorkerAndShellAreKilled(): void
     {
         $table = $this->table();
 
         self::assertTrue($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
     public function testASigstopWhoseSendFailsEndsTheKillWithoutAnySigkill(): void
@@ -171,15 +172,15 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table(failsFor: [200 => SIGSTOP]);
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
     public function testAfterAFailedFirstSigstopNoProcessGetsSigcont(): void
     {
-        $table = $this->table(failsFor: [150 => SIGSTOP]);
+        $table = $this->table(failsFor: [self::CONSUMER => SIGSTOP]);
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP]], $table->signals());
     }
 
     public function testAProcessThatNeverReadsAsStoppedEndsTheKillWithinAboutASecondAndSendsNoSigkill(): void
@@ -188,38 +189,56 @@ final class ConsumerProcessTest extends TestCase
         $clock = $table->clock;
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [150, SIGCONT]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $table->signals());
         self::assertEqualsWithDelta(1.0, (float) $clock->now()->format('U.u') - 1000.0, 0.1);
     }
 
-    public function testTheWorkerIsNotStoppedUntilItsShellReadsAsStopped(): void
+    public function testNoLevelIsStoppedUntilTheOneAboveReadsAsStopped(): void
     {
         $table = $this->table(stopsAfter: 0.3);
 
         self::assertTrue($this->killing($table)->killWorker(200, self::START));
         // Just under the delay, because the mock clock adds the polls up in floating point.
+        self::assertGreaterThanOrEqual(0.299, $table->sentAt(150, SIGSTOP) - $table->sentAt(self::CONSUMER, SIGSTOP));
         self::assertGreaterThanOrEqual(0.299, $table->sentAt(200, SIGSTOP) - $table->sentAt(150, SIGSTOP));
         self::assertGreaterThanOrEqual(0.299, $table->sentAt(200, SIGKILL) - $table->sentAt(200, SIGSTOP));
     }
 
-    public function testAWorkerWhosePidWentToAnotherProcessBeforeTheStopLandedIsNeverKilled(): void
+    public function testAWorkerWhosePidWentToAnotherProcessWhileItsShellStoppedIsNeverSignalled(): void
     {
         $table = $this->table();
-        // Reused right as the stop is sent, because a worker that ended and was reaped after the walk frees its PID before the stop lands.
-        $table->reuseAfter(200, SIGSTOP, 200);
+        // Reused as the shell's stop is sent, because a worker can end and be reaped by its shell until the shell reads as stopped.
+        $table->reuseAfter(150, SIGSTOP, 200);
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT], [200, SIGCONT]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
-    public function testAShellWhosePidWentToAnotherProcessBeforeItsKillIsNeitherKilledNorResumed(): void
+    public function testAShellWhosePidWentToAnotherProcessWhileTheConsumerStoppedIsNeverSignalled(): void
     {
         $table = $this->table();
-        // Reused once the worker is killed, because a stopped shell killed from outside and reaped frees its PID between two kills.
-        $table->reuseAfter(200, SIGKILL, 150);
+        $table->reuseAfter(self::CONSUMER, SIGSTOP, 150);
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [self::CONSUMER, SIGCONT]], $table->signals());
+    }
+
+    public function testAShellStoppedBeforeTheKillIsNeitherStoppedNorResumedByIt(): void
+    {
+        $table = $this->table(failsFor: [200 => SIGSTOP]);
+        $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'T'));
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [200, SIGSTOP], [self::CONSUMER, SIGCONT]], $table->signals());
+    }
+
+    public function testAConsumerStoppedBeforeTheKillStaysStoppedAfterIt(): void
+    {
+        $table = $this->table();
+        $table->add(self::CONSUMER, new ProcessEntry(1, self::START, 'T'));
+
+        self::assertTrue($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $table->signals());
     }
 
     public function testAKillThatCannotBeSentResumesTheProcessesNotYetKilled(): void
@@ -227,7 +246,15 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table(failsFor: [200 => SIGKILL]);
 
         self::assertFalse($this->killing($table)->killWorker(200, self::START));
-        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $table->signals());
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [200, SIGCONT], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
+    }
+
+    public function testAKilledWorkerIsNotResumedWhenItsShellCannotBeKilled(): void
+    {
+        $table = $this->table(failsFor: [150 => SIGKILL]);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
     public function testAProcessOutsideTheConsumersTreeIsNeverSignalled(): void
@@ -239,25 +266,25 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([], $table->signals());
     }
 
-    public function testAChildOfThisProcessIsKilledThroughTheSystemsProcessTable(): void
+    public function testAWorkerOfARealConsumerIsKilledThroughTheSystemsProcessTableAndTheConsumerGoesOn(): void
     {
-        $child = new Process(['sleep', '30']);
-        $child->start();
+        // A shell as the consumer, because stopping this test's own process would stop the test.
+        $shell = new Process(['sh', '-c', 'sleep 30 & echo $!; wait $!; echo "worker ended $?"']);
+        $shell->start();
 
         try {
+            $shell->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
             $proc = new ProcParents();
-            $pid = (int) $child->getPid();
-            $consumer = new ConsumerProcess($this->runningAs((int) getmypid()), new MonotonicClock(), $proc->entryOf(...));
+            $worker = (int) $shell->getOutput();
+            $consumer = new ConsumerProcess($shell, new MonotonicClock(), $proc->entryOf(...));
 
-            self::assertTrue($consumer->killWorker($pid, (int) $proc->startOf($pid)));
+            self::assertTrue($consumer->killWorker($worker, (int) $proc->startOf($worker)));
 
-            for ($tries = 0; $tries < 100 && $child->isRunning(); ++$tries) {
-                new MonotonicClock()->sleep(0.01);
-            }
+            $shell->wait();
 
-            self::assertSame(SIGKILL, $child->getTermSignal());
+            self::assertStringContainsString('worker ended 137', $shell->getOutput());
         } finally {
-            $child->stop(0);
+            $shell->stop(0);
         }
     }
 
@@ -266,13 +293,14 @@ final class ConsumerProcessTest extends TestCase
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);
     }
 
-    // A worker (200) started through a shell (150) of the consumer, because a chain of two levels shows the stop and kill order.
+    // A worker (200) started through a shell (150) of the consumer, because a chain of two levels below the consumer shows the stop and kill order.
     /**
      * @param array<int, int> $failsFor
      */
     private function table(array $failsFor = [], float $stopsAfter = 0.0): ProcessTable
     {
         $table = new ProcessTable(new MockClock('@1000'), $failsFor, $stopsAfter);
+        $table->add(self::CONSUMER, new ProcessEntry(1, self::START, 'S'));
         $table->add(200, new ProcessEntry(150, self::START, 'S'));
         $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'S'));
 

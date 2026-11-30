@@ -10,7 +10,7 @@ final readonly class ProcessEntry
     public function __construct(
         public int $parent,
         public int $start,
-        public string $state = '',
+        public string $state,
     ) {
     }
 }

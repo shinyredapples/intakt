@@ -34,12 +34,14 @@ final class RecordedProcessTest extends TestCase
 
     public function testAProcessThatEndedNoLongerRuns(): void
     {
-        $process = new Process([PHP_BINARY, '-r', '']);
+        $process = new Process(['sleep', '30']);
         $process->start();
         $pid = (int) $process->getPid();
-        $process->wait();
+        // Read while the child lives, so the check after its end asks about the same process.
+        $recorded = new RecordedProcess($pid, (int) new ProcParents()->startOf($pid));
+        $process->stop(0);
 
-        self::assertFalse(new RecordedProcess($pid, $this->current()->started)->stillRuns());
+        self::assertFalse($recorded->stillRuns());
     }
 
     private function current(): RecordedProcess
