@@ -64,7 +64,13 @@ A build finished, and you want to know how many tokens it used. A Claude subscri
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools, not the account. When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account; `intakt:team` then shows that hand-off. A streamed answer cut off by a limit after its first chunk is not continued on another account. With no free account left, the reviewer moves to a fallback of the same model at another router provider, or else to the first free substitute, in the order listed: another model on the same provider, or a model from another provider. Only a fallback pinned to another router provider goes before a substitute listed earlier. When you named substitutes and all of them are out, the review ends blocked. When you named none, it waits out the reset time and is not retried every minute.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools, not the account.
+
+When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account; `intakt:team` then shows that hand-off. A streamed answer cut off by a limit after its first chunk is not continued on another account.
+
+With no free account left, the reviewer moves to a fallback of the same model at another router provider, or else to the first free substitute, in the order listed: another model on the same provider, or a model from another provider. Only a fallback pinned to another router provider goes before a substitute listed earlier.
+
+When you named substitutes and all of them are out, the review ends blocked. When you named none, it waits out the reset time and is not retried every minute.
 
 ## Reading the cost
 
