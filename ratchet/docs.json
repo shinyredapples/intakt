@@ -227,7 +227,6 @@
       "252e4bc7f9d64d3f": 278,
       "2611199bc76de7f7": 1027,
       "2b172677750a9c8c": 749,
-      "2b4ea8f77c80f101": 267,
       "2f47c26180fbfc37": 323,
       "31112d15c1d3f55e": 697,
       "3378317e0e6604c2": 93,
@@ -266,7 +265,6 @@
       "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
       "b5a4afdccf6dfd12": 2117,
-      "b795eb2d09873c2e": 505,
       "b9e785d8734d7644": 341,
       "bb341a6d40bdd6ef": 1647,
       "bcae03e028d6cce8": 499,
@@ -1482,7 +1480,6 @@
       "99b2819e5f4a904f": 135,
       "9b5135289f17b3f6": 84,
       "a1fc57f3ea9a6f61": 895,
-      "a7fc602416b67c5a": 131,
       "aaa55225bd28d97e": 85,
       "ad9483ca651f424e": 164,
       "b6037e722e1162df": 118,
@@ -1931,7 +1928,6 @@
       "35e6d95d4d5c516d": 274,
       "3798fe016460ae53": 262,
       "38c377a03d58cc3f": 142,
-      "39b4821dc52d6d86": 108,
       "3a1718bf93ef6587": 107,
       "3cdfd9d60d57609f": 153,
       "3d535d96026f7c92": 127,
@@ -2198,7 +2194,6 @@
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
-      "805d5b1146b0a737": 112,
       "b515b3c2bb734f0d": 111,
       "c067e011bb02e2f1": 278,
       "d783460156a8101e": 89
@@ -2220,7 +2215,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14798,
+    "docs/guide/a-tour-of-the-dashboard.md": 14796,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2253,
