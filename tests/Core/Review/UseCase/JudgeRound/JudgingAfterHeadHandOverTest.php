@@ -54,7 +54,6 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Returns head B's round, the one that also flagged the second key.
     private function handedOverOnC(): string
     {
         $a = $this->startedAt('a');
