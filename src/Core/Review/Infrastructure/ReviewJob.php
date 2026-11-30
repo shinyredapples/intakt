@@ -94,7 +94,7 @@ final readonly class ReviewJob
         $login = null;
 
         try {
-            $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token) : null;
+            $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $inputs = [$checkout, new JobInput($prompt, self::PROMPT), ...(null === $login ? [] : [new JobInput($login, self::LOGIN)])];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
 
@@ -150,21 +150,21 @@ final readonly class ReviewJob
         try {
             $this->filesystem->appendToFile($file, $content);
         } catch (IOException $failed) {
-            $this->removeUnwritten($file);
-
-            throw new IOException($failed->getMessage(), path: $file);
+            throw $this->notWritten($file, $failed->getMessage());
         }
 
         return $file;
     }
 
-    private function removeUnwritten(string $file): void
+    private function notWritten(string $file, string $reason): IOException
     {
         try {
             $this->filesystem->remove($file);
         } catch (IOException) {
             // Ignored, because the failed write is the cause to report, and the file is tried again before the next review.
         }
+
+        return new IOException($reason, path: $file);
     }
 
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
@@ -252,7 +252,7 @@ final readonly class ReviewJob
         if (!$login instanceof AccountLogin) {
             return $text;
         }
-        $spans = new HeldCredentialSpans()->in($text, $login->token);
+        $spans = new HeldCredentialSpans()->in($text, $login->token());
 
         // A failed match would leave the rest unredacted, so nothing of the text goes on.
         return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;

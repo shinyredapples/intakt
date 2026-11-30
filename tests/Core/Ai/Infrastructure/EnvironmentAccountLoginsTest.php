@@ -62,7 +62,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $login = $this->login();
 
-        self::assertSame(['claude_code.default', 'PLANT-first'], [$login->account->key(), $login->token]);
+        self::assertSame(['claude_code.default', 'PLANT-first'], [$login->account->key(), $login->token()]);
     }
 
     public function testAnAccountThatCoolsDownIsPassedOverWithItsToken(): void
@@ -71,7 +71,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
         $login = $this->login();
 
-        self::assertSame(['claude_code.team', 'PLANT-second'], [$login->account->key(), $login->token]);
+        self::assertSame(['claude_code.team', 'PLANT-second'], [$login->account->key(), $login->token()]);
     }
 
     public function testEveryAccountCoolingDownGivesNoLogin(): void
@@ -88,7 +88,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $this->atItsCeilingFor('default', 5);
 
-        self::assertSame('PLANT-second', $this->login()->token);
+        self::assertSame('PLANT-second', $this->login()->token());
         self::assertSame(['claude_code.team', 'claude_code.default'], [$this->picks->recorded[0]->picked?->key(), $this->picks->recorded[0]->leftOut[0]->account->key()]);
     }
 

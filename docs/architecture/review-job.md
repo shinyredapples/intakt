@@ -6,7 +6,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
-The job holds one credential: the login token of the account its call runs on (`AccountLogins::claudeCode()`, the account the ranking by measured room picks for a call in the app's own process), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` reads into the CLI's environment only. Its value is redacted from the CLI's events and from the log before anything in them is parsed, stored or posted.
+The job holds one credential: the login token of the account its call runs on (`AccountLogins::claudeCode()`, the account the ranking by measured room picks), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` reads into the CLI's environment only. Its value is redacted from the CLI's events and from the log before anything in them is parsed, stored or posted.
 
 ## The job
 
