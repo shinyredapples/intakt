@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job;
 
+use ErrorException;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobOutputRefused;
@@ -52,6 +53,20 @@ final class JobOutputDirectoriesTest extends TestCase
         $output = $this->whenTheOutputIsRead('limit');
 
         self::assertSame(JobOutputDirectories::MAX_BYTES, strlen((string) $output->contents('usage.log')));
+    }
+
+    // The orchestrator's error handler turns the warning of a failed stat into an exception, so the test reads under one like it.
+    public function testAFileTheJobRenamesAwayBetweenItsOpenAndItsCheckIsRefusedWithoutAnError(): void
+    {
+        set_error_handler(static fn (int $level, string $message): never => throw new ErrorException($message, 0, $level));
+
+        try {
+            $this->expectExceptionObject(JobOutputRefused::notAPlainFile('usage.log'));
+
+            $this->whenTheOutputIsRead('vanished');
+        } finally {
+            restore_error_handler();
+        }
     }
 
     protected function setUp(): void

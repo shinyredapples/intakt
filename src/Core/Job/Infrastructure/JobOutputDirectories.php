@@ -149,9 +149,16 @@ final readonly class JobOutputDirectories
     {
         $path = $entry->getPathname();
         $name = $entry->getFilename();
-        $opened = fstat($handle);
         clearstatcache(true, $path);
-        $named = lstat($path);
+        // The job can rename the file away after the open, and the orchestrator's error handler would turn that warning into an error that ends the job's run.
+        set_error_handler(static fn (): bool => true);
+
+        try {
+            $opened = fstat($handle);
+            $named = lstat($path);
+        } finally {
+            restore_error_handler();
+        }
 
         if (false === $opened || false === $named || !$this->isRegular($opened) || !$this->isRegular($named) || $opened['dev'] !== $named['dev'] || $opened['ino'] !== $named['ino']) {
             throw JobOutputRefused::notAPlainFile($name);

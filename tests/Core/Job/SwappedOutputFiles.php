@@ -22,8 +22,13 @@ final class SwappedOutputFiles
 
     private string $case = '';
 
+    // PHP makes a new wrapper for each stat, so whether the file was opened yet is kept for the whole class.
+    private static bool $opened = false;
+
     public static function register(): void
     {
+        self::$opened = false;
+
         if (!in_array(self::SCHEME, stream_get_wrappers(), true)) {
             stream_wrapper_register(self::SCHEME, self::class);
         }
@@ -69,15 +74,20 @@ final class SwappedOutputFiles
     /**
      * @return array<string, int>
      */
-    public function url_stat(string $path): array
+    public function url_stat(string $path): array|false
     {
-        return str_ends_with($path, '/usage.log') ? self::PLAIN_FILE : ['mode' => 0o040700];
+        if (!str_ends_with($path, '/usage.log')) {
+            return ['mode' => 0o040700];
+        }
+
+        return self::$opened && 'vanished' === parse_url($path, PHP_URL_HOST) ? false : self::PLAIN_FILE;
     }
 
     public function stream_open(string $path): bool
     {
         $this->read = 0;
         $this->case = (string) parse_url($path, PHP_URL_HOST);
+        self::$opened = true;
 
         return true;
     }
