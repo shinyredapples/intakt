@@ -91,6 +91,10 @@ Part 2 of the escalation of a recurring P1 (issue #1767). `Domain\KeptVerdict` i
 
 When no verdict is kept for the key, `RecordRecurringP1s` dispatches `EscalateRecurringP1` (`round`, `finding`, `key`) in the same transaction instead (see [The escalation review](#the-escalation-review)).
 
+## The third time
+
+Part 3 of the escalation of a recurring P1 (issue #1760). Before the lookup of a kept verdict, `RecordRecurringP1s` asks `RecurringP1s::earlierHeadsOf()` for the first round of each earlier head that flagged the key, and only when the found round is the first one on its own head (a second round on a head already seen gets none). When two or more heads came before, the key is flagged on a third head: the task is handed over. `RoundLedger::recurringP1HandedOver()` appends `recurring_p1_handed_over` (`Contract\RecurringP1HandedOver`: `round`, `finding`, `key`, `earlier_rounds`) in the same transaction as the `recurring_p1_found` before it, and neither a kept verdict is reused nor `EscalateRecurringP1` queued. A P1 with no key never counts. No model takes part, and a round judged again finds its `recurring_p1_found` recorded and appends nothing more. Tests (`RecurringP1sTest`): a third head hands over naming the two earlier rounds, no escalation and no reuse on it, a second head still escalates, a second round on the third head hands over once, a return to an earlier head and a P1 with no key hand nothing over, and a three-round task prints `recurring_p1_found` and `recurring_p1_handed_over` in `intakt:ledger:events`.
+
 ## The escalation prompt
 
 Part 2a of the escalation of a recurring P1 (issue #3300). `EscalationAgent` calls it (see [The escalation call](#the-escalation-call)).

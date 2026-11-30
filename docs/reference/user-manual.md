@@ -1155,6 +1155,8 @@ The review runs once per round and finding: a message delivered again asks no mo
 
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
 
+When the same P1 (on a key as above) is flagged on a third head of the change, Intakt hands the task over instead: it records `recurring_p1_handed_over` with the round, the finding id, the key and the first round of each earlier head, which `bin/console intakt:ledger:events` prints, and it asks no escalation review and reuses no kept verdict. A second round on a head that was already flagged does not count as another head, and a P1 that names no regular file never counts.
+
 ## How long conversations are kept
 
 Intakt stores each reviewer's conversation (the prompts with the reviewed code and diff, and the replies) so a round can be read afterwards. The `retention` setting in `config/intakt.yaml` says how long:
