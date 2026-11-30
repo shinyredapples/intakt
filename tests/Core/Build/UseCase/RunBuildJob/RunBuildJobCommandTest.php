@@ -14,6 +14,7 @@ use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
@@ -396,6 +397,7 @@ final class RunBuildJobCommandTest extends TestCase
             new BuildLimits(1, 1, 1, 1),
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
+            new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([
