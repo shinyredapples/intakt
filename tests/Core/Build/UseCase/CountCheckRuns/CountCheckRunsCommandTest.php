@@ -36,8 +36,8 @@ final class CountCheckRunsCommandTest extends TestCase
     public function testTheCommandPrintsTheCountAndTheTotalSecondsOfATask(): void
     {
         $tester = $this->checkRunsCommand(
-            $this->row('{"project":"sample","task":"42","run":"run-1","step":"hand_back_check"}', '10:00:00'),
-            $this->row('{"project":"sample","task":"42","run":"run-1","step":"pre_push_check"}', '10:02:05'),
+            $this->row('{"project":"sample","task":"42","run":"run-1","step":"hand_back_check"}', 0),
+            $this->row('{"project":"sample","task":"42","run":"run-1","step":"pre_push_check"}', 125),
         );
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
@@ -52,6 +52,11 @@ final class CountCheckRunsCommandTest extends TestCase
         self::assertSame("check runs 0\ncheck seconds 0\n", $tester->getDisplay());
     }
 
+    private function row(string $payload, int $second): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
+    }
+
     private function checkRunsCommand(RecordedEvent ...$rows): CommandTester
     {
         $ledger = self::createStub(Ledger::class);
@@ -62,10 +67,5 @@ final class CountCheckRunsCommandTest extends TestCase
         $tester->execute(['project' => 'sample', 'task' => '42']);
 
         return $tester;
-    }
-
-    private function row(string $payload, string $time): RecordedEvent
-    {
-        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20 '.$time.' UTC'));
     }
 }

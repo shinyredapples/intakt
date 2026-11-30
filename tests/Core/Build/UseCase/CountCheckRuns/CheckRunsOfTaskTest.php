@@ -37,10 +37,10 @@ final class CheckRunsOfTaskTest extends TestCase
     public function testATaskWithTwoCheckJobsReportsTwoFullCheckRunsAndTheirSummedDuration(): void
     {
         $ledger = $this->ledgerOf(
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, '10:00:00'),
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::PrePushCheck, '10:04:10'),
-            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::HandBackCheck, '11:00:00'),
-            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::PrePushCheck, '11:03:00'),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, 0),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::PrePushCheck, 250),
+            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::HandBackCheck, 3600),
+            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::PrePushCheck, 3780),
         );
 
         $runs = new CheckRunsOfTask($ledger)->of('sample', 42);
@@ -51,12 +51,12 @@ final class CheckRunsOfTaskTest extends TestCase
     public function testCheckRowsOfAnotherTaskOrAnotherProjectAreNotCounted(): void
     {
         $ledger = $this->ledgerOf(
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, '10:00:00'),
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::PrePushCheck, '10:01:00'),
-            $this->row(new BuildRun('other', 42, 'run-2'), BuildStep::HandBackCheck, '10:00:00'),
-            $this->row(new BuildRun('other', 42, 'run-2'), BuildStep::PrePushCheck, '10:09:00'),
-            $this->row(new BuildRun('sample', 421, 'run-3'), BuildStep::HandBackCheck, '10:00:00'),
-            $this->row(new BuildRun('sample', 421, 'run-3'), BuildStep::PrePushCheck, '10:09:00'),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, 0),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::PrePushCheck, 60),
+            $this->row(new BuildRun('other', 42, 'run-2'), BuildStep::HandBackCheck, 0),
+            $this->row(new BuildRun('other', 42, 'run-2'), BuildStep::PrePushCheck, 540),
+            $this->row(new BuildRun('sample', 421, 'run-3'), BuildStep::HandBackCheck, 0),
+            $this->row(new BuildRun('sample', 421, 'run-3'), BuildStep::PrePushCheck, 540),
         );
 
         $runs = new CheckRunsOfTask($ledger)->of('sample', 42);
@@ -67,8 +67,8 @@ final class CheckRunsOfTaskTest extends TestCase
     public function testACheckRowWithoutTheHandBackRowOfItsRunCountsWithoutAddingTime(): void
     {
         $ledger = $this->ledgerOf(
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, '10:00:00'),
-            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::PrePushCheck, '10:05:00'),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, 0),
+            $this->row(new BuildRun('sample', 42, 'run-2'), BuildStep::PrePushCheck, 300),
         );
 
         $runs = new CheckRunsOfTask($ledger)->of('sample', 42);
@@ -79,8 +79,8 @@ final class CheckRunsOfTaskTest extends TestCase
     public function testATaskWhoseBuildsNeverReachedTheCheckReportsNoRuns(): void
     {
         $ledger = $this->ledgerOf(
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::BuildJob, '09:00:00'),
-            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, '10:00:00'),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::BuildJob, 0),
+            $this->row(new BuildRun('sample', 42, 'run-1'), BuildStep::HandBackCheck, 3600),
         );
 
         $runs = new CheckRunsOfTask($ledger)->of('sample', 42);
@@ -88,7 +88,17 @@ final class CheckRunsOfTaskTest extends TestCase
         self::assertSame([0, 0], [$runs->count, $runs->seconds]);
     }
 
-    // Each row as the build writes it, and the stub hands back only the rows whose payload holds a mentioned text, as the ledger's query does.
+    // Written by BuildRun itself, so the counter's narrowing meets the payload exactly as a build records it.
+    private function row(BuildRun $run, BuildStep $step, int $second): RecordedEvent
+    {
+        return new RecordedEvent(
+            Uuid::v4(),
+            new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep($step, BuildStepOutcome::Passed, null, null))),
+            new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)),
+        );
+    }
+
+    // Filtered on the mentioned texts, because the ledger's query hands back only rows whose payload holds one.
     private function ledgerOf(RecordedEvent ...$rows): Ledger
     {
         $ledger = self::createStub(Ledger::class);
@@ -98,14 +108,5 @@ final class CheckRunsOfTaskTest extends TestCase
         ))));
 
         return $ledger;
-    }
-
-    private function row(BuildRun $run, BuildStep $step, string $time): RecordedEvent
-    {
-        return new RecordedEvent(
-            Uuid::v4(),
-            new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(new EndedStep($step, BuildStepOutcome::Passed, null, null))),
-            new DateTimeImmutable('2026-11-20 '.$time.' UTC'),
-        );
     }
 }
