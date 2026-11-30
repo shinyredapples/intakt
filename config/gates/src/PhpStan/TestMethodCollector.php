@@ -38,15 +38,7 @@ final readonly class TestMethodCollector implements Collector
             return null;
         }
 
-        $native = $class->getNativeReflection();
-        $name = $node->getOriginalNode()->name->toString();
-
-        // because BetterReflection matches a trait qualifier by its exact case, an alias written `LEAF::testGo as testTry` for `trait Leaf` is visited by PHPStan but missing from the class's reflection; TraitAliasCollector judges that alias from the `use` block as written
-        if (!$native->hasMethod($name)) {
-            return null;
-        }
-
-        $method = $native->getMethod($name);
+        $method = $class->getNativeReflection()->getMethod($node->getOriginalNode()->name->toString());
 
         return $this->isBoundHere($node, $scope, $method) && $this->names->isMisnamedTest($method) ? $this->location($node, $scope, $method) : null;
     }
