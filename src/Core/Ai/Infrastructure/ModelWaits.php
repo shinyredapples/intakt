@@ -30,7 +30,7 @@ final readonly class ModelWaits
     ) {
     }
 
-    // By PinnedProvider's parse, so a pin is read the one way the tier's same-model check reads it (`deepinfra` in `moonshotai/Kimi-K3.1-Pro:deepinfra`).
+    // By PinnedProvider's parse, so a pin is read one way (`deepinfra` in `moonshotai/Kimi-K3.1-Pro:deepinfra`).
     public function routerProviderOf(string|Model $model): ?string
     {
         return PinnedProvider::pinnedBy($model instanceof Model ? $model->getName() : $model);

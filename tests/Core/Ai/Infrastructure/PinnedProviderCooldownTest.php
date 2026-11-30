@@ -122,7 +122,7 @@ final class PinnedProviderCooldownTest extends TestCase
         }
 
         self::assertSame([[60, 60, 60], [self::UNPINNED.':Fastest']], [$waits, $requests]);
-        self::assertSame(0, $this->pins->secondsUntilFree($this->pinned(Account::DEFAULT, 'Fastest')));
+        self::assertSame(0, $this->pins->secondsUntilFree(new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'Fastest')));
     }
 
     public function testA429WithoutARetryAfterCoolsThePinForTheDefaultMinute(): void
