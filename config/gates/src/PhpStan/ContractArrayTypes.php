@@ -9,7 +9,6 @@ use PHPStan\Type\ConditionalType;
 use PHPStan\Type\ConditionalTypeForParameter;
 use PHPStan\Type\ErrorType;
 use PHPStan\Type\Generic\TemplateType;
-use PHPStan\Type\Generic\TemplateTypeScope;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeTraverser;
 use PHPStan\Type\UnionType;
@@ -42,10 +41,9 @@ final class ContractArrayTypes
         }
 
         $arguments = $ancestor->getActiveTemplateTypeMap();
-        $scope = TemplateTypeScope::createWithClass($declaring);
 
-        return TypeTraverser::map($type, static function (Type $member, callable $traverse) use ($arguments, $scope): Type {
-            $argument = $member instanceof TemplateType && $member->getScope()->equals($scope) ? $arguments->getType($member->getName()) : null;
+        return TypeTraverser::map($type, static function (Type $member, callable $traverse) use ($arguments, $declaring): Type {
+            $argument = $member instanceof TemplateType && $declaring === $member->getScope()->getClassName() && null === $member->getScope()->getFunctionName() ? $arguments->getType($member->getName()) : null;
 
             return !$argument instanceof Type || $argument instanceof ErrorType ? $traverse($member) : $argument;
         });
