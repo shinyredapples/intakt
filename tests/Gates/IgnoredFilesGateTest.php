@@ -9,6 +9,7 @@ use Intakt\Gates\GitignoreCheckout;
 use Intakt\Gates\IgnoredFilesGate;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\UsesClass;
 
@@ -988,6 +989,30 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->write('deep/er/.gitignore', "*.txt\n");
 
         self::assertContains($this->differsFromIndex('deep/er/.gitignore'), $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function stringValuesBesideTheOtherSwitch(): iterable
+    {
+        yield 'text=set beside a file under -text' => ["a/.gitignore text=set -crlf eol=crlf working-tree-encoding=IBM037\nb/.gitignore -text\n", "\x81\x0d\x25"];
+        yield 'text=unset beside a file under text' => ["a/.gitignore text=unset eol=crlf working-tree-encoding=IBM037\nb/.gitignore text\n", "\x81\x25"];
+        yield 'crlf=unset beside a file under crlf' => ["a/.gitignore crlf=unset eol=crlf working-tree-encoding=IBM037\nb/.gitignore crlf\n", "\x81\x25"];
+        yield 'crlf=set beside a file under -crlf' => ["a/.gitignore crlf=set eol=crlf working-tree-encoding=IBM037\nb/.gitignore -crlf\n", "\x81\x0d\x25"];
+    }
+
+    // Two rule files can need the two words of one attribute, so a scan that keeps one word per attribute would take the string of the first file for the switch.
+    #[DataProvider('stringValuesBesideTheOtherSwitch')]
+    public function testAStringValueStaysAmbiguousBesideAFileUnderTheOtherSwitch(string $attributes, string $predictedForTheSwitch): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', $attributes);
+        $sandbox->write('a/.gitignore', "\x81\x25");
+        $sandbox->write('b/.gitignore', "*.tmp\n");
+        $sandbox->commitAll('chore: commit an encoded rule file and a plain one');
+        $sandbox->write('a/.gitignore', $predictedForTheSwitch);
+
+        self::assertContains($this->differsFromIndex('a/.gitignore'), $sandbox->gateResult(new IgnoredFilesGate())->findings);
     }
 
     #[RunInSeparateProcess]
