@@ -122,6 +122,17 @@ final readonly class JudgeRoundHandler
         return $judgement->withMarks([...Judgement::agreed($shared)->marks, ...$judgement->marks]);
     }
 
+    // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.
+    /**
+     * @return list<Verdict>
+     */
+    private function everyVerdictOf(ReviewRound $round): array
+    {
+        $verdicts = $this->rounds->verdictsOf($round);
+
+        return count($verdicts) === count($round->reviewers()) ? $verdicts : [];
+    }
+
     /**
      * @param non-empty-list<Finding> $findings
      */
@@ -137,16 +148,5 @@ final readonly class JudgeRoundHandler
             // No wait, because another account of the vendor is free now.
             throw JudgeLimited::after(0);
         }
-    }
-
-    // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.
-    /**
-     * @return list<Verdict>
-     */
-    private function everyVerdictOf(ReviewRound $round): array
-    {
-        $verdicts = $this->rounds->verdictsOf($round);
-
-        return count($verdicts) === count($round->reviewers()) ? $verdicts : [];
     }
 }
