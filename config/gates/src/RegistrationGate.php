@@ -139,22 +139,6 @@ final class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<array<mixed>> $listings
-     *
-     * @return list<string>
-     */
-    private function factoryServicesIn(array $listings): array
-    {
-        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
-        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
-        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && (isset($definition['factory_method']) || isset($definition['factory_function'])));
-        // Because the compiled container points every alias straight at a definition, an alias is built by a factory where its definition is.
-        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
-
-        return array_map(strval(...), array_keys($built + $aliased));
-    }
-
-    /**
      * @param list<string> $names
      *
      * @return array{routes: array<mixed>, functions: list<string>}|string
@@ -192,6 +176,22 @@ final class RegistrationGate implements RunsTheChangesCode
 
         // Because the console's answer keeps its JSON objects and the rule reads arrays, it is decoded once more.
         return is_string($answer) ? $answer : (array) json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @param list<array<mixed>> $listings
+     *
+     * @return list<string>
+     */
+    private function factoryServicesIn(array $listings): array
+    {
+        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
+        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
+        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && (isset($definition['factory_method']) || isset($definition['factory_function'])));
+        // Because the compiled container points every alias straight at a definition, an alias is built by a factory where its definition is.
+        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
+
+        return array_map(strval(...), array_keys($built + $aliased));
     }
 
     /**
