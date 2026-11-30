@@ -13,8 +13,8 @@ final readonly class HeadCheckResult
     public function __construct(
         public CheckVerdict $verdict,
         public int $milliseconds,
-        public ?array $passedGates = null,
-        public ?int $testCount = null,
+        public ?array $passedGates,
+        public ?int $testCount,
     ) {
     }
 }

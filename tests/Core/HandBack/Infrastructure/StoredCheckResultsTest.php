@@ -38,21 +38,21 @@ final class StoredCheckResultsTest extends KernelTestCase
 
     public function testAResultWithoutAReadableLineIsReadBackWithVerdictAndDurationOnly(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::TimedOut, 1800000));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::TimedOut, 1800000, null, null));
 
-        self::assertEquals(new HeadCheckResult(CheckVerdict::TimedOut, 1800000), $this->results()->ofHead(self::HEAD));
+        self::assertEquals(new HeadCheckResult(CheckVerdict::TimedOut, 1800000, null, null), $this->results()->ofHead(self::HEAD));
     }
 
     public function testAReadForAnotherHeadReturnsNone(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, ['cs']));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, ['cs'], null));
 
         self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
     }
 
     public function testASecondResultForTheSameHeadReplacesTheFirst(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, ['cs']));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, ['cs'], null));
 
         $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 6000, ['cs', 'docs'], 12));
 
@@ -61,7 +61,7 @@ final class StoredCheckResultsTest extends KernelTestCase
 
     public function testAnEmptyListOfPassedGatesStaysApartFromAnUnreadableLine(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, []));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, [], null));
 
         self::assertSame([], $this->results()->ofHead(self::HEAD)?->passedGates);
     }
@@ -80,7 +80,7 @@ final class StoredCheckResultsTest extends KernelTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::once())->method('warning')->with('The check result of a head was not recorded.');
 
-        $this->withoutTable($logger)->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000));
+        $this->withoutTable($logger)->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, null, null));
     }
 
     public function testAReadTheDatabaseRefusesReturnsNone(): void

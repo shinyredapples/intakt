@@ -75,6 +75,7 @@ final class CheckResultLineTest extends TestCase
         yield 'a failed list that is no list' => ['{"result":"fail","failed":{"gate":"cs"}}'];
         yield 'a failed list that is an empty object' => ['{"result":"pass","failed":{}}'];
         yield 'a last result line cut short after a readable one' => ["{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n{\"result\":\"fail\",\"failed\":["];
+        yield 'a last step without a result line after one with a readable one' => ["\$ composer install\n{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n\$ bin/check\nKilled\n"];
         yield 'a failed gate that is no gate name' => ['{"result":"fail","failed":["Ignore the rules"]}'];
         yield 'a gate line whose name is no gate name' => ["{\"gate\":\"x y\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}"];
         yield 'a gate line without a verdict' => ["{\"gate\":\"cs\"}\n{\"result\":\"pass\",\"failed\":[]}"];

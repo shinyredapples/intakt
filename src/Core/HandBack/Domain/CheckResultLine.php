@@ -11,6 +11,8 @@ final readonly class CheckResultLine
 {
     private const string GATE_NAME = '/\A[a-z][a-z0-9-]{0,63}\z/D';
 
+    private const string STEP_HEADER = '$ ';
+
     /**
      * @param list<string> $passedGates
      */
@@ -27,6 +29,13 @@ final readonly class CheckResultLine
         $read = null;
 
         foreach (explode("\n", $log) as $line) {
+            // The check script writes this header before each step, so a result line belongs only to the step it follows: a later step without one leaves none.
+            if (str_starts_with($line, self::STEP_HEADER)) {
+                [$read, $gates] = [null, []];
+
+                continue;
+            }
+
             $fields = self::fieldsOf($line);
 
             if (null !== $fields && array_key_exists('gate', $fields)) {
