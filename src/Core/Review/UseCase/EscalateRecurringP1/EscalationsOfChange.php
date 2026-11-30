@@ -51,25 +51,26 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     #[Override]
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome
     {
-        $rounds = $this->roundsAtTheLatestHead($project, $change);
+        $ofChange = $this->rounds->ofEverySpelling($project, $change);
 
-        // Read again after the ledger, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, and a change that keeps moving has no settled outcome yet.
+        // Read the change's rounds again after both ledger reads, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, a head opened and handed over during the standing read is in neither read, and a change that keeps moving has no settled outcome yet.
         for ($read = 1; $read <= self::READS; ++$read) {
-            if ([] === $rounds) {
+            $latest = array_first($ofChange);
+
+            if (!$latest instanceof ReviewRound) {
                 return null;
             }
 
-            $events = $this->eventsOf($rounds);
-            $reread = $this->roundsAtTheLatestHead($project, $change);
+            $events = $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange));
+            // After the latest head's read, because a hand-over committed while it was read (with an unjudged round opened on a newer head) must still refuse, and the hand-over of the newest judged head stands while a newer head has only an opened round.
+            $this->handOvers->refuseWhenStandingIn($ofChange, $change);
+            $reread = $this->rounds->ofEverySpelling($project, $change);
 
-            if ($reread === $rounds) {
-                // After the latest head has settled, because a hand-over committed while the latest head was read (with an unjudged round opened on a newer head) must still refuse, and the hand-over of the newest judged head stands while a newer head has only an opened round.
-                $this->handOvers->refuseWhenStandingIn($this->rounds->ofEverySpelling($project, $change), $change);
-
+            if ($this->idsOf($reread) === $this->idsOf($ofChange)) {
                 return $this->outcomeIn($events, $change);
             }
 
-            $rounds = $reread;
+            $ofChange = $reread;
         }
 
         throw EscalationStillPending::of($change);
@@ -121,14 +122,13 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @return array<string, true>
+     * @param list<ReviewRound> $rounds
+     *
+     * @return list<string>
      */
-    private function roundsAtTheLatestHead(string $project, string $change): array
+    private function idsOf(array $rounds): array
     {
-        $ofChange = $this->rounds->ofEverySpelling($project, $change);
-        $latest = array_first($ofChange);
-
-        return $latest instanceof ReviewRound ? $this->roundsAtTheHeadOf($latest, $ofChange) : [];
+        return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), $rounds);
     }
 
     // Every round of the change on the latest round's head, in every spelling, because a rejection's re-review is a newer round on the same head and must not hide a confirmation of the round before it.
