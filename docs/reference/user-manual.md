@@ -934,6 +934,8 @@ The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything el
 
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 
+A review round's reviewer is the one exception to the saved session: it saves one, so it can go on in the same conversation after a network outage.
+
 `php bin/console intakt:codex:probe <account>` (the account defaults to `default`) makes one such call and prints the account, the pinned model and effort, and the answer; it needs the `codex` tool where Intakt runs.
 
 ### A reviewer on a Codex subscription
@@ -1441,6 +1443,8 @@ retention:
 ```
 
 `conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer. A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire. The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. Developer conversations will follow the same setting once they are stored. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
+
+Besides conversations, the same task deletes the session files that Claude Code and Codex save for a review round's reviewer so it can resume after a network outage (under `var/claude-code*/.claude/projects/` and `var/codex/homes/*/sessions/`), once they last changed longer ago than `conversation_days`. A resume after a longer wait starts the review over.
 
 ## The Maintainer's urgent share
 
