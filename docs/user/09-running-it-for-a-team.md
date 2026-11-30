@@ -76,13 +76,13 @@ The dashboard has no login. It answers only on `localhost`, and `compose.yaml` p
 
 ## Running Intakt's own CI on your machines
 
-If you maintain a copy of the Intakt repository, its CI can run on your own runner. Set the repository variable `CI_RUNS_ON` to your runner's labels. The runner must be ephemeral: one job per clean machine, with no network path to your other machines.
+A copy of the Intakt repository can run its CI on your own runner: set the repository variable `CI_RUNS_ON` to its labels. The runner must be ephemeral: one job per clean machine, without network access to your other machines.
 
-A push to main whose commit already passed as a pull request into main, with the same tested tree, runs only the `main` job: it saves the caches, and the run still ends green.
+A push to main that already passed as a pull request, with the same tested tree, only saves caches.
 
-Once a night, and when you start it by hand (`gh workflow run ci.yml`), CI skips the `main` job and runs the five check jobs (`check`, `journeys`, `changes`, `persistence` and `image`) on the newest main commit. When one of them fails, the separate `nightly-failed` job runs on GitHub's runner. It opens or updates one issue titled "Nightly CI failed on main" with a link to the run.
+Every night, or on demand, the full CI checks main. A failure opens or updates the issue "Nightly CI failed on main".
 
-The steps are in [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
+Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
