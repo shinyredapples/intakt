@@ -9,13 +9,16 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
+use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountWaits;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -37,6 +40,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(Account::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(EveryKeyRejected::class)]
+#[UsesClass(NoAccountEnabled::class)]
 #[UsesClass(AccountWaits::class)]
 #[UsesClass(CoolingAccounts::class)]
 #[UsesClass(ModelWaits::class)]
@@ -125,9 +129,74 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $cooldowns->method('secondsUntilFree')->willReturn(60);
         $cooldowns->method('isEveryAccountRejected')->willReturn(true);
 
+        try {
+            $this->login($cooldowns);
+            self::fail('A login was given though every key was rejected.');
+        } catch (EveryKeyRejected) {
+            self::assertSame([], $this->picks->recorded);
+        }
+    }
+
+    public function testNoEnabledAccountIsNothingToWaitFor(): void
+    {
+        $this->expectException(NoAccountEnabled::class);
+
+        $this->logins(tokens: [])->claudeCode();
+    }
+
+    public function testAnAccountWhoseVariableIsEmptyGivesNoLogin(): void
+    {
+        self::assertSame('PLANT-second', $this->logins(tokens: ['default' => ' ', 'team' => 'PLANT-second'])->claudeCode()->token());
+    }
+
+    // The forced order of another worker's limit landing between the decision and the login.
+    public function testAnAccountThatCoolsDownAfterTheDecisionIsPassedOver(): void
+    {
+        $ranking = $this->rankingThatCoolsDown(['default' => 60]);
+
+        self::assertSame('claude_code.team', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testEveryAccountThatCoolsDownAfterTheDecisionGivesNoLoginUntilTheFirstIsFree(): void
+    {
+        $ranking = $this->rankingThatCoolsDown(['default' => 90, 'team' => 60]);
+
+        self::assertSame(60, $this->waitOf($this->logins(ranking: $ranking)));
+    }
+
+    public function testEveryKeyRejectedAfterTheDecisionIsNothingToWaitFor(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnOnConsecutiveCalls(0, 0, 60, 60, 60, 60);
+        $cooldowns->method('isEveryAccountRejected')->willReturnOnConsecutiveCalls(false, true);
+
         $this->expectException(EveryKeyRejected::class);
 
         $this->login($cooldowns);
+    }
+
+    public function testAWeeklyResetFurtherThanADayAwayIsTheWait(): void
+    {
+        $this->atItsWeeklyCeilingUntil('default', '+2 days');
+        $this->atItsWeeklyCeilingUntil('team', '+3 days');
+
+        self::assertSame(172800, $this->waitOf($this->logins()));
+    }
+
+    public function testAResetAFractionOfASecondLaterIsWaitedForInFull(): void
+    {
+        $this->atItsWeeklyCeilingUntil('default', '+90 seconds +1 microsecond');
+        $this->atItsWeeklyCeilingUntil('team', '+3 days');
+
+        self::assertSame(91, $this->waitOf($this->logins()));
+    }
+
+    public function testAnUnknownResetIsWaitedForTheLongestCooldown(): void
+    {
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts([], array_map(static fn (Account $account): LeftOutAccount => new LeftOutAccount($account, LeftOutCause::AtWeeklyCeiling, null), $accounts)));
+
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->logins(ranking: $ranking)));
     }
 
     public function testADumpShowsNoToken(): void
@@ -149,11 +218,46 @@ final class EnvironmentAccountLoginsTest extends TestCase
         return $this->logins($cooldowns)->claudeCode();
     }
 
-    private function logins(?AccountCooldowns $cooldowns = null): EnvironmentAccountLogins
+    /**
+     * @param array<string, string> $tokens
+     */
+    private function logins(?AccountCooldowns $cooldowns = null, array $tokens = self::TOKENS, ?AccountRanking $ranking = null): EnvironmentAccountLogins
     {
-        $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
+        $ranking ??= new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
 
-        return new EnvironmentAccountLogins(self::TOKENS, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking, $this->clock);
+        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking, $this->clock);
+    }
+
+    private function waitOf(EnvironmentAccountLogins $logins): int
+    {
+        try {
+            $logins->claudeCode();
+        } catch (EveryAccountCoolingDown $out) {
+            return $out->secondsUntilAnAccountIsFree;
+        }
+
+        self::fail('A login was given though no account can start.');
+    }
+
+    /**
+     * @param array<string, int> $seconds
+     */
+    private function rankingThatCoolsDown(array $seconds): AccountRanking
+    {
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts($accounts, []));
+        $ranking->method('record')->willReturnCallback(function () use ($seconds): void {
+            foreach ($seconds as $name => $wait) {
+                $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, $name), $wait);
+            }
+        });
+
+        return $ranking;
+    }
+
+    private function atItsWeeklyCeilingUntil(string $name, string $reset): void
+    {
+        $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, $name), UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify($reset))));
     }
 
     private function atItsCeilingFor(string $name, int $hours): void
