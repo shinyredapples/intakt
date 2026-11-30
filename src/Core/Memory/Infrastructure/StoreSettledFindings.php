@@ -56,19 +56,6 @@ final readonly class StoreSettledFindings implements SettledFindings
     }
 
     /**
-     * @return list<SettledEntry>
-     */
-    private function nothingBeforeTheStoreIsSetUp(PDOException $failure): array
-    {
-        // Only SQLite's missing table reads as an empty list, because a fresh install has none until something is indexed; a locked or broken file must still fail loudly, and a page load must not create the table.
-        if (!str_contains($failure->getMessage(), self::NO_TABLE)) {
-            throw $failure;
-        }
-
-        return [];
-    }
-
-    /**
      * @param list<SettledEntry> $entries
      *
      * @return list<SettledEntry>
@@ -79,5 +66,18 @@ final readonly class StoreSettledFindings implements SettledFindings
         usort($entries, static fn (SettledEntry $one, SettledEntry $other): int => [$one->finding->code->file, $one->finding->text, $one->id] <=> [$other->finding->code->file, $other->finding->text, $other->id]);
 
         return $entries;
+    }
+
+    /**
+     * @return list<SettledEntry>
+     */
+    private function nothingBeforeTheStoreIsSetUp(PDOException $failure): array
+    {
+        // Only SQLite's missing table reads as an empty list, because a fresh install has none until something is indexed; a locked or broken file must still fail loudly, and a page load must not create the table.
+        if (!str_contains($failure->getMessage(), self::NO_TABLE)) {
+            throw $failure;
+        }
+
+        return [];
     }
 }

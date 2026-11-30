@@ -97,10 +97,12 @@ final class StoreSettledFindingsTest extends TestCase
     {
         $settled = new StoreSettledFindings($this->storeFailingWith('SQLSTATE[HY000]: General error: 5 database is locked'), new MemoryDocuments());
 
-        $this->expectException(PDOException::class);
-        $this->expectExceptionMessage('database is locked');
-
-        $settled->of('alpha');
+        try {
+            $settled->of('alpha');
+            self::fail('A locked store was read as an empty list.');
+        } catch (PDOException $failure) {
+            self::assertStringContainsString('database is locked', $failure->getMessage());
+        }
     }
 
     protected function setUp(): void

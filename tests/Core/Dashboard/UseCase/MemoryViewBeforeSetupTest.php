@@ -57,7 +57,9 @@ final class MemoryViewBeforeSetupTest extends DashboardPageTestCase
     {
         $this->browser->request('GET', '/memory?project=alpha');
 
-        self::assertSame([], new PDO('sqlite:'.$this->memoryFile())->query('SELECT name FROM sqlite_master')->fetchAll());
+        $tables = new PDO('sqlite:'.$this->memoryFile())->query('SELECT name FROM sqlite_master');
+        self::assertNotFalse($tables);
+        self::assertSame([], $tables->fetchAll());
     }
 
     protected function setUp(): void
