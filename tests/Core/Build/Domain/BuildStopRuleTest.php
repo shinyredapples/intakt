@@ -229,7 +229,7 @@ final class BuildStopRuleTest extends TestCase
                 return $now;
             }
         };
-        $clock->instant = new DateTimeImmutable('2026-11-30 00:00:00.000000 UTC');
+        $clock->instant = new DateTimeImmutable('2026-11-30T00:00:00.000000Z');
         $rule = new BuildStopRule($clock);
         $watch = $rule->startWatching(new BuildLimits(1, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), new TaskSoFar(6000, 0));
         $clock->instant = $clock->instant->modify('+2999 seconds +999999 microseconds');
