@@ -6,7 +6,7 @@
 
 ## Surface
 
-- `Contract/JobRunner::run(JobSpec): JobResult`, implemented by `Infrastructure/ContainerJobRunner`.
+- `Contract/JobRunner::run(JobSpec, ?JobWatcher): JobResult`, implemented by `Infrastructure/ContainerJobRunner`. The optional `JobWatcher` is asked while the job runs ([A watched job](#a-watched-job)); only the build job passes one.
 - `JobSpec`: a `JobId`, the image, the command (a `JobCommand`: the program and its arguments, in order), a list of `JobInput` (a host path mounted read-only at a container path), `JobLimits` (memory in bytes, CPUs, run time in seconds), a `JobEgress` and, optionally, a `JobKeptFolder` (`JobSpec::$kept`: an absolute host folder the caller makes and removes, mounted writable at `/kept`, so a job can hand back more than its output directory may hold; the runner neither makes nor removes it, and the dependency install job (`DependencyJobs`) is the job that uses one). It has no environment field, so nothing the orchestrator holds (forge token, signing key, API keys) can be passed to a job.
 - `JobEgress`: `JobEgress::none()` (no network at all, for probe jobs and a check job whose gate names no registry) or `JobEgress::to(EgressHosts)`, the exact host names the job may reach (each kept once). A check job passes its gate's registry hosts ([Check job](check-job.md)), a build job its vendor's API and the gate's registry hosts ([Build job](build-job.md)), and a review job its vendor's host alone ([Review job](review-job.md)).
 - `JobResult`: a `JobEnd` (the `JobCause` and the exit code) and the `JobOutput` (the files the job left in its output directory, each a `JobOutputFile` with its name and contents; `files()` lists them, one per name with the last contents winning, and `contents()` reads one by name). What the start check found is in the ledger only (`job_start_check_failed`, see [Start check](#start-check)).
@@ -51,7 +51,8 @@ flowchart TD
   inspect -->|none| create[Create and start the container]
   create --> wait[Wait for exit, at most the run time left]
   wait --> state[Read the state: OOMKilled, ExitCode]
-  state -->|still running, time left| pause[Pause one second]
+  state -->|still running, time left| look[Watched job, look due: read the output, ask the watcher; SIGUSR1 when it says wind down]
+  look --> pause[Pause one second]
   pause --> wait
   state -->|still running, run time over| kill[Kill, read the state again]
   state --> log[Read the head of the container's standard error]
@@ -70,9 +71,18 @@ flowchart TD
 
 - The cause is `oom` when the engine reports `State.OOMKilled`, `timed_out` when the container still ran after the run time, and `exited` otherwise. A container still running after the run time is killed, and its state is read once more after up to 10 more seconds: a memory kill found then (the job hit its limit in the last pause, and the kill was answered 409) is recorded as `oom`, any other stopped state as `timed_out`, both with the exit code from that state. A container that still runs after the kill and those 10 seconds fails the run with `DockerEngineFailed`: no exit code and no `job_ended` are recorded, and the container is still removed. The ledger gets `job_ended` with `job`, `cause` and `exit_code`.
 - The run time is measured with the `ClockInterface` from the start. After each wait the state is read, and only a state that says the container no longer runs records an end: the wait's own answer never does, because the engine sends the 200 header before the wait ends and reports a wait that failed on its side (a daemon shutdown, a cancelled wait) as `{"StatusCode":-1,"Error":{...}}` while the job still runs. `DockerEngine::waitForExit()` answers true only for a 200 whose body holds an integer `StatusCode` and no `Error`; an `Error`, an empty or unreadable body, a broken connection and the deadline count as no answer. A container that still runs after a wait, with time left, is waited for again one second later, for the time left; only a container that still runs when the run time is over is killed.
+- <a id="a-watched-job"></a>A watched job is looked at every 30 seconds while it runs: each wait lasts at most until the next look (at least one second), and a look reads the output directory with the same bounds as at the end and asks `JobWatcher::shouldWindDown()` with that `JobOutput`. An output the runner would refuse is no look, and the refusal at the end still applies.
+
+  When the watcher answers true, the runner sends `SIGUSR1` to the job's first process (`DockerEngine::signal()`, `POST /containers/<id>/kill?signal=SIGUSR1`, which returns true for a 204 and false for a 409, the answer for a container that stopped meanwhile). Only when the engine took it does the runner call `JobWatcher::signalled()`.
+
+  The runner then goes on waiting: the job's command decides how to wind down, and the job still ends, is recorded and hands back its output as any job does. The signal is sent again at each look that asks for it. Waits that break off at once do not bring the looks closer than 30 seconds. A job run without a watcher waits for the whole run time left, as before.
 - The container is removed (`DELETE /containers/<id>?force=true&v=true`, so the anonymous volumes it may own go with it) whatever happened after it was created, also when a later call fails. The output directory is removed after it was read, also when reading it fails.
 - The output directory is `var/jobs/<id>` under the project folder. A directory of the same id left from an earlier run is removed before the job starts. No other job's output directory is mounted into a job, so a job cannot read another job's output.
 - The output is read with bounds checked before anything is allocated, because the job's memory limit does not cover what it writes to the host bind mount and the orchestrator holds the output in memory: the entries are counted as they are listed and refused past 1000, and each file's size is added before it is read and the output refused once the total exceeds 16 MiB. A link in the output directory is refused rather than followed, because the job wrote it and could point it at a file of the orchestrator.
+
+  Because a watched job is read while it runs and can change a file after any check by its path, each file is opened without waiting (`fopen` mode `rbn`, so a named pipe never holds the read).
+
+  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run); at most one byte past what the 16 MiB leave is read, and a file that grew past them is refused.
 - Before an output directory is removed (after the run, or by the sweep), every folder under it that is not a link is set to mode 0700, because a job can leave a folder without any permission, which would otherwise stop its own cleanup and every later sweep. Links are never touched: `chmod` would follow one to the file it points at.
 
 ## Egress
