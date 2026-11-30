@@ -189,8 +189,16 @@ final readonly class RunCheckJob implements CheckJobs
         $log = $result->output->contents(self::LOG) ?? '';
 
         return match ($result->end->cause) {
-            JobCause::MemoryKilled => new CheckJobOutcome(CheckVerdict::MemoryKilled, log: $log, jobSeconds: $seconds),
-            JobCause::TimedOut => new CheckJobOutcome(CheckVerdict::TimedOut, log: $log, jobSeconds: $seconds),
+            JobCause::MemoryKilled => new CheckJobOutcome(
+                CheckVerdict::MemoryKilled,
+                log: $log,
+                jobSeconds: $seconds,
+            ),
+            JobCause::TimedOut => new CheckJobOutcome(
+                CheckVerdict::TimedOut,
+                log: $log,
+                jobSeconds: $seconds,
+            ),
             // The container's own exit code is not read, because the result leaves the job through its output directory only.
             JobCause::Exited => $this->reported($result->output, $log, $seconds),
         };
@@ -201,13 +209,26 @@ final readonly class RunCheckJob implements CheckJobs
         $result = $output->contents(self::RESULT) ?? '';
 
         if (1 !== preg_match(self::WELL_FORMED, $result, $match)) {
-            return new CheckJobOutcome(CheckVerdict::NoResult, log: $log, jobSeconds: $seconds);
+            return new CheckJobOutcome(
+                CheckVerdict::NoResult,
+                log: $log,
+                jobSeconds: $seconds,
+            );
         }
 
         if (isset($match[1])) {
-            return new CheckJobOutcome(CheckVerdict::Failed, (int) $match[1], log: $log, jobSeconds: $seconds);
+            return new CheckJobOutcome(
+                CheckVerdict::Failed,
+                (int) $match[1],
+                log: $log,
+                jobSeconds: $seconds,
+            );
         }
 
-        return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log, jobSeconds: $seconds);
+        return new CheckJobOutcome(
+            CheckVerdict::from(trim($result)),
+            log: $log,
+            jobSeconds: $seconds,
+        );
     }
 }

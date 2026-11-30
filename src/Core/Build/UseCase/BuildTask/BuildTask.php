@@ -251,7 +251,7 @@ final readonly class BuildTask
 
         $checked = $this->prePushChecks->resultOf($request, $this->bundleIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
 
-        return null === $checked->failure ? $checked->failedBy($this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results)))) : $checked;
+        return $checked->thenFailedBy(fn (): ?string => $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))));
     }
 
     private function refreshMirror(BuildTaskRequest $request): ?string
@@ -315,19 +315,12 @@ final readonly class BuildTask
     // A job that built and a hand-back the check accepted give their result instead of a failure, so their step passed; a job that built after a stop still names its cause, and its usage.
     private function endOf(BuildStep $step, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|string|null $result): EndedStep
     {
-        if ($result instanceof EndedStep) {
-            return $result;
-        }
-
-        if ($result instanceof BuildJobOutcome) {
-            return EndedStep::ofBuildJob(null, $result);
-        }
-
-        if ($result instanceof PrePushResult) {
-            return EndedStep::ofPrePushCheck($result);
-        }
-
-        return EndedStep::of($step, is_string($result) ? $result : null);
+        return match (true) {
+            $result instanceof EndedStep => $result,
+            $result instanceof BuildJobOutcome => EndedStep::ofBuildJob(null, $result),
+            $result instanceof PrePushResult => EndedStep::ofPrePushCheck($result),
+            default => EndedStep::of($step, is_string($result) ? $result : null),
+        };
     }
 
     // The title on the first line and the body after it, as BuilderPrompt asks the builder to write them; fixed words for a text without a title, because the forge opens no pull request without one.

@@ -109,11 +109,6 @@ final class CheckRunsOfTaskTest extends TestCase
         self::assertSame([0, 0], [$runs->count, $runs->seconds]);
     }
 
-    private function checked(BuildRun $run, PrePushResult $checked, int $second = 0): RecordedEvent
-    {
-        return $this->step($run, EndedStep::ofPrePushCheck($checked), $second);
-    }
-
     // Written by BuildRun itself, so the counter's narrowing meets the payload exactly as a build records it.
     private function step(BuildRun $run, EndedStep $ended, int $second = 0): RecordedEvent
     {
@@ -122,6 +117,11 @@ final class CheckRunsOfTaskTest extends TestCase
             new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload($ended)),
             new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)),
         );
+    }
+
+    private function checked(BuildRun $run, PrePushResult $checked, int $second = 0): RecordedEvent
+    {
+        return $this->step($run, EndedStep::ofPrePushCheck($checked), $second);
     }
 
     // Filtered on the mentioned texts, because the ledger's query hands back only rows whose payload holds one.

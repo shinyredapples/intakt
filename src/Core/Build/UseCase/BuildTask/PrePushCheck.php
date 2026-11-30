@@ -75,6 +75,15 @@ final readonly class PrePushCheck
         return $outcome instanceof RefusedHandBack ? $outcome->reason() : $outcome;
     }
 
+    private function failureOfJob(CheckJobOutcome $outcome): ?string
+    {
+        if ($outcome->passed()) {
+            return null;
+        }
+
+        return null === $outcome->exitCode ? $outcome->verdict->reason() : sprintf('%s (exit code %d)', $outcome->verdict->reason(), $outcome->exitCode);
+    }
+
     // Only a bug whose check passed, so a head that fails the check is not run twice more; only a missing test or a test that passes on the base fails, because the other results are not proof either way.
     private function regressionResult(BuildTaskRequest $request, HandBack $handBack, TaskKind $kind): PrePushResult
     {
@@ -123,14 +132,5 @@ final readonly class PrePushCheck
             $stopped instanceof ProcessSignaledException => sprintf('the pre-push check was killed by signal %d', $stopped->getSignal()),
             default => 'the pre-push check could not run',
         };
-    }
-
-    private function failureOfJob(CheckJobOutcome $outcome): ?string
-    {
-        if ($outcome->passed()) {
-            return null;
-        }
-
-        return null === $outcome->exitCode ? $outcome->verdict->reason() : sprintf('%s (exit code %d)', $outcome->verdict->reason(), $outcome->exitCode);
     }
 }
