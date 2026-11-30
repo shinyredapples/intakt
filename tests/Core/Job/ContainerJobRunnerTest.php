@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\ImageVolumes;
@@ -419,28 +418,6 @@ final class ContainerJobRunnerTest extends TestCase
         }
 
         self::assertSame([[[30, null]], ['SIGUSR1']], [$this->looks, $this->engine->signalsOf('build-1')]);
-    }
-
-    public function testAWatchedJobIsLookedAtWhenItsWatchersLimitFallsDueBetweenTwoIntervals(): void
-    {
-        $this->engine->hang('build-1');
-        $this->engine->windDownOnSignal('build-1');
-        $due = $this->engine->clock->now()->modify('+45 seconds');
-
-        $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->watcherDueAt($due, false, true));
-
-        self::assertSame([[30, []], [45, []]], $this->looks);
-        self::assertSame(['SIGUSR1'], $this->engine->signalsOf('build-1'));
-    }
-
-    public function testAWatchedJobWhoseWatchersLimitIsAlreadyDueIsLookedAtWithinTheFirstSeconds(): void
-    {
-        $this->engine->hang('build-1');
-        $this->engine->windDownOnSignal('build-1');
-
-        $this->whenJobRuns($this->longSpec('build-1'), watcher: $this->watcherDueAt($this->engine->clock->now()->modify('-1 second'), true));
-
-        self::assertSame([[1, []]], $this->looks);
     }
 
     public function testAnImageThatDeclaresVolumesIsRefusedBeforeAContainerIsCreated(): void
@@ -1107,27 +1084,18 @@ final class ContainerJobRunnerTest extends TestCase
      */
     private function watcherSaying(bool ...$answers): JobWatcher
     {
-        return $this->watcherDueAt(null, ...$answers);
-    }
-
-    // A due time asks the runner to look then, because a watcher's own limit falls due between two intervals.
-    /**
-     * @return JobWatcher&object{signalledTimes: int}
-     */
-    private function watcherDueAt(?DateTimeImmutable $due, bool ...$answers): JobWatcher
-    {
         $started = $this->engine->clock->now()->getTimestamp();
 
         return new class(array_values($answers), function (?JobOutput $soFar) use ($started): void {
             $this->looks[] = [$this->engine->clock->now()->getTimestamp() - $started, $soFar instanceof JobOutput ? $this->namesOf($soFar) : null];
-        }, $due) implements JobWatcher {
+        }) implements JobWatcher {
             public int $signalledTimes = 0;
 
             /**
              * @param list<bool>                $answers
              * @param Closure(?JobOutput): void $record
              */
-            public function __construct(private array $answers, private readonly Closure $record, private readonly ?DateTimeImmutable $due)
+            public function __construct(private array $answers, private readonly Closure $record)
             {
             }
 
@@ -1141,11 +1109,6 @@ final class ContainerJobRunnerTest extends TestCase
             public function signalled(): void
             {
                 ++$this->signalledTimes;
-            }
-
-            public function lookAgainBy(): ?DateTimeImmutable
-            {
-                return $this->due;
             }
         };
     }

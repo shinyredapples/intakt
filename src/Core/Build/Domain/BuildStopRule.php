@@ -43,13 +43,6 @@ final readonly class BuildStopRule
         };
     }
 
-    // The earlier of the two limits on the clock, so the watcher can be looked at when it falls due and not only at the next interval.
-    #[NoDiscard]
-    public function clockLimitOf(BuildWatch $watch): DateTimeImmutable
-    {
-        return min($this->taskTotalAt($watch), $this->ceilingAt($watch));
-    }
-
     private function reachedTheTaskTotal(BuildWatch $watch): bool
     {
         return $this->clock->now() >= $this->taskTotalAt($watch)

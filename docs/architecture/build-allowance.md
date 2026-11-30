@@ -9,19 +9,19 @@ The watch of a running build feeds it while the job runs and stops a build at th
 - `BuildStopRule` decides from what a running build shows: the per-task total stops it with `per_task_total`, the runaway ceiling with `runaway_ceiling`, and no progress for the idle limit, over its allowance, with `no_progress`.
 - The ceiling and the per-task total always hold on the orchestrator's clock and the ledger's own row times. A token count from `usage.log` can only bring them forward.
 - Progress is a change of content in the branch or a command of the session running.
-- `RunningBuildWatch` is looked at every 30 seconds, and also when the ceiling or the per-task total falls due on the clock. A stop ends the session only with `SIGUSR1`, and the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
+- `RunningBuildWatch` is looked at every 30 seconds, so a stop comes at most one look after its limit. A stop ends the session only with `SIGUSR1`, and the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 
 ## The watch of a running build
 
-`RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds, and sooner when `JobWatcher::lookAgainBy()` names an earlier time ([Job containers, a watched job](job-containers.md#a-watched-job)).
+`RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds, the precision of every watch stop: a stop may come up to one look after its limit ([Job containers, a watched job](job-containers.md#a-watched-job)).
 
-The watch names `BuildStopRule::clockLimitOf()`, the earlier of the ceiling and the per-task total on the clock, until it has a cause, then none. `build.sh` keeps its own cut at the same allowance, counted from the script's start, a little after the job's; the watch's ceiling holds even for a builder that defeated that cut. When the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
+`build.sh` keeps its own cut at the same allowance, counted from the script's start, a little after the job's; the watch's ceiling holds even for a builder that defeated that cut. When the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
 
 The watch starts with the job, from no session tokens and no progress, so a build that never shows progress is idle from its start. It takes the configured `BuildLimits` and the job's `TaskSoFar` (`BuildJob::$earlier`): the seconds and tokens of the task's earlier build jobs ([below](#the-task-so-far)). The time since the watch started, on the injected clock, is this build's time for both time stops.
 
 At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's tokens and the earlier jobs' tokens plus the session's (no usage read counts as 0), then asks `stopCause()`.
 
-When the runner would refuse the output, the watch gets none: it observes nothing new, so nothing counts as progress, and still asks `stopCause()`. Its answer:
+When the runner would refuse the output, the watch gets none: it observes the last progress again with no check running, so nothing counts as progress and a check reported running before does not hold off the idle limit, and still asks `stopCause()`. Its answer:
 
 1. Any cause: the watch keeps the first one and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)).
 2. No cause: the build goes on.
@@ -145,7 +145,7 @@ With 1000 seconds per look and a CLI that reports zero tokens, the same runner s
 
 `ContainerJobRunnerTest` shows a watched job looked at every 30 seconds, signalled with `SIGUSR1` and never killed when its watcher asks, ending with the output it wrote. One never asked runs to its deadline unsignalled, and one whose waits keep breaking off is looked at once per interval.
 
-One whose running output the runner would refuse is asked about without it and signalled, one whose watcher's limit falls due between two intervals is looked at then, and one that ended before the engine took its signal (a 409) is not reported as signalled.
+One whose running output the runner would refuse is asked about without it and signalled, and one that ended before the engine took its signal (a 409) is not reported as signalled.
 
 `tests/Core/Job/JobOutputDirectoriesTest.php` forces, through a stream wrapper, a file swapped after its check for a link or a named pipe, both refused, a file renamed away between its open and its check, refused under an error handler that throws like the orchestrator's, and a file grown past the limit, refused after one byte more than the limit, while one grown to exactly the limit is read.
 

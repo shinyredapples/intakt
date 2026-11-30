@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
-use DateTimeImmutable;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
@@ -39,13 +38,10 @@ final class RunningBuildWatch implements JobWatcher
         $this->watch = $rule->startWatching($limits, new BuildProgress(0, $job->earlier->tokens, '', [], false), $job->earlier);
     }
 
-    // The first cause is kept, because the session is signalled at that look and a later look must not rename why it was stopped; an output the runner refuses shows nothing new, so the limits on the clock still hold and nothing the builder spoiled counts as progress.
+    // The first cause is kept, because the session is signalled at that look and a later look must not rename why it was stopped; an output the runner refuses shows nothing new and no check running, so the limits on the clock still hold and nothing the builder spoiled, not even a check it reported running before, keeps it going.
     public function shouldWindDown(?JobOutput $soFar): bool
     {
-        if ($soFar instanceof JobOutput) {
-            $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
-        }
-
+        $this->watch = $this->rule->observe($this->watch, $soFar instanceof JobOutput ? $this->progressIn($soFar) : $this->nothingNew());
         $this->cause ??= $this->rule->stopCause($this->watch);
 
         return $this->cause instanceof BuildStopCause;
@@ -57,18 +53,19 @@ final class RunningBuildWatch implements JobWatcher
         $this->signalled = true;
     }
 
-    // None once a cause is kept, because the runner then signals at each interval's look anyway.
-    public function lookAgainBy(): ?DateTimeImmutable
-    {
-        return $this->cause instanceof BuildStopCause ? null : $this->rule->clockLimitOf($this->watch);
-    }
-
     // Recorded only when both hold, because neither the engine's answer nor the job's output alone proves that a session was stopped: the engine takes the signal during the hand-back too, and the builder can write the log line.
     public function recordTheStopShownIn(JobOutput $ended): void
     {
         if ($this->cause instanceof BuildStopCause && $this->signalled && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
             $this->stops->record($this->job, $this->cause);
         }
+    }
+
+    private function nothingNew(): BuildProgress
+    {
+        $latest = $this->watch->latest;
+
+        return new BuildProgress($latest->tokensUsed, $latest->taskTokensUsed, $latest->contentFingerprint, $latest->failingTests, false);
     }
 
     private function progressIn(JobOutput $soFar): BuildProgress

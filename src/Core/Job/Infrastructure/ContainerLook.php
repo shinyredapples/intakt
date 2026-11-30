@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Job\Infrastructure;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobWatcher;
 
@@ -34,10 +33,5 @@ final readonly class ContainerLook
         if ($this->watcher->shouldWindDown($soFar) && $signal()) {
             $this->watcher->signalled();
         }
-    }
-
-    public function dueBy(): ?DateTimeImmutable
-    {
-        return $this->watcher->lookAgainBy();
     }
 }

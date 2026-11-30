@@ -35,7 +35,7 @@ final readonly class JobContainers
     ) {
     }
 
-    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look decides at each look whether to signal the running job to wind down, and when its next look is due at the latest, because only the caller can tell.
+    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look decides at each look whether to signal the running job to wind down, because only the caller can tell.
     public function runToEnd(JobSpec $spec, string $outputDirectory, ?ContainerLook $look = null): ContainerEnd
     {
         $this->refuseImageVolumes($spec);
@@ -78,7 +78,7 @@ final readonly class JobContainers
     // The state decides, never the wait's answer, because the engine answers a wait that failed on its side with 200 while the job still runs.
     private function awaitEnd(string $container, DateTimeImmutable $deadline, ?ContainerLook $look): JobEnd
     {
-        $nextLook = $look instanceof ContainerLook ? $this->nextLook($look) : $deadline;
+        $nextLook = $look instanceof ContainerLook ? $this->nextLook() : $deadline;
 
         // Never called with zero seconds left, because the HTTP client reads a zero duration as no limit.
         while (($seconds = $this->secondsUntil($deadline)) > 0.0) {
@@ -91,7 +91,7 @@ final readonly class JobContainers
 
             if ($look instanceof ContainerLook && 0.0 === $this->secondsUntil($nextLook)) {
                 $this->lookAt($container, $look);
-                $nextLook = $this->nextLook($look);
+                $nextLook = $this->nextLook();
             }
 
             $this->clock->sleep(min(self::RECONNECT_PAUSE_SECONDS, $this->secondsUntil($deadline)));
@@ -100,13 +100,10 @@ final readonly class JobContainers
         return $this->killed($container);
     }
 
-    // The interval's look, or the watcher's own due time when that comes first, because a limit that falls due between two looks must not wait for the second.
-    private function nextLook(ContainerLook $look): DateTimeImmutable
+    // At the interval only, because the interval is the precision of every watcher's limit and a look reads the job's whole output.
+    private function nextLook(): DateTimeImmutable
     {
-        $interval = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS));
-        $due = $look->dueBy();
-
-        return $due instanceof DateTimeImmutable && $due < $interval ? $due : $interval;
+        return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS));
     }
 
     private function secondsUntil(DateTimeImmutable $deadline): float

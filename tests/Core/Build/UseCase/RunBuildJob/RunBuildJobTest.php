@@ -154,9 +154,6 @@ final class RunBuildJobTest extends TestCase
 
     private TaskSoFar $earlier;
 
-    /** @var list<?DateTimeImmutable> */
-    private array $lookAgainBy = [];
-
     private ?string $promptFolder = null;
 
     private ?Gate $gate = null;
@@ -637,7 +634,7 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[60, $this->committed('a', 5)], [2939, null], [1, null]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, null], [2939, null], [1, null]]);
 
         self::assertSame([false, false, true], $looks);
         self::assertSame(BuildStopCause::RunawayCeiling, $outcome->stopCause);
@@ -664,25 +661,14 @@ final class RunBuildJobTest extends TestCase
         self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
     }
 
-    public function testTheWatchAsksToBeLookedAtWhenTheEarlierOfItsClockLimitsFallsDueAndNoLongerOnceItHasACause(): void
+    public function testARefusedOutputRightAfterARunningCheckDoesNotKeepThatCheckRunning(): void
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
-        $this->earlier = new TaskSoFar(7000, 0);
-        $started = $this->clock->now();
 
-        $this->whenTheWatchLooks([[30, $this->committed('a', 42)], [1970, $this->committed('b', 42)]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, [...$this->usageOf(500), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nrunning\n"]], [30, null], [600, null]]);
 
-        self::assertEquals([$started->modify('+2000 seconds'), $started->modify('+2000 seconds'), null], $this->lookAgainBy);
-    }
-
-    public function testWithoutEarlierJobsTheWatchAsksToBeLookedAtWhenTheSessionAllowanceEnds(): void
-    {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
-        $started = $this->clock->now();
-
-        $this->whenTheWatchLooks([[30, $this->committed('a', 42)]]);
-
-        self::assertEquals([$started->modify('+3000 seconds'), $started->modify('+3000 seconds')], $this->lookAgainBy);
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
     }
 
     public function testASessionTokenCountAtTheCeilingBringsTheRunawayStopForward(): void
@@ -1136,7 +1122,6 @@ final class RunBuildJobTest extends TestCase
         $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, $signalTaken, $log, &$answers): JobResult {
             self::assertInstanceOf(JobWatcher::class, $watcher);
             $stopped = false;
-            $this->lookAgainBy = [$watcher->lookAgainBy()];
             foreach ($looks as [$seconds, $files]) {
                 $answers[] = $windDown = $this->lookAfter($seconds, $watcher, $files);
                 $stopped = ($windDown && $signalTaken && $this->signalled($watcher)) || $stopped;
@@ -1157,10 +1142,7 @@ final class RunBuildJobTest extends TestCase
     private function lookAfter(int $seconds, JobWatcher $watcher, ?array $files): bool
     {
         $this->clock->sleep($seconds);
-        $windDown = $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
-        $this->lookAgainBy[] = $watcher->lookAgainBy();
-
-        return $windDown;
+        return $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
     }
 
     private function signalled(JobWatcher $watcher): bool
