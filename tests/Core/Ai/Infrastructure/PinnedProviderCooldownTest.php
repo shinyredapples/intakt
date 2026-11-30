@@ -31,7 +31,9 @@ use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Exception\ServerException;
 use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
@@ -629,6 +631,70 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([1, 0], [$out->secondsUntilAnAccountIsFree, $pins->secondsUntilFree($this->deepinfra(Account::DEFAULT))]);
     }
 
+    // Forced order: the first account rejects its key as the call is sent, the second's 429 is read from its answer, and no store saves either window.
+    public function testAPinnedLimitBesideARejectedKeyWhoseWindowsAreNotSavedGivesATypedWaitOfTheResetTheProviderNamed(): void
+    {
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->rejecting(), 'team' => new FailingWhenRead(new RateLimitExceededException(120))]);
+        $answer = $platform->invoke(self::PINNED, 'Review.');
+
+        $out = $this->failureOf(static fn (): string => $answer->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+    }
+
+    // The same pair the other way round: the limit comes first and the key is rejected as the answer is read, so a restart would send to the limited account again.
+    public function testARejectedKeyReadFromTheAnswerBesideAPinnedLimitNoStoreSavedWaitsForTheResetTheProviderNamed(): void
+    {
+        $limited = $this->answering(static fn () => throw new RateLimitExceededException(120));
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $limited, 'team' => new FailingWhenRead(new AuthenticationException('Rejected.'))]);
+        $answer = $platform->invoke(self::PINNED, 'Review.');
+
+        $out = $this->failureOf(static fn (): string => $answer->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+    }
+
+    public function testALimitBesideARejectedKeyKeepsTheFailoversErrorForAnUnpinnedCall(): void
+    {
+        $limited = new RateLimitExceededException(120);
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->rejecting(), 'team' => new FailingWhenRead($limited)]);
+        $answer = $platform->invoke(self::UNPINNED, 'Review.');
+
+        self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
+    }
+
+    public function testAPinnedLimitBesideAServerErrorKeepsTheFailoversError(): void
+    {
+        $limited = new RateLimitExceededException(120);
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->answering(static fn () => throw new ServerException('Overloaded.')), 'team' => new FailingWhenRead($limited)]);
+        $answer = $platform->invoke(self::PINNED, 'Review.');
+
+        self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
+    }
+
+    // Forced order: the second account's pin runs out while the first is limited, and the first's window is not saved, so a one-second wait would rank the limited account first again.
+    public function testAnAccountFreedDuringTheCallNeverMakesTheNextSelectionSendToALimitedAccountNoStoreHolds(): void
+    {
+        $pool = new RefusingPool();
+        $pool->refuses = false;
+        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
+        $pins->coolDown($this->deepinfra('team'), 1);
+        $pool->refuses = true;
+        $limited = $this->answering(function (): never {
+            $this->clock->sleep(2);
+
+            throw new RateLimitExceededException(120);
+        });
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $limited, 'team' => $this->answering('Looks fine.')], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+
+        $out = $this->failureOf(static fn (): string => $platform->invoke(self::PINNED, 'Review.')->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+    }
+
     // Forced order: the account store throws on any write; a pinned 429 never writes it (issue #2861), so the pin cools for the 429's wait and the caller gets that wait.
     public function testAPinned429LeavesTheAccountStoreAloneAndTheCallerGetsThePinsWait(): void
     {
@@ -683,6 +749,21 @@ final class PinnedProviderCooldownTest extends TestCase
     private function answering(string|Closure $answer): PlatformInterface
     {
         return MockPlatformFactory::createPlatform($answer);
+    }
+
+    private function rejecting(): PlatformInterface
+    {
+        return $this->answering(static fn () => throw new AuthenticationException('Rejected.'));
+    }
+
+    /**
+     * @param non-empty-array<string, PlatformInterface> $platforms
+     */
+    private function whoseSavesAreRefused(array $platforms): AccountFailoverPlatform
+    {
+        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, new LockFactory(new InMemoryStore()));
+
+        return new AccountFailoverPlatform(Provider::OpenAiCompatible, $platforms, new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
     }
 
     private function accounts(PlatformInterface $default, PlatformInterface $team): AccountFailoverPlatform
