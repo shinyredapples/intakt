@@ -52,13 +52,13 @@ final class DashboardShellTest extends DashboardPageTestCase
         self::assertSame('', $marker->attr('hidden'));
     }
 
-    public function testTheRailHoldsNowYouAndHistoryThenProjectsUnderMoreAndTeam(): void
+    public function testTheRailHoldsNowYouAndHistoryThenProjectsTeamAndSettings(): void
     {
         $rail = $this->browser->request('GET', '/reviews')->filter('.rail a.nav');
 
-        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
-        self::assertSame(['/?board=1', '/waiting', '/history', '/projects', '/team'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
-        self::assertSame(['nav', 'nav', 'nav', 'nav in-more', 'nav'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('class')));
+        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team', 'Settings'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
+        self::assertSame(['/?board=1', '/waiting', '/history', '/projects', '/team', '/settings'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
+        self::assertSame(['nav', 'nav', 'nav', 'nav in-more', 'nav', 'nav in-more'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('class')));
         self::assertCount(0, $rail->filter('.count'));
     }
 

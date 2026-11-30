@@ -37,4 +37,5 @@ final readonly class DashboardRoutes
     public const string SHOW_HEALTH = self::PREFIX.'show_health';
     public const string SHOW_LANES = self::PREFIX.'show_lanes';
     public const string SHOW_TEAM = self::PREFIX.'show_team';
+    public const string SHOW_SETTINGS = self::PREFIX.'show_settings';
 }

@@ -29,6 +29,7 @@ const PAGES = [
   { name: 'health', path: '/projects/health' },
   { name: 'reviews', path: '/reviews' },
   { name: 'search', path: '/reviews', search: 'Team' },
+  { name: 'settings', path: '/settings' },
   { name: 'setup', path: '/setup' },
   ...[2, 3, 4, 5].map((step) => ({ name: `setup-${step}`, path: `/setup?step=${step}` })),
   ...[1, 2, 3, 4, 5].map((step) => ({ name: `add-project-${step}`, path: `/projects/new?step=${step}` })),
