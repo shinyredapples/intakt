@@ -148,9 +148,14 @@ final class ConsumerProcess
     private function recordedConsumer(): ?RecordedProcess
     {
         $pid = $this->process->getPid();
-        $entry = null === $pid ? null : ($this->entryOf)($pid);
 
-        return null === $pid || null === $entry ? null : new RecordedProcess($pid, $entry->start);
+        if (null === $pid) {
+            return null;
+        }
+
+        $entry = ($this->entryOf)($pid);
+
+        return null === $entry ? null : new RecordedProcess($pid, $entry->start);
     }
 
     // The processes this call stopped, top first, or null after it resumed them on a failure. A process already stopped is not stopped again and never resumed here, because whoever stopped it owns that stop.
@@ -168,7 +173,7 @@ final class ConsumerProcess
             // Read again once the level above is stopped, because before that a level could exit, be reaped and leave its PID to another process; from here on it cannot.
             $entry = ($this->entryOf)($level->pid);
 
-            if (!$this->isTheRecordedChild($entry, $level, $above) || !$this->stopUnlessStopped($level, $entry, $above, $stoppedHere)) {
+            if (!$this->isTheRecordedChildOfAStopped($entry, $level, $above) || !$this->stopUnlessStopped($level, $entry, $stoppedHere)) {
                 $this->resume($stoppedHere);
 
                 return null;
@@ -180,12 +185,14 @@ final class ConsumerProcess
         return $stoppedHere;
     }
 
+    // The parent is read after the level's entry, before a stop as before a kill: a stopped parent that is killed from outside becomes a zombie whose child goes to another parent, which can reap it, so the child's PID is held only while it reads as the child of a parent that still reads as stopped.
     /**
      * @phpstan-assert-if-true !null $entry
      */
-    private function isTheRecordedChild(?ProcessEntry $entry, RecordedProcess $level, ?RecordedProcess $above): bool
+    private function isTheRecordedChildOfAStopped(?ProcessEntry $entry, RecordedProcess $level, ?RecordedProcess $above): bool
     {
-        return $entry instanceof ProcessEntry && $entry->start === $level->started && (!$above instanceof RecordedProcess || $entry->parent === $above->pid);
+        return $entry instanceof ProcessEntry && $entry->start === $level->started
+            && (!$above instanceof RecordedProcess || ($entry->parent === $above->pid && $this->stillReadsAsStopped($above)));
     }
 
     /**
@@ -193,15 +200,10 @@ final class ConsumerProcess
      *
      * @param-out list<RecordedProcess> $stoppedHere
      */
-    private function stopUnlessStopped(RecordedProcess $level, ProcessEntry $entry, ?RecordedProcess $above, array &$stoppedHere): bool
+    private function stopUnlessStopped(RecordedProcess $level, ProcessEntry $entry, array &$stoppedHere): bool
     {
         if ('T' === $entry->state) {
             return true;
-        }
-
-        // The parent is read after the level, as before a kill: a parent killed from outside after the level's read hands the level to one that can reap it, so its PID may already be another process's.
-        if ($above instanceof RecordedProcess && !$this->stillReadsAsStopped($above)) {
-            return false;
         }
 
         if (!($this->send)($level->pid, SIGSTOP)) {
@@ -232,12 +234,12 @@ final class ConsumerProcess
         return [];
     }
 
-    // Read again right before the kill, the level first and its parent second: a stopped parent that is killed from outside becomes a zombie whose child goes to another parent, which can reap it, so the child's PID is held only while it still reads as the stopped child of a parent that still reads as stopped. Without a pidfd (PHP has none) the time between this read and the kill stays open; it is short, but has no bound, since this process can be descheduled in between.
+    // Read again right before the kill, because the level must itself still read as stopped then. Without a pidfd (PHP has none) the time between this read and the kill stays open; it is short, but has no bound, since this process can be descheduled in between.
     private function isStillHeld(RecordedProcess $level, RecordedProcess $above): bool
     {
         $entry = ($this->entryOf)($level->pid);
 
-        return $this->isTheRecordedChild($entry, $level, $above) && 'T' === $entry->state && $this->stillReadsAsStopped($above);
+        return $this->isTheRecordedChildOfAStopped($entry, $level, $above) && 'T' === $entry->state;
     }
 
     // Its recorded start time and state T, so not a zombie left by an outside kill.
@@ -269,7 +271,7 @@ final class ConsumerProcess
             $entry = ($this->entryOf)($level->pid);
 
             // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
-            if (null === $entry || $entry->start !== $level->started) {
+            if ($entry?->start !== $level->started) {
                 return false;
             }
 

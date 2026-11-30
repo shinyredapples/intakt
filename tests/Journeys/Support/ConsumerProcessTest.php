@@ -283,7 +283,7 @@ final class ConsumerProcessTest extends TestCase
     public function testAWorkerAdoptedAndReapedAfterAnOutsideKillOfItsStoppedShellIsNeverStopped(): void
     {
         $table = $this->table();
-        $kill = $this->killing($table, $this->onceReadUnderStopped($table, 200, 150, static function (ProcessTable $table): void {
+        $kill = $this->killing($table, $this->onceWorkerReadUnderStoppedShell($table, static function (ProcessTable $table): void {
             $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
             $table->add(200, new ProcessEntry(1, self::START + 1, 'S'));
         }));
@@ -372,20 +372,20 @@ final class ConsumerProcessTest extends TestCase
         };
     }
 
-    // The change happens right after the first read of the PID while its parent reads as stopped, because that read is the one the stop of the PID relies on.
+    // The change happens right after the first read of the worker (200) while its shell (150) reads as stopped, because that read is the one the worker's stop relies on.
     /**
      * @param Closure(ProcessTable): void $change
      *
      * @return Closure(int): ?ProcessEntry
      */
-    private function onceReadUnderStopped(ProcessTable $table, int $pid, int $parent, Closure $change): Closure
+    private function onceWorkerReadUnderStoppedShell(ProcessTable $table, Closure $change): Closure
     {
         $changed = false;
 
-        return static function (int $read) use ($table, $pid, $parent, $change, &$changed): ?ProcessEntry {
+        return static function (int $read) use ($table, $change, &$changed): ?ProcessEntry {
             $entry = $table->entryOf($read);
 
-            if (!$changed && $read === $pid && 'T' === $table->entryOf($parent)?->state) {
+            if (!$changed && 200 === $read && 'T' === $table->entryOf(150)?->state) {
                 $changed = true;
                 $change($table);
             }
