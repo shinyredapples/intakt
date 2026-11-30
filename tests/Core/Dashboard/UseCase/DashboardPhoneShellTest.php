@@ -34,7 +34,7 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/projects');
 
         self::assertCount(1, $page->filter('.rail-in button.nav.more[data-more-toggle]'));
-        self::assertSame(['Projects', 'Settings'],$page->filter('#more.menu[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
+        self::assertSame(['Projects', 'Settings'], $page->filter('#more.menu[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
     }
 
     public function testTheTeamItemStaysInThePhoneBarAndLeavesMoreNotCurrentOnItsPage(): void

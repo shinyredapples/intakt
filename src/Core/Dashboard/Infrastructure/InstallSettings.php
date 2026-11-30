@@ -27,12 +27,12 @@ final readonly class InstallSettings
     private const string NO_PATHS = 'None listed';
 
     /**
-     * @param list<list<string>>                                $fileKeys
-     * @param array<string, float>                              $ceilings
-     * @param array<string, mixed>                              $prices
-     * @param array<string, array{eligibility_label: string}>   $watched
-     * @param array<string, array{tier: string}>                $routing
-     * @param array<string, list<string>>                       $protectedPaths
+     * @param list<list<string>>                              $fileKeys
+     * @param array<string, float>                            $ceilings
+     * @param array<string, mixed>                            $prices
+     * @param array<string, array{eligibility_label: string}> $watched
+     * @param array<string, array{tier: string}>              $routing
+     * @param array<string, list<string>>                     $protectedPaths
      */
     public function __construct(
         private DashboardHost $host,

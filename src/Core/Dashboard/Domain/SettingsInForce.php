@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
-// Every install setting the Settings page shows, as the running install holds it.
 final readonly class SettingsInForce
 {
     public function __construct(

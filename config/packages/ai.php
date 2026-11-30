@@ -96,7 +96,7 @@ return static function (ContainerConfigurator $container): void {
     /** @var array<string, mixed> $contents */
     $contents = is_file($projectsFile) ? Yaml::parseFile($projectsFile) ?? [] : [];
     // Taken before each module's tree takes its part away, so the Settings page can tell a value the file sets from a default.
-    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, is_array($contents) ? ProjectFileKeys::of($contents) : []);
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::of($contents));
     $contentProjects = $contents['projects'] ?? [];
     // Each module's tree refuses keys it does not know, so a project's review section goes to the review tree only and its mode to the mode tree only; a projects value that is no map stays as written for the projects tree to refuse.
     $reviews = [];
