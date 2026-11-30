@@ -55,7 +55,31 @@ final readonly class TraitAliasCollector implements Collector
             return null;
         }
 
-        return ['class' => $this->place($class), ...$this->block($node, $scope->getTraitReflection() ?? $class, [])];
+        $declarer = $scope->getTraitReflection() ?? $class;
+        $traits = $this->traitsBelow($declarer, [], [$declarer->getName()]);
+
+        return ['class' => $this->place($class), ...$this->block($node, $declarer, $traits)];
+    }
+
+    // because several `use` statements and several wrappers lead to the same trait, each trait below the class or trait is read once, the traits it uses before it, so the work grows with the number of traits and not with the routes to them; the path ends a cycle of traits that use each other
+    /**
+     * @param array<string, UsedTrait> $known
+     * @param non-empty-list<string>   $path
+     *
+     * @return array<string, UsedTrait>
+     */
+    private function traitsBelow(ClassReflection $declarer, array $known, array $path): array
+    {
+        foreach ($declarer->getTraits() as $trait) {
+            $name = $trait->getName();
+
+            if (!isset($known[$name]) && !in_array($name, $path, true)) {
+                $known = $this->traitsBelow($trait, $known, [...$path, $name]);
+                $known[$name] = $this->usedTrait($trait, $known);
+            }
+        }
+
+        return $known;
     }
 
     /**
@@ -67,18 +91,18 @@ final readonly class TraitAliasCollector implements Collector
     }
 
     /**
-     * @param list<string> $path
+     * @param array<string, UsedTrait> $known
      *
      * @return array{declarer: array{string, string}, statement: string, own: list<string>, traits: list<UsedTrait>, aliases: list<AliasRecord>, exclusions: list<Exclusion>}
      */
-    private function block(TraitUse $node, ClassReflection $declarer, array $path): array
+    private function block(TraitUse $node, ClassReflection $declarer, array $known): array
     {
         return [
             'declarer' => [(string) $declarer->getFileName(), $declarer->getName()],
             // with the file position, because two `use` statements on one line are two statements PHP applies one after the other
             'statement' => $node->getStartFilePos().':'.$node->getStartLine().':'.implode(',', array_map(static fn (Name $trait): string => $trait->toString(), $node->traits)),
             'own' => array_map(static fn (ReflectionMethod $method): string => strtolower($method->getName()), $this->ownMethods($declarer)),
-            'traits' => array_map(fn (ClassReflection $trait): array => $this->usedTrait($trait, $path), array_values($declarer->getTraits())),
+            'traits' => array_values(array_filter(array_map(static fn (ClassReflection $trait): ?array => $known[$trait->getName()] ?? null, $declarer->getTraits()))),
             'aliases' => $this->aliases($node),
             'exclusions' => $this->exclusions($node),
         ];
@@ -97,17 +121,17 @@ final readonly class TraitAliasCollector implements Collector
     }
 
     /**
-     * @param list<string> $path
+     * @param array<string, UsedTrait> $known
      *
      * @return UsedTrait
      */
-    private function usedTrait(ClassReflection $trait, array $path): array
+    private function usedTrait(ClassReflection $trait, array $known): array
     {
         return [
             'name' => $trait->getName(),
             'file' => (string) $trait->getFileName(),
             'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method), $this->ownMethods($trait)),
-            'taken' => [] === $trait->getTraits() || in_array($trait->getName(), $path, true) ? [] : $this->takenBy($trait, [...$path, $trait->getName()]),
+            'taken' => [] === $trait->getTraits() ? [] : $this->takenBy($trait, $known),
         ];
     }
 
@@ -126,15 +150,15 @@ final readonly class TraitAliasCollector implements Collector
         ];
     }
 
-    // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places; the path ends a cycle of traits that use each other
+    // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places
     /**
-     * @param non-empty-list<string> $path
+     * @param array<string, UsedTrait> $known
      *
      * @return list<TakenMethod>
      */
-    private function takenBy(ClassReflection $wrapper, array $path): array
+    private function takenBy(ClassReflection $wrapper, array $known): array
     {
-        $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $path)], $this->usesIn($wrapper));
+        $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $known)], $this->usesIn($wrapper));
 
         return array_map(
             static fn (ComposedTraitMethod $method): array => ['fact' => $method->fact, 'source' => $method->source, 'named' => $method->namedAt, 'aliased' => $method->aliasedAt],
