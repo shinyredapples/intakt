@@ -131,7 +131,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure or an object of an anonymous class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
     }
 
     /**
@@ -143,6 +143,53 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a closure of the method the attribute is on' => ['\Closure::class', 'return new \\'.self::CONTROLLER.'()->__invoke(...);'];
         yield 'a closure of no application class' => ['\Closure::class', 'return strlen(...);'];
         yield 'an anonymous class' => ['\stdClass::class', 'return new class { public function __invoke(): void {} };'];
+    }
+
+    public function testAConfigRouteNamingAClassTheContainerHoldsAsAPrivateServiceOfAnotherClassFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $service = "\$container->services()->set('".self::CONTROLLER."', \\stdClass::class)->private();\n        \$container->services()->alias('one', '".self::CONTROLLER."')->public();\n        \$container->services()->alias('two', '".self::CONTROLLER."')->public();\n        ";
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->extension', $service.'$container->extension');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /config-only\n    controller: ".self::CONTROLLER."\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    #[DataProvider('servicesSetAtRunTime')]
+    public function testAConfigRouteServedByAnObjectTheBootingKernelSetsFailsTheGate(string $mark): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->extension', "\$container->services()->set('probe.set', '".self::CONTROLLER."')".$mark."->public();\n        \$container->extension");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->set('probe.set', new \\".self::CONTROLLER."()->raw(...));\n    }\n\n    protected function configureContainer");
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: probe.set\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function servicesSetAtRunTime(): iterable
+    {
+        yield 'a synthetic service' => ['->synthetic()'];
+        yield 'a service replaced before it is first used' => [''];
+    }
+
+    public function testAnAttributeRouteOfAControllerThatIsAPublicServicePassesTheGateWithoutBuildingIt(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "'probe.show', '".self::CONTROLLER."'", "'".self::CONTROLLER."'");
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', 'final class ShowProbeController'."\n{", "final class ShowProbeController\n{\n    public function __construct()\n    {\n        throw new \\RuntimeException('built');\n    }\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
     }
 
     public function testAConfigRouteNamingALazyProxyOfAnApplicationControllerFailsTheGate(): void

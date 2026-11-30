@@ -35,7 +35,7 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; a service the booting kernel has set already answers for that object, and one the container cannot give answers with its own ID, since Symfony then makes the class of that name; the kernel class comes first in the list, then the IDs to build, an empty name and the IDs only to look up; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
@@ -47,8 +47,16 @@ final class RegistrationGate implements RunsTheChangesCode
             $kernel = new $kernelClass(%3$s, false);
             $kernel->boot();
             $container = $kernel->getContainer();
+            $built = array_search('', $ids, true);
             $served = [];
-            foreach (array_filter($ids, $container->has(...)) as $id) {
+            foreach (array_filter($ids, static fn (string $id): bool => '' !== $id) as $at => $id) {
+                if (!$container->has($id)) {
+                    $served[$id] = $id;
+                    continue;
+                }
+                if ($at > $built && !$container->initialized($id)) {
+                    continue;
+                }
                 try {
                     $service = $container->get($id);
                     if ($service instanceof LazyObjectInterface) {
@@ -116,6 +124,8 @@ final class RegistrationGate implements RunsTheChangesCode
             return 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
         }
 
+        // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
+        $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $console);
 
         if (is_string($read)) {
@@ -123,14 +133,16 @@ final class RegistrationGate implements RunsTheChangesCode
         }
 
         // Because Symfony calls a function before it looks up a service of the same ID, a service is built only for a route that names no function, so a factory Symfony never calls cannot fail the gate.
-        $ids = new RoutesUseTheirAttributes($listed, [], $read['functions'])->servicesToBuildIn($routes, $this->factoryServicesIn($listings));
-        $classOfService = $this->servedClassesOf($ids, $listed, $console);
+        $rule = new RoutesUseTheirAttributes($listed, [], $read['functions']);
+        $named = $rule->servicesNamedIn($routes);
+        $build = $rule->servicesToBuildIn($routes, $this->servicesIn($listings, 'factory_method', 'factory_function'));
+        $classOfService = $this->servedClassesOf([] === $named ? [] : [...$build, '', ...array_diff($named, $build)], $listed, $console);
 
         if (is_string($classOfService)) {
             return 'the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: '.$classOfService;
         }
 
-        if ([] !== $ids) {
+        if ([] !== $named) {
             $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $console);
         }
 
@@ -139,6 +151,22 @@ final class RegistrationGate implements RunsTheChangesCode
         }
 
         return new RoutesUseTheirAttributes($classOfService, $read['routes'], $read['functions'])->findingsIn($routes);
+    }
+
+    /**
+     * @param list<array<mixed>> $listings
+     *
+     * @return list<string>
+     */
+    private function servicesIn(array $listings, string ...$marks): array
+    {
+        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
+        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
+        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && array_any($marks, static fn (string $mark): bool => false !== ($definition[$mark] ?? false)));
+        // Because the compiled container points every alias straight at a definition, an alias is marked where its definition is.
+        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
+
+        return array_map(strval(...), array_keys($built + $aliased));
     }
 
     /**
@@ -179,22 +207,6 @@ final class RegistrationGate implements RunsTheChangesCode
 
         // Because the console's answer keeps its JSON objects and the rule reads arrays, it is decoded once more.
         return is_string($answer) ? $answer : (array) json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * @param list<array<mixed>> $listings
-     *
-     * @return list<string>
-     */
-    private function factoryServicesIn(array $listings): array
-    {
-        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
-        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
-        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && (isset($definition['factory_method']) || isset($definition['factory_function'])));
-        // Because the compiled container points every alias straight at a definition, an alias is built by a factory where its definition is.
-        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
-
-        return array_map(strval(...), array_keys($built + $aliased));
     }
 
     /**

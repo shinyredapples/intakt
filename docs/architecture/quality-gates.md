@@ -173,9 +173,13 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
-A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. It does that only when a route names such a service: one more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod` and answers with the class of each object it built.
+A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. It does that only when a route names a listed service: one more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod` and answers with the class of each object it built.
 
-A generated lazy proxy answers for the object it wraps. A closure or an object of an anonymous class has no class and method to read attributes of, so its route is a finding that asks for `#[Route]` on a named controller class. The other classes replace the listed ones, and a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds no service, because Symfony never calls that service's factory.
+A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
+
+Every other listed service a route names is looked up in the same run without being built: one the booting kernel has set already answers with that object's class, and one the container cannot give (a private service) with its own ID, because Symfony then makes the class of that name.
+
+These classes replace the listed ones, and a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds no service, because Symfony never calls that service's factory.
 
 A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else was registered in config. The finding names the route, its path, its controller and the rule, and gives the attribute to declare:
 
@@ -190,7 +194,7 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a `_controller` that is neither a string nor an array of two strings.
 
-A config route that repeats an attribute route's name, path and method exactly passes. A prefix, name prefix, host, condition or HTTP method that a config import adds is not judged apart from the path and name it produces.
+A config route that repeats an attribute route's name, path and method exactly passes. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged.
 
 These fail the gate:
 
@@ -204,7 +208,7 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), and one whose factory builds an application controller, directly or behind a lazy proxy of an interface;
-- rejected: a factory service that is a closure or an object of an anonymous class, and a function that shares the name of a service (also one whose factory throws, which is not built) or of a class;
+- rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, which is not built) or of a class;
 - passing: attribute routes only, a numeric attribute route name `123`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
 - passing: a function that shares no name;
 - failing: no console, a console that does not boot, one that prints no JSON, one whose attributes cannot be read, one whose attribute run fails, with its first error line, and a route service whose factory throws.

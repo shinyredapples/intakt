@@ -45,23 +45,23 @@ final readonly class RoutesUseTheirAttributes
     }
 
     /**
+     * @return list<string>
+     */
+    public function servicesNamedIn(RouteCollection $routes): array
+    {
+        $targets = array_map(fn (Route $route): ?string => $this->targetIn($route->getDefault('_controller'))[0] ?? null, array_values($routes->all()));
+
+        return array_values(array_unique(array_filter($targets, fn (?string $target): bool => null !== $target && '' !== ($this->classOfService[$target] ?? ''))));
+    }
+
+    /**
      * @param list<string> $factoryServices
      *
      * @return list<string>
      */
     public function servicesToBuildIn(RouteCollection $routes, array $factoryServices): array
     {
-        $ids = [];
-
-        foreach ($routes as $route) {
-            $target = $this->targetIn($route->getDefault('_controller'))[0] ?? null;
-
-            if (null !== $target && $this->isBuiltToBeJudged($target, $factoryServices)) {
-                $ids[] = $target;
-            }
-        }
-
-        return array_values(array_unique($ids));
+        return array_values(array_filter($this->servicesNamedIn($routes), fn (string $id): bool => $this->isBuiltToBeJudged($id, $factoryServices)));
     }
 
     /**
@@ -115,14 +115,14 @@ final readonly class RoutesUseTheirAttributes
     private function isBuiltToBeJudged(string $target, array $factoryServices): bool
     {
         // Because a service built by a factory serves whatever the factory returns, its declared class says nothing, and a service declared with a class outside the Intakt\ namespace may still serve an application class, so the booted console builds it and answers with the class it is.
-        return isset($this->classOfService[$target]) && (!$this->isOwn($this->classOfService[$target]) || in_array($target, $factoryServices, true));
+        return !$this->isOwn($this->classOfService[$target]) || in_array($target, $factoryServices, true);
     }
 
     private function findingFor(string $name, Route $route): ?string
     {
         $controller = $this->controllerIn($route->getDefault('_controller'));
 
-        // Because a closure or an anonymous class tells no class and method to read attributes of, such a route is refused instead of resolved.
+        // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved.
         return match (true) {
             null === $controller => $this->ambiguous($name, $route),
             '' === $controller[0] => $this->unnamed($name, $route),
@@ -144,7 +144,7 @@ final readonly class RoutesUseTheirAttributes
 
     private function unnamed(string $name, Route $route): string
     {
-        return sprintf('Route "%s" (path %s) is served by a service that is a closure or an object of an anonymous class, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name, $route->getPath());
+        return sprintf('Route "%s" (path %s) is served by a service that is a closure, an object of an anonymous class or set at run time, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name, $route->getPath());
     }
 
     /**
