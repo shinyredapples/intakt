@@ -94,8 +94,9 @@ final class ConsumerProcess
         return [] !== $chain && $this->stopped($chain) && $this->killed($chain);
     }
 
+    // From the consumer's child down to the worker, or empty when the PID is not the recorded worker, because the stop must start at the top so no level can respawn the one below.
     /**
-     * @return list<RecordedProcess> the consumer's descendants from its child down to the worker, or none when the PID is not the recorded worker
+     * @return list<RecordedProcess>
      */
     private function chainOf(int $pid, int $processStart): array
     {

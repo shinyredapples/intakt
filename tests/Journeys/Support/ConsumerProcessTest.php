@@ -266,7 +266,7 @@ final class ConsumerProcessTest extends TestCase
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);
     }
 
-    // A worker (200) started through a shell (150) of the consumer, both running.
+    // A worker (200) started through a shell (150) of the consumer, because a chain of two levels shows the stop and kill order.
     /**
      * @param array<int, int> $failsFor
      */

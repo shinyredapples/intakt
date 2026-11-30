@@ -22,8 +22,9 @@ final class ProcessTable
     /** @var array<string, int> */
     private array $reuses = [];
 
+    // One signal per PID whose send fails, because a test forces a single failed send.
     /**
-     * @param array<int, int> $failsFor the one signal per PID whose send fails
+     * @param array<int, int> $failsFor
      */
     public function __construct(
         public readonly MockClock $clock,
