@@ -162,9 +162,6 @@ final readonly class ReviewerLeases
                 return null;
             }
 
-            // Claimed before the move, because a move that appends to the ledger flushes there, and a stale snapshot refused at that flush closes the entity manager.
-            $this->claim($reviewer->id());
-
             return $this->withinTheHold($stored, $now) ? $move($stored) : $afterTheCeiling($stored);
         }, $reviewer->id());
     }
@@ -213,16 +210,6 @@ final readonly class ReviewerLeases
         $reviewer->hasRestarted() ? $this->moves->block($reviewer, self::WORKER_STOPPED) : $this->moves->restart($reviewer, $now);
     }
 
-    // An empty write on SQLite, which ignores the row lock, so a snapshot another worker made stale is refused while the entity manager is still open and the record can start over.
-    private function claim(Uuid $reviewerId): void
-    {
-        $connection = $this->entities->getConnection();
-
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
-        }
-    }
-
     // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
     private function withinTheHold(RoundReviewer $reviewer, DateTimeImmutable $now): bool
     {
@@ -260,8 +247,10 @@ final readonly class ReviewerLeases
     // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it. Only with a change to flush, so reading a finished reviewer never meets that refusal.
     private function claimForWriting(Uuid $reviewerId): void
     {
-        if ($this->hasAChangeToFlush()) {
-            $this->claim($reviewerId);
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && $this->hasAChangeToFlush()) {
+            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
         }
     }
 
