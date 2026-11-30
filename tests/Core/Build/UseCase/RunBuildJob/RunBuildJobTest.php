@@ -608,7 +608,11 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], signalTaken: false, log: "claude exited with 137\n".self::SESSION_STOPPED);
+        [$outcome, $looks] = $this->whenTheWatchLooks(
+            [[600, $this->usageOf(42)]],
+            signalTaken: false,
+            log: "claude exited with 137\n".self::SESSION_STOPPED,
+        );
 
         self::assertSame([true], $looks);
         self::assertNull($outcome->stopCause);
