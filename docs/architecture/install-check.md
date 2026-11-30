@@ -6,7 +6,7 @@
 
 `.github/workflows/install-check.yml` runs it daily and on manual dispatch: its read-only `install-check` job runs `bin/install-check <server>/<repository>.git` without `GITHUB_REPOSITORY` and keeps `var/install-check/` as the artifact `install-check`, also after a failure (a re-run replaces it). The `alarm` job, the only one with `issues: write`, runs `bin/journey-alarm --run=<run link> --install-check=<report.json>`. The step "Run the install check with the keys" runs only in `shinyredapples/intakt`; a key is tried only when the repository secret `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set.
 
-One run at a time (concurrency group `install-check`; a running check is never cancelled, and a newer queued run replaces an older pending one). Re-running an older run applies its report again, so re-run only the latest run.
+One run at a time: the concurrency group `install-check` never cancels a running check. A newer run waits for it, and a newer queued run replaces an older pending one. Someone can still cancel a run by hand. An attempt that uploads no report fails the `alarm` job instead of reporting an earlier attempt's result. Re-running an older run applies its report again, so re-run only the latest run.
 
 ## How it works
 

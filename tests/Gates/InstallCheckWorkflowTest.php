@@ -53,8 +53,54 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => isset($step['uses']) && is_string($step['uses']) && str_starts_with($step['uses'], 'actions/upload-artifact@'));
         self::assertCount(1, $uploads);
         $upload = array_first($uploads);
-        self::assertSame('always()', $upload['if'] ?? null);
+        self::assertSame(['upload', 'always()'], [$upload['id'] ?? null, $upload['if'] ?? null]);
         self::assertSame(['name' => 'install-check', 'path' => 'var/install-check/', 'overwrite' => true], $upload['with'] ?? null);
+    }
+
+    public function testTheAlarmReadsOnlyTheArtifactOfItsOwnAttempt(): void
+    {
+        $jobs = $this->workflow()['jobs'];
+        $own = '${{ needs.install-check.outputs.artifact-id }}';
+
+        self::assertSame('${{ steps.upload.outputs.artifact-id }}', $jobs['install-check']['outputs']['artifact-id'] ?? null);
+        self::assertSame("Require this attempt's report", array_first($jobs['alarm']['steps'])['name'] ?? null);
+        self::assertSame(['ARTIFACT_ID' => $own], array_first($jobs['alarm']['steps'])['env'] ?? null);
+        $downloads = array_filter($jobs['alarm']['steps'], static fn (array $step): bool => isset($step['uses']) && is_string($step['uses']) && str_starts_with($step['uses'], 'actions/download-artifact@'));
+        self::assertCount(1, $downloads);
+        self::assertSame(['artifact-ids' => $own, 'path' => '${{ runner.temp }}/install-check'], array_first($downloads)['with'] ?? null);
+    }
+
+    public function testAnAttemptThatUploadedNothingFailsTheAlarm(): void
+    {
+        $guard = $this->script('alarm', "Require this attempt's report");
+
+        self::assertTrue($this->emptySandbox()->runScript($guard, ['ARTIFACT_ID' => '42'])->succeeded());
+        $refused = $this->emptySandbox()->runScript($guard, ['ARTIFACT_ID' => '']);
+        self::assertFalse($refused->succeeded());
+        self::assertStringContainsString('::error::This attempt uploaded no install-check report', $refused->output);
+    }
+
+    /** @return iterable<string, array{list<string>}> */
+    public static function notExactlyOneReport(): iterable
+    {
+        yield 'none' => [[]];
+        yield 'two' => [['first', 'second']];
+    }
+
+    /** @param list<string> $folders */
+    #[DataProvider('notExactlyOneReport')]
+    public function testTheAlarmRefusesAnArtifactWithoutExactlyOneReport(array $folders): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tmp/install-check/log.txt', '');
+        foreach ($folders as $folder) {
+            $sandbox->write("tmp/install-check/{$folder}/report.json", '{}');
+        }
+
+        $result = $sandbox->runScript($this->script('alarm', 'Report'), ['RUNNER_TEMP' => $sandbox->root.'/tmp', 'GITHUB_WORKSPACE' => $sandbox->root, 'CI_IMAGE' => 'intakt-ci:abc', 'RUN_LINK' => 'https://github.example/runs/1']);
+
+        self::assertFalse($result->succeeded());
+        self::assertStringContainsString('::error::The artifact does not hold exactly one report.json', $result->output);
     }
 
     public function testTheKeysAreOnlyOfferedInTheProjectsOwnRepository(): void
@@ -111,10 +157,10 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         self::assertContains($sandbox->root.'/tmp/install-check:/install-check:ro', $arguments);
     }
 
-    /** @return array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} */
+    /** @return array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, outputs?: array<string, string>, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} */
     private function workflow(): array
     {
-        /** @var array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} $workflow */
+        /** @var array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, outputs?: array<string, string>, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} $workflow */
         $workflow = Yaml::parseFile(__DIR__.'/../../.github/workflows/install-check.yml');
 
         return $workflow;

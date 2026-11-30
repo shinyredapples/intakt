@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +46,8 @@ jobs:
       - name: Run the install check without keys
         if: github.repository != 'shinyredapples/intakt'
         run: env -u GITHUB_REPOSITORY bin/install-check "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-      - if: always()
+      - id: upload
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: install-check
@@ -62,13 +64,22 @@ jobs:
       issues: write
     timeout-minutes: 20
     steps:
+      # By the attempt's own artifact, because the name would also find an earlier attempt's report.
+      - name: Require this attempt's report
+        env:
+          ARTIFACT_ID: ${{ needs.install-check.outputs.artifact-id }}
+        run: |
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "::error::This attempt uploaded no install-check report; the install-check job's log says why."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.install-check.outputs.commit }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: install-check
+          artifact-ids: ${{ needs.install-check.outputs.artifact-id }}
           path: ${{ runner.temp }}/install-check
       - run: .github/ci/build-image.sh
       - name: Report
@@ -77,7 +88,12 @@ jobs:
           INSTALL_CHECK_ALARM_ACCOUNT: github-actions[bot]
           RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          report=$(cd "$RUNNER_TEMP/install-check" && echo */report.json)
+          set -- "$RUNNER_TEMP"/install-check/*/report.json
+          if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "::error::The artifact does not hold exactly one report.json; the install-check job's log says why."
+            exit 1
+          fi
+          report=${1#"$RUNNER_TEMP/install-check/"}
           docker run --rm --user 1000:1000 \
             --tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=3g \
             --volume "$GITHUB_WORKSPACE:/workspace:ro" \
