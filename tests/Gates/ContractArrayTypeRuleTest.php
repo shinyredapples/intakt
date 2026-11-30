@@ -8,6 +8,7 @@ use Intakt\Gates\PhpStan\ContractArrayTypeRule;
 use Intakt\Gates\PhpStan\ContractArrayTypes;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * @extends PhpStanRuleTestCase<ContractArrayTypeRule>
@@ -322,9 +323,56 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame('', $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAnInheritedPropertySpecializedWithTheChildsOwnTemplatePassesStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Storage.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\nabstract class Storage {\n    protected function __construct(\n        /** @var T */\n        public mixed \$items,\n    ) {\n    }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Batch.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/**\n * @template T of object\n * @extends Storage<list<T>>\n */\nfinal class Batch extends Storage {\n}\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAnInheritedInputOfTheChildsTemplateIsNotReadAsTheParentsTemplateOfThatName(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Storage.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/**\n * @template A\n * @template B\n */\nabstract class Storage {\n    /** @param B \$kept */\n    protected function __construct(\n        /** @var A */\n        public mixed \$items,\n        protected mixed \$kept,\n    ) {\n    }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Batch.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/**\n * @template B of int\n * @extends Storage<list<B>, \\stdClass>\n */\nfinal class Batch extends Storage {\n}\n");
+
+        self::assertStringContainsString('Property Intakt\Core\Sample\Contract\Batch::$items is typed list<B of int', $this->ruleFindingsIn($sandbox));
+    }
+
+    #[TestWith(['public function read(mixed &$result): void { $result = []; }', '@param-out array{id: int} $result', 'Reader::read() parameter $result is written as array{id: int}'], 'a method')]
+    #[TestWith(['public function __construct(private mixed &$result) { $result = []; }', '@param-out list<int> $result', 'Reader::__construct() parameter $result is written as list<int>'], 'a promoted constructor parameter')]
+    public function testAContractWritingAnArrayOfScalarsThroughAReferenceFailsStaticAnalysis(string $method, string $tag, string $expected): void
+    {
+        self::assertStringContainsString($expected, $this->findingsOfAReader($method, $tag));
+    }
+
+    public function testAContractWritingAListOfObjectsThroughAReferencePassesStaticAnalysis(): void
+    {
+        self::assertSame('', $this->findingsOfAReader('public function read(mixed &$result): void { $result = []; }', '@param-out list<\stdClass> $result'));
+    }
+
+    public function testAnInheritedReferenceSpecializedToAListOfIntsFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Writer.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ninterface Writer {\n    /** @param-out T \$result */\n    public function write(mixed &\$result): void;\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/NumberWriter.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @extends Writer<list<int>> */\ninterface NumberWriter extends Writer {\n}\n");
+
+        self::assertStringContainsString('NumberWriter::write() parameter $result is written as list<int>', $this->ruleFindingsIn($sandbox));
+    }
+
     protected function ruleFor(string $root): ContractArrayTypeRule
     {
         return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class));
+    }
+
+    private function findingsOfAReader(string $method, string $tag): string
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader {\n    /** {$tag} */\n    {$method}\n}\n");
+
+        return $this->ruleFindingsIn($sandbox);
     }
 
     private function findingsOfAnInheritedTraitInput(string $argument): string

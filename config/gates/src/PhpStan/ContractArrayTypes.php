@@ -9,6 +9,7 @@ use PHPStan\Type\ConditionalType;
 use PHPStan\Type\ConditionalTypeForParameter;
 use PHPStan\Type\ErrorType;
 use PHPStan\Type\Generic\TemplateType;
+use PHPStan\Type\Generic\TemplateTypeScope;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeTraverser;
 use PHPStan\Type\UnionType;
@@ -31,7 +32,7 @@ final class ContractArrayTypes
         return $type->isArray()->yes() && !self::isListOrStringMapOfObjects($type);
     }
 
-    // the arguments a class passes through @extends, @implements or @use decide what a member its ancestor declares crosses the boundary as, so the ancestor's templates are replaced by them; a template left unresolved keeps its bound, which fails closed
+    // the arguments a class passes through @extends, @implements or @use decide what a member its ancestor declares crosses the boundary as, so the ancestor's own templates are replaced by them, and no other template of the same name; a template left unresolved keeps its bound, which fails closed
     public static function specialized(Type $type, ClassReflection $class, string $declaring): Type
     {
         $ancestor = $declaring === $class->getName() ? null : $class->getAncestorWithClassName($declaring);
@@ -41,9 +42,10 @@ final class ContractArrayTypes
         }
 
         $arguments = $ancestor->getActiveTemplateTypeMap();
+        $scope = TemplateTypeScope::createWithClass($declaring);
 
-        return TypeTraverser::map($type, static function (Type $member, callable $traverse) use ($arguments): Type {
-            $argument = $member instanceof TemplateType ? $arguments->getType($member->getName()) : null;
+        return TypeTraverser::map($type, static function (Type $member, callable $traverse) use ($arguments, $scope): Type {
+            $argument = $member instanceof TemplateType && $member->getScope()->equals($scope) ? $arguments->getType($member->getName()) : null;
 
             return !$argument instanceof Type || $argument instanceof ErrorType ? $traverse($member) : $argument;
         });

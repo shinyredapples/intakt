@@ -16,6 +16,7 @@ use PHPStan\BetterReflection\Reflection\Adapter\ReflectionProperty;
 use PHPStan\Node\InClassNode;
 use PHPStan\PhpDoc\Tag\ParamTag;
 use PHPStan\Reflection\ClassReflection;
+use PHPStan\Reflection\ExtendedParameterReflection;
 use PHPStan\Reflection\ParameterReflection;
 use PHPStan\Reflection\ParametersAcceptor;
 use PHPStan\Rules\IdentifierRuleError;
@@ -152,7 +153,7 @@ final readonly class ContractArrayTypeRule implements Rule
         $typed = [];
 
         foreach ($class->getNativeMethod($method)->getVariants() as $variant) {
-            $typed = [...$typed, ...$this->parameterTypes($variant, $name, $promoted), [$name.' returns', $variant->getReturnType()]];
+            $typed = [...$typed, ...$this->parameterTypes($variant, $name, $promoted), ...$this->writtenTypes($variant, $name), [$name.' returns', $variant->getReturnType()]];
         }
 
         return $typed;
@@ -169,6 +170,25 @@ final readonly class ContractArrayTypeRule implements Rule
         $kept = array_filter($variant->getParameters(), static fn (ParameterReflection $parameter): bool => !in_array($parameter->getName(), $promoted, true));
 
         return array_values(array_map(static fn (ParameterReflection $parameter): array => [sprintf('%s parameter $%s is typed', $method, $parameter->getName()), $parameter->getType()], $kept));
+    }
+
+    // a by-reference parameter hands its @param-out type back to the caller, whatever type it takes
+    /**
+     * @return list<array{string, Type}>
+     */
+    private function writtenTypes(ParametersAcceptor $variant, string $method): array
+    {
+        $typed = [];
+
+        foreach ($variant->getParameters() as $parameter) {
+            $written = $parameter instanceof ExtendedParameterReflection ? $parameter->getOutType() : null;
+
+            if ($written instanceof Type) {
+                $typed[] = [sprintf('%s parameter $%s is written as', $method, $parameter->getName()), $written];
+            }
+        }
+
+        return $typed;
     }
 
     // a method a trait or a parent brings has no line in this class, so it is reported where the class starts
