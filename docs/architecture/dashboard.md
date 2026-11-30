@@ -40,7 +40,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The controller renders `project.html.twig` from `ProjectCards::of()`, which picks the one card out of the same read `now()` makes, so its figures are those of the list; an unknown name is a `NotFoundHttpException` (404).
 
-  The body is `_project_detail.html.twig` (id `<card element id>-detail`), shared with the push. The page listens to its own topic `DashboardTopics::projectPage()` (`dashboard/projects/<element id>`, granted by the urlpattern `DashboardTopics::PROJECT_PATTERN` that `LivePageRendering::listenerGrants()` adds to every page's cookie).
+  The body is `_project_detail.html.twig` (id `<card element id>-detail`), shared with the push; it links to the project's memory view (Memory view below). The page listens to its own topic `DashboardTopics::projectPage()` (`dashboard/projects/<element id>`, granted by the urlpattern `DashboardTopics::PROJECT_PATTERN` that `LivePageRendering::listenerGrants()` adds to every page's cookie).
 
   `LiveProjectCards` publishes one `stream/project_page.stream.html.twig` per card on its topic after the shell event, inside the same lock and retry, so a refused page update is tried again like the cards.
 
