@@ -21,7 +21,9 @@ The journeys run on a push to main whose commit did not already pass as the head
 
 `upgrade-needed.sh` counts a renamed file under its old path too. It reads every path unquoted, NUL-separated and as bytes (`LC_ALL=C`), so a name with a tab, a newline or a non-ASCII character counts like any other.
 
-`.github/workflows/install-check.yml` runs `bin/install-check` daily and on manual dispatch, never on a push or a pull request. Its `install-check` job has a read-only token and keeps the logs, screenshots and report as the artifact `install-check`. Its `alarm` job is the only one with `issues: write` and reports that artifact. The concurrency group `install-check` runs one check at a time and never cancels a running check; a newer queued run replaces an older pending one. Re-running an older run applies its report again, see [Install check](install-check.md).
+`.github/workflows/install-check.yml` runs `bin/install-check` daily and on manual dispatch, never on a push or a pull request. Its `install-check` job has a read-only token and keeps the logs, screenshots and report as the artifact `install-check`. Its `alarm` job is the only one with `issues: write` and reports that artifact.
+
+The concurrency group `install-check` runs one check at a time and never cancels a running check; a newer queued run replaces an older pending one. Re-running an older run applies its report again, see [Install check](install-check.md).
 
 `.github/workflows/highlights.yml` publishes the front page, the highlights page and the journey page beside it on a push to main touching its inputs, daily and by hand; its `if:` guard limits both jobs to this repository and main ([The published highlights page](highlights-page.md)). Its `build` job runs `bin/journey-record` on the runner, then `bin/pages` in the CI image (`.github/actions/ci-image`) on GitHub's `ubuntu-24.04`, without the Docker Hub login; its `publish` job runs on `CI_RUNS_ON` (the Runner bullet below).
 
