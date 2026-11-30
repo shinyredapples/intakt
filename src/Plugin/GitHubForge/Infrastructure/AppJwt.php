@@ -24,15 +24,6 @@ final readonly class AppJwt
     ) {
     }
 
-    // Without the private key, because a trace prints the objects its frames were called with and everything they hold.
-    /**
-     * @return array{appId: string}
-     */
-    public function __debugInfo(): array
-    {
-        return ['appId' => $this->appId];
-    }
-
     /**
      * @throws InstallationTokenNotMinted
      */
