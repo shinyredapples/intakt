@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Memory\Infrastructure;
+
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Memory\Contract\CodeSnapshot;
+use Intakt\Core\Memory\Contract\MemoryEntry;
+use Intakt\Core\Memory\Contract\SettledEntry;
+use Intakt\Core\Memory\Contract\SettledFinding;
+use Intakt\Core\Memory\Infrastructure\MemoryDocuments;
+use Intakt\Core\Memory\Infrastructure\StoreMemoryIndex;
+use Intakt\Core\Memory\Infrastructure\StoreSettledFindings;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\AI\Platform\Model;
+use Symfony\AI\Platform\Result\VectorResult;
+use Symfony\AI\Platform\Test\MockPlatformFactory;
+use Symfony\AI\Platform\Vector\Vector;
+use Symfony\AI\Store\Document\Vectorizer;
+use Symfony\AI\Store\Indexer\DocumentIndexer;
+use Symfony\AI\Store\Indexer\DocumentProcessor;
+use Symfony\AI\Store\InMemory\Store;
+use Symfony\AI\Store\Retriever;
+
+#[CoversClass(StoreSettledFindings::class)]
+#[CoversClass(SettledEntry::class)]
+#[UsesClass(StoreMemoryIndex::class)]
+#[UsesClass(MemoryDocuments::class)]
+#[UsesClass(MemoryEntry::class)]
+#[UsesClass(SettledFinding::class)]
+#[UsesClass(CodeSnapshot::class)]
+#[UsesClass(Paths::class)]
+final class StoreSettledFindingsTest extends TestCase
+{
+    private StoreMemoryIndex $index;
+    private StoreSettledFindings $settled;
+
+    public function testEverySettledFindingOfTheProjectIsListedSortedByFile(): void
+    {
+        $this->index->settle($this->settledOn('alpha', 'src/Router.php'));
+        $this->index->settle($this->settledOn('alpha', 'src/Db.php'));
+
+        $files = array_map(static fn (SettledEntry $entry): string => $entry->finding->code->file, $this->settled->of('alpha'));
+
+        self::assertSame(['src/Db.php', 'src/Router.php'], $files);
+    }
+
+    public function testAnotherProjectsSettledFindingsAndResolvedNotesAreNotListed(): void
+    {
+        $this->index->settle($this->settledOn('beta', 'src/Db.php'));
+        $this->index->index(new MemoryEntry('alpha', 'Run the migration first.', new Paths('src/Db.php')));
+
+        self::assertSame([], $this->settled->of('alpha'));
+    }
+
+    public function testAListedEntryCarriesTheIdItIsStoredUnder(): void
+    {
+        $finding = $this->settledOn('alpha', 'src/Db.php');
+        $this->index->settle($finding);
+
+        self::assertEquals([new SettledEntry(new MemoryDocuments()->settledId($finding), $finding)], $this->settled->of('alpha'));
+    }
+
+    public function testAForgottenEntryIsNoLongerListed(): void
+    {
+        $finding = $this->settledOn('alpha', 'src/Db.php');
+        $this->index->settle($finding);
+
+        $this->index->forget($finding);
+
+        self::assertSame([], $this->settled->of('alpha'));
+    }
+
+    protected function setUp(): void
+    {
+        $store = new Store();
+        $vectorizer = new Vectorizer(MockPlatformFactory::createPlatform(
+            static fn (Model $model, array|string|object $input): VectorResult => new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
+        ), 'embedder');
+        $documents = new MemoryDocuments();
+
+        $this->index = new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $vectorizer, $store, $documents);
+        $this->settled = new StoreSettledFindings(new Retriever($store, $vectorizer), $documents);
+    }
+
+    private function settledOn(string $project, string $file): SettledFinding
+    {
+        return new SettledFinding($project, 'migrate() takes no lock.', 'Intentional: one writer.', new CodeSnapshot($file, '', 'hash-1'));
+    }
+}

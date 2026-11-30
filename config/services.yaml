@@ -130,6 +130,8 @@ services:
             $memory: '@Intakt\Core\Memory\Infrastructure\StoreProjectMemory'
     Intakt\Core\Memory\Contract\ProjectMemory: '@Intakt\Core\Review\Infrastructure\OptionalProjectMemory'
     Symfony\AI\Store\Retriever: '@ai.retriever.memory'
+    # The owner's full list for the dashboard, over the same retriever; reviewers are never given it.
+    Intakt\Core\Memory\Contract\SettledFindings: '@Intakt\Core\Memory\Infrastructure\StoreSettledFindings'
 
     # Read only until the owner sets MCP_OWNER_ACCESS to mcp_tool_write; a write also needs the owner's bearer token.
     Intakt\Core\Mcp\Infrastructure\ToolAccessVoter:
