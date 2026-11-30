@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
-use Closure;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -18,9 +17,6 @@ final readonly class BundleTrees
 {
     // The hand-back check's bound (BundleFile::HEADER_LIMIT), so a file that is no bundle is never read whole.
     private const int HEADER_LIMIT = 1048576;
-
-    // The build script's bound on its own bundle step, so a crafted pack cannot hold the job's end.
-    private const int SECONDS = 30;
 
     // The build script bundles one branch; a few more tips still read, and many cannot hold the job's end with one diff each.
     private const int MOST_TIPS = 8;
@@ -39,6 +35,7 @@ final readonly class BundleTrees
         private Filesystem $filesystem,
         private ChangedFiles $changedFiles,
         private StrippedBlobs $blobs,
+        private GitStream $stream,
     ) {
     }
 
@@ -103,7 +100,7 @@ final readonly class BundleTrees
         // Shared by all tips, so eight tips cannot hold eight times what one may.
         $room = ChangedFiles::ROOM;
         foreach ($tips as $tip) {
-            $changed = $this->read($this->processOf($this->hardened->callInBareRepository($repository, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', $start, $tip, '--'), $alternate), fn (iterable $output): ?array => $this->changedFiles->in($output, $room));
+            $changed = $this->stream->read($this->callOf($this->hardened->callInBareRepository($repository, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', $start, $tip, '--'), $alternate), '', fn (iterable $output): ?array => $this->changedFiles->in($output, $room));
 
             if (null === $changed) {
                 return '';
@@ -113,7 +110,7 @@ final readonly class BundleTrees
             $room = $this->changedFiles->roomLeft($changed, $room);
         }
 
-        $hashes = $this->strippedHashesOf($this->processOf($this->hardened->callInBareRepository($repository, 'cat-file', '--batch'), $alternate), $files);
+        $hashes = $this->strippedHashesOf($this->callOf($this->hardened->callInBareRepository($repository, 'cat-file', '--batch'), $alternate), $files);
 
         return null === $hashes ? '' : $this->hashOf(array_map(fn (array $changed): string => $this->changeOf($changed, $hashes), $files));
     }
@@ -123,7 +120,7 @@ final readonly class BundleTrees
      */
     private function processOf(GitCall $call, array $objects): Process
     {
-        return new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+        return new Process([...$call->command], $call->directory, [...$call->environment, ...$objects], null, GitStream::SECONDS);
     }
 
     private function output(Process $process): ?string
@@ -139,7 +136,7 @@ final readonly class BundleTrees
      */
     private function unbundling(GitCall $call, array $objects): Process
     {
-        return new Process(['/bin/sh', '-c', 'ulimit -f '.self::MOST_FILE_BLOCKS.' && exec "$@"', 'sh', ...$call->command], $call->directory, [...$call->environment, ...$objects], null, self::SECONDS);
+        return new Process(['/bin/sh', '-c', 'ulimit -f '.self::MOST_FILE_BLOCKS.' && exec "$@"', 'sh', ...$call->command], $call->directory, [...$call->environment, ...$objects], null, GitStream::SECONDS);
     }
 
     /**
@@ -157,28 +154,12 @@ final readonly class BundleTrees
         return array_values(array_unique($ids));
     }
 
-    // Read as git prints, and git stopped once the reader refuses its output, so output of any size never sits in memory whole.
     /**
-     * @template T
-     *
-     * @param Closure(iterable<string>): (T|null) $reader
-     *
-     * @return T|null
+     * @param array<string, string> $objects
      */
-    private function read(Process $process, Closure $reader): mixed
+    private function callOf(GitCall $call, array $objects): GitCall
     {
-        $process->start();
-        $read = $reader($process->getIterator(Process::ITER_SKIP_ERR));
-
-        if (null === $read) {
-            $process->stop(0);
-
-            return null;
-        }
-
-        $process->wait();
-
-        return $process->isSuccessful() ? $read : null;
+        return new GitCall($call->command, $call->directory, $call->environment->with(...$objects));
     }
 
     // Keyed by blob id, so each file's content before and after is read once however many tips name it.
@@ -187,13 +168,13 @@ final readonly class BundleTrees
      *
      * @return array<string, string>|null
      */
-    private function strippedHashesOf(Process $process, array $files): ?array
+    private function strippedHashesOf(GitCall $call, array $files): ?array
     {
         $ids = array_values(array_unique(array_merge(...array_map(static fn (array $changed): array => [...array_column($changed, 1), ...array_column($changed, 2)], $files))));
         // The id of no file, before it was added or after it was removed, as the hash of an empty file, so adding a file of only whitespace is no change either.
         $none = array_filter($ids, static fn (string $id): bool => '' === trim($id, '0'));
         $blobs = array_values(array_diff($ids, $none));
-        $hashes = [] === $blobs ? [] : $this->read($process->setInput(implode("\n", $blobs)."\n"), $this->blobs->hashesOf(...));
+        $hashes = [] === $blobs ? [] : $this->stream->read($call, implode("\n", $blobs)."\n", $this->blobs->hashesOf(...));
 
         if (null === $hashes || count($hashes) !== count($blobs)) {
             return null;
