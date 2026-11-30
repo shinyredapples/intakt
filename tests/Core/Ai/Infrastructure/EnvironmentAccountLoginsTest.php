@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -177,17 +178,76 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame('PLANT-second', $this->logins(tokens: ['default' => ' ', 'team' => 'PLANT-second'])->claudeCode()->token());
     }
 
+    public function testATokenIsGivenWithoutTheWhitespaceAroundIt(): void
+    {
+        self::assertTrue('PLANT-first' === $this->logins(tokens: ['default' => " PLANT-first\n"])->claudeCode()->token());
+    }
+
     // Cooled while the pick is recorded, because another worker's limit can land between the decision and the login.
     public function testAnAccountThatCoolsDownAfterTheDecisionIsPassedOver(): void
     {
-        $ranking = $this->rankingThatCoolsDown(['default' => 60]);
+        $ranking = $this->rankingThat(record: fn () => $this->coolDown(['default' => 60]));
 
         self::assertSame('claude_code.team', $this->logins(ranking: $ranking)->claudeCode()->account->key());
     }
 
     public function testEveryAccountThatCoolsDownAfterTheDecisionGivesNoLoginUntilTheFirstIsFree(): void
     {
-        $ranking = $this->rankingThatCoolsDown(['default' => 90, 'team' => 60]);
+        $ranking = $this->rankingThat(record: fn () => $this->coolDown(['default' => 90, 'team' => 60]));
+
+        self::assertSame(60, $this->waitOf($this->logins(ranking: $ranking)));
+    }
+
+    public function testAnAccountThatReachesItsCeilingWhileThePickIsRecordedIsPassedOver(): void
+    {
+        $ranking = $this->rankingThat(record: fn () => $this->atItsCeilingFor('default', 5));
+
+        self::assertSame('claude_code.team', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testTheAccountThatRanksFirstOnceThePickIsRecordedIsTaken(): void
+    {
+        $ranking = $this->rankingThat(record: fn () => $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'team'), UsageWindow::FiveHour, new Usage(10.0, $this->clock->now()->modify('+1 hour')))));
+
+        self::assertSame('claude_code.team', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testAnAccountThatIsFreeAgainOnceThePickIsRecordedIsTaken(): void
+    {
+        $this->coolDown(['default' => 30, 'team' => 60]);
+        $ranking = $this->rankingThat(record: fn () => $this->clock->sleep(30));
+
+        self::assertSame('claude_code.default', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testACooldownThatStartsWhileAPickOfAccountsAtTheirCeilingIsRecordedIsTheWait(): void
+    {
+        $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
+        $ranking = $this->rankingThat(record: fn () => $this->coolDown(['default' => 60]));
+
+        self::assertSame(60, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first'], ranking: $ranking)));
+    }
+
+    public function testAResetThatMovesWhileThePickIsRecordedIsTheWait(): void
+    {
+        $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
+        $ranking = $this->rankingThat(record: fn () => $this->atItsWeeklyCeilingUntil('default', '+2 days'));
+
+        self::assertSame(172800, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first'], ranking: $ranking)));
+    }
+
+    // Cooled inside the ranking, because it reads the store after the cooldowns and a limit can land between the two reads.
+    public function testAnAccountThatCoolsDownWhileItIsRankedAgainIsPassedOver(): void
+    {
+        $ranking = $this->rankingThat(rankAgain: fn () => $this->coolDown(['default' => 60]));
+
+        self::assertSame('claude_code.team', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testEveryAccountThatCoolsDownWhileItIsRankedAgainIsTheWaitUntilTheFirstIsFree(): void
+    {
+        $this->atItsWeeklyCeilingUntil('team', '+5 seconds');
+        $ranking = $this->rankingThat(rankAgain: fn () => $this->coolDown(['default' => 90, 'team' => 60]));
 
         self::assertSame(60, $this->waitOf($this->logins(ranking: $ranking)));
     }
@@ -258,9 +318,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
      */
     private function logins(?AccountCooldowns $cooldowns = null, array $tokens = self::TOKENS, ?AccountRanking $ranking = null): EnvironmentAccountLogins
     {
-        $ranking ??= new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
-
-        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking, $this->clock);
+        return new EnvironmentAccountLogins($tokens, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking ?? $this->measuredRanking(), $this->clock);
     }
 
     private function waitOf(EnvironmentAccountLogins $logins): int
@@ -282,9 +340,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $cooldowns->method('isRejected')->willReturnCallback(fn (): bool => $this->isRejected);
         $cooldowns->method('isEveryAccountRejected')->willReturnCallback(fn (): bool => $this->isRejected);
 
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts(array_values(array_filter($accounts, static fn (mixed $account): bool => $account instanceof Account)), []));
-        $ranking->method('record')->willReturnCallback(function (): void {
+        $ranking = $this->rankingThat(record: function (): void {
             $this->isRejected = true;
         });
 
@@ -294,17 +350,22 @@ final class EnvironmentAccountLoginsTest extends TestCase
     /**
      * @param array<string, int> $seconds
      */
-    private function rankingThatCoolsDown(array $seconds): AccountRanking
+    private function coolDown(array $seconds): void
     {
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnOnConsecutiveCalls(new RankedAccounts(array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), array_keys(self::TOKENS)), []), new RankedAccounts([], []), new RankedAccounts([], []));
-        $ranking->method('record')->willReturnCallback(function () use ($seconds): void {
-            foreach ($seconds as $name => $wait) {
-                $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, $name), $wait);
-            }
-        });
+        foreach ($seconds as $name => $wait) {
+            $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, $name), $wait);
+        }
+    }
 
-        return $ranking;
+    // The real ranking with another worker's change forced into it, while the pick is recorded or at the first ranking after that.
+    private function rankingThat(?Closure $record = null, ?Closure $rankAgain = null): AccountRanking
+    {
+        return new RankingWithAChangeInside($this->measuredRanking(), $record, $rankAgain);
+    }
+
+    private function measuredRanking(): AccountRanking
+    {
+        return new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
     }
 
     private function atItsWeeklyCeilingUntil(string $name, string $reset): void
