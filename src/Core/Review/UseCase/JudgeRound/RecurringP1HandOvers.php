@@ -10,7 +10,7 @@ use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 final readonly class RecurringP1HandOvers
 {
     /**
-     * @param list<RecurringP1HandedOver>         $due
+     * @param list<RecurringP1HandedOver>        $due
      * @param array<string, array<string, true>> $handedOverRounds
      */
     public function __construct(
