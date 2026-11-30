@@ -16,7 +16,9 @@ The owl's call is one of three outcomes:
 
 Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer. So a verdict of changes always names something to fix.
 
-When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves. So does a finding not every reviewer raised. The call gets only the findings that remain unshared after the quote check: an urgent or should-fix finding every reviewer raised is on the list without it. When the reviewers' decisions differ, every finding goes to the call.
+When the reviewers agree, the Code reviewers' verdict step needs no model call: every reviewer approves, or every reviewer raises the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
+
+So does a finding not every reviewer raised. The call gets only the findings that remain unshared after the quote check: an urgent or should-fix finding every reviewer raised is on the list without it. When the reviewers' decisions differ, every finding goes to the call.
 
 ## The list To fix
 
