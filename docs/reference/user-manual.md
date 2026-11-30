@@ -344,6 +344,8 @@ Intakt can boot a commit of a project's local repository the same way: in a scra
 
 The option runs alone (`--fast`, `--only`, `--skip`, `--base` and `--test-merge` are refused with exit code 2), and neither `bin/check` nor `bin/check --fast` runs the journeys. A passing run ends with `{"result":"pass","failed":[],"report":"var/check/report-<16 hex digits>.json"}` (see [Reading the whole report of `bin/check`](#reading-the-whole-report-of-bincheck)); a failing journey is one finding that names its file, the journey, the step that broke and the first line of the reason, for example `FirstInstallJourneyTest.php: journey "first install and setup" failed at step "open the reviews page": Failed asserting that ...`. The plain-words guide is [Checking the whole product](../guide/checking-the-whole-product.md).
 
+`--reuse` is refused beside it too, because the journeys' pass is never reused.
+
 `bin/journey-alarm [--run=<https link>] [<file>]` reads that output (from the file, or from stdin) and, when journeys failed, files one task on the repository named by `GITHUB_REPOSITORY` through `gh` (labels `priority:urgent` and `ready`, the failing journeys, their steps and the last 40 lines of the output, and the run link when given). A later red run replaces the body of that task, found by the hidden line `<!-- intakt:journey-alarm -->` in it, instead of filing another. Two runs at the same time on one computer take turns, and a run that finds an older task filed meanwhile closes its own as a duplicate. A green run files nothing and exits 0; output with neither a failing journey nor a pass, or a failed journeys gate whose findings name no journey, exits 1 with a message, as does a failing `gh` call or a missing token; a file it cannot read, an unknown option or a `--run` that is not an https link exits 2. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`, so a stored `gh` login is never used.
 
 `bin/journey-alarm --timed-out [--run=<https link>] [<file>]` is for a run stopped at its time limit.
@@ -396,6 +398,8 @@ PHP_INI_SCAN_DIR=":$(pwd)/config/gates/php" bin/check
 
 `bin/check` runs the `environment` gate first in every run, the full one and `--fast` (not `--journeys`, which keeps its own selection). The gate (the `EnvironmentGate` class) checks the running PHP against that profile. `bin/check` neither restarts PHP nor changes its ini scan path, so a run without the profile loaded fails the `environment` gate as soon as your PHP differs from it. Each finding names one difference: a PHP older than the platform version, a missing extension, a setting that differs from the check ini (for example `PHP setting zend.assertions is -1 but config/gates/php/check.ini says 1`), or a setting in the check ini that the gate does not allow. When a setting differs, the gate also says how to load the profile.
 
+One exception: a `--reuse` run that reuses a pass skips this gate with the others, see [Running `bin/check` again on an unchanged tree](#running-bincheck-again-on-an-unchanged-tree).
+
 ## Running the tests in parallel
 
 The `tests` gate runs the test files in several workers at once: one for each processor it may use, at most four, and no more than a CPU quota of its container allows (rounded up). Each worker takes the next file from one shared list, which starts with the files that have no recorded time yet (new ones), then the files that took longest in the last run (from `tests/durations.json` above). Set `INTAKT_TEST_WORKERS` to choose the number of workers yourself (from 1 to 127; any other value fails the gate); `INTAKT_TEST_WORKERS=1` runs each test pass in a single process, as before. A finding names the pass and the file it came from, for example `sqlite tests/Core/ReportTest.php: ReportTest::testRuns: ...`. A failing, skipped, risky or incomplete test, or a warning, notice or deprecation, fails the gate in any worker, as does a warning PHPUnit gives while it lists the test files (for example a test file without its class), and so does a file whose run crashes (`phpunit exited with code ...`) or takes longer than 600 seconds (`timed out after 600 seconds, last output: ...`). All files together get at most 3600 seconds: past that, the files still running are stopped and the ones not yet started never start, and each fails the gate with `timed out: the test pass reached its overall limit of 3600 seconds` (a stopped file also shows `, last output: ...` after it).
@@ -415,6 +419,39 @@ A gate's line shows at most its first ten findings, each cut to 300 characters. 
 ```
 
 The file lies in the checked folder (`--root`, else the repository), under `var/check/`, with a new random name on every run, so an earlier report is never overwritten. It holds one JSON object: `gates` lists every gate's whole result in gate order (every finding, uncut). Each whole result is copied as the gate wrote it, with nothing decoded and written again. A gate whose whole result is not available is listed with its summary line instead; so is a gate that crashed, timed out or printed no valid line, so its line names why it stopped, even when it saved a result before that, and so is a gate whose saved result gives another verdict or other findings than its line, or is not written exactly as Intakt writes JSON (a key twice, extra spacing, an empty object `{}`, an object with numbered keys, a number too large to read), and `whole` is then `false` only if that line leaves something out (more than ten findings, or a finding cut or as long as the limit). Characters beyond ASCII are written as `\u` escapes. The file gets the permissions your umask gives. A `var/` or `var/check` that is a link is not followed: then there is no report. When no report can be written, the result line has no `report` key: when the system temp folder is missing or not writable (or lies inside the checked folder), so the gates cannot hand over their whole results, when `var/` or `var/check` is a link, the folder cannot be created or lies outside the checked folder, the file cannot be opened, or the write fails or stops short (the partly written file is removed). None of these prints a PHP warning between the JSON lines, and a scratch folder that cannot be removed afterwards is left in the system temp folder without changing the result. The report never changes the result, the `failed` list or the exit code. Intakt's own `.gitignore` leaves out `var/`. After writing its report, `bin/check` keeps only the 20 newest generated reports in `var/check/` (by modification time) and removes the older ones. The report it just wrote always stays, even when 19 others are dated in the future. Only files named exactly like the generated ones (`report-` plus 16 lowercase hex digits, `.json`, nothing more) are ever removed: a file you named yourself, such as `report-manual.json`, and links stay. When no report could be written, nothing is removed.
+
+A run that reuses a pass writes a report for its `audit` gate only, or none.
+
+## Running `bin/check` again on an unchanged tree
+
+When every gate passed and the report was written, `bin/check` also notes that pass in `.git/intakt-passed-check.json` (a linked worktree has its own), never among the project's files. Run it again with the same options plus `--reuse` on a tree where nothing has changed, and it runs no gate except `audit`, which always runs again because a new advisory can hit an unchanged `composer.lock`. Without `audit` (for example with `--only=dashes` or `--skip=audit`), it prints only
+
+```
+{"result":"pass","failed":[],"reused":true}
+```
+
+and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate.
+
+Every other gate, `environment` included, does not run in such a run. Without `--reuse`, `bin/check` never reads the note and runs every gate: CI and every step that gates a change run it that way, because the note is a file anyone working in the tree can write and proves nothing.
+
+Anything that could change the result runs the gates again: a file in the folder that is added, deleted, edited or only rewritten, ignored files included (`vendor/`, `.env.*.local`, `phpunit.xml`), what is behind a link, an edit staged with `git add`, another commit or base branch, a shallow history made deeper or shallower, other options, another PHP version, extension or setting, or another environment variable (only `_`, `OLDPWD` and `SHLVL` are left out).
+
+With `--root`, the folder of `bin/check` counts too: `bin/check`, `config/gates/`, `composer.lock`, `vendor/`, `ratchet/`, `src/`, `migrations/` and `tests/`.
+
+Three things do not count, so after changing one, run without `--reuse`:
+
+- an ignored file under what the check itself writes: `var/`, `.phpunit.cache/`, `config/reference.php` and `config/schema.json` (a file there that is committed, or that your `.gitignore` does not ignore, counts, and so does a `.gitignore` above it);
+- another tool on your `PATH`, such as `zizmor`;
+- the repository's git configuration.
+
+Nothing is noted, and the next run notes its pass, when:
+
+- a file or folder that counts, or a folder or link on the way of a committed link under what the check writes, changed while the gates ran, even when it was changed back (a change elsewhere that is undone before the run ends may go unseen, so after such work run without `--reuse`);
+- the run starts in the same second as a file's last change, or first creates `var/`, `.phpunit.cache/` or `config/reference.php` (or `var/check`, when a file under `var/` is committed).
+
+Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, has a `.gitignore` that leaves the check's reports in, has a git folder that cannot be written, is named with a newline, or is the checked folder or one in it besides `.git`, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
+
+A failed run is never reused, only the latest pass is kept, and a pass counts only on the UTC day its run started, because a gate may judge a date against today. A `--journeys` run leaves the note alone.
 
 ## Listing the static gates and the gate order
 
