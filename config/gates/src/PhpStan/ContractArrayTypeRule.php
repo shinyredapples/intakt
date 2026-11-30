@@ -1,0 +1,285 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates\PhpStan;
+
+use PhpParser\Node;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\ClassMethod;
+use PHPStan\Analyser\Scope;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionParameter;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionProperty;
+use PHPStan\Node\InClassNode;
+use PHPStan\PhpDoc\Tag\ParamTag;
+use PHPStan\Reflection\ClassReflection;
+use PHPStan\Rules\IdentifierRuleError;
+use PHPStan\Rules\Rule;
+use PHPStan\Rules\RuleErrorBuilder;
+use PHPStan\Type\FileTypeMapper;
+use PHPStan\Type\Type;
+use PHPStan\Type\VerbosityLevel;
+
+/**
+ * @implements Rule<InClassNode>
+ */
+final readonly class ContractArrayTypeRule implements Rule
+{
+    private const string CONTRACT_FOLDER = '~^src/[^/]+/[^/]+/Contract/~';
+
+    private const string HOW_TO_COMPLY = ': a module contract takes and returns typed objects, never array shapes, arrays of scalars or untyped arrays; pass a readonly value object, or a list<Object> or array<string, Object> of objects or enums.';
+
+    public function __construct(private string $root, private FileTypeMapper $typeMapper)
+    {
+    }
+
+    public function getNodeType(): string
+    {
+        return InClassNode::class;
+    }
+
+    /**
+     * @return list<IdentifierRuleError>
+     */
+    public function processNode(Node $node, Scope $scope): array
+    {
+        if (!$this->isContract($scope->getFile())) {
+            return [];
+        }
+
+        $class = $node->getClassReflection();
+        $declaration = $node->getOriginalNode();
+        $promoted = $this->promotedPublicNamesOf($class);
+        $findings = [];
+
+        $constructor = $class->getNativeReflection()->getConstructor();
+        $promotedHere = $constructor instanceof ReflectionMethod ? $this->promotedParametersOf($constructor) : [];
+
+        foreach ([...$this->exposedMethodsOf($class), ...$this->specializedContractMethodsOf($class)] as $method) {
+            $skipped = $this->isConstructor($method) ? $promotedHere : [];
+            $findings = [...$findings, ...$this->findingsOf(ContractSignatureTypes::of($method, $class, $skipped), $this->lineOf($method, $declaration))];
+        }
+
+        return [...$findings, ...$this->promotedInputFindings($class, $declaration, $promoted), ...$this->propertyFindings($promoted, $class, $declaration)];
+    }
+
+    private function isContract(string $file): bool
+    {
+        return str_starts_with($file, $this->root.'/') && 1 === preg_match(self::CONTRACT_FOLDER, substr($file, strlen($this->root) + 1));
+    }
+
+    // a promoted property a trait's constructor brings is the using class's own property, so it crosses the boundary as part of the class
+    /**
+     * @return list<string>
+     */
+    private function promotedPublicNamesOf(ClassReflection $class): array
+    {
+        $promoted = array_filter($class->getNativeReflection()->getProperties(ReflectionProperty::IS_PUBLIC), fn (ReflectionProperty $property): bool => $property->isPromoted() && ($this->isJudgedHere($property->getDeclaringClass(), $class) || $this->isSpecializedHere($property->getDeclaringClass(), $class)));
+
+        return array_values(array_map(static fn (ReflectionProperty $property): string => $property->getName(), $promoted));
+    }
+
+    // a member PHP or a vendor package declares has a signature this project cannot change, and a member of a parent under Contract/ is judged in the parent's own file
+    private function isJudgedHere(ReflectionClass $declaring, ClassReflection $class): bool
+    {
+        $file = $declaring->getFileName();
+
+        return $declaring->getName() === $class->getName() || (is_string($file) && str_starts_with($file, $this->root.'/src/') && !$this->isContract($file));
+    }
+
+    // a member a generic parent under Contract/ declares is judged here too when this class fills the parent's templates through @extends or @implements, because those arguments give it a type of its own, which PHPStan reads with them in place
+    private function isSpecializedHere(ReflectionClass $declaring, ClassReflection $class): bool
+    {
+        return !$this->isJudgedHere($declaring, $class) && $this->isContract((string) $declaring->getFileName()) && true === $class->getAncestorWithClassName($declaring->getName())?->isGeneric();
+    }
+
+    // read from the constructor, not the class's properties, because a parameter that only shares its name with a property a parent promotes is an ordinary parameter
+    /**
+     * @return list<string>
+     */
+    private function promotedParametersOf(ReflectionMethod $constructor): array
+    {
+        $promoted = array_filter($constructor->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->isPromoted());
+
+        return array_values(array_map(static fn (ReflectionParameter $parameter): string => $parameter->getName(), $promoted));
+    }
+
+    // a public method a trait brings becomes the using class's own method, so it crosses the boundary as part of the class, and so does one a parent outside Contract/ declares
+    /**
+     * @return list<string>
+     */
+    private function exposedMethodsOf(ClassReflection $class): array
+    {
+        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class));
+
+        return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
+    }
+
+    // not judged, because the built-in interface fixes the method's name and purpose (json_encode() calls JsonSerializable::jsonSerialize() whatever it returns)
+    private function isFixedByBuiltInInterface(string $method, ClassReflection $class): bool
+    {
+        return array_any($class->getInterfaces(), static fn (ClassReflection $interface): bool => $interface->isBuiltin() && $interface->hasNativeMethod($method));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function specializedContractMethodsOf(ClassReflection $class): array
+    {
+        $inherited = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isSpecializedHere($method->getDeclaringClass(), $class) && !$this->isFixedByBuiltInInterface($method->getName(), $class));
+
+        return array_values(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $inherited));
+    }
+
+    private function isConstructor(string $method): bool
+    {
+        return '__construct' === strtolower($method);
+    }
+
+    // a method a trait or a parent brings has no line in this class, so it is reported where the class starts
+    private function lineOf(string $method, ClassLike $declaration): int
+    {
+        $declared = $declaration->getMethod($method);
+
+        return $declared instanceof ClassMethod ? $declared->getStartLine() : $declaration->getStartLine();
+    }
+
+    /**
+     * @param list<array{string, Type}> $typed
+     *
+     * @return list<IdentifierRuleError>
+     */
+    private function findingsOf(array $typed, int $line): array
+    {
+        $refused = array_filter($typed, static fn (array $labeled): bool => ContractArrayTypes::isRefused($labeled[1]));
+
+        return array_values(array_map(fn (array $labeled): IdentifierRuleError => $this->finding($labeled[0].' '.$this->described($labeled[1]), $line), $refused));
+    }
+
+    private function described(Type $type): string
+    {
+        return $type->describe(VerbosityLevel::precise());
+    }
+
+    private function finding(string $what, int $line): IdentifierRuleError
+    {
+        return RuleErrorBuilder::message($what.self::HOW_TO_COMPLY)->identifier('intakt.contractArrayType')->line($line)->build();
+    }
+
+    // callers of a public constructor pass a promoted parameter in its @param shape, whatever the property keeps (@var) and whatever its visibility, so the property's type neither adds nor clears a finding; a private constructor is reached only through the class's own typed factories
+    /**
+     * @param list<string> $promoted
+     *
+     * @return list<IdentifierRuleError>
+     */
+    private function promotedInputFindings(ClassReflection $class, ClassLike $declaration, array $promoted): array
+    {
+        $constructor = $class->getNativeReflection()->getConstructor();
+
+        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
+            return [];
+        }
+
+        $tags = $this->paramTagsOf($constructor);
+        $typed = $this->parameterTypesByName($class, $constructor->getName());
+        $findings = [];
+
+        foreach ($this->promotedParametersOf($constructor) as $name) {
+            $input = ContractArrayTypes::specialized($tags[$name] ?? $typed[$name], $class, $constructor->getDeclaringClass()->getName());
+            $reportedAsProperty = in_array($name, $promoted, true) && $input->equals($this->propertyType($class, $name));
+
+            if (!$reportedAsProperty && ContractArrayTypes::isRefused($input)) {
+                $findings[] = $this->finding(sprintf('Method %s::%s() parameter $%s is typed %s', $class->getDisplayName(), $constructor->getName(), $name, $this->described($input)), $this->lineOf($constructor->getName(), $declaration));
+            }
+        }
+
+        return $findings;
+    }
+
+    // a trait's PHPDoc is read through the class that uses it, which puts the `@use` arguments in place of the trait's templates; PHPStan finds it there only when the `use` line spells the trait's name exactly as declared, so it is otherwise read in the trait's own file, as a class's own PHPDoc is
+    /**
+     * @return array<string, Type>
+     */
+    private function paramTagsOf(ReflectionMethod $constructor): array
+    {
+        $declaring = $constructor->getBetterReflection()->getDeclaringClass();
+
+        if (!is_string($comment = $constructor->getDocComment()) || !is_string($file = $declaring->getFileName())) {
+            return [];
+        }
+
+        $user = $constructor->getDeclaringClass();
+        $usingFile = $user->getFileName();
+        $used = $declaring->isTrait() && is_string($usingFile) ? $this->typeMapper->getResolvedPhpDoc($usingFile, $user->getName(), $declaring->getName(), $constructor->getName(), $comment)->getParamTags() : [];
+        $tags = [] === $used ? $this->typeMapper->getResolvedPhpDoc($file, $declaring->getName(), null, $constructor->getName(), $comment)->getParamTags() : $used;
+
+        return array_map(static fn (ParamTag $tag): Type => $tag->getType(), $tags);
+    }
+
+    // the fallback for a parameter without its own @param, because PHPStan then types a promoted parameter like its property
+    /**
+     * @return array<string, Type>
+     */
+    private function parameterTypesByName(ClassReflection $class, string $method): array
+    {
+        $typed = [];
+
+        foreach ($class->getNativeMethod($method)->getVariants() as $variant) {
+            foreach ($variant->getParameters() as $parameter) {
+                $typed[$parameter->getName()] = $parameter->getType();
+            }
+        }
+
+        return $typed;
+    }
+
+    // PHPStan reads an inherited property with the parent's own templates, so this class's arguments are put in place here
+    private function propertyType(ClassReflection $class, string $name): Type
+    {
+        $property = $class->getNativeProperty($name);
+
+        return ContractArrayTypes::specialized($property->getReadableType(), $class, $property->getDeclaringClass()->getName());
+    }
+
+    /**
+     * @param list<string> $promoted
+     *
+     * @return list<IdentifierRuleError>
+     */
+    private function propertyFindings(array $promoted, ClassReflection $class, ClassLike $declaration): array
+    {
+        $lines = $this->promotedLinesOf($declaration);
+        $findings = [];
+
+        foreach ($promoted as $name) {
+            $type = $this->propertyType($class, $name);
+
+            if (ContractArrayTypes::isRefused($type)) {
+                $findings[] = $this->finding(sprintf('Property %s::$%s is typed %s', $class->getDisplayName(), $name, $this->described($type)), $lines[$name] ?? $declaration->getStartLine());
+            }
+        }
+
+        return $findings;
+    }
+
+    // a property a trait or a parent promotes has no line in this class, so it is reported where the class starts
+    /**
+     * @return array<string, int>
+     */
+    private function promotedLinesOf(ClassLike $declaration): array
+    {
+        $constructor = $declaration->getMethod('__construct');
+        $lines = [];
+
+        foreach ($constructor instanceof ClassMethod ? $constructor->params : [] as $param) {
+            if ($param->isPromoted() && $param->var instanceof Variable && is_string($param->var->name)) {
+                $lines[$param->var->name] = $param->getStartLine();
+            }
+        }
+
+        return $lines;
+    }
+}
