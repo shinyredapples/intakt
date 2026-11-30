@@ -37,6 +37,10 @@ $cases = [
         new Verdict(Decision::Changes, [$finding('A', Severity::P1)], [], []),
         new Verdict(Decision::Approve, [], [], []),
     ],
+    'mixed (both request changes with the same P1, one adds a P3)' => [
+        new Verdict(Decision::Changes, [$finding('A', Severity::P1), $finding('C', Severity::P3)], [], []),
+        new Verdict(Decision::Changes, [$finding('A', Severity::P1)], [], []),
+    ],
 ];
 
 foreach ($cases as $name => [$first, $second]) {
@@ -55,7 +59,7 @@ foreach ($cases as $name => [$first, $second]) {
     assert(is_array($payload) && is_array($payload['votes']));
 
     echo $name.PHP_EOL;
-    echo '  model calls: '.$model->calls.PHP_EOL;
+    echo '  model calls: '.$model->calls.', asked about: '.json_encode(array_map(static fn (Finding $asked): string => $asked->id, $model->asked->findings ?? [])).PHP_EOL;
     echo '  round state: '.$fixture->round($round->id()->toRfc4122())->state()->value.PHP_EOL;
     echo '  judge_done act: '.json_encode($payload['act']).', follow_ups: '.json_encode($payload['follow_ups']).', votes: '.json_encode(array_values($payload['votes'])).', fallback: '.json_encode($payload['fallback']).PHP_EOL;
 }
