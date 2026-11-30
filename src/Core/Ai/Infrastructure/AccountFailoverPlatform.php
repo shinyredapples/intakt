@@ -290,7 +290,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryAccountCoolingDown($this->provider, 1);
         }
 
-        // A limited account is startable, so no window stands for it (its pin ended, or a store saved none, issue #3975): the shortest time the limits named, never a flat second, because a store that keeps refusing saves would let the caller send again every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure.
+        // A limited account is startable, so no window stands for it (its pin ended, or a store saved none, issue #3975): the shortest time the limits named, never a flat second, because a store that keeps refusing saves would let the caller send again every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest wait although another account may be limited longer, because no store tells the next call which one: it costs that call one 429, and continued() answers it from the freed account.
         $named = null === $routerProvider && !$freed ? null : $this->shortestWaitNamed($waits, $failures);
 
         return null === $named ? $everyAccountFailed : EveryAccountCoolingDown::inNoStore($this->provider, $named);
