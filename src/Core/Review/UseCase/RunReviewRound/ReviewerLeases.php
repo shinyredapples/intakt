@@ -243,13 +243,21 @@ final readonly class ReviewerLeases
         }
     }
 
-    // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it.
+    // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it. Only with a change to flush, so reading a finished reviewer never meets that refusal.
     private function claimForWriting(Uuid $reviewerId): void
     {
         $connection = $this->entities->getConnection();
 
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && $this->hasAChangeToFlush()) {
             $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
         }
+    }
+
+    private function hasAChangeToFlush(): bool
+    {
+        $changes = $this->entities->getUnitOfWork();
+        $changes->computeChangeSets();
+
+        return [] !== $changes->getScheduledEntityUpdates();
     }
 }
