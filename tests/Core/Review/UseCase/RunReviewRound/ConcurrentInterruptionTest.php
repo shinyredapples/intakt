@@ -35,4 +35,22 @@ final class ConcurrentInterruptionTest extends KernelTestCase
         self::assertSame([ReviewerState::Interrupted, ReviewerState::Interrupted], [$fixture->reviewer($first->reviewerId)->state(), $fixture->reviewer($second->reviewerId)->state()]);
         self::assertSame([1, 1], [$fixture->reviewer($first->reviewerId)->interruptions(), $fixture->reviewer($second->reviewerId)->interruptions()]);
     }
+
+    public function testAFinishedReviewerIsReadWhileAnotherReviewerCommits(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $fixture->useWalOnSqlite();
+        $fixture->start(2);
+        [$first, $second] = $fixture->bus->messages;
+        $leases = $fixture->leases($fixture->entities);
+        $leases->recordBlocked($first->reviewerId);
+        $secondAttempt = $leases->take($second->reviewerId);
+
+        $meanwhile = new AfterFirstLookAt('round_reviewer', static fn () => $leases->recordInterrupted($secondAttempt));
+        $connection = DriverManager::getConnection($fixture->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([$meanwhile]));
+        $finished = $fixture->leases(new EntityManager($connection, $fixture->entities->getConfiguration()))->take($first->reviewerId);
+
+        self::assertSame(ReviewerState::Blocked, $finished->state());
+        self::assertSame(ReviewerState::Interrupted, $fixture->reviewer($second->reviewerId)->state());
+    }
 }
