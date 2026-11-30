@@ -140,7 +140,7 @@ The lock has Symfony Lock's default time to live of 300 seconds, so a longer cal
 It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, skips the model call and a second ledger write; after a rejection it can still start the re-review (see below).
 When a verdict is kept for the key, it records `escalation_verdict_reused` and asks no model.
 
-That `escalation_verdict_reused` also carries `settled_queued` `true` (it settled a queued escalation); the judging's reuse in `RecordRecurringP1s` leaves the field out, so a record without it is a judging-time reuse.
+That `escalation_verdict_reused` also carries `settled_queued` `true` (it settled a queued escalation); the judging's reuse in `RecordRecurringP1s` leaves the field out, so a record without it counts as a judging-time reuse and uses up no re-review. Queued reuses recorded before the field existed lack it too.
 
 Otherwise `EscalationRequests::of()` builds the `EscalationRequest` from the one finding the round reported under that id and the round's diff; an id the round did not report records `escalation_failed` with `EscalationRequests::FINDING_GONE`, and no model is asked.
 It calls `EscalationReviewer::review()` (the `EscalationAgent`).
