@@ -19,7 +19,6 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\JobReview;
-use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Judgement;
@@ -63,7 +62,6 @@ final readonly class SymfonyAiVendor implements Vendor
         private VendorAccountLimit $accounts,
         private ClockInterface $clock,
         private ReviewServerAccesses $servers,
-        private JobReviewer $jobs,
     ) {
     }
 
@@ -135,7 +133,7 @@ final readonly class SymfonyAiVendor implements Vendor
         $job = $request->job;
         // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
         if ($job instanceof JobReview && Provider::ClaudeCode === $answering->provider) {
-            return $this->jobVerdictOn($reservation, fn (): JobVerdict => $this->jobs->review($request, $job, $answering));
+            return $this->jobVerdictOn($reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
         try {
