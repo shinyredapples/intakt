@@ -38,6 +38,8 @@ The walk leaves out `.git` and what the check writes while its gates run (`TreeF
 
 A path under those names is left out only while the gates' own file listing (the index plus the untracked files `.gitignore` leaves in, asked only for those names) does not name it. A listed path counts like any other, together with the folders above it and, for a link, the folders and links on its route inside the checked folder, followed one name at a time (`TreeWalk::folderAlone()`, `TreeWalk::foldersOnTheRoute()`). A missing target ends it at the last existing part.
 
+A `.gitignore` in a folder above a listed path counts too, even one that git ignores or whose listed file is gone, because the `ignored` gate reads its rules.
+
 A tree that does not ignore `var/check` has the record among its gate inputs and keeps none: `recordPass()` takes the fingerprint once more after writing the record and removes the record when the two differ.
 
 #### No fingerprint

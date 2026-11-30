@@ -356,7 +356,7 @@ With `--root`, the folder of `bin/check` counts too: `bin/check`, `config/gates/
 
 Three things do not count, so after changing one, run without `--reuse`:
 
-- an ignored file under what the check itself writes: `var/`, `.phpunit.cache/`, `config/reference.php` and `config/schema.json` (a file there that is committed, or that your `.gitignore` does not ignore, counts);
+- an ignored file under what the check itself writes: `var/`, `.phpunit.cache/`, `config/reference.php` and `config/schema.json` (a file there that is committed, or that your `.gitignore` does not ignore, counts, and so does a `.gitignore` above it);
 - another tool on your `PATH`, such as `zizmor`;
 - the repository's git configuration.
 

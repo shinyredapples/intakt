@@ -109,6 +109,20 @@ final class PassedTreeTest extends SandboxTestCase
             yield 'the tracked '.$tracked => [static fn (Sandbox $root) => self::track($root, $tracked), static fn (Sandbox $root, Sandbox $home) => $root->write($tracked, "edited\n")];
         }
 
+        // Because the ignored gate judges a tracked file by the rules above it, whether git ignores the rule file or the tracked file is gone.
+        foreach (['there' => false, 'gone' => true] as $state => $gone) {
+            yield 'an ignored rule file above a tracked file that is '.$state => [
+                static function (Sandbox $root) use ($gone): void {
+                    self::track($root, 'var/notes/example.md');
+                    $root->write('var/.gitignore', "# none\n");
+                    if ($gone) {
+                        unlink($root->root.'/var/notes/example.md');
+                    }
+                },
+                static fn (Sandbox $root, Sandbox $home) => $root->write('var/.gitignore', "example.md\n"),
+            ];
+        }
+
         yield 'an untracked file under a var/ that is not ignored' => [self::leaveVarIn(...), static fn (Sandbox $root, Sandbox $home) => $root->write('var/notes.md', "edited\n")];
 
         // Because the gates run from the home: its tools, their configuration, the ratchet list phpstan includes and the classes its autoloader finds.

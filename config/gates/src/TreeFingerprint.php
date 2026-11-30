@@ -193,16 +193,46 @@ final readonly class TreeFingerprint
 
         $walk = new TreeWalk([], $settledBefore);
 
-        foreach ($this->gateInputsAmongWhatTheCheckWrites($root) as $path) {
-            yield $walk->entries($root.'/'.$path, $path, [$root]);
+        foreach ($this->gateInputsAmongWhatTheCheckWrites() as $path) {
+            yield from $this->ruleFilesAbove($path, $walk, $root);
 
-            if (is_link($root.'/'.$path)) {
-                yield $walk->foldersOnTheRoute($root.'/'.$path, $path, $root);
+            // Because the index, which is part of the fingerprint, already tells a tracked file that is gone.
+            if (file_exists($root.'/'.$path) || is_link($root.'/'.$path)) {
+                yield from $this->foundAt($path, $walk, $root);
             }
+        }
+    }
 
-            foreach ($this->foldersAbove($path) as $folder) {
-                yield $walk->folderAlone($root.'/'.$folder, $folder, $root);
+    /**
+     * @return iterable<iterable<string, string>>
+     *
+     * @throws UnexpectedValueException
+     */
+    // Because a .gitignore that is ignored itself still decides whether the ignored gate reports a tracked file below it, also one that is gone, it counts although the listing does not name it.
+    private function ruleFilesAbove(string $path, TreeWalk $walk, string $root): iterable
+    {
+        foreach ($this->foldersAbove($path) as $folder) {
+            if (is_file($root.'/'.$folder.'/.gitignore')) {
+                yield $walk->entries($root.'/'.$folder.'/.gitignore', $folder.'/.gitignore', [$root]);
             }
+        }
+    }
+
+    /**
+     * @return iterable<iterable<string, string>>
+     *
+     * @throws UnexpectedValueException
+     */
+    private function foundAt(string $path, TreeWalk $walk, string $root): iterable
+    {
+        yield $walk->entries($root.'/'.$path, $path, [$root]);
+
+        if (is_link($root.'/'.$path)) {
+            yield $walk->foldersOnTheRoute($root.'/'.$path, $path, $root);
+        }
+
+        foreach ($this->foldersAbove($path) as $folder) {
+            yield $walk->folderAlone($root.'/'.$folder, $folder, $root);
         }
     }
 
@@ -213,7 +243,7 @@ final readonly class TreeFingerprint
      * @throws UnexpectedValueException
      */
     // Because the gates take their files from this very listing (Scope::repositoryFiles(), asked here only for these names), a path the check writes is left out only while the listing does not name it: a tracked file under var/, or an untracked one the committed .gitignore leaves in, counts like any other file.
-    private function gateInputsAmongWhatTheCheckWrites(string $root): iterable
+    private function gateInputsAmongWhatTheCheckWrites(): iterable
     {
         $rest = '';
 
@@ -223,12 +253,7 @@ final readonly class TreeFingerprint
 
             foreach ($paths as $listed) {
                 // Because git lists a repository nested in the tree as a folder, with a slash at its end.
-                $path = rtrim($listed, '/');
-
-                // Because the index, which is part of the fingerprint, already tells a tracked file that is gone.
-                if (file_exists($root.'/'.$path) || is_link($root.'/'.$path)) {
-                    yield $path;
-                }
+                yield rtrim($listed, '/');
             }
         }
     }
