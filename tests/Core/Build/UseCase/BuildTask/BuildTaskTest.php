@@ -41,6 +41,7 @@ use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
+use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
@@ -248,6 +249,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ParagraphEnd::class)]
 #[CoversClass(PushStep::class)]
 #[CoversClass(PullRequestStep::class)]
+#[UsesClass(AcceptedChange::class)]
 #[UsesClass(ForgeWriteFailed::class)]
 #[UsesClass(ParkedTasks::class)]
 #[UsesClass(PushRemoteCheck::class)]

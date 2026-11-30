@@ -25,6 +25,7 @@ use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
+use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
@@ -133,6 +134,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PullRequestTextVerdict::class)]
 #[UsesClass(PushStep::class)]
 #[UsesClass(PullRequestStep::class)]
+#[UsesClass(AcceptedChange::class)]
 #[UsesClass(ParkedTasks::class)]
 #[UsesClass(PushRemoteCheck::class)]
 #[UsesClass(PushRemoteRefused::class)]
@@ -379,7 +381,7 @@ final class BuildTaskCommandTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pushed = new PushedBranch(str_repeat('b', 40));
+        $this->pushed = new PushedBranch(str_repeat('b', 40), 'refs/heads/main', changeRecords: 0);
         $this->checked = new AcceptedHandBack(null, str_repeat('a', 40), 0);
         $this->checkedBeforePush = new CheckJobOutcome(CheckVerdict::Passed, log: "ok\n");
         $this->folder = sys_get_temp_dir().'/intakt-build-task-command-'.bin2hex(random_bytes(6));

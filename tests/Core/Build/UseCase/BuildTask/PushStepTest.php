@@ -61,6 +61,7 @@ use Throwable;
 #[UsesClass(BranchNotPushed::class)]
 #[UsesClass(BuildCheckoutFailed::class)]
 #[UsesClass(UnsignedCommitRefused::class)]
+#[UsesClass(AcceptedChange::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(AcceptedHandBack::class)]

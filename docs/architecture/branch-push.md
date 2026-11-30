@@ -8,7 +8,7 @@ The use case is `Core/Git/UseCase/PushBranch/PushBranch`; other modules call it 
 
 `BranchPushRequest` holds the project, the bare repository that holds the accepted head (the project's [mirror](mirror.md)), the remote's address, the task's branch, the `AcceptedHandBack` ([hand-back checks](hand-back.md)) and the builder's `ChangeText` (title and body).
 
-The result of `push()` is a `PushedBranch` (the signed head, and `changeRecords`: how many `change_intended` and `change_opened` records of this project and branch the ledger held when the push returned), `MainConflicts` (the conflicting paths: nothing was pushed) or `RefusedPush` (the remote refused the push, see steps 5 and 6: nothing was pushed, and the outcome is recorded).
+The result of `push()` is a `PushedBranch` (the signed head, `main`: the full ref of the main the push ran against, and `changeRecords`: how many `change_intended` and `change_opened` records of this project and branch the ledger held when the push returned), `MainConflicts` (the conflicting paths: nothing was pushed) or `RefusedPush` (the remote refused the push, see steps 5 and 6: nothing was pushed, and the outcome is recorded).
 
 On `MainConflicts`, `intakt:build:task` records a failed `push` step and ends the run; sending the branch back to the builder as a merge-main rework is a later task.
 
@@ -16,7 +16,7 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
 ## Steps
 
-1. **One push at a time.** A lock per project and branch is tried without waiting; a busy lock is `BranchNotPushed` ("another push of this branch is running"), and the caller tries again later. `openChange()` takes the same lock. The [restore of an archived head](branch-cleanup.md#restore) takes the same lock (`PushLockName`), so the two never push one branch together.
+1. **One push at a time.** A lock per project and branch is tried without waiting; a busy lock is `BranchNotPushed` ("another push of this branch is running"), and the caller tries again later. `openChange()` takes the same lock. Under it, it reads the main again and refuses when that is not `PushedBranch::$main` ("the main of `<branch>` changed since the push"). The [restore of an archived head](branch-cleanup.md#restore) takes the same lock (`PushLockName`), so the two never push one branch together.
 
    A failure of the lock store (any Symfony Lock exception, while acquiring or releasing) is `BranchNotPushed` too ("the lock store failed: ..."), with the store's exception as `previous`, so no Lock exception leaves the `BranchPush` contract. The lock is created with `autoRelease: false` and released only by `PushBranch`, because Symfony's destructor would try a failed release again and throw its own exception over `BranchNotPushed`.
 
@@ -69,7 +69,7 @@ A `change_intended` that no `change_opened` follows marks a write whose outcome 
 
 Every `openChange()` that reaches the forge call appends its own `change_intended`, also a retry after a failed call. That record raises the count, so a retry with the same `PushedBranch` is refused as a later run's write: a caller that retries calls `push()` again (a recorded head is not pushed twice) and passes the fresh `PushedBranch`. `intakt:build:task` does not retry.
 
-   For two runs of the same head the order of their `push()` calls decides: when the earlier-pushed run opens first, the later-pushed run is refused, and the pull request keeps the earlier text until a new run pushes and opens.
+For overlapping runs of the same head, the first recorded `change_intended` wins, also when its forge write fails. The other run is refused, whichever pushed first, until a new run pushes and opens (#4272).
 
 ## A call that does not finish
 

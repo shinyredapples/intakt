@@ -88,7 +88,7 @@ final class PullRequestStepTest extends TestCase
 
     public function testABranchThatIsNotPushedGetsNoPullRequestAndGivesTheReasonAsTheFailure(): void
     {
-        $failure = $this->stepOf($this->scenario->push())->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40)));
+        $failure = $this->stepOf($this->scenario->push())->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
         self::assertSame('The branch was not pushed: this head of task is not pushed yet, so no pull request is opened', $failure);
         self::assertSame(0, $this->scenario->changes->calls);
@@ -96,14 +96,14 @@ final class PullRequestStepTest extends TestCase
 
     public function testAForgeWriteThatFailsGivesItsMessageAsTheFailure(): void
     {
-        $failure = $this->stepOf($this->openingThrowing(new ForgeWriteFailed('the forge refused the pull request')))->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40)));
+        $failure = $this->stepOf($this->openingThrowing(new ForgeWriteFailed('the forge refused the pull request')))->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
         self::assertSame('the forge refused the pull request', $failure);
     }
 
     public function testAChangeTextHoldingASecretGivesTheRefusalAsTheFailure(): void
     {
-        $failure = $this->stepOf($this->openingThrowing(ChangeTextHoldsSecret::inTheText()))->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40)));
+        $failure = $this->stepOf($this->openingThrowing(ChangeTextHoldsSecret::inTheText()))->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
         self::assertSame('The pull request text trips the secret scan, so no pull request is opened or updated.', $failure);
     }
@@ -113,7 +113,7 @@ final class PullRequestStepTest extends TestCase
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willThrowException(BuildCheckoutFailed::because(new RuntimeException('the project name is no folder name')));
 
-        $failure = new PullRequestStep($this->scenario->push(), $checkout)->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40)));
+        $failure = new PullRequestStep($this->scenario->push(), $checkout)->failureOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
         self::assertSame('the project name is no folder name', $failure);
         self::assertSame(0, $this->scenario->changes->calls);

@@ -89,7 +89,7 @@ Every page sits in the same frame. On the left, the menu shows the Intakt logo, 
 
   Under the title "Task 42 in alpha", a meta line names the project, the issue number and when the latest step ended (UTC).
 
-  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed, or when an older run, recorded before that step existed, passed `push` as its last step.
+  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed, or when an older run, recorded before that step existed, passed `push` as its last step (its timeline has no `Pull request` row).
 
   It says `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, and `Last recorded step: task passed.` otherwise.
 
@@ -1612,7 +1612,9 @@ An issue number that is not a whole number, a missing option, or a ledger that c
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when a later run of the task already wrote the pull request.
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It writes neither when the same text is already recorded for that head, and only `change_intended` when GitHub refuses.
+
+The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when a later run of the task already wrote the pull request or the project's main became another branch after the push (`the main of <branch> changed since the push`).
 
 Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 

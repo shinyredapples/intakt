@@ -57,7 +57,7 @@ final readonly class PushBranch implements BranchPush
         $head = $this->signed->of($request->repository, $request->accepted, $main);
         $this->signed->verify($request->repository, $head, $main);
 
-        return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $this->records->changeRecordsOf($request));
+        return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
     }
 
     /**
@@ -118,7 +118,12 @@ final readonly class PushBranch implements BranchPush
             throw BranchNotPushed::because(sprintf('a later run wrote the pull request of %s since this head was pushed', $request->branch));
         }
 
-        return $this->openedChange($request, $head, $this->mainOf($request->repository));
+        // Refused instead of opened against either branch, because the push checked nothing against the new one and the project left the old one.
+        if ($this->mainOf($request->repository) !== $pushed->main) {
+            throw BranchNotPushed::because(sprintf('the main of %s changed since the push', $request->branch));
+        }
+
+        return $this->openedChange($request, $head, $pushed->main);
     }
 
     // The failure of the push is what its caller needs, and a lock left held expires with its time to live.

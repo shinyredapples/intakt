@@ -309,7 +309,7 @@ final class PushBranchTest extends TestCase
     public function testAPullRequestIsNotOpenedForAHeadThatIsNotPushed(): void
     {
         try {
-            $this->scenario->push()->openChange($this->scenario->request(), new PushedBranch(str_repeat('a', 40)));
+            $this->scenario->push()->openChange($this->scenario->request(), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
             self::fail('A head that is not pushed must get no pull request.');
         } catch (BranchNotPushed $refused) {
             self::assertStringContainsString('is not pushed yet', $refused->getMessage());
@@ -330,6 +330,23 @@ final class PushBranchTest extends TestCase
         self::assertSame(1, $this->scenario->changes->opened);
         self::assertSame($pushed->head, $this->scenario->remoteTip());
         self::assertSame($pushed->head, $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['head']);
+    }
+
+    public function testAPullRequestIsNotOpenedWhenAnotherBranchBecameMainAfterThePush(): void
+    {
+        $push = $this->scenario->push();
+        $pushed = $this->branchOf($push->push($this->scenario->request()));
+        $this->makeAnotherBranchMain();
+
+        $this->assertNoPullRequestAgainstAnotherMain($push, $pushed);
+    }
+
+    public function testAPullRequestIsNotOpenedWhenAnotherBranchBecameMainDuringThePush(): void
+    {
+        $push = $this->scenario->push();
+        $this->scenario->changes->checking = $this->makeAnotherBranchMain(...);
+
+        $this->assertNoPullRequestAgainstAnotherMain($push, $this->branchOf($push->push($this->scenario->request())));
     }
 
     public function testAnOlderRunDoesNotOverwriteTheTextANewerRunWroteForTheSameHead(): void
@@ -1083,6 +1100,24 @@ final class PushBranchTest extends TestCase
         return $outcome;
     }
 
+    private function makeAnotherBranchMain(): void
+    {
+        new Process(['git', 'symbolic-ref', 'HEAD', 'refs/heads/other'], $this->scenario->repository->path)->mustRun();
+    }
+
+    private function assertNoPullRequestAgainstAnotherMain(PushBranch $push, PushedBranch $pushed): void
+    {
+        try {
+            $push->openChange($this->scenario->request(), $pushed);
+            self::fail('A main the push did not check must get no pull request.');
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('the main of task changed since the push', $refused->getMessage());
+        }
+
+        self::assertSame(0, $this->scenario->changes->calls);
+        self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed], $this->scenario->ledger->kinds());
+    }
+
     // Compares the forge and the ledger with what they held before the retry, because a refusal that comes after either was written to is too late.
     private function assertARetryOfTheFirstHeadIsRefused(PushBranch $push, string $firstHead, ChangeText $text): void
     {
@@ -1096,7 +1131,7 @@ final class PushBranchTest extends TestCase
                 (void) $push->push($retry);
             },
             static function () use ($push, $retry, $firstHead): void {
-                $push->openChange($retry, new PushedBranch($firstHead));
+                $push->openChange($retry, new PushedBranch($firstHead, 'refs/heads/main', changeRecords: 0));
             },
         ];
 
