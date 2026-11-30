@@ -18,10 +18,11 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-# Each job runs where the repository variable CI_RUNS_ON says: unset, on GitHub's ubuntu-24.04; set to a JSON label list
-# such as ["self-hosted","linux","x64","intakt-ci"], on a self-hosted runner. Every job is fork-guarded (it runs for a push
-# to main, the nightly or on-demand run on main and pull requests from this repository only), so a fork's pull request
-# never reaches a runner and a manual run off main reaches only the ref job, which runs no repository code.
+# Each job but ref and nightly-failed runs where the repository variable CI_RUNS_ON says: unset, on GitHub's
+# ubuntu-24.04; set to a JSON label list such as ["self-hosted","linux","x64","intakt-ci"], on a self-hosted runner.
+# Every job is fork-guarded (it runs for a push to main, the nightly or on-demand run on main and pull requests from
+# this repository only), so a fork's pull request never reaches a runner and a manual run off main reaches only the ref
+# job, which runs no repository code.
 # A self-hosted runner must be ephemeral (a clean machine state for every job, registered --ephemeral) with no network
 # path to the owner's other machines: a same-repository pull request runs its own workflow and scripts there with Docker
 # access, and only a clean state keeps that from reaching a later job. A persistent self-hosted runner is not supported.
