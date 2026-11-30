@@ -7,7 +7,6 @@ namespace Intakt\Core\Ai\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\SavedAgentSessions;
 use Override;
-use RuntimeException;
 use SplFileInfo;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
@@ -31,20 +30,11 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
             return;
         }
 
-        $expired = Finder::create()->files()->ignoreDotFiles(false)->ignoreUnreadableDirs()->in($folders)->filter(static fn (SplFileInfo $file): bool => self::lastChangedBefore($file, $cutoff));
+        // A folder that can be listed but not entered still yields the names of its files, whose status cannot be read: isFile() is false for such a name without a warning, so it is kept and the other stores still expire.
+        $expired = Finder::create()->files()->ignoreDotFiles(false)->ignoreUnreadableDirs()->in($folders)->filter(static fn (SplFileInfo $file): bool => $file->isFile() && $file->getMTime() < $cutoff->getTimestamp());
 
         foreach ($expired as $file) {
             $this->removeIfStillInside($file, $folders);
-        }
-    }
-
-    // A folder that can be listed but not entered still yields the names of its files, whose status then cannot be read: such a file is kept so the other stores still expire.
-    private static function lastChangedBefore(SplFileInfo $file, DateTimeImmutable $cutoff): bool
-    {
-        try {
-            return $file->getMTime() < $cutoff->getTimestamp();
-        } catch (RuntimeException) {
-            return false;
         }
     }
 
