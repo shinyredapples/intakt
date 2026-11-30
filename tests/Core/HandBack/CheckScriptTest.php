@@ -25,6 +25,9 @@ final class CheckScriptTest extends TestCase
 
     private const string PROBE = 'printf 8.5.12';
 
+    // By number, because the SIGKILL constant exists only with the pcntl extension.
+    private const int KILL_SIGNAL = 9;
+
     private const string RESULT_LINE_STEP = "printf '%s\\n' '{\"gate\":\"cs\",\"ok\":true}' '{\"result\":\"pass\",\"failed\":[],\"tests\":12}'";
 
     private BuildHistory $history;
@@ -175,7 +178,7 @@ final class CheckScriptTest extends TestCase
             $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', self::RESULT_LINE_STEP.'; kill -KILL "$PPID"');
             self::fail('The step did not kill the check shell.');
         } catch (ProcessSignaledException $killed) {
-            self::assertSame(\SIGKILL, $killed->getSignal());
+            self::assertSame(self::KILL_SIGNAL, $killed->getSignal());
         }
 
         self::assertFileDoesNotExist($this->output.'/check-result');
