@@ -10,6 +10,7 @@ use Intakt\Core\Memory\Contract\MemoryQuery;
 use Intakt\Core\Memory\Contract\ProjectMemory;
 use Intakt\Core\Memory\Contract\RelevantMemory;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
@@ -20,9 +21,11 @@ use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -47,6 +50,9 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(MemoryQuery::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(RelevantMemory::class)]
+#[UsesClass(Checkout::class)]
+#[UsesClass(SettledCode::class)]
+#[UsesClass(CheckedOutFile::class)]
 final class ReviewerPromptDocsLaneTest extends TestCase
 {
     private const string NOTE = 'Resolved finding: the cart page once named the wrong command.';
@@ -122,6 +128,7 @@ final class ReviewerPromptDocsLaneTest extends TestCase
         $prompt = new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser(), new ReviewerMemory($memory, new Fence(), new DiffPaths()));
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Explain the cart.', self::DIFF), [], 1);
 
-        return $prompt->messagesFor(new ReviewerConversation('Read it as a newcomer.', new UuidV7(), lane: $lane), $brief);
+        // A checkout without the files of the diff, so nothing is settled and only the notes are briefed.
+        return $prompt->messagesFor(new ReviewerConversation('Read it as a newcomer.', new UuidV7(), lane: $lane), $brief, new Checkout(__DIR__));
     }
 }
