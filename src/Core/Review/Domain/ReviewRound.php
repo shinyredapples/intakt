@@ -217,7 +217,7 @@ final class ReviewRound implements HasPlace
     /**
      * @param list<string> $stopped
      */
-    public function progress(array $stopped = [], bool $judgingFailed = false): RoundProgress
+    public function progress(array $stopped = []): RoundProgress
     {
         $finished = [];
         $started = 0;
@@ -234,7 +234,7 @@ final class ReviewRound implements HasPlace
             }
         }
 
-        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, $judgingFailed);
+        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started);
     }
 
     public function state(): RoundState

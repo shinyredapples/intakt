@@ -43,8 +43,8 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\StackMiddleware;
 use Symfony\Component\Messenger\Stamp\DispatchOnFailureStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
-use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // On the application's Doctrine transports and event dispatcher, so a failure goes through Messenger's own DispatchOnFailureListener and a queued publication outlives a worker restart in the queue table.

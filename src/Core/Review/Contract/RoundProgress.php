@@ -24,6 +24,11 @@ final readonly class RoundProgress
     ) {
     }
 
+    public function withFailedJudging(): self
+    {
+        return new self($this->reviewersFinished, $this->reviewers, $this->judged, $this->finished, $this->reviewersStarted, true);
+    }
+
     public function isSameAs(?self $other): bool
     {
         return $other instanceof self && $other->reviewersStarted === $this->reviewersStarted && $other->reviewersFinished === $this->reviewersFinished && $other->reviewers === $this->reviewers && $other->judged === $this->judged && $other->judgingFailed === $this->judgingFailed && $other->finished === $this->finished;

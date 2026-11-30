@@ -74,6 +74,8 @@ final readonly class LiveRoundProgress
     {
         $round = $roundId->toRfc4122();
 
-        return $this->rounds->stored($round)->progress($this->stops->stoppedIn($roundId), $this->failedJudgings->isRecorded($round));
+        $progress = $this->rounds->stored($round)->progress($this->stops->stoppedIn($roundId));
+
+        return $this->failedJudgings->isRecorded($round) ? $progress->withFailedJudging() : $progress;
     }
 }
