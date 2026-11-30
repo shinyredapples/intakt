@@ -252,7 +252,10 @@ final readonly class TreeFingerprint
      */
     private function foundAt(string $path, TreeWalk $walk, string $root): iterable
     {
-        yield $walk->entries($root.'/'.$path, $path, [$root]);
+        // Because the rule files of the folders above are given before, a listed one among them is not read again.
+        if ('.gitignore' !== basename($path) || !is_file($root.'/'.$path)) {
+            yield $walk->entries($root.'/'.$path, $path, [$root]);
+        }
 
         if (is_link($root.'/'.$path)) {
             yield $walk->foldersOnTheRoute($root.'/'.$path, $path, $root);
