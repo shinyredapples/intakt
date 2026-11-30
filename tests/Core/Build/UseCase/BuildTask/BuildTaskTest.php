@@ -860,6 +860,45 @@ final class BuildTaskTest extends TestCase
         self::assertNull($this->remoteTip());
     }
 
+    public function testThePrePushRowOfACheckJobThatRanRecordsTheJobsSeconds(): void
+    {
+        $this->runner = $this->committingRunner();
+        $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "failed 2\n"]);
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::PrePushCheck, $outcome->last);
+        self::assertSame(0, $this->stepsIn($ledger)[5]['check_seconds'] ?? null);
+    }
+
+    public function testAPullRequestTextMissAfterAPassedCheckJobKeepsTheJobsSecondsInThePrePushRow(): void
+    {
+        $this->runner = $this->committingRunner(text: "feat: task 7\n\n- E1: red\n");
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [$this->taskWithEvidence()])->run($this->request(7, $this->remote->path));
+
+        self::assertNotNull($outcome->failure);
+        self::assertSame(0, $this->stepsIn($ledger)[5]['check_seconds'] ?? null);
+    }
+
+    public function testThePrePushRowOfAMirrorThatCannotBeUpdatedRecordsNoCheckRun(): void
+    {
+        $moved = $this->remote->path.'-moved';
+        $this->runner = $this->runnerAfterWhich($this->committingRunner(), fn () => rename($this->remote->path, $moved));
+        $ledger = new InMemoryLedger();
+
+        try {
+            $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+        } finally {
+            rename($moved, $this->remote->path);
+        }
+
+        self::assertSame(BuildStep::PrePushCheck, $outcome->last);
+        self::assertArrayNotHasKey('check_seconds', $this->stepsIn($ledger)[5]);
+    }
+
     public function testACheckJobThatLeavesNoResultEndsAtThePrePushCheckWithFixedText(): void
     {
         $this->runner = $this->committingRunner();
@@ -1876,7 +1915,7 @@ final class BuildTaskTest extends TestCase
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
         $dependencies = new CheckJobsFor($this->mirrors.'-checks')->dependencies($this->checkRunner, new PhpGate());
-        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), self::CHECK_SCRIPT);
+        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), new MockClock(), self::CHECK_SCRIPT);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.
         $parked = new ParkedTasks($this->parkedRows ??= ParkedTaskTable::inMemory(), $ledger, self::createStub(ManagerRegistry::class), new MockClock());

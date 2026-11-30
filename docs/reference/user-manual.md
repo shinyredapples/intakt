@@ -1747,7 +1747,7 @@ Running the command again for the same issue is not refused yet. `intakt:status`
 
 `php bin/console intakt:build:check-runs <project> <issue number>` reads the ledger and prints how many full check runs the pre-push check of `intakt:build:task` started for that task over all its runs (`check runs <n>`) and how long they took together (`check seconds <s>`). It stores nothing and calls no model or forge. A task with no such run prints `check runs 0` and `check seconds 0`.
 
-Each `pre_push_check` step counts as one run, passed or failed, also one that failed before its check job started. Its time runs from the end of the run's `hand_back_check` step to the end of the `pre_push_check` step, so it includes the mirror refresh before the job and, for a bug, the regression tests after it. Checks a builder runs inside its build job, and CI, are not counted. See [Full check runs per task](../architecture/check-runs.md).
+Each check job the pre-push check ran counts as one run, passed or failed, with the seconds that job ran. A pre-push check that failed before its job started (for example a mirror that could not be refreshed) is not counted, and neither is a job that ended in an error. The mirror refresh before the job, the regression tests of a bug and the pull request text check after it are not part of the time. Runs recorded before Intakt measured the job are not counted. Checks a builder runs inside its build job, and CI on the pushed head, are not counted. See [Full check runs per task](../architecture/check-runs.md).
 
 ## Sizing a new task
 

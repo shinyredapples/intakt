@@ -100,6 +100,46 @@ final class PrePushCheckTest extends TestCase
         self::assertSame($runs, $result->runs);
     }
 
+    public function testAPassedCheckJobHandsBackTheSecondsItRan(): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome(CheckVerdict::Passed, jobSeconds: 250))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame([null, 250], [$result->failure, $result->checkSeconds]);
+    }
+
+    public function testAFailedCheckJobStillHandsBackTheSecondsItRan(): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome(CheckVerdict::Failed, 1, jobSeconds: 90))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame(['the check command failed (exit code 1)', 90], [$result->failure, $result->checkSeconds]);
+    }
+
+    public function testACheckThatEndedBeforeItsJobStartedHandsBackNoSeconds(): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome(CheckVerdict::LostContent))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertNotNull($result->failure);
+        self::assertNull($result->checkSeconds);
+    }
+
+    public function testACheckJobThatCouldNotRunHandsBackNoSeconds(): void
+    {
+        $result = $this->checkThrowing(HandBackBranchRefused::isMain('main'))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertNull($result->checkSeconds);
+    }
+
+    public function testTheRegressionRunsOfABugKeepOnlyTheCheckJobsSeconds(): void
+    {
+        $runs = new RegressionRuns(new Paths('tests/FooTest.php'), RegressionRun::Failed, RegressionRun::Passed);
+        $regressionTests = self::createStub(RegressionTests::class);
+        $regressionTests->method('run')->willReturn($runs);
+
+        $result = $this->passingCheck($regressionTests, new NullLogger(), new CheckJobOutcome(CheckVerdict::Passed, jobSeconds: 250))->resultOf($this->request(), 'BUNDLE', TaskKind::Bug);
+
+        self::assertSame([$runs, 250], [$result->runs, $result->checkSeconds]);
+    }
+
     public function testATaskThatIsNotABugHandsBackNoRuns(): void
     {
         $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
@@ -195,10 +235,10 @@ final class PrePushCheckTest extends TestCase
         return new PrePushCheck($jobs, new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs'), new NoRegressionTests(), new NullLogger());
     }
 
-    private function passingCheck(RegressionTests $regressionTests, LoggerInterface $logger): PrePushCheck
+    private function passingCheck(RegressionTests $regressionTests, LoggerInterface $logger, ?CheckJobOutcome $outcome = null): PrePushCheck
     {
         $jobs = self::createStub(CheckJobs::class);
-        $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed));
+        $jobs->method('run')->willReturn($outcome ?? new CheckJobOutcome(CheckVerdict::Passed));
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder.'/mirror');
 

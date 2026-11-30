@@ -1,22 +1,24 @@
 # Full check runs per task
 
-Issue #4311 (part 3 of #4280, decision D4 of #2602). A head is checked in full once, by the step that gates it: the pre-push check of [`intakt:build:task`](build-task.md), which runs the project's check in a [check job](check-job.md). This counter shows how many of those full runs a task took and how long they lasted, so the figures can be compared before and after a change to how builders check.
+Issue #4311 (part 3 of #4280, decision D4 of #2602). This counter shows how many check jobs Intakt's own pre-push check (the step of [`intakt:build:task`](build-task.md) that gates a head before it is pushed) started for a task, and how long those jobs ran, so the figures can be compared before and after a change to how builders check. The check job runs the project's check in a [check job](check-job.md) (for the PHP gate, `composer install` and `bin/check --fast`). It is distinct from CI's full `bin/check` on the pushed head, which this counter does not see.
 
 ## Where the figures come from
 
-Nothing new is stored. `UseCase/CountCheckRuns/CheckRunsOfTask` reads the `build_step_ended` rows the build task already writes ([The ledger](build-task.md#the-ledger)):
+`RunCheckJob` reads the clock (`ClockInterface`) right before and right after `JobRunner::run()` and puts the difference, in whole seconds, into `CheckJobOutcome::$jobSeconds`; a check that ends before a job starts (lost content) leaves it null. `PrePushCheck` carries it as `PrePushResult::$checkSeconds`, and `BuildTask` writes it into the step's `build_step_ended` row as `check_seconds` (see [The ledger](build-task.md#the-ledger)). That is the only thing stored for the counter: no ledger kind, column or table.
 
-- It asks the ledger for the `build_step_ended` rows whose payload holds `"task":"<n>"`, the way `BuildRun::stepPayload()` writes the task, and keeps those whose decoded `project` and `task` match.
-- Each `pre_push_check` row counts as one full check run, passed or failed.
-- Its duration is the row's `recorded_at` minus the `recorded_at` of the `hand_back_check` row of the same run (the `run` field), the step just before it. The durations are summed in whole seconds.
+`UseCase/CountCheckRuns/CheckRunsOfTask` then reads those rows:
+
+- It asks the ledger for the `build_step_ended` rows whose payload holds `"task":"<n>"`, the way `BuildRun::stepPayload()` writes the task. That text match only narrows the read: the decoded `project`, `task` and `step` fields decide which rows count, so a row of the same task number in another project, or a row whose untrusted text happens to hold the mention, never counts.
+- Each `pre_push_check` row with an integer `check_seconds` counts as one full check run, whether the job passed or failed. Its `check_seconds` are summed.
 
 The `job_ended` rows of the check job are not used, because they name neither the task nor the job's start.
 
 ## Limits
 
-- A pre-push row is written only after a passed hand-back check, so every counted row has that start in its run. A row without one still counts, with no time added.
-- The duration also covers what the step does around the check job: the mirror refresh and the bundle file before it, and for a task labeled `bug` the regression-test runs after it.
-- A pre-push step that failed before its check job started (a mirror refresh or a bundle file that failed, or a refused job) still counts as a run, with the short time it took.
+- A pre-push step that failed before its check job started (a mirror refresh or a bundle file that failed, a refused hand-back, lost content, a job the runner refused) records no `check_seconds`, so it is not counted.
+- A check job that ended in an exception (a failing engine, a job event the ledger did not record) records none either, so it is not counted although it may have run for a while. A job that hit its time or memory limit ends with a verdict, not an exception, so it counts.
+- The regression-test jobs of a `bug` task and the pull request text round are not part of the seconds.
+- `pre_push_check` rows recorded before this field existed have no `check_seconds` and are not counted.
 - Only Intakt's own steps are counted: a check a builder runs inside its build job, and CI on the pushed head, are not.
 
 ## The door

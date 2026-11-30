@@ -45,14 +45,22 @@ final readonly class PrePushCheck
         return $result instanceof PrePushResult ? $result : new PrePushResult($result, null);
     }
 
+    // The regression tests' jobs never add to the check job's seconds, because only the check job is a full check run.
     private function resultIn(BuildTaskRequest $request, HandBack $handBack, TaskKind $kind): PrePushResult
     {
-        $failure = $this->failureIn($request, $handBack);
+        $outcome = $this->outcomeIn($request, $handBack);
 
-        return null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null);
+        if (!$outcome instanceof CheckJobOutcome) {
+            return new PrePushResult($outcome, null);
+        }
+
+        $failure = $this->failureOfJob($outcome);
+        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null);
+
+        return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds);
     }
 
-    private function failureIn(BuildTaskRequest $request, HandBack $handBack): ?string
+    private function outcomeIn(BuildTaskRequest $request, HandBack $handBack): CheckJobOutcome|string
     {
         try {
             // The gate's own steps and no path named by the plan, because neither a project's check command nor plan approval is configured yet.
@@ -64,7 +72,7 @@ final readonly class PrePushCheck
             return $failure->getMessage();
         }
 
-        return $outcome instanceof RefusedHandBack ? $outcome->reason() : $this->failureOfJob($outcome);
+        return $outcome instanceof RefusedHandBack ? $outcome->reason() : $outcome;
     }
 
     // Only a bug whose check passed, so a head that fails the check is not run twice more; only a missing test or a test that passes on the base fails, because the other results are not proof either way.

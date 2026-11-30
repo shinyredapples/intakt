@@ -30,6 +30,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Plugin\Gate\Contract\Gate;
 use NoDiscard;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -62,6 +63,7 @@ final readonly class RunCheckJob implements CheckJobs
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
+        private ClockInterface $clock,
         #[Autowire('%kernel.project_dir%/docker/job/check.sh')]
         private string $checkScript,
     ) {
@@ -105,7 +107,10 @@ final readonly class RunCheckJob implements CheckJobs
                 $this->egress(),
             );
 
-            return $this->outcomeOf($this->ranJob($spec));
+            $started = $this->clock->now();
+            $result = $this->ranJob($spec);
+
+            return $this->outcomeOf($result, max(0, $this->clock->now()->getTimestamp() - $started->getTimestamp()));
         } finally {
             $dependencies?->release();
         }
@@ -175,34 +180,34 @@ final readonly class RunCheckJob implements CheckJobs
         }
     }
 
-    private function outcomeOf(?JobResult $result): CheckJobOutcome
+    private function outcomeOf(?JobResult $result, int $seconds): CheckJobOutcome
     {
         if (!$result instanceof JobResult) {
-            return new CheckJobOutcome(CheckVerdict::NoResult);
+            return new CheckJobOutcome(CheckVerdict::NoResult, jobSeconds: $seconds);
         }
 
         $log = $result->output->contents(self::LOG) ?? '';
 
         return match ($result->end->cause) {
-            JobCause::MemoryKilled => new CheckJobOutcome(CheckVerdict::MemoryKilled, log: $log),
-            JobCause::TimedOut => new CheckJobOutcome(CheckVerdict::TimedOut, log: $log),
+            JobCause::MemoryKilled => new CheckJobOutcome(CheckVerdict::MemoryKilled, log: $log, jobSeconds: $seconds),
+            JobCause::TimedOut => new CheckJobOutcome(CheckVerdict::TimedOut, log: $log, jobSeconds: $seconds),
             // The container's own exit code is not read, because the result leaves the job through its output directory only.
-            JobCause::Exited => $this->reported($result->output, $log),
+            JobCause::Exited => $this->reported($result->output, $log, $seconds),
         };
     }
 
-    private function reported(JobOutput $output, string $log): CheckJobOutcome
+    private function reported(JobOutput $output, string $log, int $seconds): CheckJobOutcome
     {
         $result = $output->contents(self::RESULT) ?? '';
 
         if (1 !== preg_match(self::WELL_FORMED, $result, $match)) {
-            return new CheckJobOutcome(CheckVerdict::NoResult, log: $log);
+            return new CheckJobOutcome(CheckVerdict::NoResult, log: $log, jobSeconds: $seconds);
         }
 
         if (isset($match[1])) {
-            return new CheckJobOutcome(CheckVerdict::Failed, (int) $match[1], log: $log);
+            return new CheckJobOutcome(CheckVerdict::Failed, (int) $match[1], log: $log, jobSeconds: $seconds);
         }
 
-        return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log);
+        return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log, jobSeconds: $seconds);
     }
 }

@@ -37,7 +37,7 @@ final class CountCheckRunsCommandTest extends TestCase
     {
         $tester = $this->checkRunsCommand(
             $this->row('{"project":"sample","task":"42","run":"run-1","step":"hand_back_check"}', 0),
-            $this->row('{"project":"sample","task":"42","run":"run-1","step":"pre_push_check"}', 125),
+            $this->row('{"project":"sample","task":"42","run":"run-1","step":"pre_push_check","check_seconds":125}', 300),
         );
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());

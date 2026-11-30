@@ -54,6 +54,7 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(RunCheckJob::class)]
 #[CoversClass(LostContentCheck::class)]
@@ -253,6 +254,51 @@ final class RunCheckJobTest extends TestCase
         $outcome = $this->checkJob($runner)->run($this->job($this->history->bundle('main..task'), null, []));
 
         self::assertEquals(new CheckJobOutcome(CheckVerdict::NoResult), $outcome);
+    }
+
+    public function testTheOutcomeNamesTheSecondsTheJobRanAndNothingBeforeIt(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): JobResult {
+            $clock->sleep(60);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n"]));
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertSame(60, $outcome->jobSeconds);
+    }
+
+    public function testAJobWhoseOutputTheRunnerRefusedStillNamesItsSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): never {
+            $clock->sleep(30);
+
+            throw JobOutputRefused::tooMany(1000);
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertSame([CheckVerdict::NoResult, 30], [$outcome->verdict, $outcome->jobSeconds]);
+    }
+
+    public function testACheckThatEndedBeforeAnyJobStartedNamesNoSeconds(): void
+    {
+        $this->givenMainHolds('docs/guide.md', $this->lines(120));
+        $this->history->commitFile('docs/guide.md', "1\n", 'Shorten the guide');
+
+        $outcome = $this->checkJob(self::createStub(JobRunner::class))->run($this->job($this->history->bundle('main..task'), null, []));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertNull($outcome->jobSeconds);
     }
 
     public function testARefusedHandBackStartsNoJob(): void
