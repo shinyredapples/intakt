@@ -49,5 +49,6 @@
     </ul>
     {% endif %}
     <p class="small"><a class="all-reviews" href="{{ reviews }}">All reviews of {{ project.name }}</a></p>
+    <p class="small"><a class="project-memory" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_MEMORY'), {project: project.name}) }}">Settled findings of {{ project.name }}</a></p>
 </section>
 </div>

@@ -1,0 +1,42 @@
+{% extends 'dashboard/base.html.twig' %}
+
+{% block title %}Memory of {{ project }} - Intakt{% endblock %}
+
+{% set rail_section = 'projects' %}
+
+{% block body %}
+{#- A name no project address reaches gets no crumb of its own, as ProjectPaths explains. -#}
+{%- set project_href = project_path(project) -%}
+{%- set crumbs = [{label: 'Projects', href: path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_PROJECTS'))}] -%}
+{%- if project_href is not null %}{% set crumbs = crumbs|merge([{label: project, href: project_href}]) %}{% endif -%}
+{{ include('dashboard/components/breadcrumb.html.twig', {crumbs: crumbs|merge([{label: 'Memory'}])}, with_context = false) }}
+<div class="page-head">
+    <div>
+        <h1>Memory of {{ project }}</h1>
+        <p class="lead">Findings the judge or an escalation review rejected. Reviewers are told each one is settled while its file is unchanged. Delete one to stop that at once.</p>
+    </div>
+</div>
+<section class="section" aria-labelledby="settled-h">
+    <h2 id="settled-h">Settled findings</h2>
+    {% if unavailable is not null %}
+    <p class="muted settled-unavailable">{{ unavailable }}</p>
+    {% elseif entries is empty %}
+    <p class="muted settled-empty">No settled finding is kept for this project.</p>
+    {% else %}
+    <ul class="settled">
+        {% for entry in entries %}
+        <li class="settled-entry">
+            <p><code>{{ entry.finding.code.file }}</code>{% if entry.finding.code.symbol is not same as('') %} <code>{{ entry.finding.code.symbol }}</code>{% endif %}: {{ entry.finding.text }}</p>
+            <p class="small"><span class="muted">Reason:</span> {{ entry.finding.reason }}</p>
+            <form method="post" action="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::FORGET_SETTLED_FINDING')) }}" class="forget-settled">
+                <input type="hidden" name="_token" value="{{ csrf_token(constant('Intakt\\Core\\Dashboard\\UseCase\\ForgetSettledFinding\\ForgetSettledFindingController::TOKEN_ID')) }}">
+                <input type="hidden" name="project" value="{{ project }}">
+                <input type="hidden" name="entry" value="{{ entry.id }}">
+                {{ include('dashboard/components/button.html.twig', {kind: 'danger', type: 'submit', label: 'Delete', confirm: 'Click again to delete'}, with_context = false) }}
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+{% endblock %}
