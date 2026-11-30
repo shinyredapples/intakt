@@ -405,9 +405,11 @@ function seeHeadingText(role, pattern, timeout = STEP_TIMEOUT_MS) {
       const found = await page.waitForFunction(([source, flags]) => {
         const wanted = new RegExp(source, flags);
         for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')) {
-          // checkVisibility() alone counts a heading with visibility: hidden, an empty box or aria-hidden as seen, and textContent would add the text of hidden descendants.
+          // An SVG or other non-HTML element with the role has no innerText, and the dashboard's verdict heading is always HTML.
+          if (!(heading instanceof HTMLElement)) continue;
+          // checkVisibility() alone counts a heading with visibility: hidden, a transparent one, an empty box or aria-hidden as seen, and textContent would add the text of hidden descendants.
           const box = heading.getBoundingClientRect();
-          if (!heading.checkVisibility({ visibilityProperty: true }) || box.width === 0 || box.height === 0 || heading.closest('[aria-hidden="true"]') !== null) continue;
+          if (!heading.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true }) || box.width === 0 || box.height === 0 || heading.closest('[aria-hidden="true"]') !== null) continue;
           const text = heading.innerText.replace(/\s+/g, ' ').trim();
           if (wanted.test(text)) return text;
         }

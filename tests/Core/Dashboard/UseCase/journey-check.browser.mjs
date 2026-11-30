@@ -423,6 +423,7 @@ for (const [how, attributes] of [
     ['visibility: hidden', 'style="visibility: hidden"'],
     ['an empty box', 'style="width: 0; height: 0; overflow: hidden"'],
     ['aria-hidden', 'aria-hidden="true"'],
+    ['opacity: 0', 'style="opacity: 0"'],
 ]) {
     test(`a heading reading Changes needed with ${how} before the visible Approved fails the first journey at step 4 naming Approved`, async () => {
         const result = await runJourney(routedSite(demoSite({ verdict: `</h2><h2 ${attributes}>Changes needed</h2><h2>Approved`, delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);
@@ -431,6 +432,19 @@ for (const [how, attributes] of [
         assert.equal(result.failure.error, 'the verdict was "Approved", not "Changes needed"');
     });
 }
+
+test('a heading reading Changes needed inside a transparent box before the visible Approved fails the first journey at step 4 naming Approved', async () => {
+    const result = await runJourney(routedSite(demoSite({ verdict: '</h2><div style="opacity: 0"><h2>Changes needed</h2></div><h2>Approved', delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure?.step, 'wait for the verdict of the demo run');
+    assert.equal(result.failure.error, 'the verdict was "Approved", not "Changes needed"');
+});
+
+test('a visible SVG text with the heading role before the visible Changes needed leaves the first journey passing', async () => {
+    const result = await runJourney(routedSite(demoSite({ verdict: '</h2><svg width="200" height="40"><text role="heading" x="10" y="30">Review</text></svg><h2>Changes needed', delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure, null);
+});
 
 test('a heading that reads Changes needed only with its hidden text, before the visible Approved, fails the first journey at step 4 naming Approved', async () => {
     const result = await runJourney(routedSite(demoSite({ verdict: 'Changes<span style="display: none"> needed</span></h2><h2>Approved', delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);

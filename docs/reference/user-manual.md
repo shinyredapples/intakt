@@ -176,7 +176,7 @@ It walks one journey, **First run without a key**, in five steps:
 
    A fragment change or a reload at the same address is no new arrival, but after the match the page's latest status must still be a success, so a reload answered with an error fails.
 
-   Then any verdict heading on the review page ("Approved", "Changes needed", "Blocked: ...", "Failed: ..." or "Checked, but the outcome was not recorded"), and the first one it sees must be the recorded verdict, "Changes needed", shown on the review page itself; any other fails the step at once with `the verdict was "<verdict>", not "Changes needed"`, even when the page changes it later.
+   The step then waits for the first visible verdict heading on the review page itself ("Approved", "Changes needed", "Blocked: ...", "Failed: ..." or "Checked, but the outcome was not recorded"). That heading must be the recorded verdict, "Changes needed"; any other fails the step at once with `the verdict was "<verdict>", not "Changes needed"`, even when the page changes it later.
 
    From the arrival at `/demo` on, the page may only be on `/demo` or one review page of the checked dashboard; any other page, also the review page of another round, fails the step, and the report names it (address and path only).
 5. `see the recorded finding on the review page`: like step 4, it looks only once the review page has reported a success status, then for the link of the recorded finding "The check changed from amount >= 100 to amount > 100.". The same address rule holds until the end of the journey.
