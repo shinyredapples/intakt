@@ -261,7 +261,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $tiers->method('substitutes')->willReturn([new ResolvedModel(Provider::OpenAiCompatible, 'owner/primary:two'), new ResolvedModel(Provider::OpenAiCompatible, 'owner/other:two')]);
         $ledger = new InMemoryLedger();
 
-        new RoundLedger($ledger, new ConfiguredProjectModes([]), $this->serializer(), $tiers, $this->redactor(), new FindingKeys())->catchUpOwed($reviewer, Provider::OpenAiCompatible, 'owner/other:two');
+        new RoundLedger($ledger, new ConfiguredProjectModes([]), $this->serializer(), $tiers, $this->redactor(), new FindingKeys(), new SettledCode())->catchUpOwed($reviewer, Provider::OpenAiCompatible, 'owner/other:two');
 
         self::assertSame(['openai_compatible', 'owner/other:two'], [$ledger->payloads()[0]['substitute'], $ledger->payloads()[0]['model']]);
     }

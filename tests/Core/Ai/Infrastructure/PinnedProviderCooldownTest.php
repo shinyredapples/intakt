@@ -631,7 +631,6 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([1, 0], [$out->secondsUntilAnAccountIsFree, $pins->secondsUntilFree($this->deepinfra(Account::DEFAULT))]);
     }
 
-    // Forced order: the first account rejects its key as the call is sent, the second's 429 is read from its answer, and no store saves either window.
     public function testAPinnedLimitBesideARejectedKeyWhoseWindowsAreNotSavedGivesATypedWaitOfTheResetTheProviderNamed(): void
     {
         $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->rejecting(), 'team' => new FailingWhenRead(new RateLimitExceededException(120))]);
@@ -643,7 +642,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    // The same pair the other way round: the limit comes first and the key is rejected as the answer is read, so a restart would send to the limited account again.
+    // The key is rejected as the answer is read, because a restart after it would send to the limited account again.
     public function testARejectedKeyReadFromTheAnswerBesideAPinnedLimitNoStoreSavedWaitsForTheResetTheProviderNamed(): void
     {
         $limited = $this->answering(static fn () => throw new RateLimitExceededException(120));
@@ -668,7 +667,7 @@ final class PinnedProviderCooldownTest extends TestCase
     public function testAPinnedLimitBesideAServerErrorKeepsTheFailoversError(): void
     {
         $limited = new RateLimitExceededException(120);
-        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->answering(static fn () => throw new ServerException('Overloaded.')), 'team' => new FailingWhenRead($limited)]);
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->answering(static fn () => throw new ServerException(503)), 'team' => new FailingWhenRead($limited)]);
         $answer = $platform->invoke(self::PINNED, 'Review.');
 
         self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));

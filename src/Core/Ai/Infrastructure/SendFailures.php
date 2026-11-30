@@ -84,18 +84,10 @@ final class SendFailures
         return isset($this->tried[$account->key()]);
     }
 
-    // True when every account the call was sent to failed with a limit, so none of them failed for a reason a retry would not fix.
-    public function isEveryTriedLimited(): bool
+    // True when limits ended the call: each account it was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait that keeps the next selection off it beside a rejected key too.
+    public function endedByLimits(?string $routerProvider): bool
     {
-        return array_all(array_keys($this->tried), fn ($key) => is_a($this->failures[$key] ?? '', RateLimitExceededException::class, true));
-    }
-
-    // True when every account the call was sent to was limited or rejected its key and at least one was limited, because a rejected key beside it does not end the limit's wait.
-    public function isEveryTriedLimitedOrRejected(): bool
-    {
-        $classes = array_map(fn ($key): string => $this->failures[$key] ?? '', array_keys($this->tried));
-
-        return array_any($classes, $this->isLimit(...)) && array_all($classes, fn (string $class): bool => $this->isLimit($class) || is_a($class, AuthenticationException::class, true));
+        return $this->isEveryTriedLimited() || (null !== $routerProvider && $this->isEveryTriedLimitedOrRejected());
     }
 
     // A number only, never the provider's text: when the limit this account failed with ends, after the minimum, the default and the cap were applied, kept by the call because the stores can fail to save it and because a window that ended since is no wait.
@@ -123,8 +115,21 @@ final class SendFailures
         return [] !== $this->tried && [] === array_diff_key($this->tried, $this->unreachable);
     }
 
-    private function isLimit(string $class): bool
+    // True when every account the call was sent to failed with a limit, so none of them failed for a reason a retry would not fix.
+    private function isEveryTriedLimited(): bool
     {
-        return is_a($class, RateLimitExceededException::class, true);
+        return array_all(array_keys($this->tried), $this->isALimit(...));
+    }
+
+    private function isEveryTriedLimitedOrRejected(): bool
+    {
+        $tried = array_keys($this->tried);
+
+        return array_any($tried, $this->isALimit(...)) && array_all($tried, fn ($key): bool => $this->isALimit($key) || is_a($this->failures[$key] ?? '', AuthenticationException::class, true));
+    }
+
+    private function isALimit(string $key): bool
+    {
+        return is_a($this->failures[$key] ?? '', RateLimitExceededException::class, true);
     }
 }
