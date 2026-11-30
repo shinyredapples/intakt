@@ -1930,7 +1930,6 @@
       "06082db2063d2a95": 117,
       "06a055c5b6db62ca": 188,
       "06d7c076e82b844d": 222,
-      "070b1b0d67c23962": 1556,
       "07b349edc69eaf9d": 87,
       "08c1e8cc8d62629f": 209,
       "094bbca33ed3af5e": 107,
@@ -2299,7 +2298,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14810,
+    "docs/guide/a-tour-of-the-dashboard.md": 14808,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2253,

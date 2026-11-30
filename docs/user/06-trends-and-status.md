@@ -43,7 +43,7 @@ At the bottom of Trends, **Up next** lists the review rounds the board shows und
 
 Click a round to open its review page. A queued pull request gets its link once its round starts. When nothing is going on, Up next says "Nothing running or queued.".
 
-Trends keeps itself current. **Up next** moves as rounds open and reviewers start, and the tiles and charts count a round once the owl decides it, also while the demo plays back. The headline stays. Without live updates, reload the page.
+Trends keeps itself current. **Up next** moves as rounds open and reviewers start, **Passes** and passes per day count a round when it starts, and the findings change when the owl decides. The headline stays. Without live updates, reload the page.
 
 ## History: what changed and who changed it
 
