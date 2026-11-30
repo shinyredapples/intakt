@@ -277,12 +277,25 @@ final readonly class RoundFixture
 
     public function judge(Vendor $vendor): JudgeRoundHandler
     {
-        return new JudgeRoundHandler(new JudgedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $this->rejectedFindings()), $vendor, $this->events, $this->container->get(Redactor::class), $this->rejectedFindings());
+        return $this->judgeSettlingOn($vendor, $this->settlements);
+    }
+
+    // Settlements on the bus the test hands in, so a test can queue them on the application's Doctrine queue or make their send fail.
+    public function judgeSettlingOn(Vendor $vendor, MessageBusInterface $settlements): JudgeRoundHandler
+    {
+        $rejected = $this->rejectedFindingsOn($settlements);
+
+        return new JudgeRoundHandler(new JudgedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings
     {
-        return new RejectedFindings(new SettledCode(), $this->container->get(Redactor::class), $this->settlements);
+        return $this->rejectedFindingsOn($this->settlements);
+    }
+
+    public function rejectedFindingsOn(MessageBusInterface $settlements): RejectedFindings
+    {
+        return new RejectedFindings(new SettledCode(), $this->container->get(Redactor::class), $settlements);
     }
 
     public function recurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecurringP1s
