@@ -239,8 +239,14 @@ for step in "$@"; do
     fi
     printf '$ %s\n' "$step" >> "$log"
     # Where the step's output starts in the log, because a header line in it is text any step can print too.
-    started=$(wc -c < "$log")
-    printf '%s\n' "$((started))" > "$output/check-step"
+    # An earlier step's offset is removed first, so an unmeasured one leaves none and no earlier result line is read.
+    rm -f "$output/check-step"
+    if started=$(wc -c < "$log"); then
+        case "$started" in
+            '' | *[!0-9]*) ;;
+            *) printf '%s\n' "$started" > "$output/check-step" ;;
+        esac
+    fi
     sh -c "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then

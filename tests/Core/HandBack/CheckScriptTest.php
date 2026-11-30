@@ -23,6 +23,8 @@ final class CheckScriptTest extends TestCase
 
     private const string PROBE = 'printf 8.5.12';
 
+    private const string RESULT_LINE_STEP = "printf '%s\\n' '{\"gate\":\"cs\",\"ok\":true}' '{\"result\":\"pass\",\"failed\":[],\"tests\":12}'";
+
     private BuildHistory $history;
     private string $output = '';
     private string $work = '';
@@ -76,6 +78,45 @@ final class CheckScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode());
         self::assertSame("\$ echo looks like a header\nlast\n", substr($this->outputFile('check.log'), (int) $this->outputFile('check-step')));
+    }
+
+    public function testAByteCountThatFailsLeavesNoStepStartSoAnEarlierStepsResultLineIsNotCreditedToTheLastStep(): void
+    {
+        $this->history->commit('Build work');
+        $this->givenAByteCount("#!/bin/sh\nexit 1\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringContainsString('"tests":12', $this->outputFile('check.log'));
+        self::assertFileDoesNotExist($this->output.'/check-step');
+    }
+
+    public function testAByteCountThatPrintsNoNumberLeavesNoStepStart(): void
+    {
+        $this->history->commit('Build work');
+        $this->givenAByteCount("#!/bin/sh\nexit 0\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'true');
+
+        self::assertSame("passed\n", $this->outputFile('check-result'), $this->outputFile('check.log'));
+        self::assertSame(0, $run->getExitCode());
+        self::assertFileDoesNotExist($this->output.'/check-step');
+    }
+
+    public function testAStepStartLeftByAnEarlierStepIsRemovedWhenTheLastStepsByteCountFails(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $calls = $this->history->folder.'/wc-calls';
+        // Measures the first step and fails on the second, so the first step's offset is what could be left behind.
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileExists($calls);
+        self::assertFileDoesNotExist($this->output.'/check-step');
     }
 
     public function testTheFirstFailingStepEndsTheCheckWithItsExitCode(): void
@@ -866,6 +907,15 @@ final class CheckScriptTest extends TestCase
         $this->path = $shim.PATH_SEPARATOR.getenv('PATH');
 
         return $shim;
+    }
+
+    private function givenAByteCount(string $script): void
+    {
+        // A wc in front of the real one, because a test cannot make the real byte count of the log fail.
+        $shim = $this->history->folder.'/shim';
+        new Filesystem()->dumpFile($shim.'/wc', $script);
+        new Filesystem()->chmod($shim.'/wc', 0o700);
+        $this->path = $shim.PATH_SEPARATOR.getenv('PATH');
     }
 
     private function blobOf(string $content): string
