@@ -377,8 +377,10 @@ The week before the deadline:
 - **11-13, Symfony 8.2.0-BETA2.** The beta came out that day, and the owner allowed a one-time exception to the
   3-day release cooldown for `symfony/*` at 8.2.0-BETA2 ([#1842](https://github.com/shinyredapples/intakt/issues/1842),
   [#1900](https://github.com/shinyredapples/intakt/issues/1900)). The move itself was installed on 11-15, in
-  [#1960](https://github.com/shinyredapples/intakt/issues/1960): since then the lock file holds Symfony 8.2.0-BETA2.
-  Three fixes Intakt sent upstream are in the beta, so Intakt now runs them
+  [#1960](https://github.com/shinyredapples/intakt/issues/1960).
+  [#4248](https://github.com/shinyredapples/intakt/issues/4248) later moved the lock file to 8.2.0-RC1.
+
+  Three fixes Intakt sent upstream are in the beta, so Intakt has run them since 11-15
   (Config: a NaN value skips validation, [symfony/symfony#67911](https://github.com/symfony/symfony/pull/67911);
   Messenger: an early SIGTERM is ignored, [symfony/symfony#67912](https://github.com/symfony/symfony/pull/67912);
   Serializer: a list of objects accepts any object, [symfony/symfony#67913](https://github.com/symfony/symfony/pull/67913)).
