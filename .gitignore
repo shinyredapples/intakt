@@ -39,6 +39,8 @@
 
 ###> intakt ###
 /config/intakt.yaml
+# Older runs of tests/Application/AiProvidersTest.php left their test vault, with its private key, here when they crashed.
+/config/secrets/ai_providers_test*/
 ###< intakt ###
 
 ###> symfony/asset-mapper ###
