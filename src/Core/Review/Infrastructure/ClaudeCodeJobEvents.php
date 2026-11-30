@@ -55,32 +55,45 @@ final readonly class ClaudeCodeJobEvents
         return $files;
     }
 
-    // The usage of the final result, read by the same extractor as for the CLI in the app's own process, because that result covers every turn of the run; without one, the usage of each assistant message, because a CLI killed by its time or memory limit never writes its result.
+    // The usage of the final result, read by the same extractor as for the CLI in the app's own process, because that result covers every turn of the run; without one, or with one that counted nothing, the usage of each assistant message, because a CLI killed by its time or memory limit never writes its result and an error result may count nothing of what the messages spent.
     /**
      * @return list<TokenUsageInterface>
      */
     public function usage(): array
     {
         $result = $this->lastResult();
+        $total = null === $result ? [] : $this->reportedIn($result);
+        $messages = $this->messageUsage();
+        $counted = array_any($total, static fn (TokenUsageInterface $usage): bool => 0 < (int) $usage->getPromptTokens() + (int) $usage->getCompletionTokens() + (int) $usage->getCachedTokens());
 
-        return ReportedUsage::in(new TokenUsageExtractor(), null === $result ? $this->messageUsage() : [$result]);
+        return $counted || [] === $messages ? $total : $messages;
     }
 
-    // Each message id once, and its last event, because the CLI writes one event per content block of a message and repeats the message's usage on each.
+    // Each message id once, and its last event with valid counts, because the CLI writes one event per content block of a message and repeats the message's usage on each.
     /**
-     * @return list<array{usage: mixed}>
+     * @return list<TokenUsageInterface>
      */
     private function messageUsage(): array
     {
         $usage = [];
         foreach ($this->events as $event) {
             $message = 'assistant' === ($event[self::TYPE] ?? null) ? $event['message'] ?? null : null;
-            if (is_array($message) && is_string($message['id'] ?? null) && array_key_exists('usage', $message)) {
-                $usage[$message['id']] = ['usage' => $message['usage']];
+            if (is_array($message) && is_string($message['id'] ?? null)) {
+                $usage[$message['id']] = array_last($this->reportedIn($message)) ?? $usage[$message['id']] ?? null;
             }
         }
 
-        return array_values($usage);
+        return array_values(array_filter($usage));
+    }
+
+    /**
+     * @param array<mixed> $event
+     *
+     * @return list<TokenUsageInterface>
+     */
+    private function reportedIn(array $event): array
+    {
+        return ReportedUsage::in(new TokenUsageExtractor(), [$event]);
     }
 
     /**

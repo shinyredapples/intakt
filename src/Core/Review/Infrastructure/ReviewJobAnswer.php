@@ -30,11 +30,11 @@ final readonly class ReviewJobAnswer
     }
 
     /**
-     * @param (Closure(string): string)|null $redacted
+     * @param Closure(string): string $redacted
      *
      * @throws ReviewJobFailure
      */
-    public static function read(Provider $provider, string $output, ?Closure $redacted = null): self
+    public static function read(Provider $provider, string $output, Closure $redacted): self
     {
         $events = self::redacted(self::events($output) ?? [], $redacted);
         $claudeCode = new ClaudeCodeJobEvents($events);
@@ -56,11 +56,11 @@ final readonly class ReviewJobAnswer
 
     // Apart from read(), because a CLI that failed reports what it spent and answers nothing; its last line may be cut off, because a CLI killed by its time or memory limit stops mid-write, and every line before it must still be an event.
     /**
-     * @param (Closure(string): string)|null $redacted
+     * @param Closure(string): string $redacted
      *
      * @return list<TokenUsageInterface>
      */
-    public static function usageIn(Provider $provider, string $output, ?Closure $redacted = null): array
+    public static function usageIn(Provider $provider, string $output, Closure $redacted): array
     {
         return self::usageOf($provider, self::redacted(self::events(self::withoutCutLastLine($output)) ?? [], $redacted));
     }
@@ -112,18 +112,16 @@ final readonly class ReviewJobAnswer
 
     // After decoding, because JSON may escape any character of a value, and before anything else reads the events.
     /**
-     * @param list<array<mixed>>             $events
-     * @param (Closure(string): string)|null $redacted
+     * @param list<array<mixed>>      $events
+     * @param Closure(string): string $redacted
      *
      * @return list<array<mixed>>
      */
-    private static function redacted(array $events, ?Closure $redacted): array
+    private static function redacted(array $events, Closure $redacted): array
     {
-        if ($redacted instanceof Closure) {
-            array_walk_recursive($events, static function (mixed &$value) use ($redacted): void {
-                $value = is_string($value) ? $redacted($value) : $value;
-            });
-        }
+        array_walk_recursive($events, static function (mixed &$value) use ($redacted): void {
+            $value = is_string($value) ? $redacted($value) : $value;
+        });
 
         return $events;
     }

@@ -145,9 +145,26 @@ final readonly class ReviewJob
     {
         $this->filesystem->mkdir($this->promptFolder, 0o700);
         $file = $this->filesystem->tempnam($this->promptFolder, $prefix, $suffix);
-        $this->filesystem->appendToFile($file, $content);
+
+        // A failed write throws a new exception without the write's own, because a trace of that one holds the content.
+        try {
+            $this->filesystem->appendToFile($file, $content);
+        } catch (IOException $failed) {
+            $this->removeUnwritten($file);
+
+            throw new IOException($failed->getMessage(), path: $file);
+        }
 
         return $file;
+    }
+
+    private function removeUnwritten(string $file): void
+    {
+        try {
+            $this->filesystem->remove($file);
+        } catch (IOException) {
+            // Ignored, because the failed write is the cause to report, and the file is tried again before the next review.
+        }
     }
 
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.

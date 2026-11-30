@@ -30,6 +30,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -37,6 +38,7 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(ReviewJob::class)]
@@ -387,6 +389,34 @@ final class ReviewJobTest extends TestCase
         self::assertFileDoesNotExist($this->ran->inputs[2]->hostPath);
     }
 
+    public function testALoginWhoseWriteFailsLeavesNoFileAndNoTokenInTheTrace(): void
+    {
+        $filesystem = new class extends Filesystem {
+            #[Override]
+            public function appendToFile(string $filename, $content, bool $lock = false): void
+            {
+                parent::appendToFile($filename, str_starts_with(basename($filename), 'login-') ? 'PLANT-login' : $content, $lock);
+                if (str_starts_with(basename($filename), 'login-')) {
+                    throw new IOException('The disk is full.');
+                }
+            }
+        };
+
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            (void) $this->useCase(self::createStub(JobRunner::class), filesystem: $filesystem)->run($this->requestWithLogin());
+        } catch (IOException $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertSame('The disk is full.', $failure?->getMessage());
+        self::assertNull($failure->getPrevious());
+        self::assertStringNotContainsString('PLANT', $failure->getTraceAsString());
+        self::assertSame([], glob($this->folder.'/prompts/*'));
+    }
+
     public function testAnAnswerQuotingTheLoginComesOutRedacted(): void
     {
         $answer = $this->reviewsAnswering('it is PLANT-login-token and \u0050LANT-login-token')->run($this->requestWithLogin());
@@ -463,8 +493,8 @@ final class ReviewJobTest extends TestCase
     /**
      * @param array<string, string> $images
      */
-    private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review']): ReviewJob
+    private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, new Filesystem(), new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
     }
 }
