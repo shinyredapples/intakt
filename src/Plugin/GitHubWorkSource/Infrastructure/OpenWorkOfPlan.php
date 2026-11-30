@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -63,11 +64,11 @@ final readonly class OpenWorkOfPlan
         ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
 
-        return new OpenWork($tasks, array_map(static fn (OpenMilestone $milestone): Milestone => new Milestone(
+        return new OpenWork($tasks, array_map(fn (OpenMilestone $milestone): Milestone => new Milestone(
             $milestone->number,
             $milestone->title,
             $milestone->due,
-            array_values(array_intersect($milestone->openItems, $numbers)),
+            $this->tasksAmong($milestone, $numbers),
             count($milestone->openItems),
         ), $this->milestones->openOf($project)));
     }
@@ -170,5 +171,17 @@ final readonly class OpenWorkOfPlan
         }
 
         return array_map(static fn (int $number): string => sprintf('https://github.com/%s/pull/%d', $repository, $number), $pullRequests);
+    }
+
+    /**
+     * @param list<int> $tasks
+     *
+     * @return list<int>
+     */
+    private function tasksAmong(OpenMilestone $milestone, array $tasks): array
+    {
+        $items = array_map(static fn (MilestoneItem $item): int => $item->number, $milestone->openItems);
+
+        return array_values(array_intersect($items, $tasks));
     }
 }

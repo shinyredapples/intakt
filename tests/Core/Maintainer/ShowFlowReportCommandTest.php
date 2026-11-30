@@ -32,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -81,6 +82,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(OpenWork::class)]
 #[UsesClass(OpenTask::class)]
 #[UsesClass(Milestone::class)]
+#[UsesClass(MilestoneItem::class)]
 #[UsesClass(ParkedTask::class)]
 #[UsesClass(StoredParkedQuestions::class)]
 #[UsesClass(RecordedSplitUmbrellas::class)]
@@ -131,9 +133,9 @@ final class ShowFlowReportCommandTest extends KernelTestCase
             5 => [new WrittenComment('mallory', true, false, 'Waits for #1')],
         ];
         $this->milestones = [
-            new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [1, 2, 99]),
-            new OpenMilestone(11, 'v2', $this->moment('2026-11-01'), [3]),
-            new OpenMilestone(12, 'Later', $this->moment('2027-01-01'), [4]),
+            new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [new MilestoneItem(1), new MilestoneItem(2), new MilestoneItem(99)]),
+            new OpenMilestone(11, 'v2', $this->moment('2026-11-01'), [new MilestoneItem(3)]),
+            new OpenMilestone(12, 'Later', $this->moment('2027-01-01'), [new MilestoneItem(4)]),
             new OpenMilestone(9, 'v0', $this->moment('2026-10-01'), []),
         ];
         $this->park(1);
