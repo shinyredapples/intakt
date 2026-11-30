@@ -4,7 +4,9 @@ Intakt runs on PHP 8.5, Symfony 8.2.0-BETA2, Symfony AI 1.0.0-BETA1 and the PHP 
 
 This page is assembled by `bin/highlights` from `docs/highlights.d/`: `layout.md` holds this text, the headings and the table headers, and each change adds one fragment named `<issue>-<slug>.md` with its rows under `## <section>` headings.
 
-Fragments apply in the order they were merged (the order git added them on the first-parent history, those one merge brought in by the first-parent history of the branch it merged, an uncommitted fragment last). Fragments with no order between them (added by one plain commit or an octopus merge, restored by a merge, several uncommitted ones, or read outside git) stop the assembly when two of them set the same row and no later fragment sets it too, since nothing says which is newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it.
+Fragments apply in the order they were merged (the order git added them on the first-parent history, those one merge brought in by the first-parent history of the branch it merged, an uncommitted fragment last).
+
+Fragments with no order between them (added by one plain commit or an octopus merge, restored by a merge, several uncommitted ones, or read outside git) stop the assembly when two of them set the same row and no later fragment sets it too, since nothing says which is newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it.
 
 A row whose first cell matches an earlier row (for a list item, its text before the closing status parenthesis) replaces it in place.
 
