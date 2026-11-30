@@ -272,6 +272,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $this->pageOn($live)->publishTheWaitingPage();
 
         self::assertSame([0, 1], $this->waitingItemsOfEachPush());
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
     }
 
     protected function setUp(): void
