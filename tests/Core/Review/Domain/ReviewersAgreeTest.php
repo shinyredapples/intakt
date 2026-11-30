@@ -473,6 +473,10 @@ final class ReviewersAgreeTest extends TestCase
         yield 'tilde fence after a carriage return' => ["\r~~~\r"];
         yield 'tilde fence in a list item' => ["\n- ~~~\n  "];
         yield 'tilde fence in a block quote' => ["\n> ~~~\n> "];
+        yield 'unclosed backtick fence' => ["\n\n```php\n"];
+        yield 'unclosed backtick fence in a block quote' => ["\n\n> ```php\n> "];
+        yield 'preformatted HTML' => ["\n\n<pre>\n"];
+        yield 'code element in capitals' => [' <CODE>'];
         yield 'line indented by four spaces' => ["\n\n    "];
         yield 'line indented by a tab' => ["\n\n\t"];
         yield 'line indented by two spaces and a tab' => ["\n\n  \t"];
