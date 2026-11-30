@@ -160,7 +160,7 @@ final class OutageInterruptionTest extends KernelTestCase
         $id = $this->fixture->bus->messages[0]->reviewerId;
 
         $this->fixture->deliver($this->fixture->bus->messages[0], $agent(function () use ($id, $afterTheEnd): void {
-            $this->fixture->reviewer($id)->recordAgentSession('session-1');
+            $this->fixture->reviewer($id)->recordAgentSession('session-1', 'claude_code.default');
             $this->fixture->entities->flush();
             $this->fixture->connectivity->answer = $afterTheEnd;
         }));

@@ -173,7 +173,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
 
     private function checkJob(JobRunner $runner): RunCheckJob
     {
-        return new CheckJobsFor($this->history->folder)->runCheckJob($runner, null, $this->results());
+        return new CheckJobsFor($this->history->folder)->runCheckJob($runner, results: $this->results());
     }
 
     private function job(string $bundle): CheckJob
