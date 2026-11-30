@@ -72,7 +72,7 @@ final class ReviewServerTest extends TestCase
         }
     }
 
-    // The probe's order: another server on the port answers as the dashboard does while the launched process exits during that request, so the answer alone would count it as started.
+    // Another server on the port answers as the dashboard does while the launched process, which wrote the listening line, exits during that request, so the line and the answer alone would count it as started.
     public function testALaunchedProcessThatExitsWhileAnotherServerAnswersIsReportedWithItsOutput(): void
     {
         $marker = sys_get_temp_dir().'/intakt-served-'.bin2hex(random_bytes(6));
@@ -90,7 +90,7 @@ final class ReviewServerTest extends TestCase
                 $listener->start();
                 $listener->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'started'));
 
-                return new Process([PHP_BINARY, '-r', 'while (!is_file($argv[1])) usleep(1000); fwrite(STDERR, "fixture exit"); exit(1);', $marker]);
+                return new Process([PHP_BINARY, '-r', 'fwrite(STDERR, "Development Server (http://127.0.0.1:".$argv[2].") started\n"); while (!is_file($argv[1])) usleep(1000); fwrite(STDERR, "fixture exit"); exit(1);', $marker, (string) $port]);
             }, 5.0);
         } finally {
             foreach ($listeners as $listener) {
@@ -98,6 +98,33 @@ final class ReviewServerTest extends TestCase
             }
 
             new Filesystem()->remove([$router, $marker]);
+        }
+    }
+
+    // Another server on the port answers as the dashboard does while the launched process still runs and has not listened yet, so the answer and a running process together would count it as started before it reports that the port is taken.
+    public function testAnotherServersAnswerWhileTheLaunchedProcessStillStartsIsNotReportedAsStarted(): void
+    {
+        $router = $this->router('<?php http_response_code(401); header("WWW-Authenticate: Bearer");');
+        $listeners = [];
+
+        try {
+            $this->expectException(DashboardDidNotStart::class);
+            $this->expectExceptionMessageMatches('~Address already in use~');
+
+            ReviewServer::startedBy(static function (int $port) use ($router, &$listeners): Process {
+                $listener = new Process([PHP_BINARY, '-S', '127.0.0.1:'.$port, $router]);
+                $listeners[] = $listener;
+                $listener->start();
+                $listener->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'started'));
+
+                return new Process([PHP_BINARY, '-r', 'usleep(250000); fwrite(STDERR, "Address already in use"); exit(1);']);
+            }, 5.0)->stop();
+        } finally {
+            foreach ($listeners as $listener) {
+                $listener->stop(0);
+            }
+
+            unlink($router);
         }
     }
 

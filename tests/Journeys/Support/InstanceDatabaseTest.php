@@ -57,11 +57,57 @@ final class InstanceDatabaseTest extends TestCase
 
     public function testAQueuedMessageThatCannotBeDecodedFailsTheCount(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES (\'not an envelope!\', \'[]\', \'default\', \'2026-11-01 00:00:00\', \'2026-11-01 00:00:00\')');
+        $this->insert('not an envelope!', '[]');
 
         $this->expectException(RuntimeException::class);
 
         $this->database()->queued(stdClass::class);
+    }
+
+    public function testTheFailureOfAnUndecodableMessageDoesNotQuoteItsContent(): void
+    {
+        $this->insert('broken envelope private-fixture-value', '[]');
+
+        try {
+            $this->database()->queued(stdClass::class);
+            self::fail('A body that cannot be decoded did not fail the count.');
+        } catch (RuntimeException $failure) {
+            self::assertStringNotContainsString('private-fixture-value', $failure->getMessage());
+        }
+    }
+
+    public function testHeadersThatAreNotAJsonObjectFailTheCountWithoutQuotingThem(): void
+    {
+        $this->insert('{}', 'private-fixture-value');
+
+        try {
+            $this->database()->queued(stdClass::class);
+            self::fail('Headers that cannot be decoded did not fail the count.');
+        } catch (RuntimeException $failure) {
+            self::assertStringNotContainsString('private-fixture-value', $failure->getMessage());
+        }
+    }
+
+    // The row a serializer that writes headers stores: the class in the type header and each stamp under its own header key.
+    public function testAMessageIsCountedByItsTypeHeaderAndRetriedByItsRedeliveryStampHeader(): void
+    {
+        $this->insert('{}', json_encode(['type' => stdClass::class, 'X-Message-Stamp-'.RedeliveryStamp::class => '[{"retryCount":1}]'], JSON_THROW_ON_ERROR));
+        $this->insert('{}', json_encode(['type' => stdClass::class], JSON_THROW_ON_ERROR));
+
+        $database = $this->database();
+
+        self::assertSame([2, 1], [$database->queued(stdClass::class), $database->retried(stdClass::class)]);
+    }
+
+    public function testAMessageWithATypeHeaderThatOnlyNamesTheClassAndTheStampElsewhereIsNeitherQueuedNorRetried(): void
+    {
+        $stampHeader = 'X-Message-Stamp-'.RedeliveryStamp::class;
+        $this->insert(json_encode([stdClass::class, $stampHeader], JSON_THROW_ON_ERROR), json_encode(['type' => ArrayObject::class, 'note' => $stampHeader.' '.stdClass::class, $stampHeader.'-Not' => '[]'], JSON_THROW_ON_ERROR));
+        $this->insert('{}', json_encode(['type' => stdClass::class.'Other', $stampHeader => '[]'], JSON_THROW_ON_ERROR));
+
+        $database = $this->database();
+
+        self::assertSame([0, 0, 1, 0], [$database->queued(stdClass::class), $database->retried(stdClass::class), $database->queued(ArrayObject::class), $database->retried(ArrayObject::class)]);
     }
 
     public function testFetchedMessagesOfEveryClassAreCountedInTheDefaultQueueOnly(): void
@@ -127,6 +173,11 @@ final class InstanceDatabaseTest extends TestCase
     private function transport(string $queue): DoctrineTransport
     {
         return new DoctrineTransport(new Connection(['queue_name' => $queue, 'auto_setup' => false], $this->dbal), new PhpSerializer());
+    }
+
+    private function insert(string $body, string $headers): void
+    {
+        $this->pdo->prepare('INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES (?, ?, \'default\', \'2026-11-01 00:00:00\', \'2026-11-01 00:00:00\')')->execute([$body, $headers]);
     }
 
     private function database(): InstanceDatabase

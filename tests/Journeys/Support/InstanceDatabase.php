@@ -6,13 +6,11 @@ namespace Intakt\Tests\Journeys\Support;
 
 use PDO;
 use RuntimeException;
-use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Stamp\StampInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
-use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 // Reads the instance's own SQLite file (the DATABASE_URL bin/instance gives the journey), so a journey sees the transport and the ledger as the consumer left them.
 final readonly class InstanceDatabase
@@ -21,8 +19,9 @@ final readonly class InstanceDatabase
     private const string QUEUE = 'messenger_messages';
     private const string DEFAULT_QUEUE = 'default';
 
-    // PhpSerializer, because messenger.yaml names no serializer, so the transport stores the whole envelope in body and no headers.
-    public function __construct(private PDO $pdo, private SerializerInterface $serializer = new PhpSerializer())
+    private const string REDELIVERY_HEADER = 'X-Message-Stamp-'.RedeliveryStamp::class;
+
+    public function __construct(private PDO $pdo)
     {
     }
 
@@ -39,13 +38,13 @@ final readonly class InstanceDatabase
 
     public function queued(string $messageClass): int
     {
-        return count($this->envelopesOf($messageClass));
+        return count($this->redeliveriesOf($messageClass));
     }
 
-    // Redelivered after a failure, told by the envelope's RedeliveryStamp, so a message that only names the stamp in its content is not counted.
+    // Redelivered after a failure, told by the RedeliveryStamp among the header keys or on the envelope, so a message that only names the stamp in its content is not counted.
     public function retried(string $messageClass): int
     {
-        return count(array_filter($this->envelopesOf($messageClass), static fn (Envelope $envelope): bool => $envelope->last(RedeliveryStamp::class) instanceof StampInterface));
+        return count(array_filter($this->redeliveriesOf($messageClass)));
     }
 
     public function waiting(): int
@@ -91,30 +90,51 @@ final readonly class InstanceDatabase
         return (int) $statement->fetchColumn();
     }
 
+    // One entry per queued message of exactly the class (a subclass or a message that names the class in its content is another message): whether it was redelivered.
     /**
-     * @return list<Envelope>
+     * @return list<bool>
      */
-    private function envelopesOf(string $messageClass): array
+    private function redeliveriesOf(string $messageClass): array
     {
-        $statement = $this->pdo->prepare('SELECT body FROM '.self::QUEUE.' WHERE queue_name = ?');
+        $statement = $this->pdo->prepare('SELECT body, headers FROM '.self::QUEUE.' WHERE queue_name = ?');
         $statement->execute([self::DEFAULT_QUEUE]);
-        $matching = [];
+        $redeliveries = [];
 
-        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $body) {
-            $body = is_string($body) ? $body : '';
-            $envelope = $this->serializer->decode(['body' => $body]);
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$body, $headers]) {
+            [$class, $redelivered] = $this->classAndRedelivery($body, $headers);
 
-            // A failure, not a skip, because a message the journey cannot read could be the one it counts.
-            if ($envelope->getMessage() instanceof MessageDecodingFailedException || $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface) {
-                throw new RuntimeException('A queued message could not be decoded: '.substr($body, 0, 80));
-            }
-
-            // Exactly the class, because a subclass or a message that names the class in its content is another message.
-            if ($envelope->getMessage()::class === $messageClass) {
-                $matching[] = $envelope;
+            if ($class === $messageClass) {
+                $redeliveries[] = $redelivered;
             }
         }
 
-        return $matching;
+        return $redeliveries;
+    }
+
+    // A failure, not a skip, when a row cannot be read, because it could be the message the journey counts. Its text never quotes the row, because that is message content.
+    /**
+     * @return array{string, bool}
+     */
+    private function classAndRedelivery(mixed $body, mixed $headers): array
+    {
+        $headers = is_string($headers) ? json_decode($headers, true) : null;
+
+        if (!is_array($headers)) {
+            throw new RuntimeException('The headers of a queued message are not JSON.');
+        }
+
+        // A serializer that writes headers names the class in type and each stamp under a header key of its own.
+        if (is_string($headers['type'] ?? null)) {
+            return [$headers['type'], array_key_exists(self::REDELIVERY_HEADER, $headers)];
+        }
+
+        // PhpSerializer, which the instance uses because messenger.yaml names no serializer, writes no headers and the whole envelope in body.
+        $envelope = new PhpSerializer()->decode(['body' => is_string($body) ? $body : '']);
+
+        if ($envelope->getMessage() instanceof MessageDecodingFailedException || $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface) {
+            throw new RuntimeException('The body of a queued message could not be decoded.');
+        }
+
+        return [$envelope->getMessage()::class, $envelope->last(RedeliveryStamp::class) instanceof StampInterface];
     }
 }

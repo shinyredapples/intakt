@@ -12,6 +12,7 @@ final readonly class ReviewServer
 {
     private const string ROOT = __DIR__.'/../../..';
     private const float BOOT_SECONDS = 20.0;
+    private const string LISTENING = 'Development Server (http://127.0.0.1:%d) started';
 
     // The review route answers a call without a credential with 401 and a Bearer challenge, because its access_token firewall demands a bearer token.
     private const string DASHBOARD_PAGE = '/mcp/review';
@@ -100,7 +101,13 @@ final readonly class ReviewServer
     // Asked again after the answer, because the launched process may have exited while another one on the port answered.
     private static function answeredWhileRunning(Process $process, int $port): bool
     {
-        return self::dashboardAnswers($port) && $process->isRunning();
+        return self::listens($process, $port) && self::dashboardAnswers($port) && $process->isRunning();
+    }
+
+    // PHP's built-in server writes this line only once it holds the port, so until then an answer on the port is another process's, also while the launched one still runs and has not yet failed to listen.
+    private static function listens(Process $process, int $port): bool
+    {
+        return str_contains($process->getErrorOutput().$process->getOutput(), sprintf(self::LISTENING, $port));
     }
 
     private static function dashboardAnswers(int $port): bool

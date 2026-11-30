@@ -261,6 +261,93 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $sent);
     }
 
+    // The shell's stop was verified, then it is killed from outside, reaped by the consumer and its PID given to a later process while the worker stops: the order in which a kill by bare PID would hit the replacement.
+    public function testAShellWhosePidWasReusedAfterItsStopWasVerifiedIsNeitherKilledNorResumed(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START + 2, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            if (SIGSTOP === $signal) {
+                $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, 'T');
+            }
+
+            if ([200, SIGSTOP] === [$pid, $signal]) {
+                $table[150] = new ProcessEntry(1, self::START + 3, 'S');
+            }
+
+            return true;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START + 2, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL]], $sent);
+    }
+
+    public function testAWorkerThatIsGoneAfterItsStopWasVerifiedIsNotKilledAndItsShellIsResumed(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $stoppedReads = 0;
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            return true;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table, &$stoppedReads): ?ProcessEntry {
+            // Gone from its second read as stopped on: the first one verifies the stop, the second is the read before the kill.
+            return 200 === $pid && 'T' === $table[200]->state && 2 <= ++$stoppedReads ? null : $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT]], $sent);
+    }
+
+    public function testAProcessResumedFromOutsideAfterItsStopWasVerifiedIsNotKilled(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            if ([200, SIGKILL] === [$pid, $signal]) {
+                $table[150] = new ProcessEntry(self::CONSUMER, self::START, 'S');
+            }
+
+            return true;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT]], $sent);
+    }
+
+    // A zombie still holds its PID until the consumer reaps it, so the kill cannot reach another process.
+    public function testAShellThatBecameAZombieAfterItsStopWasVerifiedIsStillKilled(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            if ([200, SIGSTOP] === [$pid, $signal]) {
+                $table[150] = new ProcessEntry(self::CONSUMER, self::START, 'Z');
+            }
+
+            return true;
+        };
+
+        self::assertTrue($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $sent);
+    }
+
     // The consumer is the parent at the first walk and a subreaper at the second, because that is the order of a worker adopted between the check and the kill, whose new ancestors lead to PID 1.
     public function testAWorkerReparentedBetweenTheCheckAndTheKillIsNeverSignalled(): void
     {

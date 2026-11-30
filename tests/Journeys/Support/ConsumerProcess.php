@@ -20,6 +20,9 @@ final class ConsumerProcess
     // A second, because a stop lands within milliseconds even on a busy machine while a journey step must stay far below its limit.
     private const float STOP_WAIT_SECONDS = 1.0;
 
+    // The state letters of a stopped process and of a zombie: neither can exit and free its PID before the consumer reaps it.
+    private const array HOLDS_ITS_PID = ['T', 'Z'];
+
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
     private const int WORKER_DEPTH = 4;
 
@@ -108,7 +111,7 @@ final class ConsumerProcess
         return false;
     }
 
-    // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones that were not killed running again, when a stop or a kill could not be sent or a process did not read as stopped in time; and the recorded PID may by now belong to another process, which the start time read after the stop would show.
+    // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones that were not killed running again, when a stop or a kill could not be sent, a process did not read as stopped in time or one no longer reads as the recorded, stopped process right before its kill; the recorded PID may by now belong to another process, which the start time read after the stop and before the kill shows.
     /**
      * @param ?Closure(int, int): bool $send
      */
@@ -201,9 +204,9 @@ final class ConsumerProcess
         $left = array_reverse($stopped);
 
         while ([] !== $left) {
-            // A kill that could not be sent leaves that process and the shells above it stopped, so they are resumed rather than left hanging.
-            if (!$send($left[0]->pid, SIGKILL)) {
-                $this->resume(array_reverse($left), $send);
+            // A kill that is not sent leaves the processes not yet killed stopped, so they are resumed rather than left hanging.
+            if (!$this->stillHoldsItsPid($left[0]) || !$send($left[0]->pid, SIGKILL)) {
+                $this->resumeTheRecorded(array_reverse($left), $send);
 
                 return false;
             }
@@ -212,6 +215,24 @@ final class ConsumerProcess
         }
 
         return true;
+    }
+
+    // Read again right before each kill, because a process whose stop was verified can be killed from outside and reaped by the consumer while the levels below it stop, and its PID then goes to another process. A zombie counts, because it holds its PID until it is reaped.
+    private function stillHoldsItsPid(WorkerLevel $level): bool
+    {
+        $entry = ($this->entryOf)($level->pid);
+
+        return null !== $entry && $entry->start === $level->start && in_array($entry->state, self::HOLDS_ITS_PID, true);
+    }
+
+    // Only those that still read as the recorded process, so a process that took the PID of a stopped one is never resumed in its place.
+    /**
+     * @param list<WorkerLevel>       $stopped
+     * @param Closure(int, int): bool $send
+     */
+    private function resumeTheRecorded(array $stopped, Closure $send): void
+    {
+        $this->resume(array_values(array_filter($stopped, fn (WorkerLevel $level): bool => ($this->entryOf)($level->pid)?->start === $level->start)), $send);
     }
 
     /**
