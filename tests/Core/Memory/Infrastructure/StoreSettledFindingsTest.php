@@ -23,7 +23,7 @@ use Symfony\AI\Store\Document\Vectorizer;
 use Symfony\AI\Store\Indexer\DocumentIndexer;
 use Symfony\AI\Store\Indexer\DocumentProcessor;
 use Symfony\AI\Store\InMemory\Store;
-use Symfony\AI\Store\Retriever;
+use Symfony\Component\HttpClient\Exception\TransportException;
 
 #[CoversClass(StoreSettledFindings::class)]
 #[CoversClass(SettledEntry::class)]
@@ -37,6 +37,7 @@ final class StoreSettledFindingsTest extends TestCase
 {
     private StoreMemoryIndex $index;
     private StoreSettledFindings $settled;
+    private bool $embeddingsDown;
 
     public function testEverySettledFindingOfTheProjectIsListedSortedByFile(): void
     {
@@ -74,16 +75,28 @@ final class StoreSettledFindingsTest extends TestCase
         self::assertSame([], $this->settled->of('alpha'));
     }
 
+    public function testTheListIsReadWhileTheEmbeddingProviderIsDown(): void
+    {
+        $this->index->settle($this->settledOn('alpha', 'src/Db.php'));
+
+        $this->embeddingsDown = true;
+
+        self::assertCount(1, $this->settled->of('alpha'));
+    }
+
     protected function setUp(): void
     {
         $store = new Store();
+        $this->embeddingsDown = false;
         $vectorizer = new Vectorizer(MockPlatformFactory::createPlatform(
-            static fn (Model $model, array|string|object $input): VectorResult => new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
+            fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
+                ? throw new TransportException('The embedding provider is down.')
+                : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
         ), 'embedder');
         $documents = new MemoryDocuments();
 
         $this->index = new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $vectorizer, $store, $documents);
-        $this->settled = new StoreSettledFindings(new Retriever($store, $vectorizer), $documents);
+        $this->settled = new StoreSettledFindings($store, $documents);
     }
 
     private function settledOn(string $project, string $file): SettledFinding

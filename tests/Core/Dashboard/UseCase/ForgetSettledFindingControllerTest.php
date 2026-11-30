@@ -31,6 +31,7 @@ use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\Result\VectorResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\AI\Platform\Vector\Vector;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 // On the container's SQLite memory file, because the delete must reach the same store the reviewers' briefing reads.
@@ -53,6 +54,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
 {
     private SettledFinding $finding;
+    private bool $embeddingsDown;
 
     public function testADeletedSettledFindingIsNotGivenToReviewers(): void
     {
@@ -63,6 +65,18 @@ final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
         $this->browser->followRedirect();
         self::assertSelectorTextContains('.flash-success', 'Deleted the settled finding on src/Thing.php');
         self::assertSelectorTextSame('.settled-empty', 'No settled finding is kept for this project.');
+    }
+
+    public function testTheOwnerDeletesAFindingOpenedBeforeTheEmbeddingProviderWentDown(): void
+    {
+        $token = $this->token();
+        $this->embeddingsDown = true;
+
+        $this->browser->request('POST', '/memory/forget', ['_token' => $token, 'project' => 'alpha', 'entry' => $this->id()]);
+
+        self::assertResponseRedirects('/memory?project=alpha', 303);
+        $this->embeddingsDown = false;
+        self::assertSame([], $this->briefedOnTheFile());
     }
 
     public function testADeleteWithoutAValidFormTokenForgetsNothing(): void
@@ -104,8 +118,11 @@ final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
         }
 
         // The test has no embedding account, so the scripted platform stands in for the one the install would call.
+        $this->embeddingsDown = false;
         self::getContainer()->set(EmbeddingsNotConfigured::class, MockPlatformFactory::createPlatform(
-            static fn (Model $model, array|string|object $input): VectorResult => new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
+            fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
+                ? throw new TransportException('The embedding provider is down.')
+                : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
         ));
         self::getContainer()->get('ai.store.sqlite.memory')->setup();
         $this->finding = new SettledFinding('alpha', 'run() catches every Throwable.', 'The worker boundary must survive any failure.', new CodeSnapshot('src/Thing.php', '', 'hash-1'));
