@@ -1160,11 +1160,11 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
     }
 
     #[DataProvider('conditionalWrappers')]
-    public function testAWrapperDeclaredTwiceOnOneLineKeepsTheAliasPhpExposes(string $prefix, string $condition, string $first, string $second): void
+    public function testAWrapperDeclaredTwiceOnOneLineKeepsTheAliasPhpExposes(string $prefix, string $source): void
     {
         $sandbox = $this->emptySandbox();
         $file = "tests/Gates/Fixtures/{$prefix}Wrapper.php";
-        $sandbox->write($file, "<?php\ntrait {$prefix}Candidate { public function helper(): void {} }\nif ({$condition}) { trait {$prefix}Wrapper { {$first} } } else { trait {$prefix}Wrapper { {$second} } }\n");
+        $sandbox->write($file, "<?php\ntrait {$prefix}Candidate { public function helper(): void {} }\n".$source);
         require_once $sandbox->root.'/'.$file;
         $sandbox->write('tests/ConditionalCase.php', "<?php\nfinal class ConditionalCase extends \\PHPUnit\\Framework\\TestCase { use {$prefix}Wrapper { testGo as testTry; } }\n");
 
@@ -1173,12 +1173,12 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
     }
 
     /**
-     * @return iterable<string, array{string, string, string, string}>
+     * @return iterable<string, array{string, string}>
      */
     public static function conditionalWrappers(): iterable
     {
-        yield 'the alias in the second declaration' => ['ElseAlias', 'false', 'use ElseAliasCandidate;', 'use ElseAliasCandidate { helper as testGo; }'];
-        yield 'the alias in the first declaration' => ['IfAlias', 'true', 'use IfAliasCandidate { helper as testGo; }', 'use IfAliasCandidate;'];
+        yield 'the alias in the second declaration' => ['ElseAlias', "if (false) { trait ElseAliasWrapper { use ElseAliasCandidate; } } else { trait ElseAliasWrapper { use ElseAliasCandidate { helper as testGo; } } }\n"];
+        yield 'the alias in the first declaration' => ['IfAlias', "if (true) { trait IfAliasWrapper { use IfAliasCandidate { helper as testGo; } } } else { trait IfAliasWrapper { use IfAliasCandidate; } }\n"];
     }
 
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void

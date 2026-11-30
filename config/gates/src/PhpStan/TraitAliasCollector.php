@@ -174,6 +174,23 @@ final readonly class TraitAliasCollector implements Collector
         );
     }
 
+    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
+    /**
+     * @return non-empty-list<TraitUse>
+     */
+    private function usesIn(ClassReflection $wrapper): array
+    {
+        $file = $wrapper->getFileName();
+        $line = $wrapper->getNativeReflection()->getStartLine();
+        $declarations = null === $file ? [] : new NodeFinder()->find(
+            $this->parser->parseFile($file),
+            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && 0 === strcasecmp((string) $node->namespacedName?->toString(), $wrapper->getName()),
+        );
+        $uses = array_merge([], ...array_map(static fn (Node $declaration): array => $declaration instanceof Trait_ ? $declaration->getTraitUses() : [], array_values($declarations)));
+
+        return [] === $uses ? [new TraitUse([])] : $uses;
+    }
+
     // because a name PHP gives the wrapper must not be lost when its declaration is not found as written, the methods reflection shows are kept beside the composed ones
     /**
      * @return array<string, ComposedTraitMethod>
@@ -193,23 +210,6 @@ final readonly class TraitAliasCollector implements Collector
         }
 
         return $methods;
-    }
-
-    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
-    /**
-     * @return non-empty-list<TraitUse>
-     */
-    private function usesIn(ClassReflection $wrapper): array
-    {
-        $file = $wrapper->getFileName();
-        $line = $wrapper->getNativeReflection()->getStartLine();
-        $declarations = null === $file ? [] : new NodeFinder()->find(
-            $this->parser->parseFile($file),
-            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && 0 === strcasecmp((string) $node->namespacedName?->toString(), $wrapper->getName()),
-        );
-        $uses = array_merge([], ...array_map(static fn (Node $declaration): array => $declaration instanceof Trait_ ? $declaration->getTraitUses() : [], array_values($declarations)));
-
-        return [] === $uses ? [new TraitUse([])] : $uses;
     }
 
     // because BetterReflection gives a method that one block both aliases and changes the visibility of the wrong visibility (upstream/phpstan-trait-alias-drops-visibility/), the adaptations are recorded as the block writes them
