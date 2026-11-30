@@ -13,8 +13,6 @@ use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
-use const SIGKILL;
-
 // The script runs inside the job's container, so it is tested by running it with sh -c as the container does.
 #[CoversNothing]
 final class CheckScriptTest extends TestCase
@@ -177,7 +175,7 @@ final class CheckScriptTest extends TestCase
             $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', self::RESULT_LINE_STEP.'; kill -KILL "$PPID"');
             self::fail('The step did not kill the check shell.');
         } catch (ProcessSignaledException $killed) {
-            self::assertSame(SIGKILL, $killed->getSignal());
+            self::assertSame(\SIGKILL, $killed->getSignal());
         }
 
         self::assertFileDoesNotExist($this->output.'/check-result');
