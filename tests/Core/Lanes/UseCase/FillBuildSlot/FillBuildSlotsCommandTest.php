@@ -47,11 +47,28 @@ final class FillBuildSlotsCommandTest extends TestCase
         self::assertSame('alpha', $queued->project);
     }
 
-    public function testTheFillsNameTheProjectsThatBuildInTurnAndSkipAProjectAtShareZero(): void
+    public function testEachSlotIsQueuedOnceForEveryProjectThatBuildsSoThePreviousReleaseCanFillItFromTheSecondProjectAfterARollback(): void
+    {
+        $this->queueSlots(1, ['alpha' => 20, 'beta' => 20]);
+
+        $serializer = new PhpSerializer();
+        $queued = array_map(
+            static fn (object $message): object => $serializer->decode($serializer->encode(new Envelope($message)))->getMessage(),
+            $this->dispatched,
+        );
+
+        self::assertEquals([new FillBuildSlot(1, 'alpha'), new FillBuildSlot(1, 'beta')], $queued);
+    }
+
+    public function testTheFillsOfEachSlotStartAtTheNextProjectInTurnAndSkipAProjectAtShareZero(): void
     {
         $this->queueSlots(3, ['idle' => 0, 'alpha' => 60, 'beta' => 20]);
 
-        self::assertEquals([new FillBuildSlot(1, 'alpha'), new FillBuildSlot(2, 'beta'), new FillBuildSlot(3, 'alpha')], $this->dispatched);
+        self::assertEquals([
+            new FillBuildSlot(1, 'alpha'), new FillBuildSlot(1, 'beta'),
+            new FillBuildSlot(2, 'beta'), new FillBuildSlot(2, 'alpha'),
+            new FillBuildSlot(3, 'alpha'), new FillBuildSlot(3, 'beta'),
+        ], $this->dispatched);
     }
 
     public function testTheFillsNameNoProjectWhenNoProjectBuilds(): void

@@ -238,6 +238,17 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([7, 8], $this->heldBySlots());
     }
 
+    public function testAnotherFillOfATakenSlotAsksNoProjectForWork(): void
+    {
+        $this->fill(1, [7]);
+        $source = $this->createMock(WorkSource::class);
+        $source->expects(self::never())->method('nextWork');
+
+        $this->fillFrom(1, $source, ['demo' => 20, 'other' => 20]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
     public function testASlotBeyondTheConfiguredCountTakesNothing(): void
     {
         $this->fill(3, [7]);
