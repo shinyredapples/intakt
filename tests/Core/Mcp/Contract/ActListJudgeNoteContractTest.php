@@ -55,13 +55,17 @@ final class ActListJudgeNoteContractTest extends KernelTestCase
         $kernel = self::bootKernel();
         self::assertInstanceOf(Kernel::class, $kernel);
         $fixture = new RoundFixture(self::getContainer());
-        $round = $fixture->start(1);
+        // Two reviewers, the second approving, because reviewers who disagree still send their findings to the model for the note under test.
+        $round = $fixture->start(2);
         $this->roundId = $round->id()->toRfc4122();
         $findings = [
             new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The total skips the discount.', FixableBy::Builder, false, null, null),
             new Finding('B', Severity::P2, 'src/Cart.php', 40, null, 'The rounding is untested.', FixableBy::Builder, false, null, null),
         ];
-        $fixture->deliver($fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
+        $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]);
+        foreach ($fixture->bus->messages as $message) {
+            $fixture->deliver($message, $vendor);
+        }
         $judgement = new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'The discount is applied in Checkout before the total is read.'), new JudgedFinding('F2', Mark::Act)]);
         $fixture->judge(new ScriptedJudgement($judgement))(new JudgeRound($this->roundId));
         $this->client = new McpServerClient($kernel);
