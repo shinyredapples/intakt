@@ -183,13 +183,16 @@ final readonly class ReviewRounds
         return $rounds;
     }
 
-    // Every later round of the change on the round's head, because a re-review of a rejected escalation is a round no watcher started, and its approval must fall with the head's.
+    // Every later round of the change on the round's head, because a re-review of a rejected escalation is a round no watcher started, and its approval must fall with the head's. A round left under an old spelling by migration Version20261122100000 also counts every round of the canonical sequence on its head, because new rounds, re-reviews included, are stored canonically and come after it.
     /**
      * @return list<Uuid>
      */
     public function laterOnItsHead(ReviewRound $round): array
     {
-        $later = array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round));
+        $later = [
+            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
+            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
+        ];
 
         return array_values(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later));
     }
@@ -223,6 +226,27 @@ final readonly class ReviewRounds
     public function openFindingsOf(ReviewRound $round): array
     {
         return $this->findings->openFor($round);
+    }
+
+    // Empty for a round stored canonically; for one under an old spelling, every round of the canonical sequence, which all come after it.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function canonicalSequenceAfterAnOldSpelling(ReviewRound $round): array
+    {
+        $canonical = ChangeAddress::canonical($round->change());
+
+        if ($canonical === $round->change()) {
+            return [];
+        }
+
+        /** @var list<ReviewRound> $rounds */
+        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
+            ->setParameter('project', $round->project())
+            ->setParameter('change', $canonical)
+            ->getResult();
+
+        return $rounds;
     }
 
     // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it.

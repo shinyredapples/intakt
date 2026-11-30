@@ -149,7 +149,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @param array<string, true> $rounds
+     * @param array<string, true|int> $rounds
      *
      * @return list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed>
      */
@@ -212,30 +212,39 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return array_values(array_filter($events, static fn (object $event): bool => $event instanceof EscalationVerdictKept || $event instanceof EscalationVerdictReused));
     }
 
+    // Each earlier round's number by its id, because the newest recurrence of a finding is the one of the highest round, not the last one appended.
     /**
-     * @return array<string, true>
+     * @return array<string, int>
      */
     private function earlierRoundsOf(ReviewRound $round): array
     {
-        $earlier = array_filter($this->rounds->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number());
+        $numbers = [];
 
-        return array_fill_keys(array_map(static fn (ReviewRound $other): string => $other->id()->toRfc4122(), array_values($earlier)), true);
+        foreach ($this->rounds->ofChange($round) as $other) {
+            if ($other->number() < $round->number()) {
+                $numbers[$other->id()->toRfc4122()] = $other->number();
+            }
+        }
+
+        return $numbers;
     }
 
-    // The finding's latest recurrence decides, because a finding whose files changed recurs under a new key, and a verdict on the old code must not stand for the new one while its own escalation is queued or failed.
+    // The finding's latest recurrence decides, because a finding whose files changed recurs under a new key, and a verdict on the old code must not stand for the new one while its own escalation is queued or failed. Latest by round number, because a judging of an older round can finish and append after a newer one.
     /**
-     * @param array<string, true> $rounds
-     * @param list<string>        $open
+     * @param array<string, int> $rounds
+     * @param list<string>       $open
      *
      * @return array<string, string>
      */
     private function keysOf(array $rounds, array $open): array
     {
         $keys = [];
+        $numbers = [];
 
         foreach ($this->eventsOf($rounds) as $event) {
-            if ($event instanceof RecurringP1Found && in_array($event->finding, $open, true)) {
+            if ($event instanceof RecurringP1Found && in_array($event->finding, $open, true) && $rounds[$event->round] >= ($numbers[$event->finding] ?? PHP_INT_MIN)) {
                 $keys[$event->finding] = $event->key;
+                $numbers[$event->finding] = $rounds[$event->round];
             }
         }
 

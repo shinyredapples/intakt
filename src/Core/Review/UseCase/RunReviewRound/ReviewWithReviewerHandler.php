@@ -76,7 +76,10 @@ final readonly class ReviewWithReviewerHandler
         $lane = ReviewLane::ofRole($reviewer->roleName());
 
         try {
-            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $this->openFor($lane, $round), $round->number(), $this->escalations->ofOpenFindings($round));
+            $open = $this->openFor($lane, $round);
+            // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
+            $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
+            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
             $request = new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
