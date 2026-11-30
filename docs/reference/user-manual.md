@@ -526,13 +526,13 @@ What your checkout itself wrote does not count. A `.gitignore` passes when the c
 Some checkouts cannot be computed exactly, so these files count as differing even when you changed nothing:
 
 - under `ident`, a file that holds `$Id` and any other `$` sign, such as `$Id: ... $` or `$$Id$`;
-- a `working-tree-encoding` that is the attribute alone, `-working-tree-encoding`, the text `set` or the text `unspecified`;
+- a `working-tree-encoding` that is the attribute alone, `-working-tree-encoding`, the text `set`, `unset` or `unspecified`, or a value holding any character other than ASCII letters, digits, `-`, `_`, `.` and `:`, such as `ASCII//IGNORE`;
 - a character that a stateful charset writes with a shift, such as Japanese text under `ISO-2022-JP`;
 - a non-empty file in a charset that starts with a byte order mark, such as plain `UTF-16` (an empty file passes, since checkout writes zero bytes, and `UTF-16LE-BOM` passes);
 - an encoded file whose last line has no line end;
 - a file in a charset that writes line ends as other bytes than CR and LF, such as IBM037, under `text=auto` and `eol=crlf`, or when your own git settings (`core.eol=crlf` or `core.autocrlf=true`) wrote it with CRLF.
 
-Git reports the attribute `ident` and the text `ident=set` alike, and `-text` and `text=unset` alike. So the gate looks for such a word in the staged `.gitattributes`, outside a `#` comment: `ident=set`, `text=set`, `text=unset`, `crlf=set`, `crlf=unset` or `working-tree-encoding=unspecified`. When it finds one, these files count as differing too:
+Git reports the attribute `ident` and the text `ident=set` alike, and `-text` and `text=unset` alike. So the gate looks for such a text anywhere in the staged `.gitattributes`, outside a `#` comment line: `ident=set`, `text=set`, `text=unset`, `crlf=set`, `crlf=unset` or `working-tree-encoding=unspecified`. When it finds one, these files count as differing too:
 
 - a file holding `$Id` under that `ident` value;
 - a file under that `text` or `crlf` value with `eol=crlf`, in a charset such as IBM037;

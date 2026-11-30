@@ -896,6 +896,53 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
     }
 
+    public function testAnIdentEqualsSetEndedByANulStillFailsAnExpandedRuleWrittenOverIt(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', ".gitignore ident=set\0\n");
+        $sandbox->write('.gitignore', "\$Id\$\n");
+        $sandbox->commitAll('chore: commit rules under a string ident value ended by a NUL');
+        $blob = trim($sandbox->git('rev-parse', ':.gitignore')->output);
+        $sandbox->write('.gitignore', '$Id: '.$blob." \$\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testARuleWrittenWithoutTheCharacterACharsetSuffixDropsFailsTheGate(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "caf\u{e9}\n");
+        $sandbox->commitAll('chore: commit a rule the charset cannot hold');
+        $sandbox->write('.gitattributes', ".gitignore working-tree-encoding=ASCII//IGNORE\n");
+        $sandbox->git('add', '.gitattributes');
+        $sandbox->write('.gitignore', "caf\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAShiftedIso2022JpRuleThatEndsInALineEndCountsAsDiffering(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "\u{3042}\n");
+        $sandbox->commitAll('chore: commit a rule with a line end');
+        $sandbox->write('.gitattributes', ".gitignore text working-tree-encoding=ISO-2022-JP\n");
+        $sandbox->git('add', '.gitattributes');
+        unlink($sandbox->root.'/.gitignore');
+        $sandbox->git('checkout', '--', '.gitignore');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame("\e\$B\$\"\e(B\n", file_get_contents($sandbox->root.'/.gitignore'));
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
     public function testAnIdentEqualsSetRightAfterAQuotedPatternStillFailsAnExpandedRuleWrittenOverIt(): void
     {
         $sandbox = $this->emptySandbox();

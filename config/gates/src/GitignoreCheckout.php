@@ -28,10 +28,12 @@ final readonly class GitignoreCheckout
      */
     public function withAmbiguousValues(array $attributes, string $attributeSources): array
     {
-        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value that a staged .gitattributes also assigns as a string is marked ambiguous. Git skips a line whose first non-blank character is `#` and splits the rest at blanks, so only such a blank-delimited word counts, and a word right after a closing quote counts as well, since git reads the attributes of a quoted pattern from that quote on; the pattern word counts too, so a false hit only fails closed.
+        // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
+        $lines = array_filter(explode("\n", $attributeSources), static fn (string $line): bool => !str_starts_with(ltrim($line, " \t\r"), '#'));
+
         return array_map(
             fn (array $values): array => array_merge($values, array_fill_keys(
-                array_keys(array_filter($this->lookalikesOf($values), static fn (array $lookalikes, string $name): bool => 1 === preg_match('/^(?![ \t\r]*#).*(?<![^ \t\r\n"])'.preg_quote($name.'='.$values[$name], '/').'(?![^ \t\r\n])/m', $attributeSources), ARRAY_FILTER_USE_BOTH)),
+                array_keys(array_filter($this->lookalikesOf($values), static fn (array $lookalikes, string $name): bool => array_any($lines, static fn (string $line): bool => str_contains($line, $name.'='.$values[$name])), ARRAY_FILTER_USE_BOTH)),
                 self::AMBIGUOUS,
             )),
             $attributes,
@@ -98,7 +100,7 @@ final readonly class GitignoreCheckout
     /**
      * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $attributes
      */
-    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset (an ambiguous `unspecified` included) or a character the charset cannot hold leaves the file differing (null), so nothing is ever judged by a guess. A text that does not end in an LF counts as differing too, because git does not flush the converter at the end, so a charset that holds a last character back for a possible combining mark (BIG5-HKSCS, TCVN) drops it, while PHP's iconv writes it; an LF after it always forces it out.
+    // Because git checks the UTF-8 blob out with iconv into the named charset, writing UTF-16LE-BOM (its own name, matched without case and with or without the dash) as a byte order mark and UTF-16LE, and leaves an empty blob as zero bytes; a switch value, an unknown charset (an ambiguous `unspecified` included), a character the charset cannot hold, or a value that is not plainly a name leaves the file differing (null), so nothing is ever judged by a guess: PHP's iconv reads a suffix such as //IGNORE as a mode and drops what the charset cannot hold, where git's conversion fails and the blob is written as it is. A text that does not end in an LF counts as differing too, because git does not flush the converter at the end, so a charset that holds a last character back for a possible combining mark (BIG5-HKSCS, TCVN) drops it, while PHP's iconv writes it; an LF after it always forces it out.
     private function encoded(string $blob, array $attributes): ?string
     {
         $encoding = $this->convertingEncoding($attributes);
@@ -107,7 +109,7 @@ final readonly class GitignoreCheckout
             return $blob;
         }
 
-        if (in_array($encoding, ['set', 'unset', self::AMBIGUOUS], true)) {
+        if (1 !== preg_match('/\A(?!(?:un)?set\z)[A-Za-z0-9._:-]+\z/', $encoding)) {
             return null;
         }
 
