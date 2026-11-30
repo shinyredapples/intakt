@@ -39,7 +39,7 @@
 
 ###> intakt ###
 /config/intakt.yaml
-# tests/Application/AiProvidersTest.php writes a vault with its private key here, and a crashed run skips the teardown that removes it.
+# Older runs of tests/Application/AiProvidersTest.php left their test vault, with its private key, here when they crashed.
 /config/secrets/ai_providers_test*/
 ###< intakt ###
 

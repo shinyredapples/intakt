@@ -55,10 +55,10 @@ final readonly class MemoryDocuments
         ]));
     }
 
-    // The hash is left out of the id, so settling the same finding again after its code changed replaces the entry, and forgetting it needs no hash.
+    // The code hash is part of the id, so a settlement of other code is an entry of its own and the order in which settlements arrive never decides which reason stays; settling the same finding on the same code again replaces its entry.
     public function settledId(SettledFinding $finding): string
     {
-        return hash('sha256', json_encode([self::SETTLED, $finding->project, $finding->code->file, $finding->code->symbol, $finding->text], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([self::SETTLED, $finding->project, $finding->code->file, $finding->code->symbol, $finding->code->hash, $finding->text], JSON_THROW_ON_ERROR));
     }
 
     // A store filter, so one install's single store never hands a project another project's notes; a document without a project is nobody's. Settled findings are a kind of their own and never count as resolved memory.
