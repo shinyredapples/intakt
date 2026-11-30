@@ -10,6 +10,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\StampInterface;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -44,7 +45,7 @@ final readonly class InstanceDatabase
     // Redelivered after a failure, told by the envelope's RedeliveryStamp, so a message that only names the stamp in its content is not counted.
     public function retried(string $messageClass): int
     {
-        return count(array_filter($this->envelopesOf($messageClass), static fn (Envelope $envelope): bool => null !== $envelope->last(RedeliveryStamp::class)));
+        return count(array_filter($this->envelopesOf($messageClass), static fn (Envelope $envelope): bool => $envelope->last(RedeliveryStamp::class) instanceof StampInterface));
     }
 
     public function waiting(): int
@@ -103,7 +104,7 @@ final readonly class InstanceDatabase
             $envelope = $this->serializer->decode(['body' => (string) $body]);
 
             // A failure, not a skip, because a message the journey cannot read could be the one it counts.
-            if ($envelope->getMessage() instanceof MessageDecodingFailedException || null !== $envelope->last(MessageDecodingFailedStamp::class)) {
+            if ($envelope->getMessage() instanceof MessageDecodingFailedException || $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface) {
                 throw new RuntimeException('A queued message could not be decoded: '.substr((string) $body, 0, 80));
             }
 
