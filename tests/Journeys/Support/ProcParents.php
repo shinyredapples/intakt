@@ -26,10 +26,11 @@ final readonly class ProcParents
     public function entryOf(int $pid): ?ProcessEntry
     {
         $fields = $this->fieldsOf($pid);
+        $state = $fields[0] ?? '';
         $parent = $fields[1] ?? '';
         $start = $fields[19] ?? '';
 
-        return ctype_digit($parent) && ctype_digit($start) ? new ProcessEntry((int) $parent, (int) $start) : null;
+        return ctype_digit($parent) && ctype_digit($start) ? new ProcessEntry((int) $parent, (int) $start, $state) : null;
     }
 
     /**
