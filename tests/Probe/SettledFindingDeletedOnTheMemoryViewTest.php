@@ -111,7 +111,9 @@ final class SettledFindingDeletedOnTheMemoryViewTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:'.($_SERVER['DASHBOARD_PORT'] ?? '7780')]);
+        $port = $_SERVER['DASHBOARD_PORT'] ?? null;
+        // The instance's own port, because the dashboard refuses a request for any other host.
+        $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:'.(is_string($port) ? $port : '7780')]);
         // Keeps the scripted embeddings across the page that hands out the token and the post that uses it.
         $this->browser->disableReboot();
         $memoryFile = self::getContainer()->getParameter('kernel.cache_dir').'/memory.db';
@@ -147,7 +149,7 @@ final class SettledFindingDeletedOnTheMemoryViewTest extends WebTestCase
         }
     }
 
-    // The memory messages of a new round's reviewer prompt, built by the container's ReviewerPrompt on that round's checkout.
+    // From the container's ReviewerPrompt on a new round, because what a reviewer is handed, not the store, must show the delete.
     private function nextBriefing(RoundFixture $fixture): string
     {
         $round = $fixture->start(1);
