@@ -123,7 +123,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $started = new ReviewStarted(self::ROUND, 'alpha', 2, 'feat/x', 3, 'T7', labels: new Labels('review:full'));
 
         self::assertSame('{"round":"'.self::ROUND.'","project":"alpha","reviewers":2,"change":"feat\/x","number":3,"task":"T7","labels":["review:full"]}', $this->written($started));
-        self::assertEquals($started, StoredSerializerFactory::create()->deserialize($this->written($started), ReviewStarted::class, 'json'));
+        self::assertEquals($started, $this->serializer()->deserialize($this->written($started), ReviewStarted::class, JsonEncoder::FORMAT));
     }
 
     public function testAStartWithoutASourceHasNoRepositoryOrBaseKey(): void

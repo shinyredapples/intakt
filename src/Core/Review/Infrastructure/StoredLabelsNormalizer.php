@@ -43,11 +43,16 @@ final class StoredLabelsNormalizer implements NormalizerInterface, DenormalizerI
      */
     public function denormalize(mixed $data, string $type, ?string $format = null, array $context = []): mixed
     {
-        if (!is_array($data) || !array_is_list($data) || !array_all($data, is_string(...))) {
-            throw new UnexpectedValueException(sprintf('A stored "%s" must be a list of strings.', Labels::class));
+        if (!is_array($data) || !array_is_list($data)) {
+            throw $this->notLabels();
         }
 
-        return new Labels(...$data);
+        $labels = [];
+        foreach ($data as $label) {
+            $labels[] = is_string($label) ? $label : throw $this->notLabels();
+        }
+
+        return new Labels(...$labels);
     }
 
     /**
@@ -61,5 +66,10 @@ final class StoredLabelsNormalizer implements NormalizerInterface, DenormalizerI
     public function getSupportedTypes(?string $format): array
     {
         return [Labels::class => true];
+    }
+
+    private function notLabels(): UnexpectedValueException
+    {
+        return new UnexpectedValueException(sprintf('A stored "%s" must be a list of strings.', Labels::class));
     }
 }
