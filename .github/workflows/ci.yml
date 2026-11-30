@@ -31,10 +31,11 @@ permissions:
 jobs:
   # The nightly and manual runs start the other jobs only on main. Actions compares strings without regard to case, so an
   # expression cannot tell refs/heads/main from refs/heads/MAIN; this job compares GITHUB_REF exactly in the shell. It
-  # needs no token and checks nothing out. Pull requests and pushes skip it and keep their own guards.
+  # needs no token and checks nothing out. Pull requests and pushes skip it and keep their own guards. It always runs on
+  # GitHub's runner, so a broken self-hosted runner does not fail it.
   ref:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     outputs:
@@ -543,7 +544,8 @@ jobs:
   # request or push run skips it, so it never blocks a merge. A cancel by hand makes failure() false.
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
-    if: failure() && needs.ref.outputs.main == 'true'
+    # A scheduled run is always on the default branch, so it reports even when the ref job failed before its output.
+    if: failure() && (github.event_name == 'schedule' || needs.ref.outputs.main == 'true')
     # Nightly and manual runs have separate run groups, so their reporters could both find no open issue and both open
     # one; one fixed group without cancelling runs them one after the other.
     concurrency:
