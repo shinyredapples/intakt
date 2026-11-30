@@ -65,11 +65,9 @@ One thing to know about booting: Intakt can start a change in a scratch copy to 
 
 The helper-order check of `bin/check` does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 
-Running `bin/check` again on a tree that has not changed since its last full pass? `bin/check --reuse` spares the gates that already passed on it (the audit still runs), while a run without `--reuse`, as CI and every gating step use, runs every gate. A very large tree is never noted, so `--reuse` runs every selected gate there ([reusing a passed check](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)). After you change an ignored file under `var/` by hand, run without `--reuse`.
-
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
-The `phpstan` check of `bin/check` wants test methods named as sentences: `test` followed by at least three camel-case words, such as `testTheFormIsSent()`. A data provider is exempt only when every concrete test class that runs it names it as a provider; a class that inherits it without naming it runs it as a plain test, so it is reported (renaming it without the `test` prefix avoids that) ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
+The `phpstan` check of `bin/check` wants test methods named as sentences: `test` followed by at least three camel-case words, such as `testTheFormIsSent()`. A data provider is exempt only when every concrete test class that runs it names it as a provider ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
 
 The `routes` check of `bin/check` wants every route named `<module>_<use_case>` after its controller's module and the `UseCase/<Name>/` folder directly inside that module, in snake case, so `ShowReviewRecordController` in the Dashboard module is `dashboard_show_review_record`. A finding names the route and, except for a numeric name, its controller. Only a wrong name gets the name it should have. The check judges each controller class by the letter case it is declared with.
 
@@ -78,6 +76,8 @@ A controller it cannot load gets a finding that asks you to name an existing ser
 A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, when the alias or its class is under `Intakt\`, gets a finding that asks you to name the declared class instead.
 
 Other routes whose controller resolves to another vendor's class are skipped, but a route with a numeric name is always refused: a name PHP keeps as an integer array key, such as `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one, also when a listing prints no JSON after a zero exit status ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
+
+A tree that passed and has not changed since? `bin/check --reuse` then runs only the dependency audit again; CI always runs everything ([when a pass counts](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
 Listeners are declared with Symfony's `#[AsEventListener]` attribute: the `architecture` check of `bin/check` refuses an event subscriber in `src/` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 
