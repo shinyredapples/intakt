@@ -202,10 +202,8 @@ final readonly class EscalationsOfChange implements ChangeEscalations
      */
     private function refuseWhenHandedOver(array $events, string $change): void
     {
-        foreach ($events as $event) {
-            if ($event instanceof RecurringP1HandedOver) {
-                throw TaskHandedOverOnRecurringP1::of($change);
-            }
+        if (array_any($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver)) {
+            throw TaskHandedOverOnRecurringP1::of($change);
         }
     }
 
