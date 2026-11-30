@@ -101,8 +101,22 @@ final class NightlyCiTest extends SandboxTestCase
         $job = $this->workflow()['jobs']['nightly-failed'];
 
         self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
-        self::assertSame("failure() && needs.ref.outputs.main == 'true'", $job['if'] ?? null);
-        self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
+        self::assertSame("failure() && (needs.ref.outputs.main == 'true' || needs.ref.result == 'failure')", $job['if'] ?? null);
+        self::assertSame('[ "$GITHUB_REF" != refs/heads/main ] || .github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
+    }
+
+    // A ref job that fails before it writes its output must not silence the report; the reporter then compares the ref itself.
+    public function testAFailedRefJobStillReportsOnMainOnly(): void
+    {
+        $job = $this->workflow()['jobs']['nightly-failed'];
+        $atoms = ['failure()' => 'true', "needs.ref.outputs.main == 'true'" => 'false', "needs.ref.result == 'failure'" => 'true'];
+
+        self::assertTrue($this->holds($job['if'] ?? '', $atoms));
+        self::assertTrue($this->reports($job['steps'][1]['run'] ?? '', 'refs/heads/main'));
+
+        foreach (['refs/heads/Main', 'refs/heads/MAIN', 'refs/heads/topic', 'refs/tags/main', 'refs/heads/main2'] as $ref) {
+            self::assertFalse($this->reports($job['steps'][1]['run'] ?? '', $ref), $ref);
+        }
     }
 
     // Nightly and manual runs have separate run groups, so without one fixed reporter group that never cancels two failed runs could each open an issue.
@@ -157,6 +171,7 @@ final class NightlyCiTest extends SandboxTestCase
             "github.ref == 'refs/heads/main'" => 0 === strcasecmp('refs/heads/main', $ref) ? 'true' : 'false',
             // False outside the nightly and manual runs because pull requests and pushes skip the ref job, so its output is empty.
             "needs.ref.outputs.main == 'true'" => $scheduled && 'true' === $this->refOutput($ref) ? 'true' : 'false',
+            "needs.ref.result == 'failure'" => 'false',
         ];
         $jobs = $this->workflow()['jobs'];
 
@@ -236,6 +251,22 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertMatchesRegularExpression('/\\Amain=(?:true|false)\\n\\z/', (string) file_get_contents($sandbox->root.'/output'));
 
         return substr(trim((string) file_get_contents($sandbox->root.'/output')), 5);
+    }
+
+    private function reports(string $run, string $ref): bool
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('.github/ci/nightly-failed-issue.sh', "#!/bin/sh\necho \"$1\" > reported\n");
+
+        $result = $sandbox->runScript('chmod +x .github/ci/nightly-failed-issue.sh; '.$run, ['GITHUB_REF' => $ref, 'RUN_LINK' => self::RUN]);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        if (!file_exists($sandbox->root.'/reported')) {
+            return false;
+        }
+        self::assertSame(self::RUN."\n", file_get_contents($sandbox->root.'/reported'));
+
+        return true;
     }
 
     private function decide(string $job, string $id, string $event): string

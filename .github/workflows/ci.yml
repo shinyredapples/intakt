@@ -540,10 +540,11 @@ jobs:
         run: bash docker/verify-upgrade.sh intakt:ci "$BASE"
   # A failed nightly or on-demand full run on main opens the issue "Nightly CI failed on main" with the run link, or
   # comments the link on the open one (.github/ci/nightly-failed-issue.sh). The only job that may write issues; a pull
-  # request or push run skips it, so it never blocks a merge. A cancel by hand makes failure() false.
+  # request or push run skips it, so it never blocks a merge. A cancel by hand makes failure() false. It also runs when the
+  # ref job failed before it wrote its output, and then compares GITHUB_REF exactly itself before it reports.
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
-    if: failure() && needs.ref.outputs.main == 'true'
+    if: failure() && (needs.ref.outputs.main == 'true' || needs.ref.result == 'failure')
     # Nightly and manual runs have separate run groups, so their reporters could both find no open issue and both open
     # one; one fixed group without cancelling runs them one after the other.
     concurrency:
@@ -563,4 +564,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: .github/ci/nightly-failed-issue.sh "$RUN_LINK"
+        run: '[ "$GITHUB_REF" != refs/heads/main ] || .github/ci/nightly-failed-issue.sh "$RUN_LINK"'
