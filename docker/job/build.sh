@@ -5,9 +5,28 @@
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
-# The session ends at its turn limit or when the allowance is used up, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress while it runs), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
+
+# The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
+# The orchestrator sends it again at each of its looks, so a signal that came before the session's group existed is not the last one.
+# A stop counts only when its own kill ended a session whose leader was alive and not a zombie, read as the watchdog below reads it, because a leader that ended by itself (also by a SIGKILL from elsewhere, with the same status 137) was stopped by nothing.
+# woke tells the wait for the session below that a stop came during it, so the session is waited for again.
+session=''
+stopped=0
+killed=0
+woke=0
+live_leader() {
+    while read -r leader_key leader_value; do
+        case "$leader_key" in
+            State:) case "$leader_value" in Z*) ;; *) return 0;; esac;;
+            Threads:) [ "$leader_value" != 1 ]; return;;
+        esac
+    done 2> /dev/null < "/proc/$1/status"
+    return 0
+}
+trap 'stopped=1; woke=1; [ -z "$session" ] || ! kill -0 "$session" 2>/dev/null || ! live_leader "$session" || ! kill -s KILL -- "-$session" 2>/dev/null || killed=1' USR1
 
 source="$1"
 prompt="$2"
@@ -293,7 +312,78 @@ exec 8>&-
 # In a session of its own, so the processes it leaves running can be ended with it.
 setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
 session=$!
+# A stop that arrived before the session's id was known ends it now.
+if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
+    killed=1
+fi
 exec 5>&-
+# A report of the session's progress for the orchestrator's watch, written into the output at once and then every 10 seconds while the session runs, because the bundle exists only once the session ended.
+# Its first line fingerprints the content the branch changed since the session started: for each file git's raw diff names, in its order, the hash of its content at the branch's head with all whitespace removed, line breaks too, kept only when it differs from the same hash at the start, so a change of whitespace or blank lines is none while a moved line is one; empty for no change of content.
+# The content, never the diff's lines without their positions, because moving a line within a file gives the same added and removed lines.
+# Its second line says whether a command of the session runs: a process of the session other than the CLI itself, not a zombie and younger than the tool time limit,
+# so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
+# The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
+# In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint reported and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
+# It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
+# A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
+reporter=''
+if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
+    PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
+        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}"
+        last=""
+        stripped() {
+            case "$1" in
+                *[!0]*) "$timeout" -k 1 20 "$git" cat-file blob "$1" > "$work/progress.blob" 2> /dev/null || return 1;;
+                *) : > "$work/progress.blob" || return 1;;
+            esac
+            "$awk" '\''{ gsub(/[[:space:]]+/, ""); printf "%s", $0 }'\'' "$work/progress.blob" > "$work/progress.stripped" || return 1
+            "$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/progress.stripped"
+        }
+        report() {
+            "$timeout" -k 1 20 "$git" diff --raw --no-abbrev --no-renames "$base" "refs/heads/$branch" -- > "$work/progress.raw" 2> /dev/null || return 1
+            : > "$work/progress.text" || return 1
+            while IFS= read -r entry; do
+                path="${entry#*	}"
+                set -f
+                set -- ${entry%%	*}
+                set +f
+                case "$1:$2" in
+                    *160000*) before="$3" after="$4";;
+                    *) before="$(stripped "$3")" && after="$(stripped "$4")" || return 1;;
+                esac
+                [ "$before" = "$after" ] || printf "%s %s\n" "$after" "$path" >> "$work/progress.text" || return 1
+            done < "$work/progress.raw"
+            fingerprint=""
+            if [ -s "$work/progress.text" ]; then
+                fingerprint="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/progress.text")" || return 1
+            fi
+            command=idle
+            now="$("$awk" '\''{ sub(/^.*\) /, ""); split($0, field, " "); print field[20] }'\'' /proc/self/stat)" || return 1
+            case "${now:-x}" in *[!0-9]*) return 1;; esac
+            for stat in /proc/[0-9]*/stat; do
+                pid="${stat#/proc/}"
+                [ "${pid%/stat}" != "$session" ] || continue
+                line=""
+                read -r line 2> /dev/null < "$stat" || [ -n "$line" ] || continue
+                set -f
+                set -- ${line##*) }
+                set +f
+                case "${20:-x}" in *[!0-9]*) continue;; esac
+                if [ "$1" != Z ] && [ "$4" = "$session" ] && [ $((now - ${20})) -lt $((limit * 100)) ]; then
+                    command=running
+                    break
+                fi
+            done
+            printf "%s\n%s\n" "$fingerprint" "$command" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress" || return 1
+            last="$fingerprint"
+        }
+        while kill -0 "$script" 2> /dev/null; do
+            report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
+            sleep 10
+        done
+    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" < /dev/null > /dev/null 2>&1 7<&- &
+    reporter=$!
+fi
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
 # It reports the cut by its exit status, not by a file, because the builder can write anywhere a file could be and so stop the kill or fake a cut.
 # A TERM ends it without a cut only before it sends the kill: it then ends its own group, its sleep and itself, with a status that is no cut;
@@ -306,8 +396,28 @@ exec 5>&-
 # A leader thread that ended while another thread of its process still runs shows state Z too, so the leader counts as a zombie only when its Threads line, which follows State, also says 1.
 setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 7<&- &
 watchdog=$!
+woke=0
 wait "$session"
 status=$?
+# A trapped stop ends the wait before the session has ended, so the session is waited for again for its own status, also when the shell has reaped it in between, since a wait then still returns the status the shell kept;
+# a wait for a session an earlier wait already returned gives 127, and the earlier status is the session's own (the stop then came after the session ended).
+while [ "$woke" -eq 1 ]; do
+    woke=0
+    wait "$session"
+    again=$?
+    [ "$again" -ne 127 ] || break
+    status=$again
+done
+# A stop counts only when its kill ended the session, so also with the SIGKILL's status 137.
+session_stopped=0
+if [ "$killed" -eq 1 ] && [ "$status" -eq 137 ]; then
+    session_stopped=1
+fi
+# The report ends with the session; before setsid has run the reporter has no group yet, and killing its process then ends it before it reported.
+if [ -n "$reporter" ]; then
+    kill -s KILL -- "-$reporter" 2>/dev/null || kill -s KILL "$reporter" 2>/dev/null
+    wait "$reporter" 2>/dev/null
+fi
 # Every command from here on is looked up in the system folders only, because the builder may have planted one of the same name in a folder of the PATH the job started with.
 PATH="$system_path"
 export PATH
@@ -368,6 +478,9 @@ if ! printf 'claude exited with %d\n' "$status" >> "$log"; then
 fi
 if [ "$cut" -eq 0 ]; then
     printf 'claude cut after %d seconds, its commits are kept\n' "$allowance" >> "$log"
+fi
+if [ "$session_stopped" -eq 1 ]; then
+    echo 'claude stopped by the orchestrator, its commits are kept' >> "$log"
 fi
 
 # The builder can write git's global and system settings too, for example an include that waits on a pipe or runs a command, so git no longer reads them.
