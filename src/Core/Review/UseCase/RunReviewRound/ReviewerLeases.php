@@ -6,13 +6,16 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use NoDiscard;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
@@ -40,12 +43,14 @@ final readonly class ReviewerLeases
     {
         $now = $this->clock->now();
 
-        return $this->inOneTransaction(function () use ($reviewerId, $now): RoundReviewer {
-            $reviewer = $this->lockedRow(Uuid::fromString($reviewerId));
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row, $now): RoundReviewer {
+            $reviewer = $this->lockedRow($row);
             $this->decide($reviewer, $now);
 
             return $reviewer;
-        });
+        }, $row);
     }
 
     // Says whether the stored verdict answered a stop request, because the stop may be shown only once this transaction has committed.
@@ -60,6 +65,13 @@ final readonly class ReviewerLeases
         $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->fail($stored, $failure));
     }
 
+    // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.
+    public function recordInterrupted(RoundReviewer $reviewer): void
+    {
+        $interrupt = fn (RoundReviewer $stored) => $this->moves->interrupt($stored);
+        $this->record($reviewer, $interrupt, afterTheCeiling: $interrupt);
+    }
+
     // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
     public function recordOutage(RoundReviewer $reviewer, string $reason): void
     {
@@ -69,15 +81,17 @@ final readonly class ReviewerLeases
     // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
     public function recordBlocked(string $reviewerId): Uuid
     {
-        return $this->inOneTransaction(function () use ($reviewerId): Uuid {
-            $reviewer = $this->lockedRow(Uuid::fromString($reviewerId));
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row): Uuid {
+            $reviewer = $this->lockedRow($row);
 
             if (!$reviewer->isFinished()) {
                 $this->moves->block($reviewer, self::MESSAGE_FAILED);
             }
 
             return $reviewer->round()->id();
-        });
+        }, $row);
     }
 
     // Not counted as a restart, because only a stopped worker may use the one retry.
@@ -89,25 +103,26 @@ final readonly class ReviewerLeases
             if ($this->isStillHeldBy($reviewer, $stored)) {
                 $this->moves->requeue($stored);
             }
-        });
+        }, $reviewer->id());
     }
 
     /**
      * @template T
      *
-     * @param Closure(RoundReviewer): T $move
+     * @param Closure(RoundReviewer): T        $move
+     * @param (Closure(RoundReviewer): T)|null $afterTheCeiling
      *
      * @return T|null
      */
-    private function record(RoundReviewer $reviewer, Closure $move): mixed
+    private function record(RoundReviewer $reviewer, Closure $move, ?Closure $afterTheCeiling = null): mixed
     {
         $attempts = 0;
 
         while (true) {
             try {
-                return $this->recordOnce($reviewer, $move);
-            } catch (ReviewEventNotRecorded $refused) {
-                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
+                return $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...));
+            } catch (ReviewEventNotRecorded|RetryableException $refused) {
+                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed; a move without a ledger event, such as an interruption, meets the refusal at the claim of its row.
                 if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
                     continue;
                 }
@@ -118,18 +133,27 @@ final readonly class ReviewerLeases
         }
     }
 
+    // Failed rather than recorded, because a result after the ceiling lands on a reviewer a redelivery may already treat as stopped; an outage passes its own move instead, since it stays a wait.
+    private function failAtTheCeiling(RoundReviewer $stored): null
+    {
+        $this->moves->fail($stored, self::CEILING_PASSED);
+
+        return null;
+    }
+
     /**
      * @template T
      *
-     * @param Closure(RoundReviewer): T $move
+     * @param Closure(RoundReviewer): T        $move
+     * @param Closure(RoundReviewer): (T|null) $afterTheCeiling
      *
      * @return T|null
      */
-    private function recordOnce(RoundReviewer $reviewer, Closure $move): mixed
+    private function recordOnce(RoundReviewer $reviewer, Closure $move, Closure $afterTheCeiling): mixed
     {
         $now = $this->clock->now();
 
-        return $this->inOneTransaction(function () use ($reviewer, $move, $now): mixed {
+        return $this->inOneTransaction(function () use ($reviewer, $move, $afterTheCeiling, $now): mixed {
             $stored = $this->lockedRow($reviewer->id());
 
             // Left alone unless it is this worker's own attempt, because anything else was decided while the vendor call ran and stands.
@@ -137,14 +161,8 @@ final readonly class ReviewerLeases
                 return null;
             }
 
-            if (!$this->withinTheHold($stored, $now)) {
-                $this->moves->fail($stored, self::CEILING_PASSED);
-
-                return null;
-            }
-
-            return $move($stored);
-        });
+            return $this->withinTheHold($stored, $now) ? $move($stored) : $afterTheCeiling($stored);
+        }, $reviewer->id());
     }
 
     // The attempt too, because after the hold another worker may have started the reviewer again, and the row is then running for that worker.
@@ -170,6 +188,12 @@ final readonly class ReviewerLeases
 
         if (ReviewerState::Queued === $reviewer->state()) {
             $this->moves->start($reviewer, $now);
+
+            return;
+        }
+
+        if (ReviewerState::Interrupted === $reviewer->state()) {
+            $this->moves->resume($reviewer, $now);
 
             return;
         }
@@ -200,12 +224,13 @@ final readonly class ReviewerLeases
      *
      * @return T
      */
-    private function inOneTransaction(Closure $work): mixed
+    private function inOneTransaction(Closure $work, Uuid $row): mixed
     {
         // The connection's transaction rather than wrapInTransaction, because that closes the entity manager when the ledger refuses an event, and the hand-back and the next message still need it.
         try {
-            return $this->entities->getConnection()->transactional(function () use ($work): mixed {
+            return $this->entities->getConnection()->transactional(function () use ($work, $row): mixed {
                 $result = $work();
+                $this->claimForWriting($row);
                 $this->entities->flush();
 
                 return $result;
@@ -216,5 +241,23 @@ final readonly class ReviewerLeases
 
             throw $failure;
         }
+    }
+
+    // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it. Only with a change to flush, so reading a finished reviewer never meets that refusal.
+    private function claimForWriting(Uuid $reviewerId): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform && $this->hasAChangeToFlush()) {
+            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
+        }
+    }
+
+    private function hasAChangeToFlush(): bool
+    {
+        $changes = $this->entities->getUnitOfWork();
+        $changes->computeChangeSets();
+
+        return [] !== $changes->getScheduledEntityUpdates();
     }
 }
