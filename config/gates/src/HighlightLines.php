@@ -37,7 +37,7 @@ final readonly class HighlightLines
         foreach ($additions as $commit => $paths) {
             $parents = $this->graph->parentsOf($commit);
 
-            // A plain commit or an octopus merge has no one merged line to order its fragments by.
+            // Only a merge of two parents is taken apart, because a plain commit or an octopus merge has no one merged line to order by.
             $groups = [...$groups, ...self::MERGE_PARENTS === count($parents) ? $this->groupsOfMerge($parents[0], $parents[1], $paths) : [new HighlightGroup($paths)]];
         }
 
@@ -56,7 +56,7 @@ final readonly class HighlightLines
         $broughtIn = $this->log->lastAdditionsOn($this->graph->rangeOf($first, $merged), $held);
         $last = array_values(array_diff($paths, ...array_values($broughtIn)));
 
-        // A fragment the merge adds that either parent's line had added before is one the merge restores, and its place there is gone.
+        // Restored fragments are told apart, because one that either parent's line had added before is older than the merge that adds it again.
         $restored = array_merge(...array_values($this->log->lastAdditionsOn([...$this->graph->lineOf($first), ...$mergedLine], $last)));
 
         return [...$this->groupsOn($broughtIn), ...[] === $last ? [] : [new HighlightGroup($last, $restored)]];
