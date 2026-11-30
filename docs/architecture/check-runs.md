@@ -21,6 +21,10 @@ The `job_ended` rows of the check job are not used, because they name neither th
 - `pre_push_check` rows recorded before this field existed have no `check_seconds` and are not counted.
 - Only Intakt's own steps are counted: a check a builder runs inside its build job, and CI on the pushed head, are not.
 
+## Tests
+
+`CheckRunsOfTaskTest` (two check jobs summed, a pre-push step that failed before its job, the job's seconds rather than the step's span, another task, the same number in another project, no check), `RunCheckJobTest` (a `MockClock` the stub runner moves: the job's seconds, also for refused output; none for lost content), `PrePushCheckTest`, `PrePushResultTest`, `BuildRunTest` and `BuildTaskTest` (the `check_seconds` field present for a job that ran, also after a text miss, and absent after a failed mirror refresh), and `CountCheckRunsCommandTest`.
+
 ## The door
 
 `intakt:build:check-runs <project> <task>` (`UseCase/CountCheckRuns/CountCheckRunsCommand`) prints `check runs <n>` and `check seconds <s>` and exits with 0, also for a task with no rows. A task number that is not a whole number is refused by the console before the ledger is read; a ledger that cannot be read fails the command with the database's error. See the [user manual](../reference/user-manual.md#counting-the-full-check-runs-of-a-task).
