@@ -50,7 +50,7 @@ Intakt serves seventeen pages in the browser (among them the Status page at `/la
 
 When the board is wider than its space, a map above the columns names those in view, such as "Columns 1 to 2 of 3", and marks them in green. Click a segment, or press Enter on it, to scroll to its column: the next Tab then goes to the column's first control. The map is hidden while every column fits, and on a phone.
 
-On a phone (narrower than 761 pixels) the board shows one column at a time under a row of buttons that stays at the top: each names a shown column with its count, and In review and Done follow live updates. Tap a button or swipe; a bar along the bottom edge marks the column you see. Until the page's script has loaded, the row is hidden and each column shows its own heading.
+On a phone (narrower than 761 pixels) the board shows one column at a time under a row of buttons that stays at the top (but scrolls in a window under 321 pixels high): each names a shown column with its count, and In review and Done follow live updates. Tap a button or swipe; a bar marks the column you see. Until the page's script has loaded, the row is hidden and each column shows its own heading.
 
 Escape folds a column you opened from its strip and puts the focus back on the strip. On a glossary term in that column, Escape only closes the term's tip: the column stays open and the focus stays on the term.
 

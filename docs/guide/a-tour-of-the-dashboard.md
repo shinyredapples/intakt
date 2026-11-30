@@ -93,7 +93,7 @@ When nothing is in any other column, as after the demo, **Done** starts open ins
 
 When the columns do not fit a laptop or a larger window, the side with more columns fades out, and a small map above them says which you see, such as "Columns 1 to 2 of 3". Click a piece of the map to jump to its column; with the keyboard, the next Tab goes on from there.
 
-On a phone you see one column at a time, never folded up. A row of buttons names every shown column with its count and stays at the top while you scroll. Tap a name or swipe to change the column; a bar marks the one you see.
+On a phone you see one column at a time, never folded up. A row of buttons names each column with its count and stays on top as you scroll, except in a very short window. Tap or swipe to change the column; a bar marks yours.
 
 On a wide screen (1700 pixels and up) every page leaves more room at the sides, and the board grows with the window at every width. On a phone the word "Round" on a card is as tall as a button (44 pixels). The board passes the page check above (`bin/ui-check`).
 
