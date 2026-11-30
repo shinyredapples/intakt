@@ -19,6 +19,8 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalationHandler;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -26,12 +28,17 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 
 // Heads B and C are judged while the round on head A still collects, so C's escalation review is queued as a second head's and A's later judging makes C the third head: the queued message is handled after the hand-over.
 #[Group('persistence')]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]
+#[CoversClass(RecordFailedEscalationHandler::class)]
 #[UsesClass(EscalateRecurringP1::class)]
+#[UsesClass(RecordFailedEscalation::class)]
 #[UsesClass(EscalationRequests::class)]
 #[UsesClass(HolderReReviews::class)]
 #[UsesClass(RecordRecurringP1s::class)]
@@ -120,6 +127,17 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         $reviews->expects(self::never())->method(self::anything());
 
         $this->fixture->escalate($other, $reviews);
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
+    public function testAParkedEscalationOfAnotherKeyOnAHeadHandedOverForTheFirstKeyRecordsNoFailure(): void
+    {
+        [, , $other] = $this->otherKeyQueuedThenHeadHandedOver();
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+
+        $commands->dispatch(new Envelope(new RecordFailedEscalation($other->round, $other->finding, $other->key), [new ReceivedStamp('async')]));
 
         self::assertSame([], $this->recordedOutcomes());
     }
