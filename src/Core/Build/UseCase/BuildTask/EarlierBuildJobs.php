@@ -56,8 +56,8 @@ final readonly class EarlierBuildJobs
     }
 
     /**
-     * @param list<array{?string, RecordedEvent}>  $jobs
-     * @param array<string, DateTimeImmutable> $clonedAt
+     * @param list<array{?string, RecordedEvent}> $jobs
+     * @param array<string, DateTimeImmutable>    $clonedAt
      */
     private function soFar(array $jobs, array $clonedAt): TaskSoFar
     {
@@ -75,7 +75,7 @@ final readonly class EarlierBuildJobs
     // A whole session when its run has no clone row before it, because a job whose start the orchestrator did not record must not count as shorter than it may have run.
     private function secondsOf(DateTimeImmutable $endedAt, ?DateTimeImmutable $clonedAt): int
     {
-        if (null === $clonedAt || $clonedAt > $endedAt) {
+        if (!$clonedAt instanceof DateTimeImmutable || $clonedAt > $endedAt) {
             return BuildLimits::SESSION_SECONDS;
         }
 

@@ -408,9 +408,15 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(tokens: 0), new TaskSoFar(self::TASK_TOTAL_SECONDS - 1_000, 0));
 
         $this->clock->sleep(999);
-        $justBefore = $this->rule->stopCause($this->rule->observe($watch, $this->progress(tokens: 0, content: 'b')));
+        $justBefore = $this->rule->stopCause($this->rule->observe($watch, $this->progress(
+            tokens: 0,
+            content: 'b',
+        )));
         $this->clock->sleep(1);
-        $watch = $this->rule->observe($watch, $this->progress(tokens: 0, content: 'c'));
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 0,
+            content: 'c',
+        ));
 
         self::assertNull($justBefore);
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));

@@ -44,7 +44,7 @@ final class RunningBuildWatch implements JobWatcher
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
         $this->cause ??= $this->rule->stopCause($this->watch);
 
-        return null !== $this->cause;
+        return $this->cause instanceof BuildStopCause;
     }
 
     // Only noted, because a job that ended by itself between the look and the signal was not stopped.

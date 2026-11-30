@@ -202,7 +202,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         exec sleep 120
         SH;
 
-    private const string QUESTION ='{"question":"PLANT-question: keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
+    private const string QUESTION = '{"question":"PLANT-question: keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
 
     // An empty build.log holds no CLI result, so the job's usage is unknown and never zero.
     private const string NOT_REPORTED = '"usage":{"reading":"not_reported","input_tokens":null,"output_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null}';
