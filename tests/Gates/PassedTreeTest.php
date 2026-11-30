@@ -294,6 +294,45 @@ final class PassedTreeTest extends SandboxTestCase
     }
 
     /**
+     * @param Closure(Sandbox, Sandbox): string $layOut
+     */
+    #[DataProvider('gitFoldersThatHoldAFileOfTheProject')]
+    public function testAGitFolderThatCannotBeToldApartLeavesTheProjectsFileAlone(Closure $layOut): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $file = $layOut($root, $this->emptySandbox());
+        file_put_contents($file, "project data\n");
+        $root->git('add', '--all');
+
+        self::assertNotNull($this->fingerprint($root, $home)->taken());
+        self::assertFalse($this->tree($root, $home)->recordPass());
+        self::assertSame("project data\n", file_get_contents($file));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(Sandbox, Sandbox): string}>
+     */
+    public static function gitFoldersThatHoldAFileOfTheProject(): iterable
+    {
+        yield 'the checked folder itself' => [static function (Sandbox $root, Sandbox $elsewhere): string {
+            foreach (array_diff((array) scandir($root->root.'/.git'), ['.', '..']) as $name) {
+                rename($root->root.'/.git/'.$name, $root->root.'/'.$name);
+            }
+            rmdir($root->root.'/.git');
+            $root->write('.git', "gitdir: .\n");
+
+            return $root->root.'/'.PassedTree::RECORD;
+        }];
+        yield 'a folder whose name ends in a newline, beside one without it' => [static function (Sandbox $root, Sandbox $elsewhere): string {
+            rename($root->root.'/.git', $elsewhere->root."/other\n");
+            $root->symlink('.git', $elsewhere->root."/other\n");
+            mkdir($elsewhere->root.'/other');
+
+            return $elsewhere->root.'/other/'.PassedTree::RECORD;
+        }];
+    }
+
+    /**
      * @return iterable<string, array{Closure(Sandbox): mixed}>
      */
     public static function waysToAGitFolderInTheTree(): iterable

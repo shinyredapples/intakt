@@ -83,7 +83,7 @@ final readonly class PassedTree
         return null === $folder ? null : $folder.'/'.self::RECORD;
     }
 
-    // Because a .git that leads to another folder of the checked tree would put the record among the project's files, such a tree has no folder for it; a linked worktree has its own, outside the tree.
+    // Because a .git that leads to the checked folder itself or to another folder in it would put the record among the project's files, such a tree has no folder for it; a linked worktree has its own, outside the tree.
     private function gitFolder(): ?string
     {
         try {
@@ -92,14 +92,15 @@ final readonly class PassedTree
             return null;
         }
 
-        $folder = $located->succeeded() ? realpath(rtrim($located->output, "\n")) : false;
+        // Because git ends its answer with one newline and a folder's name may hold more, a name with one is refused, or the path might lead to another folder.
+        $folder = $located->succeeded() && 1 === preg_match('~\A[^\n]+(?=\n\z)~', $located->output, $named) ? realpath($named[0]) : false;
         $root = realpath($this->fingerprint->root);
 
         if (false === $folder || false === $root) {
             return null;
         }
 
-        return $folder === $root.'/.git' || !str_starts_with($folder, rtrim($root, '/').'/') ? $folder : null;
+        return $folder === $root.'/.git' || !str_starts_with($folder.'/', rtrim($root, '/').'/') ? $folder : null;
     }
 
     // Because a gate may judge a date against today's (the reproductions gate does), a pass stands only for the UTC day its run started on.
