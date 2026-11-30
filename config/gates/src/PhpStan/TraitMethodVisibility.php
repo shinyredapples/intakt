@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates\PhpStan;
+
+use PhpParser\Modifiers;
+use PhpParser\Node;
+use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\ClassLike;
+use PhpParser\Node\Stmt\TraitUse;
+use PhpParser\Node\Stmt\TraitUseAdaptation;
+use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
+use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
+use PhpParser\ParserFactory;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
+
+// Read from the source as PHP composes it, because the reflection keeps one visibility per trait method and so gives the original and every alias of it the same one.
+final class TraitMethodVisibility
+{
+    // A name the source does not settle keeps what the reflection says, so nothing is left out for a file that cannot be read.
+    public static function isPublic(ReflectionMethod $method): bool
+    {
+        $class = $method->getDeclaringClass();
+        $visibility = [] === $class->getTraits() ? null : self::visibilitiesOf($class)[strtolower($method->getName())] ?? null;
+
+        return null === $visibility ? $method->isPublic() : Modifiers::PUBLIC === $visibility;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private static function visibilitiesOf(ReflectionClass $class): array
+    {
+        $declaration = self::declarationOf($class);
+        if (!$declaration instanceof ClassLike) {
+            return [];
+        }
+
+        $adaptations = array_merge([], ...array_map(static fn (TraitUse $use): array => $use->adaptations, $declaration->getTraitUses()));
+        $names = [];
+        foreach ($declaration->getMethods() as $method) {
+            $names[$method->name->toLowerString()] = self::visibilityIn($method->flags) ?? Modifiers::PUBLIC;
+        }
+
+        $brought = [];
+        foreach ($class->getTraits() as $trait) {
+            foreach (self::visibilitiesOf($trait) as $name => $visibility) {
+                foreach (self::namesOf($name, $visibility, self::about($adaptations, strtolower($trait->getName()), $name)) as $as => $found) {
+                    // Two traits may bring one name when one of them is abstract, so the most visible counts, because PHP's bits rise as visibility falls.
+                    $brought[$as] = min($found, $brought[$as] ?? $found);
+                }
+            }
+        }
+
+        return $names + $brought;
+    }
+
+    private static function declarationOf(ReflectionClass $class): ?ClassLike
+    {
+        $file = $class->getFileName();
+        $source = is_string($file) && is_file($file) ? file_get_contents($file) : false;
+        $nodes = is_string($source) ? new ParserFactory()->createForNewestSupportedVersion()->parse($source) : null;
+        $found = new NodeFinder()->findFirst(new NodeTraverser(new NameResolver())->traverse($nodes ?? []), static fn (Node $node): bool => $node instanceof ClassLike && $node->namespacedName?->toString() === $class->getName());
+
+        return $found instanceof ClassLike ? $found : null;
+    }
+
+    private static function visibilityIn(?int $modifiers): ?int
+    {
+        $visibility = ($modifiers ?? 0) & Modifiers::VISIBILITY_MASK;
+
+        return 0 === $visibility ? null : $visibility;
+    }
+
+    // An alias without a trait's name is about any trait, because PHP looks for the method in every trait of the class; insteadof is about each trait it leaves out.
+    /**
+     * @param array<TraitUseAdaptation> $adaptations
+     *
+     * @return array<TraitUseAdaptation>
+     */
+    private static function about(array $adaptations, string $trait, string $method): array
+    {
+        return array_filter($adaptations, static function (TraitUseAdaptation $adaptation) use ($trait, $method): bool {
+            $named = $adaptation instanceof Precedence ? $adaptation->insteadof : array_filter([$adaptation->trait]);
+
+            return $adaptation->method->toLowerString() === $method && (([] === $named) || array_any($named, static fn (Name $name): bool => $name->toLowerString() === $trait));
+        });
+    }
+
+    /**
+     * @param array<TraitUseAdaptation> $about
+     *
+     * @return array<string, int>
+     */
+    private static function namesOf(string $method, int $visibility, array $about): array
+    {
+        $names = [$method => $visibility];
+        foreach ($about as $adaptation) {
+            if ($adaptation instanceof Alias) {
+                $names[$adaptation->newName?->toLowerString() ?? $method] = self::visibilityIn($adaptation->newModifier) ?? $visibility;
+            }
+        }
+
+        return array_any($about, static fn (TraitUseAdaptation $adaptation): bool => $adaptation instanceof Precedence) ? array_diff_key($names, [$method => true]) : $names;
+    }
+}

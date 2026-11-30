@@ -113,7 +113,7 @@ final readonly class ContractArrayTypeRule implements Rule
      */
     private function exposedMethodsOf(ClassReflection $class): array
     {
-        $exposed = array_filter($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC), fn (ReflectionMethod $method): bool => $this->isJudgedHere($method->getDeclaringClass(), $class));
+        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class));
 
         return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
     }
@@ -129,7 +129,7 @@ final readonly class ContractArrayTypeRule implements Rule
      */
     private function specializedContractMethodsOf(ClassReflection $class): array
     {
-        $inherited = array_filter($class->getNativeReflection()->getMethods(ReflectionMethod::IS_PUBLIC), fn (ReflectionMethod $method): bool => $this->isSpecializedHere($method->getDeclaringClass(), $class) && !$this->isFixedByBuiltInInterface($method->getName(), $class));
+        $inherited = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isSpecializedHere($method->getDeclaringClass(), $class) && !$this->isFixedByBuiltInInterface($method->getName(), $class));
 
         return array_values(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $inherited));
     }
@@ -179,7 +179,7 @@ final readonly class ContractArrayTypeRule implements Rule
     {
         $constructor = $class->getNativeReflection()->getConstructor();
 
-        if (!$constructor instanceof ReflectionMethod || !$constructor->isPublic() || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
+        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
             return [];
         }
 

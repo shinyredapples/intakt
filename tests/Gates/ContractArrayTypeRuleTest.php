@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\PhpStan\ContractArrayTypeRule;
 use Intakt\Gates\PhpStan\ContractArrayTypes;
 use Intakt\Gates\PhpStan\ContractSignatureTypes;
+use Intakt\Gates\PhpStan\TraitMethodVisibility;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -17,10 +18,12 @@ use PHPUnit\Framework\Attributes\TestWith;
 #[CoversClass(ContractArrayTypeRule::class)]
 #[CoversClass(ContractArrayTypes::class)]
 #[CoversClass(ContractSignatureTypes::class)]
+#[CoversClass(TraitMethodVisibility::class)]
 final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 {
     private const string PROTECTED_STORAGE = "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\nabstract class Storage {\n    /** @param T \$items */\n    protected function __construct(public mixed \$items) {\n    }\n}\n";
     private const string GENERIC_TRAIT = "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\n/** @template U */\ntrait Stores {\n    /** @param U \$items */\n    public function __construct(\n        /** @var list<\\stdClass> */\n        private mixed \$items,\n    ) {\n        \$this->items = [];\n    }\n}\n";
+    private const string RESULT_TRAITS = "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\ntrait Result {\n    /** @return list<int> */\n    public function read(): array { return [1]; }\n}\ntrait Other {\n    /** @return list<int> */\n    public function read(): array { return [2]; }\n}\ntrait Guarded {\n    /** @return list<int> */\n    protected function read(): array { return [3]; }\n}\ntrait Wanted {\n    /** @return list<int> */\n    abstract public function read(): array;\n}\ntrait Nested {\n    use Result { read as private; read as public exposed; read as protected hidden; }\n}\ntrait Built {\n    /** @param list<int> \$items */\n    public function __construct(array \$items) {}\n}\n";
 
     public function testAContractMethodReturningAnArrayShapeFailsStaticAnalysis(): void
     {
@@ -364,6 +367,55 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertStringContainsString('NumberWriter::write() parameter $result is written as list<int>', $this->ruleFindingsIn($sandbox));
     }
 
+    /**
+     * @param list<string> $judged
+     */
+    #[TestWith(['use Result { read as private; read as public exposed; }', ['exposed']], 'the private original of a public alias')]
+    #[TestWith(['use Result { read as public exposed; read as private; }', ['exposed']], 'the same written the other way round')]
+    #[TestWith(['use Result { read as protected; Result::read as exposed; }', ['exposed']], 'an alias that keeps the visibility')]
+    #[TestWith(['use Result { read as protected hidden; }', ['read']], 'a protected alias')]
+    #[TestWith(['use Result { read as private hidden; read as public exposed; }', ['exposed', 'read']], 'an original kept public')]
+    #[TestWith(['use Result { READ as PRIVATE; }', []], 'a private original in another case')]
+    #[TestWith(['use Result { read as final; }', ['read']], 'a modifier that is no visibility')]
+    #[TestWith(['use Result { read as private; } public function read(): int { return 1; }', []], 'a method of the class itself')]
+    #[TestWith(['use Guarded { read as public; read as exposed; }', ['read']], 'a guarded original made public')]
+    #[TestWith(['use Result, Other { Result::read insteadof Other; Other::read as private hidden; }', ['read']], 'insteadof')]
+    #[TestWith(['use Result, Other { Result::read insteadof Other; Other::read as public exposed; Result::read as private; }', ['exposed']], 'insteadof with an alias of the one left out')]
+    #[TestWith(['use Nested;', ['exposed']], 'nested traits')]
+    #[TestWith(['use Nested { exposed as private; hidden as public; }', ['hidden']], 'nested traits adapted again')]
+    #[TestWith(['use Wanted, Result;', ['read']], 'an abstract method another trait implements')]
+    public function testOnlyTheTraitMethodNamesThatEndPublicAreJudged(string $use, array $judged): void
+    {
+        self::assertSame($judged, $this->namesJudgedOfAReader($use));
+    }
+
+    public function testAPublicAliasOfAPrivateTraitMethodReturningAListOfObjectsPassesStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Result {\n    /** @return list<\\stdClass> */\n    public function read(): array { return []; }\n}\nfinal class Reader {\n    use Result { read as private; read as public exposed; }\n}\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAPublicAliasOfAPrivateTraitMethodAParentOutsideContractBringsFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Result.php', self::RESULT_TRAITS);
+        $sandbox->write('src/Core/Sample/Domain/ReaderBase.php', "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\nabstract class ReaderBase {\n    use Result { read as private; read as public exposed; }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\ReaderBase;\nfinal class Reader extends ReaderBase {\n}\n");
+
+        self::assertSame(['exposed'], $this->namesIn($this->ruleFindingsIn($sandbox)));
+    }
+
+    public function testAConstructorATraitBringsIsJudgedOnlyWhileItEndsPublic(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Result.php', self::RESULT_TRAITS);
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Built;\nfinal class Reader {\n    use Built { __construct as private; __construct as public exposed; }\n}\nfinal class Opened {\n    use Built { __construct as public; __construct as private hidden; }\n}\n");
+
+        self::assertSame(['Opened::__construct', 'Reader::exposed'], $this->judgedNamesIn($this->ruleFindingsIn($sandbox)));
+    }
+
     protected function ruleFor(string $root): ContractArrayTypeRule
     {
         return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class));
@@ -375,6 +427,38 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader {\n    /** {$tag} */\n    {$method}\n}\n");
 
         return $this->ruleFindingsIn($sandbox);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function namesJudgedOfAReader(string $use): array
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Result.php', self::RESULT_TRAITS);
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\{Guarded, Nested, Other, Result, Wanted};\nfinal class Reader {\n    {$use}\n}\n");
+
+        return $this->namesIn($this->ruleFindingsIn($sandbox));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function namesIn(string $findings): array
+    {
+        return array_map(static fn (string $name): string => str_replace('Reader::', '', $name), $this->judgedNamesIn($findings));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function judgedNamesIn(string $findings): array
+    {
+        preg_match_all('~Method \S+\\\\(\w+::\w+)\(\)~', $findings, $matches);
+        $names = array_values(array_unique($matches[1]));
+        sort($names);
+
+        return $names;
     }
 
     private function findingsOfAnInheritedTraitInput(string $argument): string
