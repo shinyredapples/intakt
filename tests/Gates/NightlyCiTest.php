@@ -14,7 +14,7 @@ use Symfony\Component\Yaml\Yaml;
  * @phpstan-type Job array{'runs-on'?: string, permissions?: array<string, string>, needs?: string|list<string>, if?: string, concurrency?: array{group?: string, 'cancel-in-progress'?: bool}, steps?: list<Step>}
  * @phpstan-type WorkflowFile array{on: array<string, mixed>, concurrency: array{group: string}, permissions: array<string, string>, jobs: array<string, Job>}
  */
-// The nightly and on-demand full run of ci.yml on main and its failure issue; the steps run from the workflow file itself, so a test cannot pass on a copy that drifted.
+// The nightly and on-demand full run of ci.yml on main and the nightly run's failure issue; the steps run from the workflow file itself, so a test cannot pass on a copy that drifted.
 #[CoversNothing]
 final class NightlyCiTest extends SandboxTestCase
 {
@@ -98,12 +98,12 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame(['contents' => 'read', 'issues' => 'write'], $workflow['jobs']['nightly-failed']['permissions'] ?? null);
     }
 
-    public function testTheIssueOpensOnlyAfterAFailedNightlyOrOnDemandRunOnMain(): void
+    public function testTheIssueOpensOnlyAfterAFailedNightlyRun(): void
     {
         $job = $this->workflow()['jobs']['nightly-failed'];
 
         self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
-        self::assertSame("failure() && (github.event_name == 'schedule' || needs.ref.outputs.main == 'true')", $job['if'] ?? null);
+        self::assertSame("failure() && github.event_name == 'schedule'", $job['if'] ?? null);
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
     }
 
@@ -116,21 +116,18 @@ final class NightlyCiTest extends SandboxTestCase
         yield 'a pull request' => ['pull_request', false];
     }
 
-    // A ref job that fails before it writes its output must not silence the nightly report; a run on demand shows its result to the person who started it.
+    // A ref job that fails before it writes its output must not silence the nightly report; a run on demand never reports, because it shows its result to the person who started it and would take the one waiting place of a nightly report.
     #[DataProvider('runsWithoutARefOutput')]
     public function testWithoutARefOutputOnlyTheNightlyRunReports(string $event, bool $reports): void
     {
         $condition = $this->workflow()['jobs']['nightly-failed']['if'] ?? '';
-        $atoms = [
-            "github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false',
-            "needs.ref.outputs.main == 'true'" => 'false',
-        ];
+        $atoms = ["github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false'];
 
         self::assertSame($reports, $this->holds($condition, ['failure()' => 'true'] + $atoms));
         self::assertFalse($this->holds($condition, ['failure()' => 'false'] + $atoms));
     }
 
-    // Nightly and manual runs have separate run groups, so without one fixed reporter group that never cancels two failed runs could each open an issue.
+    // A re-run of a nightly run can overlap a newer one, so without one fixed reporter group that never cancels both could open an issue.
     public function testTheReportersOfOverlappingRunsTakeTurns(): void
     {
         $job = $this->workflow()['jobs']['nightly-failed'];
@@ -190,7 +187,7 @@ final class NightlyCiTest extends SandboxTestCase
             self::assertSame($runs, $this->holds($jobs[$name]['if'] ?? '', $atoms), $name);
         }
 
-        self::assertSame($runs && $scheduled, $this->holds($jobs['nightly-failed']['if'] ?? '', ['failure()' => 'true'] + $atoms), 'nightly-failed');
+        self::assertSame('schedule' === $event, $this->holds($jobs['nightly-failed']['if'] ?? '', ['failure()' => 'true'] + $atoms), 'nightly-failed');
     }
 
     public function testAFailedRunOpensTheIssueWhenNoneIsOpen(): void

@@ -284,7 +284,7 @@ An install command is known by its place in the README's install block, so fixin
 
 Intakt's CI runs the journeys on every push to main whose commit did not already pass as the head of a pull request into main with exactly the same files, and on a pull request that changes more than `docs/`, `tests/` or `upstream/` or touches the journeys' test code (`tests/Journeys`, `tests/Support`, `tests/Core/Watcher/RecordedPullRequests.php`), as the `journeys` job of the `ci` workflow (`.github/workflows/ci.yml`). It also runs them on main every night and whenever someone starts the `journeys` workflow (`.github/workflows/journeys.yml`) by hand ("Run workflow", or `gh workflow run journeys.yml`). The two differ in what a failure does. When the `journeys` job of `ci.yml` fails, that pull request's or push's CI run fails, and no task is filed. Only a red nightly or hand-started `journeys.yml` run files one urgent task, or updates the one already open while the journeys stay red ([Running Intakt's CI on your own runner](self-hosted-ci.md)). The nightly run and its alarm stay for now; they are removed once the `journeys` job of `ci.yml` has been green on main for a week.
 
-The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs on main (`gh workflow run ci.yml`). A failure there opens or updates the issue "Nightly CI failed on main".
+The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs on main (`gh workflow run ci.yml`). A failure in the nightly run opens or updates the issue "Nightly CI failed on main"; a run started by hand shows its result in Actions only.
 
 ## Regenerating the journey page
 

@@ -2,12 +2,12 @@
 
 ### In short
 
-CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, the five check jobs run on the newest main commit (`main` runs on pushes only); when one fails, `nightly-failed` opens or updates one issue.
+CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, the five check jobs run on the newest main commit (`main` runs on pushes only); when one fails at night, `nightly-failed` opens or updates one issue.
 
 Worth knowing:
 
 - A push to main skips the other jobs when its commit already passed as the head of a pull request into main and that run tested exactly the same tree; the `main` job only saves caches. When that cannot be established, everything runs.
-- A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly or on-demand full run on main, also gets `issues: write`.
+- A `ci.yml` run has a read-only token and no secrets except the optional Docker Hub login; only the `nightly-failed` job, which runs after a failed nightly full run on main, also gets `issues: write`.
 - No job of `ci.yml` runs for a fork's pull request.
 - Jobs run on GitHub's runner or the one `CI_RUNS_ON` names, except `ref` and `nightly-failed`, which always run on GitHub's runner; a self-hosted runner must be ephemeral.
 
@@ -17,7 +17,7 @@ The journeys run on a push to main whose commit did not already pass as the head
 
 `.github/workflows/ci.yml` runs on every pull request and every push to main (where the `main` job decides whether the other jobs run), and nightly and on demand on main (the nightly bullet below), with a read-only token, except `issues: write` for the `nightly-failed` job, and no secrets except the optional read-only Docker Hub login below.
 
-Its eight jobs are `ref` (on a nightly or on-demand run only: whether the ref is exactly `refs/heads/main`, see the fork guard bullet), `main` (on a push to main only, see the `main` bullet), `check` (`bin/check`), `journeys` (`bin/check --journeys` on the change, see the `journeys` bullet), `changes` (whether a pull request touches persistence), `persistence` (the engines, see [Persistence](persistence.md)), `image`, and `nightly-failed` (only after a failed nightly or on-demand run on main).
+Its eight jobs are `ref` (on a nightly or on-demand run only: whether the ref is exactly `refs/heads/main`, see the fork guard bullet), `main` (on a push to main only, see the `main` bullet), `check` (`bin/check`), `journeys` (`bin/check --journeys` on the change, see the `journeys` bullet), `changes` (whether a pull request touches persistence), `persistence` (the engines, see [Persistence](persistence.md)), `image`, and `nightly-failed` (only after a failed nightly run).
 
 The `image` job runs four things: `docker build --tag intakt:ci .`, nothing pushed; `docker/smoke-test.sh intakt:ci` on the host, which prints both digests, see [Container image](container-image.md); `docker/verify-first-start.sh intakt:ci`, a smoke check of the demo's first start, see [The demo with docker compose](demo-with-docker-compose.md); and when needed the upgrade check below.
 
@@ -37,7 +37,7 @@ It then copies the volume, starts `intakt:ci` on the copy (the migrations run in
 
 A step of the `image` job decides whether the check runs, so the job reports on every pull request: on a pull request the base is the merge base and `.github/ci/upgrade-needed.sh` answers yes when the change touches `migrations/`, a class with a Doctrine attribute (`#[ORM\`) on either side, the `Dockerfile`, `docker/` or `composer.lock` (`tests/Gates/UpgradeNeededTest.php`).
 
-Any other change, for example a stored enum value used through `enumType:` or the Doctrine configuration under `config/`, is not checked on its pull request, only by a full push run on main after the merge, with the head's first parent (`HEAD~1`) as the base; when the push skips the full run, only a later full run on that same commit checks it (the trade-off in the `main` bullet).
+Any other change, for example a stored enum value used through `enumType:` or the Doctrine configuration under `config/`, is not checked on its pull request, only by a full run on main after the merge (a push, the nightly run or a run on demand), with the head's first parent (`HEAD~1`) as the base; when the push skips the full run, only a later full run on that same commit checks it (the trade-off in the `main` bullet).
 
 A push whose commit passed as the head of a pull request into main skips the `image` job (see the `main` bullet), and a later full run (the nightly full run on main, a direct push or a release commit) checks only its own first-parent upgrade. That is the skipped one only while main still points at the same commit. Once main has moved on, the base already holds the skipped change, so the upgrade across it stays unchecked.
 
@@ -66,9 +66,9 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 
   Off `refs/heads/main` the job also fails, because a manual run that starts no check must never end green for its commit.
 
-  The guard does not depend on branch protection, so on a push to main a copy that does not protect its default branch still lets all five jobs run, unless the `main` job skips them because the pushed commit already passed as a pull request's head (see the `main` bullet). `nightly-failed` needs `ref` as well and has the condition `failure() && (github.event_name == 'schedule' || needs.ref.outputs.main == 'true')`.
+  The guard does not depend on branch protection, so on a push to main a copy that does not protect its default branch still lets all five jobs run, unless the `main` job skips them because the pushed commit already passed as a pull request's head (see the `main` bullet). `nightly-failed` needs `ref` as well and has the condition `failure() && github.event_name == 'schedule'`.
 
-  A scheduled run is always on the default branch, so it reports also when the `ref` job fails before it writes its output. A manual run needs `main=true` from `ref`; one whose `ref` job failed reports nothing, and the person who started it sees the result in Actions.
+  A scheduled run is always on the default branch, so it reports also when the `ref` job fails before it writes its output. A manual run never reports, whatever its ref; the person who started it sees the result in Actions.
 
   The job conditions wrap the fork guard: `check`, `journeys`, `changes` and `image` in `!cancelled() && needs.main.outputs.full != 'false' && (<fork guard>)` (see the `main` bullet), and `persistence` in `!cancelled() && !failure() && needs.changes.result == 'success' && (<fork guard>)`. The status functions matter: without them a job's implicit `success()` covers every job it needs, so the `main` job skipped on a pull request would skip them all, and a skipped required check reads as green.
 
@@ -87,7 +87,7 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 
   It has the nightly job's limit of 40 minutes and shares the workflow's concurrency group, so a newer run in the same group cancels it: a nightly run is cancelled only by a newer nightly run (group `ci-nightly`), each on-demand run has a group of its own (`ci-dispatch-<run id>`), and a push to main cancels neither.
 
-  A nightly or on-demand run runs the journeys on the newest main commit, as a push does, and a failing journey there also starts `nightly-failed`, which opens or updates the issue "Nightly CI failed on main".
+  A nightly or on-demand run runs the journeys on the newest main commit, as a push does, and a failing journey in a nightly run also starts `nightly-failed`, which opens or updates the issue "Nightly CI failed on main".
 
   Its first step after the checkout (full history) decides like the `image` job's: every push to main that the `main` job lets run (see the `main` bullet) runs the journeys; a pull request runs them when `.github/ci/image-needed.sh <merge base> <head>` prints `yes` or the range touches the journeys' test code: `tests/Journeys`, `tests/Support` (`StoredSerializerFactory.php`, which `DemoTourJourneyTest` loads) and `tests/Core/Watcher/RecordedPullRequests.php` (the recorded answers `WatcherStart` loads).
 
@@ -143,15 +143,15 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 
   It restores the Composer cache only; a CI image it had to build is saved, as on a push to main.
 
-  When any of those jobs fails, or on a nightly run the `ref` job itself, the `nightly-failed` job (GitHub's runner, which has `gh`; permissions `contents: read` and `issues: write`, the only job that may write issues) runs `.github/ci/nightly-failed-issue.sh <run link>`: it opens the issue "Nightly CI failed on main" with the run link, or comments the link on the open one, matched on the whole title over every page of open issues.
+  When any of those jobs or the `ref` job fails in a nightly run, the `nightly-failed` job (GitHub's runner, which has `gh`; permissions `contents: read` and `issues: write`, the only job that may write issues) runs `.github/ci/nightly-failed-issue.sh <run link>`: it opens the issue "Nightly CI failed on main" with the run link, or comments the link on the open one, matched on the whole title over every page of open issues.
 
-  The job has a concurrency group of its own, `nightly-failed-issue`, fixed and without cancelling (`cancel-in-progress: false`), so failure reporters of overlapping runs (a nightly and a manual run, which do not share a run group) run one after the other and the second finds the issue the first opened instead of opening another; both run links reach the issue.
+  The job has a concurrency group of its own, `nightly-failed-issue`, fixed and without cancelling (`cancel-in-progress: false`), so the reporters of a re-run and of a newer nightly run take turns, and the second finds the issue the first opened instead of opening another.
 
-  GitHub keeps at most one job waiting per group, so a third reporter starting while one runs and one waits replaces the waiting one, whose link is then missing from the issue; the issue still opens once. A failing `gh` call fails the job. Pull request and push runs skip the job, so it never blocks a merge, and the job names required on pull requests are unchanged.
+  Manual runs never join that group, because GitHub keeps at most one job waiting per group and a manual reporter would replace a waiting nightly one. A failing `gh` call fails the job. Manual, pull request and push runs skip the job, so it never blocks a merge, and the job names required on pull requests are unchanged.
 
   `tests/Gates/NightlyCiTest.php` pins the triggers, the permissions, the `ref` job's runner, the `nightly-failed` job's condition and its concurrency group, and compares the concurrency groups in lower case.
 
-  It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the five full-run jobs and `nightly-failed` start on main only, a push to main runs all five; without a `ref` output only the nightly run reports).
+  It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the five full-run jobs start on main only, a push to main runs all five; only a nightly run reports, with or without a `ref` output).
 
   It runs the three decision steps for `schedule`, `workflow_dispatch` and `push`, and the script with a fake `gh`: none open (create), one open (comment), a pull request or another title with the same words (ignored), a failing call and a missing link.
 - **Composer's cache in the `check` job:** a hosted runner starts every job on a fresh VM, and without a cache Composer downloads every dist from GitHub unauthenticated, where a slow or refused download failed the job. The job restores Composer's cache from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a directory under the runner's temporary folder, keyed `composer-<runner OS>-<hash of composer.lock>`, falling back to the newest `composer-<runner OS>-` entry, and mounts it as `COMPOSER_CACHE_DIR=/composer-cache`. On a pull request the directory is readable by the container's uid 1000 and mounted read-only with `COMPOSER_CACHE_READ_ONLY=1` (without that setting Composer ignores a cache it cannot write), and nothing is saved. Only a push to main mounts it writable and, when the lock's key was not an exact hit, saves it afterwards (`actions/cache/save`), so a pull request cannot plant an archive that a later main run reads; GitHub also keeps a pull request's own cache entries out of main's scope. A self-hosted runner uses the same Actions cache. The cache adds no secret and no token to the container.

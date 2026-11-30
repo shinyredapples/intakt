@@ -1,7 +1,7 @@
 #!/bin/sh
 # Opens the issue "Nightly CI failed on main" with <run link>, or, when one is open already, comments the link on it, so
-# failed nightly runs collect in one issue. Run by the nightly-failed job of ci.yml after a failed scheduled or on-demand
-# full run on main; it never blocks a merge.
+# failed nightly runs collect in one issue. Run by the nightly-failed job of ci.yml after a failed scheduled full run on
+# main; it never blocks a merge.
 # Needs GH_TOKEN with issues: write and GITHUB_REPOSITORY. A failing gh call exits non-zero, so the job fails visibly.
 set -eu
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then

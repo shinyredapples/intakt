@@ -80,7 +80,7 @@ A copy of the Intakt repository can run its CI on your own runner: set the repos
 
 A push to main that passed with the same tree as this repository's pull request into main only saves caches.
 
-Nightly, or on demand, full CI checks main. A failure there opens or updates the issue "Nightly CI failed on main".
+Nightly, or on demand, full CI checks main. A nightly failure opens or updates the issue "Nightly CI failed on main".
 
 Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 

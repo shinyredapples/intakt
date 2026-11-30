@@ -2,7 +2,7 @@ name: ci
 # Every gate on each pull request (on GitHub's test merge of it) and on main, where a push that reuses a pull request's
 # result skips them (the main job); a newer run of the same ref cancels the one it replaces. Once a night (schedule) and
 # on demand (workflow_dispatch) every gate runs on the newest main commit, as on a direct push, in its own concurrency
-# group so a push to main does not cancel it; a failure opens or updates one issue (the nightly-failed job).
+# group so a push to main does not cancel it; a nightly failure opens or updates one issue (the nightly-failed job).
 # Never pull_request_target: pull-request code must not run with the base repository's secrets or write token.
 on:
   pull_request:
@@ -544,15 +544,16 @@ jobs:
         env:
           BASE: ${{ steps.upgrade.outputs.base }}
         run: bash docker/verify-upgrade.sh intakt:ci "$BASE"
-  # A failed nightly or on-demand full run on main opens the issue "Nightly CI failed on main" with the run link, or
-  # comments the link on the open one (.github/ci/nightly-failed-issue.sh). The only job that may write issues; a pull
-  # request or push run skips it, so it never blocks a merge. A cancel by hand makes failure() false.
+  # A failed nightly full run on main opens the issue "Nightly CI failed on main" with the run link, or comments the link
+  # on the open one (.github/ci/nightly-failed-issue.sh). The only job that may write issues. Only a scheduled run starts
+  # it: a manual run shows its result to the person who started it, and a pull request or push run is never blocked by it.
+  # A cancel by hand makes failure() false.
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
     # A scheduled run is always on the default branch, so it reports even when the ref job failed before its output.
-    if: failure() && (github.event_name == 'schedule' || needs.ref.outputs.main == 'true')
-    # Nightly and manual runs have separate run groups, so their reporters could both find no open issue and both open
-    # one; one fixed group without cancelling runs them one after the other.
+    if: failure() && github.event_name == 'schedule'
+    # A re-run of a nightly run and a newer nightly run could both find no open issue and both open one; one fixed group
+    # without cancelling runs them one after the other.
     concurrency:
       group: nightly-failed-issue
       cancel-in-progress: false
