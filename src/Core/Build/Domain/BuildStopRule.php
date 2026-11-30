@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\Domain;
 
-use DateTimeZone;
+use DateTimeImmutable;
 use NoDiscard;
 use Psr\Clock\ClockInterface;
 
@@ -16,9 +16,11 @@ final readonly class BuildStopRule
     }
 
     #[NoDiscard]
-    public function startWatching(BuildLimits $limits, BuildProgress $progress): BuildWatch
+    public function startWatching(BuildLimits $limits, BuildProgress $progress, TaskSoFar $earlier): BuildWatch
     {
-        return new BuildWatch($limits, $progress, $this->clock->now());
+        $now = $this->clock->now();
+
+        return new BuildWatch($limits, $earlier, $now, $progress, $now);
     }
 
     #[NoDiscard]
@@ -40,14 +42,17 @@ final readonly class BuildStopRule
         };
     }
 
+    // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; a token count may only bring the stop forward.
     private function reachedTheTaskTotal(BuildWatch $watch): bool
     {
-        return $watch->latest->taskTokensUsed >= $watch->limits->taskTotalTokens;
+        return $watch->earlier->seconds + $this->secondsSince($watch->startedAt) >= $watch->limits->taskTotalSeconds
+            || $watch->earlier->tokens + $watch->latest->tokensUsed >= $watch->limits->taskTotalTokens;
     }
 
     private function reachedTheCeiling(BuildWatch $watch): bool
     {
-        return $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
+        return $this->secondsSince($watch->startedAt) >= $watch->limits->ceilingSeconds
+            || $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
     }
 
     private function isUnderItsAllowance(BuildWatch $watch): bool
@@ -57,9 +62,12 @@ final readonly class BuildStopRule
 
     private function isIdlePastTheLimit(BuildWatch $watch): bool
     {
-        // UTC, because adding seconds in a zone's local time can gain an hour when daylight saving time ends.
-        $deadline = $watch->lastProgressAt->setTimezone(new DateTimeZone('UTC'))->modify(sprintf('+%d seconds', $watch->limits->idleSeconds));
+        return $this->secondsSince($watch->lastProgressAt) >= $watch->limits->idleSeconds;
+    }
 
-        return $this->clock->now() >= $deadline;
+    // From Unix timestamps with their microseconds, because adding seconds in a zone's local time can gain an hour when daylight saving time ends, and a limit of PHP_INT_MAX seconds is past any date.
+    private function secondsSince(DateTimeImmutable $then): float
+    {
+        return (float) $this->clock->now()->format('U.u') - (float) $then->format('U.u');
     }
 }
