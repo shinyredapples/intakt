@@ -33,6 +33,7 @@ final class NightlyCiTest extends SandboxTestCase
     private const string FAKE_GH = <<<'SH'
         #!/bin/sh
         set -eu
+        : > gh-called
         if [ -e fail ]; then echo 'gh: Bad credentials (HTTP 401)' >&2; exit 1; fi
         case "$1 $2" in
           'api --paginate')
@@ -256,6 +257,36 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame('comment 5 example/intakt The nightly full run of ci.yml on main failed: '.self::RUN."\n", file_get_contents($sandbox->root.'/calls'));
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function refsOffMain(): iterable
+    {
+        yield 'another default branch' => ['refs/heads/trunk'];
+        yield 'a case variant of main' => ['refs/heads/Main'];
+        yield 'a tag' => ['refs/tags/main'];
+    }
+
+    // Without a ref output the job's condition holds on any default branch, so the script tells main apart itself.
+    #[DataProvider('refsOffMain')]
+    public function testAFailedRunOffMainWarnsAndCallsNoGh(string $ref): void
+    {
+        $sandbox = $this->sandboxWithIssues([]);
+
+        $result = $this->report($sandbox, self::RUN, $ref);
+
+        self::assertSame(0, $result->exitCode, $result->errors);
+        self::assertSame("::warning::The failed run was not on refs/heads/main, so it opens no issue.\n", $result->output);
+        self::assertFileDoesNotExist($sandbox->root.'/gh-called');
+    }
+
+    public function testAFailedRunOnMainCallsGh(): void
+    {
+        $sandbox = $this->sandboxWithIssues([]);
+
+        $this->report($sandbox, self::RUN);
+
+        self::assertFileExists($sandbox->root.'/gh-called');
+    }
+
     public function testAFailingIssuesCallFailsTheJobAndWritesNothing(): void
     {
         $sandbox = $this->sandboxWithIssues([]);
@@ -355,11 +386,11 @@ final class NightlyCiTest extends SandboxTestCase
         return $sandbox;
     }
 
-    private function report(Sandbox $sandbox, string $runLink): ProcessResult
+    private function report(Sandbox $sandbox, string $runLink, string $ref = 'refs/heads/main'): ProcessResult
     {
         return $sandbox->runScript(
             'chmod +x bin/gh; PATH="$PWD/bin:$PATH"; sh '.escapeshellarg(self::SCRIPT).' '.escapeshellarg($runLink),
-            ['GITHUB_REPOSITORY' => 'example/intakt'],
+            ['GITHUB_REPOSITORY' => 'example/intakt', 'GITHUB_REF' => $ref],
         );
     }
 
