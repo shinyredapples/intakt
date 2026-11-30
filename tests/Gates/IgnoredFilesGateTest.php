@@ -1060,6 +1060,34 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame([$this->differsFromIndex('.gitignore')], $sandbox->gateResult(new IgnoredFilesGate())->findings);
     }
 
+    #[RunInSeparateProcess]
+    public function testManyLargeAttributesFilesAreScannedWithinAModestMemoryLimit(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "*.log\n");
+        $this->writeLargeAttributesFiles($sandbox);
+        $sandbox->commitAll('chore: commit rules and many long attributes files');
+        ini_set('memory_limit', '128M');
+
+        self::assertSame([], $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
+    #[RunInSeparateProcess]
+    public function testAnIdentEqualsSetOnlyInTheLastOfManyAttributesFilesStillFailsAnExpandedRule(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $this->writeLargeAttributesFiles($sandbox);
+        $sandbox->write('last/.gitignore', "\$Id\$\n");
+        $sandbox->write('last/.gitattributes', '.gitignore ident=set');
+        $sandbox->commitAll('chore: commit a string ident value after long attributes files');
+        $sandbox->write('last/.gitignore', '$Id: '.trim($sandbox->git('rev-parse', ':last/.gitignore')->output)." \$\n");
+        ini_set('memory_limit', '128M');
+
+        self::assertSame([$this->differsFromIndex('last/.gitignore')], $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
     public function testReplacingTheExpandedIdentRuleOfAPlainGitignoreWithTheStagedKeywordFailsTheGate(): void
     {
         $sandbox = $this->emptySandbox();
@@ -1401,6 +1429,15 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $sandbox->git('checkout', '--', '.gitignore', 'sub dir/.gitignore');
 
         return $sandbox;
+    }
+
+    private function writeLargeAttributesFiles(Sandbox $sandbox): void
+    {
+        $comments = str_repeat("# generated attributes for files in this directory\n", 180_000);
+
+        foreach (range(0, 8) as $folder) {
+            $sandbox->write("folder-{$folder}/.gitattributes", $comments);
+        }
     }
 
     private function differsFromIndex(string $path): string
