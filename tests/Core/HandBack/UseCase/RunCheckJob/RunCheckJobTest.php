@@ -327,6 +327,25 @@ final class RunCheckJobTest extends TestCase
         }
     }
 
+    public function testAJobWhoseEgressRefusalTheLedgerDidNotRecordStillNamesItsSeconds(): void
+    {
+        $this->history->commit('Build work');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): never {
+            $clock->sleep(60);
+
+            throw JobEventNotRecorded::for('job_egress_refused', 'insert failed');
+        });
+
+        try {
+            $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock)->run($this->job($this->history->bundle('main..task'), null, []));
+            self::fail(sprintf('The check job ended as %s.', get_debug_type($outcome)));
+        } catch (CheckJobNotRecorded $failure) {
+            self::assertSame([60, 'The ledger did not record the job event "job_egress_refused": insert failed'], [$failure->jobSeconds, $failure->getMessage()]);
+        }
+    }
+
     public function testALedgerFailureBeforeTheJobStartedNamesNoSeconds(): void
     {
         $this->history->commit('Build work');

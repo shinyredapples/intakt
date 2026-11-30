@@ -20,9 +20,9 @@ final class JobEventNotRecorded extends RuntimeException implements ReportableFa
         return new self($kind, sprintf('The ledger did not record the job event "%s": %s', $kind, $reason));
     }
 
-    // The runner writes these two only once the container is gone, so a caller can still count the job that ran.
+    // The runner writes these kinds only once the container is gone, so a caller can still count the job that ran.
     public function afterTheJobEnded(): bool
     {
-        return in_array($this->kind, [LedgerEventKind::JobEnded->value, LedgerEventKind::JobStartCheckFailed->value], true);
+        return in_array($this->kind, [LedgerEventKind::JobEnded->value, LedgerEventKind::JobStartCheckFailed->value, LedgerEventKind::JobEgressRefused->value], true);
     }
 }

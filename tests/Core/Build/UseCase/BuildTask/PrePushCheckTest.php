@@ -140,6 +140,13 @@ final class PrePushCheckTest extends TestCase
         self::assertSame(['The ledger did not record the job event "job_ended": insert failed', 60], [$result->failure, $result->checkSeconds]);
     }
 
+    public function testACheckJobWhoseEgressRefusalTheLedgerDidNotRecordFailsAndKeepsItsSeconds(): void
+    {
+        $result = $this->checkThrowing(CheckJobNotRecorded::after(60, JobEventNotRecorded::for('job_egress_refused', 'insert failed')))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame(['The ledger did not record the job event "job_egress_refused": insert failed', 60], [$result->failure, $result->checkSeconds]);
+    }
+
     public function testABundleThatCannotBeRemovedAfterTheCheckFailsAndKeepsTheSeconds(): void
     {
         $jobs = self::createStub(CheckJobs::class);

@@ -8,7 +8,7 @@ The pre-push check runs the project's check in a [check job](check-job.md) (for 
 
 `RunCheckJob` reads Symfony's `MonotonicClock` (wired in `config/services.yaml`) right before and right after `JobRunner::run()`. It takes the difference in microseconds and rounds it down to whole seconds once: a job of 0.2 seconds counts 0, one of 60.2 seconds counts 60, and a wall clock set back or forward during the job changes nothing. The result goes into `CheckJobOutcome::$jobSeconds`; a check that ends before a job starts (lost content) leaves it null.
 
-When the ledger does not record the job's end (`job_ended` or `job_start_check_failed`, both written once the container is gone), `RunCheckJob` throws `HandBack/Contract/CheckJobNotRecorded`. It carries the original message and the measured `jobSeconds`. A ledger failure before the container started (the orphan sweep) stays a `JobEventNotRecorded` without seconds.
+When the ledger does not record the job's end (`job_ended`, `job_start_check_failed` or `job_egress_refused`, all written once the container is gone), `RunCheckJob` throws `HandBack/Contract/CheckJobNotRecorded`. It carries the original message and the measured `jobSeconds`. A ledger failure before the container started (the orphan sweep) stays a `JobEventNotRecorded` without seconds.
 
 `PrePushCheck` carries the seconds as `PrePushResult::$checkSeconds`. It keeps them also when it fails the step with `CheckJobNotRecorded`'s message, or because the bundle file cannot be removed after the check. `BuildTask` writes them into the step's `build_step_ended` row as `check_seconds` (see [The ledger](build-task.md#the-ledger)). That is the only thing stored for the counter: no ledger kind, column or table.
 
@@ -31,7 +31,7 @@ The `job_ended` rows of the check job are not used, because they name neither th
 ## Tests
 
 - `CheckRunsOfTaskTest`: two check jobs summed, a pre-push step that failed before its job, the job's seconds rather than the step's span, another task, the same number in another project, no check.
-- `RunCheckJobTest`, with a `MockClock` the stub runner moves: the job's seconds, also for refused output; 0.2 and 60.2 seconds started late in a second count 0 and 60; a `job_ended` the ledger did not record still names 60 seconds; a ledger failure before the start names none; none for lost content.
+- `RunCheckJobTest`, with a `MockClock` the stub runner moves: the job's seconds, also for refused output; 0.2 and 60.2 seconds started late in a second count 0 and 60; a `job_ended` or `job_egress_refused` the ledger did not record still names 60 seconds; a ledger failure before the start names none; none for lost content.
 - `PrePushCheckTest`: the seconds kept when the job's end was not recorded or the bundle file cannot be removed, and none when it cannot be written.
 - `PrePushResultTest`, `BuildRunTest` and `BuildTaskTest`: the `check_seconds` field present for a job that ran, also after a text miss, and absent after a failed mirror refresh.
 - `CountCheckRunsCommandTest`.
