@@ -29,8 +29,9 @@ final readonly class GitignoreCheckout
     public function withAmbiguousValues(array $attributes, string $attributeSources): array
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
-        // A list and not a map by attribute name, because two files can need the two words of one attribute (`text=set` and `text=unset`).
         $needed = [];
+
+        // A list and not a map by attribute name, because two files can need the two words of one attribute (`text=set` and `text=unset`).
         foreach ($attributes as $values) {
             $needed = [...$needed, ...array_values($this->printedLookalikes($values))];
         }
