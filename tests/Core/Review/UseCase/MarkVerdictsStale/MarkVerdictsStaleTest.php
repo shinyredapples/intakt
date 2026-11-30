@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Events;
 use Intakt\Core\Git\Contract\Paths;
@@ -105,6 +107,21 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         self::assertSame([true, true, false], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$legacy, $later, $moved]));
     }
 
+    public function testARoundUnderAnOldSpellingInTheCanonicalSequenceWithdrawsOnlyTheLaterRoundsOnTheHeadOnce(): void
+    {
+        $this->compareAddressesWithoutLetterCase();
+        $canonical = 'https://github.com/acme/widgets/pull/7';
+        [$earlier, $legacy, $later] = array_map(fn (string $head): string => $this->fixture->startAtHead($canonical, $head), array_fill(0, 3, str_repeat('a', 40)));
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET change_ref = ? WHERE round_number = 2', ['https://github.com/Acme/widgets/pull/7']);
+        $this->fixture->entities->clear();
+        $commands = new QueuedPublications();
+
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), $commands)(new MarkVerdictsStale($legacy));
+
+        self::assertSame([false, true, true], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$earlier, $legacy, $later]));
+        self::assertEquals([new PublishVerdict($legacy), new PublishVerdict($later)], $commands->messages);
+    }
+
     public function testAPublicationThatFailsLeavesNoLaterRoundOnTheHeadCurrent(): void
     {
         $original = $this->fixture->startAtHead('7', str_repeat('a', 40));
@@ -154,6 +171,28 @@ final class MarkVerdictsStaleTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    // MySQL and MariaDB compare the address so by themselves; the next test's reset rebuilds the altered SQLite table.
+    private function compareAddressesWithoutLetterCase(): void
+    {
+        $connection = $this->fixture->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::markTestSkipped('PostgreSQL compares the address with its letter case.');
+        }
+
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return;
+        }
+
+        /** @var list<string> $definitions */
+        $definitions = $connection->fetchFirstColumn("SELECT sql FROM sqlite_schema WHERE tbl_name = 'review_round' AND sql IS NOT NULL ORDER BY type DESC");
+        $connection->executeStatement('DROP TABLE review_round');
+
+        foreach ($definitions as $definition) {
+            $connection->executeStatement(preg_replace('/\bchange_ref VARCHAR\(\d+\)/', '$0 COLLATE NOCASE', $definition) ?? $definition);
+        }
     }
 
     private function handler(): MarkVerdictsStaleHandler

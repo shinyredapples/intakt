@@ -188,7 +188,7 @@ final readonly class ReviewRounds
             ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
         ];
 
-        return array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later);
+        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later)));
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
@@ -236,7 +236,7 @@ final readonly class ReviewRounds
         return $rounds;
     }
 
-    // Empty for a round stored canonically, because ofChange() already lists its sequence.
+    // Empty for a round whose sequence is the canonical one, because ofChange() already lists it.
     /**
      * @return list<ReviewRound>
      */
@@ -244,7 +244,14 @@ final readonly class ReviewRounds
     {
         $canonical = ChangeAddress::canonical($round->change());
 
-        return $canonical === $round->change() ? [] : $this->storedAs($round->project(), $canonical);
+        if ($canonical === $round->change()) {
+            return [];
+        }
+
+        $sequence = $this->storedAs($round->project(), $canonical);
+
+        // Because a database that compares addresses without letter case keeps both spellings in one sequence, the canonical list then holds the round itself.
+        return array_any($sequence, static fn (ReviewRound $other): bool => $other->id()->equals($round->id())) ? [] : $sequence;
     }
 
     // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it.
