@@ -57,7 +57,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return new AccountLogin($account, $this->tokens[$account->name]);
     }
 
-    // Until the first left-out account can start again, as for a call in the app's own process, at least a second, and at most the longest window, which also stands for an unknown end.
+    // Until the first left-out account can start again, because a shorter wait would only be refused again; at least a second, and at most the longest window, which also stands for an unknown end.
     private function secondsUntilStartable(RankedAccounts $decision): int
     {
         $now = $this->clock->now()->getTimestamp();

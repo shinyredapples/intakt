@@ -438,15 +438,6 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
-    /**
-     * @param list<array<string, mixed>> $before
-     * @param array<string, int>         $usage
-     */
-    private function approving(array $before = [], array $usage = []): JobRunner
-    {
-        return $this->answering("```json\n".self::APPROVE."\n```", $before, $usage);
-    }
-
     private function reviewInJob(JobRunner $runner, ?string $head = null): Verdict
     {
         return $this->jobVerdictOf($runner, $head)->verdict();
@@ -462,6 +453,15 @@ final class ReviewerInJobTest extends TestCase
             ['type' => 'assistant', 'message' => ['content' => [['type' => 'tool_use', 'id' => 'toolu_1', 'name' => 'Read', 'input' => ['file_path' => $path]]]]],
             ['type' => 'user', 'message' => ['content' => [['type' => 'tool_result', 'tool_use_id' => 'toolu_1', 'content' => "1\t<?php\n"]]]],
         ];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $before
+     * @param array<string, int>         $usage
+     */
+    private function approving(array $before = [], array $usage = []): JobRunner
+    {
+        return $this->answering("```json\n".self::APPROVE."\n```", $before, $usage);
     }
 
     private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness'): JobVerdict

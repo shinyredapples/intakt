@@ -69,6 +69,16 @@ final readonly class ClaudeCodeJobEvents
         return $counted || [] === $messages ? $total : $messages;
     }
 
+    /**
+     * @param array<mixed> $event
+     *
+     * @return list<TokenUsageInterface>
+     */
+    private function reportedIn(array $event): array
+    {
+        return ReportedUsage::in(new TokenUsageExtractor(), [$event]);
+    }
+
     // Each message id once, and its last event with valid counts, because the CLI writes one event per content block of a message and repeats the message's usage on each.
     /**
      * @return list<TokenUsageInterface>
@@ -84,16 +94,6 @@ final readonly class ClaudeCodeJobEvents
         }
 
         return array_values(array_filter($usage));
-    }
-
-    /**
-     * @param array<mixed> $event
-     *
-     * @return list<TokenUsageInterface>
-     */
-    private function reportedIn(array $event): array
-    {
-        return ReportedUsage::in(new TokenUsageExtractor(), [$event]);
     }
 
     /**
