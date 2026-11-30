@@ -429,6 +429,30 @@ final class RecurringP1sTest extends KernelTestCase
         self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
     }
 
+    public function testJudgingANewRoundOnAHeadHandedOverForAnotherKeyReusesNoKeptVerdict(): void
+    {
+        $b = $this->handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond();
+        $this->fixture->keptVerdicts()->keep('second', new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+        $queued = count($this->fixture->escalations->messages);
+
+        $this->secondKeyFlaggedInANewRoundOnC();
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+        self::assertCount($queued, $this->fixture->escalations->messages);
+    }
+
+    public function testJudgingANewRoundOnAHeadHandedOverForAnotherKeyQueuesNoEscalationWithoutAKeptVerdict(): void
+    {
+        $this->handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond();
+        $queued = count($this->fixture->escalations->messages);
+
+        $this->secondKeyFlaggedInANewRoundOnC();
+
+        self::assertCount($queued, $this->fixture->escalations->messages);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+        self::assertContains('second', array_column($this->payloadsOf(LedgerEventKind::RecurringP1Found), 'key'));
+    }
+
     public function testAFourthHeadThatFlagsTheP1AgainIsHandedOverNamingTheThreeEarlierHeads(): void
     {
         [$a, $b, $c, $d] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C, self::HEAD_D);
@@ -633,6 +657,29 @@ final class RecurringP1sTest extends KernelTestCase
             $this->appendJudgeDone($round, '["F1"]', '{"F1":"k"}');
             $record->of($this->fixture->round($round));
         }
+    }
+
+    // Heads B and C and A on one change, judged B, C, A: B flags the keys first and second, C and A flag first, so C is the third head of first and is handed over.
+    private function handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond(): string
+    {
+        [$a, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C);
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+
+        foreach ([[$b, '["F1","F2"]', '{"F1":"first","F2":"second"}'], [$c, '["F1"]', '{"F1":"first"}'], [$a, '["F1"]', '{"F1":"first"}']] as [$round, $act, $keys]) {
+            $this->appendJudgeDone($round, $act, $keys);
+            $record->of($this->fixture->round($round));
+        }
+
+        self::assertSame([$c], array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'));
+
+        return $b;
+    }
+
+    private function secondKeyFlaggedInANewRoundOnC(): void
+    {
+        $round = $this->fixture->startAtHead(self::CHANGE, self::HEAD_C);
+        $this->appendJudgeDone($round, '["F2"]', '{"F2":"second"}');
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($round));
     }
 
     private function appendJudgeDone(string $round, string $act, string $keys): void

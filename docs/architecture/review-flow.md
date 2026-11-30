@@ -95,7 +95,7 @@ When no verdict is kept for the key, `RecordRecurringP1s` dispatches `EscalateRe
 
 Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` first asks `RecurringP1s::handOversWith()` for the change's `RecurringP1HandOvers`. Over the change's settled rounds, heads count per key in the order of their first flagging round, so an earlier head judged late still makes a later head the third. Every head from the third on is handed over once: `RoundLedger::recurringP1HandedOver()` appends `recurring_p1_handed_over` (`Contract\RecurringP1HandedOver`: its first round, `finding`, `key`, `earlier_rounds`) after the `recurring_p1_found` rows, in the judging's transaction.
 
-A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head. A P1 with no key never counts, and no model takes part. The Maintainer's decision is not built yet.
+A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head and whatever its key: the judging decides by head too, over the recorded hand-overs and the ones due. A P1 with no key never counts, and no model takes part. The Maintainer's decision is not built yet.
 
 The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` first calls `StandingHandOvers::refuseWhenStandingIn()`, which throws `Contract\TaskHandedOverOnRecurringP1` before any outcome or pending check, so `intakt:build:tier` and `intakt:build:model` choose no tier. `StandingHandOvers` decides on the newest head of the change that has a `judge_done`, not on the newest opened round: a head whose rounds are collecting, waiting, failed or parked is skipped, so a round only opened on a fourth head (a merge of main is enough) keeps the refusal.
 
@@ -105,7 +105,7 @@ An escalation review can be queued for a round before its head becomes the third
 
 A handed-over round then asks no model, records nothing and starts no re-review.
 
-Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, with no key and with the same key, another change).
+Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, another key judged on it with and without a kept verdict, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, with no key and with the same key, another change).
 
 Also: `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses; another key on a head handed over for the first: no re-review, no outcome, no failure record).
 

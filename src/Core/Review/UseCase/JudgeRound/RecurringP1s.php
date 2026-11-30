@@ -48,7 +48,7 @@ final readonly class RecurringP1s
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
-    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing.
+    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing. The covered rounds are decided by head over every key, the recorded hand-overs and the ones due now, because a head handed over for one P1 gets no reuse or escalation for another, as on the delivery paths.
     public function handOversWith(ReviewRound $round): RecurringP1HandOvers
     {
         $ofChange = $this->rounds->ofChange($round);
@@ -57,7 +57,7 @@ final readonly class RecurringP1s
         $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
         $handedOver = $this->handedOver($rounds);
         $due = [];
-        $covered = [];
+        $coveredHeads = array_replace([], ...array_values($handedOver));
 
         foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
             $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
@@ -65,7 +65,7 @@ final readonly class RecurringP1s
             $earlier = array_values(array_slice($firsts, 0, self::HEADS_BEFORE_HAND_OVER));
 
             foreach (array_slice($firsts, self::HEADS_BEFORE_HAND_OVER, null, true) as $head => $first) {
-                $covered[$key] = ($covered[$key] ?? []) + array_fill_keys(array_keys($flagging, $head, true), true);
+                $coveredHeads[$head] = true;
 
                 if (!isset($handedOver[$key][$head])) {
                     $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, $earlier);
@@ -75,7 +75,9 @@ final readonly class RecurringP1s
             }
         }
 
-        return new RecurringP1HandOvers($due, $covered);
+        $covered = array_filter($rounds, static fn (string $head): bool => isset($coveredHeads[$head]));
+
+        return new RecurringP1HandOvers($due, array_fill_keys(array_map(strval(...), array_keys($covered)), true));
     }
 
     // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
