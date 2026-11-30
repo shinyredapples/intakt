@@ -603,7 +603,9 @@ To change a row, add a fragment with the whole new row; it replaces the earlier 
 
 Fragments apply in the order they were merged, whatever their issue numbers: the order git added them to the branch, a fragment you have not committed yet last. Only the branch's own line of commits counts, and inside a merge the line of the branch it merged: a merge of main keeps main's order of the fragments it brought in, and a fragment the merge itself writes comes after them.
 
-Fragments that one plain commit or a merge of several branches added together, several that a merge itself writes, several uncommitted ones, and fragments read outside git have no order between them. A fragment that a merge restored after one side deleted it has no order to any fragment up to that merge, and its row may move on the page.
+Fragments that one plain commit or a merge of several branches added together, several that a merge itself writes, several uncommitted ones, and fragments read outside git have no order between them. A fragment that a merge writes again, one that neither branch still had but one of them had added before, has no order to any fragment up to that merge.
+
+A fragment that a merge brings back from the merged branch after your branch deleted it keeps the place it had before the deletion, so main's page stays the same when your branch lands. If the commit that added it is not on your branch's own line of commits, the gate fails and names the fragment: delete it, or move its rows into a new fragment.
 
 Fragments with no order between them assemble side by side when they set different rows; when two of them set the same row, the gate fails, since nothing says which is newer, unless a fragment added later sets that row too.
 
