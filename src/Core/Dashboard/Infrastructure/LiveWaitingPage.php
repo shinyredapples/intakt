@@ -103,7 +103,7 @@ final readonly class LiveWaitingPage
         return false;
     }
 
-    // With no mark the holder never learns of the change, so this worker waits its turn; past the wait it publishes without the lock, because an update out of turn is better than one lost. Bounded, because the caller may be a start that a slow hub must not hold up for long.
+    // With no mark the holder never learns of the change, so this worker waits its turn; past the wait it publishes without the lock, because an update out of turn is better than one lost, though a holder that finishes later can leave its older page until the next change or a reload. Bounded, because the caller may be a start that a slow hub must not hold up for long.
     private function acquiredOrPublished(SharedLockInterface $lock): bool
     {
         for ($try = 0; $try < self::TRIES; ++$try) {
