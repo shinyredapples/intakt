@@ -11,7 +11,6 @@
       "4af085f51aa489a2": 148,
       "59affbc141a43ae0": 532,
       "6ad3ef90d4684f45": 1071,
-      "6d717b9888545ab8": 121,
       "70486ba27b18a925": 1282,
       "759c1736eff43049": 113,
       "77474931cb4445f3": 90,
@@ -215,7 +214,6 @@
       "1aa141c06ffc2fdd": 656,
       "25cc986218ea236b": 520,
       "339b09def78b6a16": 139,
-      "3a25e369c63dd993": 145,
       "ae471be2556670b4": 85,
       "f624f021e29fbc3c": 486,
       "f9cbd21797af08c0": 178
@@ -1672,7 +1670,6 @@
     },
     "docs/guide/why-the-ai-cant-wreck-your-project.md": {
       "0ce4bdabc019c6a2": 108,
-      "20a6b858697c8d5e": 81,
       "3fdac003e203d49e": 222,
       "49c926679f83310e": 127,
       "4f3d3e2910f71c5a": 114,
@@ -2229,12 +2226,12 @@
     "docs/guide/the-engine-room.md": 6209,
     "docs/guide/the-journey-of-a-task.md": 5395,
     "docs/guide/why-isnt-anything-happening.md": 2943,
-    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4962,
+    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1518,
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1504,
-    "docs/user/README.md": 2518
+    "docs/user/README.md": 2517
   }
 }
