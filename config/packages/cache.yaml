@@ -36,6 +36,9 @@ framework:
             # On this host's filesystem, so the consumers of every schedule share one push of the health page a minute and the Projects page shows the broken count of the last reading.
             !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
                 adapter: cache.app
+            # On this host's filesystem, so a worker that found the Waiting on you page's lock taken can tell the holder in another worker to publish once more; a cleared cache only loses a mark the holder was about to read.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -58,4 +61,7 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no push of the health page silences the next test.
                 !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
+                    adapter: cache.adapter.array
+                # In memory, so no out-of-date mark outlives the test that set it.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
                     adapter: cache.adapter.array
