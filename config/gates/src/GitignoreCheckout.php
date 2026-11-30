@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// Predicts the bytes a clean checkout writes for a staged .gitignore under its staged attributes, so the ignored gate can compare them with the working tree without running git's filters.
+// Because CI reads the bytes a checkout writes, not the staged blob, and the gate must not run git's filters to get them.
 final readonly class GitignoreCheckout
 {
     // Because check-attr prints no value holding a space, this marker never equals a real value.
@@ -29,13 +29,10 @@ final readonly class GitignoreCheckout
     public function withAmbiguousValues(array $attributes, string $attributeSources): array
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
-        $lines = array_filter(explode("\n", $attributeSources), static fn (string $line): bool => !str_starts_with(ltrim($line, " \t\r"), '#'));
+        $found = $this->assignmentsIn($attributeSources, array_values(array_unique(array_merge([], ...array_values(array_map($this->printedLookalikes(...), $attributes))))));
 
         return array_map(
-            fn (array $values): array => array_merge($values, array_fill_keys(
-                array_keys(array_filter($this->lookalikesOf($values), static fn (array $lookalikes, string $name): bool => array_any($lines, static fn (string $line): bool => str_contains($line, $name.'='.$values[$name])), ARRAY_FILTER_USE_BOTH)),
-                self::AMBIGUOUS,
-            )),
+            fn (array $values): array => array_merge($values, array_fill_keys(array_keys(array_intersect($this->printedLookalikes($values), $found)), self::AMBIGUOUS)),
             $attributes,
         );
     }
@@ -72,6 +69,43 @@ final readonly class GitignoreCheckout
     private function lookalikesOf(array $values): array
     {
         return array_filter(self::STRING_LOOKALIKES, static fn (array $lookalikes, string $name): bool => in_array($values[$name], $lookalikes, true), ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
+     * @param array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string} $values
+     *
+     * @return array<string, string>
+     */
+    private function printedLookalikes(array $values): array
+    {
+        $names = array_keys($this->lookalikesOf($values));
+
+        return array_combine($names, array_map(static fn (string $name): string => $name.'='.$values[$name], $names));
+    }
+
+    // Because a list of all lines of a large attributes file would not fit a modest memory limit, one line is held at a time.
+    /**
+     * @param list<string> $assignments
+     *
+     * @return list<string>
+     */
+    private function assignmentsIn(string $sources, array $assignments): array
+    {
+        $found = [];
+        $offset = 0;
+
+        while ($offset < strlen($sources) && count($found) < count($assignments)) {
+            $end = strpos($sources, "\n", $offset);
+            $end = false === $end ? strlen($sources) : $end;
+            $line = ltrim(substr($sources, $offset, $end - $offset), " \t\r");
+            $offset = $end + 1;
+
+            if (!str_starts_with($line, '#')) {
+                $found = [...$found, ...array_filter(array_diff($assignments, $found), static fn (string $assignment): bool => str_contains($line, $assignment))];
+            }
+        }
+
+        return array_values($found);
     }
 
     /**

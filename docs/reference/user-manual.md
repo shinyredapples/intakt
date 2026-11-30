@@ -551,6 +551,7 @@ Some checkouts cannot be computed exactly, so these files count as differing eve
 - a `working-tree-encoding` that is the attribute alone, `-working-tree-encoding`, the text `set`, `unset` or `unspecified`, or a value holding any character other than ASCII letters, digits, `-`, `_`, `.` and `:`, such as `ASCII//IGNORE`;
 - a character that a stateful charset writes with a shift, such as Japanese text under `ISO-2022-JP`;
 - a non-empty file in a charset that starts with a byte order mark, such as plain `UTF-16` (an empty file passes, since checkout writes zero bytes, and `UTF-16LE-BOM` passes);
+- a non-empty file in a charset `iconv` does not know, or with a character its charset cannot write;
 - an encoded file whose last line has no line end;
 - a file in a charset that writes line ends as other bytes than CR and LF, such as IBM037, under `text=auto` and `eol=crlf`, or when your own git settings (`core.eol=crlf` or `core.autocrlf=true`) wrote it with CRLF.
 

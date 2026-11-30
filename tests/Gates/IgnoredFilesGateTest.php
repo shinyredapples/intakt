@@ -990,6 +990,33 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertContains($this->differsFromIndex('deep/er/.gitignore'), $sandbox->gateResult(new IgnoredFilesGate())->findings);
     }
 
+    #[RunInSeparateProcess]
+    public function testALargeAttributesFileIsScannedWithinAModestMemoryLimit(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "*.log\n");
+        $sandbox->write('.gitattributes', str_repeat("##\n", 2_750_000)."*.txt text\n");
+        $sandbox->commitAll('chore: commit rules and a long attributes file');
+        ini_set('memory_limit', '128M');
+
+        self::assertSame([], $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
+    #[RunInSeparateProcess]
+    public function testAnIdentEqualsSetOnTheLastLineOfALargeAttributesFileStillFailsAnExpandedRule(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitignore', "\$Id\$\n");
+        $sandbox->write('.gitattributes', str_repeat("##\n", 2_750_000).'.gitignore ident=set');
+        $sandbox->commitAll('chore: commit a string ident value after a long comment');
+        $sandbox->write('.gitignore', '$Id: '.trim($sandbox->git('rev-parse', ':.gitignore')->output)." \$\n");
+        ini_set('memory_limit', '128M');
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
     public function testReplacingTheExpandedIdentRuleOfAPlainGitignoreWithTheStagedKeywordFailsTheGate(): void
     {
         $sandbox = $this->emptySandbox();
