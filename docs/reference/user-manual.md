@@ -482,9 +482,9 @@ A fragment holds only rows, each under the `## <section>` heading of its section
 
 To change a row, add a fragment with the whole new row; it replaces the earlier row with the same first cell (or, for a list item, the same text before its closing status parenthesis such as `(done, T6)`, so an item can change its status) at its place.
 
-Fragments apply in the order they were merged, whatever their issue numbers: the order git added them to the branch, a fragment you have not committed yet last. Only the branch's own line of commits counts, and inside a merge the line of the branch it merged: a merge of main keeps main's order, and a fragment the merge itself writes comes after it.
+Fragments apply in the order they were merged, whatever their issue numbers: the order git added them to the branch, a fragment you have not committed yet last. Only the branch's own line of commits counts, and inside a merge the line of the branch it merged: a merge of main keeps main's order of the fragments it brought in, and a fragment the merge itself writes comes after them.
 
-Fragments that one plain commit or a merge of several branches added together, several uncommitted ones, and fragments read outside git have no order between them. A fragment that a merge restored after one side deleted it has no order to any fragment up to that merge.
+Fragments that one plain commit or a merge of several branches added together, several that a merge itself writes, several uncommitted ones, and fragments read outside git have no order between them. A fragment that a merge restored after one side deleted it has no order to any fragment up to that merge, and its row may move on the page.
 
 Fragments with no order between them assemble side by side when they set different rows; when two of them set the same row, the gate fails, since nothing says which is newer, unless a fragment added later sets that row too.
 
@@ -497,7 +497,7 @@ The row key of a table row is its first cell, trimmed, such as `Clock` for `| Cl
 - **docs/highlights.md is committed:** the page was added to git (for example after a hand edit); run `git rm --cached docs/highlights.md` and put the change in a fragment;
 - **docs/highlights.md is not the assembly of docs/highlights.d/:** your local copy was edited by hand or is older than the fragments; put any change in a fragment and run `bin/highlights`;
 - **the history of docs/highlights.d/ is shallow:** run `git fetch --unshallow`;
-- **set row ... at one place in the first-parent history:** two or more fragments with no order between them (see above) set the same row; remove the superseded row (the one the newer row replaces) from its fragment, and delete the fragment only if nothing is left in it. A clone with the full history helps only when the page was built outside git, where every fragment shares one place;
+- **set row ..., and their relative order is unknown:** two or more fragments with no order between them (see above) set the same row; remove the superseded row (the one the newer row replaces) from its fragment, and delete the fragment only if nothing is left in it. A clone with the full history helps only when the page was built outside git, where every fragment shares one place;
 - **cannot write docs/highlights.md** (from `bin/highlights`, which then exits with status 1): something else is in the way, such as a folder of that name or a read-only file; remove it or make it writable and run `bin/highlights` again;
 - **a fragment is named `<issue>-<slug>.md`:** rename the file to its issue number, a hyphen and a slug in lowercase letters, digits and hyphens;
 - **section is not a section of `layout.md`, or the line is outside a section:** put the rows under a `## ` heading spelled exactly as in `layout.md`; a new section is added to `layout.md` first;

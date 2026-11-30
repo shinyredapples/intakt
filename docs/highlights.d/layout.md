@@ -6,7 +6,7 @@ This page is assembled by `bin/highlights` from `docs/highlights.d/`: `layout.md
 
 Fragments apply in the order they were merged (the order git added them on the first-parent history, those one merge brought in by the first-parent history of the branch it merged, an uncommitted fragment last).
 
-Fragments with no order between them (added by one plain commit or an octopus merge, restored by a merge, several uncommitted ones, or read outside git) stop the assembly when two of them set the same row and no later fragment sets it too, since nothing says which is newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it.
+Fragments with no order between them (added by one plain commit or an octopus merge, restored by a merge, several that a merge itself writes, several uncommitted ones, or read outside git) stop the assembly when two of them set the same row and no later fragment sets it too, since nothing says which is newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it.
 
 A row whose first cell matches an earlier row (for a list item, its text before the closing status parenthesis) replaces it in place.
 
