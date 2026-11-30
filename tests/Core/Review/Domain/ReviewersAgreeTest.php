@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
+use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\QuotesInChange;
@@ -22,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(QuotesInChange::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(Finding::class)]
+#[UsesClass(SameCause::class)]
 final class ReviewersAgreeTest extends TestCase
 {
     private const string CHANGE = "+    public function total(): int\n+    {\n+        return \$this->sum;\n";
@@ -583,21 +585,21 @@ final class ReviewersAgreeTest extends TestCase
     {
         $findings = [$this->findingAt('F1', 3, 'The total skips the discount.'), $this->findingAt('F2', 5, 'The rounding is wrong.'), $this->findingAt('F3', 5, "The total  skips\nthe discount."), $this->findingAt('F4', 7, 'The total skips the discount.')];
 
-        self::assertSame(['F3' => 'F1', 'F4' => 'F3'], new ReviewersAgree()->sameCauses($findings));
+        self::assertSame(['F3' => 'F1', 'F4' => 'F3'], iterator_to_array(new ReviewersAgree()->sameCauses($findings)));
     }
 
     public function testADistantFirstCitationDoesNotKeepANearbyPairApart(): void
     {
         $text = 'The total skips the discount.';
 
-        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 1, $text), $this->findingAt('F2', 7, $text), $this->findingAt('F3', 9, $text)]));
+        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], iterator_to_array(new ReviewersAgree()->sameCauses([$this->findingAt('F1', 1, $text), $this->findingAt('F2', 7, $text), $this->findingAt('F3', 9, $text)])));
     }
 
     public function testEquallyNearEarlierCitationsLinkToTheOneFirstInPanelOrder(): void
     {
         $text = 'The total skips the discount.';
 
-        self::assertSame(['F2' => 'F1', 'F3' => 'F1'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 7, $text), $this->findingAt('F2', 3, $text), $this->findingAt('F3', 5, $text)]));
+        self::assertSame(['F2' => 'F1', 'F3' => 'F1'], iterator_to_array(new ReviewersAgree()->sameCauses([$this->findingAt('F1', 7, $text), $this->findingAt('F2', 3, $text), $this->findingAt('F3', 5, $text)])));
     }
 
     public function testFindingsThatDifferInSeverityOrFileAreNotLinked(): void
@@ -606,14 +608,14 @@ final class ReviewersAgreeTest extends TestCase
         $lessUrgent = new Finding('F2', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Builder, false, null, null);
         $elsewhere = new Finding('F3', Severity::P1, 'src/Order.php', 3, null, $text, FixableBy::Builder, false, null, null);
 
-        self::assertSame([], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 3, $text), $lessUrgent, $elsewhere]));
+        self::assertSame([], iterator_to_array(new ReviewersAgree()->sameCauses([$this->findingAt('F1', 3, $text), $lessUrgent, $elsewhere])));
     }
 
     public function testAFindingStoredTwiceUnderOneIdIsNotLinkedToItself(): void
     {
         $finding = $this->findingAt('F1', 3, 'The total skips the discount.');
 
-        self::assertSame([], new ReviewersAgree()->sameCauses([$finding, $finding]));
+        self::assertSame([], iterator_to_array(new ReviewersAgree()->sameCauses([$finding, $finding])));
     }
 
     private function findingAt(string $id, int $line, string $text): Finding
