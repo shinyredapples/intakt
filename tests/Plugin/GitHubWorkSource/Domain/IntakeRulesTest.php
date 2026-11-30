@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubWorkSource\Domain;
 
+use Intakt\Core\Build\Contract\UmbrellaTasks;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
+use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
@@ -14,6 +16,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
 use Intakt\Plugin\GitHubWorkSource\Domain\ItemReading;
 use Intakt\Plugin\GitHubWorkSource\Domain\Priority;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
+use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -22,12 +25,14 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(IntakeRules::class)]
 #[CoversClass(Priority::class)]
+#[CoversClass(QueueOrder::class)]
 #[CoversClass(QueuedIssue::class)]
 #[CoversClass(Vouching::class)]
 #[UsesClass(IntakePlan::class)]
 #[UsesClass(HeldIssue::class)]
 #[UsesClass(IssueReferences::class)]
 #[UsesClass(ItemReading::class)]
+#[UsesClass(UmbrellaTasks::class)]
 final class IntakeRulesTest extends TestCase
 {
     // Named apart from the others, because `tom` (triage) and `mallory` (read) stand for the accounts whose word must not count.
@@ -132,6 +137,13 @@ final class IntakeRulesTest extends TestCase
         self::assertSame([1], $this->readyOf([$waiting, $pullRequest]));
     }
 
+    public function testAReadyTaskWaitingOnAPullRequestDependsOnTheTasksThePullRequestCloses(): void
+    {
+        $plan = $this->plan([$this->row(Issues::task(1, ['intakt'], with: ['body' => 'Waits for #50, #4'])), $this->row(Issues::pullRequest(50, 'Closes #3'))]);
+
+        self::assertSame([1 => [3, 4]], $plan->dependsOn);
+    }
+
     public function testAWaitOnAPullRequestWhoseTaskFailedForGoodIsHeldWithTheReason(): void
     {
         $plan = $this->plan([$this->row(Issues::task(1, ['intakt'], with: ['body' => 'Waits for #50'])), $this->row(Issues::pullRequest(50, 'Closes #3'))], [3 => 'cannot build']);
@@ -193,6 +205,18 @@ final class IntakeRulesTest extends TestCase
         self::assertSame([1 => 51], $plan->pullRequests);
     }
 
+    public function testEveryTrustedOpenPullRequestClosingATaskIsKeptLowestFirst(): void
+    {
+        $plan = $this->plan([
+            $this->row(Issues::task(1)),
+            $this->row(Issues::pullRequest(52, 'Fixes #1')),
+            $this->row(Issues::pullRequest(51, 'Fixes #1')),
+            $this->row(Issues::pullRequest(50, 'Fixes #1', 'mallory')),
+        ]);
+
+        self::assertSame([1 => [51, 52]], $plan->closingPullRequests);
+    }
+
     public function testAnEligibilityLabelATriageAccountAppliedMakesNoTask(): void
     {
         self::assertSame([], $this->readyOf([$this->row(Issues::task(1), $this->history('ana', ['intakt' => 'tom']))]));
@@ -232,12 +256,24 @@ final class IntakeRulesTest extends TestCase
         self::assertSame(Priority::Normal, Priority::of(['intakt', 'priority:unknown']));
     }
 
-    public function testAnUrgentTaskGoesBeforeATaskWhoseChangeIsOpen(): void
+    public function testATaskWhoseChangeIsOpenGoesBeforeAnUrgentTaskNotStartedYet(): void
     {
         $ready = $this->readyOf([
             $this->row(Issues::task(1, ['intakt', 'priority:high'])),
             $this->row(Issues::pullRequest(50, 'Closes #1')),
             $this->row(Issues::task(2, ['intakt', 'priority:urgent'])),
+        ]);
+
+        self::assertSame([1, 2], $ready);
+    }
+
+    public function testAnUrgentTaskWhoseChangeIsOpenGoesBeforeAnotherTaskWhoseChangeIsOpen(): void
+    {
+        $ready = $this->readyOf([
+            $this->row(Issues::task(1, ['intakt', 'priority:high'])),
+            $this->row(Issues::task(2, ['intakt', 'priority:urgent'])),
+            $this->row(Issues::pullRequest(50, 'Closes #1')),
+            $this->row(Issues::pullRequest(51, 'Closes #2')),
         ]);
 
         self::assertSame([2, 1], $ready);
@@ -297,6 +333,22 @@ final class IntakeRulesTest extends TestCase
         self::assertSame([2], $this->numbers($plan->ready));
     }
 
+    public function testATaskCarryingOnlyTheLoopsLabelIsNotEligible(): void
+    {
+        $rules = new IntakeRules('intakt');
+        $task = Issues::task(1, ['ready']);
+
+        self::assertSame([], $this->numbers($rules->planOf([$this->row($task)], [])->ready));
+        self::assertSame([], $this->numbers($rules->itemsNeedingHistory($this->unread($task))));
+    }
+
+    public function testATaskCarryingTheProjectsLabelBesideTheLoopsLabelIsEligible(): void
+    {
+        $plan = new IntakeRules('intakt')->planOf([$this->row(Issues::task(1, ['ready', 'intakt']))], []);
+
+        self::assertSame([1], $this->numbers($plan->ready));
+    }
+
     public function testAWaitOnAPullRequestWithoutAClosingKeywordHoldsTheTaskWhenOnlyTheHistoryTheRuleAsksForIsRead(): void
     {
         $plan = $this->plan($this->readAsTheRuleAsks(Issues::task(1, ['intakt'], with: ['body' => 'Waits for #50']), Issues::pullRequest(50, 'A refactoring.')));
@@ -308,6 +360,22 @@ final class IntakeRulesTest extends TestCase
     public function testAnOutsidersPullRequestWithoutAClosingKeywordIsNoWaitWhenOnlyTheHistoryTheRuleAsksForIsRead(): void
     {
         self::assertSame([1], $this->readyOf($this->readAsTheRuleAsks(Issues::task(1, ['intakt'], with: ['body' => 'Waits for #50']), Issues::pullRequest(50, 'A refactoring.', 'mallory'))));
+    }
+
+    public function testATaskWithARecordedSplitPlanIsNotOfferedForABuildAndItsPartsAre(): void
+    {
+        $plan = new IntakeRules('intakt', new UmbrellaTasks(7))->planOf([$this->row(Issues::task(7)), $this->row(Issues::task(100)), $this->row(Issues::task(101))], []);
+
+        self::assertSame([100, 101], $this->numbers($plan->ready));
+        self::assertSame([7], $this->numbers(array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $plan->held)));
+        self::assertSame('split into parts, which are built in its place', $plan->held[0]->reason);
+    }
+
+    public function testATaskWithARecordedSplitPlanThatFailedForGoodIsHeldAsTheUmbrella(): void
+    {
+        $plan = new IntakeRules('intakt', new UmbrellaTasks(7))->planOf([$this->row(Issues::task(7))], [7 => 'the build gave up']);
+
+        self::assertSame('split into parts, which are built in its place', $plan->held[0]->reason);
     }
 
     public function testATaskCandidateAPullRequestClosingATaskAndAPullRequestACandidateWaitsForNeedTheirHistory(): void
@@ -325,16 +393,6 @@ final class IntakeRulesTest extends TestCase
         );
 
         self::assertSame([1, 50, 51, 52], $this->numbers(new IntakeRules('intakt')->itemsNeedingHistory($items)));
-    }
-
-    /**
-     * @param list<QueuedIssue> $rows
-     *
-     * @return list<int>
-     */
-    private function readyOf(array $rows): array
-    {
-        return $this->numbers($this->plan($rows)->ready);
     }
 
     /**
@@ -383,10 +441,20 @@ final class IntakeRulesTest extends TestCase
         return $this->vouched($this->unread($listed)[0], $listed, $history);
     }
 
+    /**
+     * @param list<QueuedIssue> $rows
+     *
+     * @return list<int>
+     */
+    private function readyOf(array $rows): array
+    {
+        return $this->numbers($this->plan($rows)->ready);
+    }
+
     // Without a history the author last edited the item and applied every label, because most cases are about something else.
     private function vouched(QueuedIssue $row, ListedIssue $listed, ?IssueHistory $history = null): QueuedIssue
     {
-        return $row->vouchedBy(Vouching::of($listed->author, $history ?? $this->history($listed->author, array_fill_keys($listed->labels, $listed->author)), static fn (string $account): bool => in_array($account, self::WRITERS, true)));
+        return $row->vouchedBy(Vouching::of($listed->author, $history ?? $this->history($listed->author, array_fill_keys([...$listed->labels], $listed->author)), static fn (string $account): bool => in_array($account, self::WRITERS, true)));
     }
 
     // Keyed by label, earliest application first, because a label applied again takes its later place.
@@ -396,6 +464,6 @@ final class IntakeRulesTest extends TestCase
      */
     private function history(string $lastEditor, array $applications): IssueHistory
     {
-        return new IssueHistory($lastEditor, array_map(static fn (string $label, string $account): LabelApplication => new LabelApplication($label, $account), array_keys($applications), array_values($applications)), '', array_keys($applications));
+        return new IssueHistory($lastEditor, array_map(static fn (string $label, string $account): LabelApplication => new LabelApplication($label, $account), array_keys($applications), array_values($applications)), '', new IssueLabels(...array_keys($applications)));
     }
 }

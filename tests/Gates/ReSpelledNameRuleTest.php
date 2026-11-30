@@ -20,11 +20,6 @@ final class ReSpelledNameRuleTest extends PhpStanRuleTestCase
     // the fixtures' own enum, since a fixture cannot declare the repository's Provider a second time
     private const string PROVIDER = 'Intakt\Sample\Contract\Provider';
 
-    protected function ruleFor(string $root): ReSpelledNameRule
-    {
-        return new ReSpelledNameRule($root, self::createReflectionProvider(), self::PROVIDER);
-    }
-
     /**
      * @return iterable<string, non-empty-list<CheckRun|string>>
      */
@@ -34,6 +29,31 @@ final class ReSpelledNameRuleTest extends PhpStanRuleTestCase
             'ServiceIdsInTheirIdsClassPassStaticAnalysis' => ['service-ids-in-their-ids-class'],
             'ARespelledServiceIdFailsStaticAnalysis' => ['re-spelled-service-id', "src/PlatformLookup.php:11 intakt.reSpelledName 'intakt.ai.platform.codex' re-spells a container id or parameter name"],
         ], 'src/');
+    }
+
+    public function testAParameterReferenceToAContainerNameFailsStaticAnalysis(): void
+    {
+        self::assertStringContainsString("src/ReferenceLookup.php:11 intakt.reSpelledName '%intakt.ai.accounts%' re-spells a container id or parameter name", $this->ruleFindingsOf('re-spelled-reference-ids'));
+    }
+
+    public function testAServiceReferenceToAContainerIdFailsStaticAnalysis(): void
+    {
+        self::assertStringContainsString("src/ReferenceLookup.php:16 intakt.reSpelledName '@intakt.ai.platform' re-spells a container id or parameter name", $this->ruleFindingsOf('re-spelled-reference-ids'));
+    }
+
+    public function testAnInterpolatedServiceReferenceFailsStaticAnalysis(): void
+    {
+        self::assertStringContainsString("src/ReferenceLookup.php:21 intakt.reSpelledName '@intakt.ai.platform.' re-spells a container id or parameter name", $this->ruleFindingsOf('re-spelled-reference-ids'));
+    }
+
+    public function testAnEscapedPercentBeforeAContainerNamePassesStaticAnalysis(): void
+    {
+        self::assertStringNotContainsString('ReferenceLookup.php:26', $this->ruleFindingsOf('re-spelled-reference-ids'));
+    }
+
+    public function testReferenceFormsInTheirIdsClassPassStaticAnalysis(): void
+    {
+        $this->assertRuleAccepts('reference-ids-in-their-ids-class');
     }
 
     #[DataProvider('casesOfOneRun')]
@@ -87,5 +107,10 @@ final class ReSpelledNameRuleTest extends PhpStanRuleTestCase
     public function testRespelledNamesInTestsAndGateConfigurationPassStaticAnalysis(): void
     {
         $this->assertRuleAccepts('re-spelled-names-outside-the-checked-folders');
+    }
+
+    protected function ruleFor(string $root): ReSpelledNameRule
+    {
+        return new ReSpelledNameRule($root, self::createReflectionProvider(), self::PROVIDER);
     }
 }

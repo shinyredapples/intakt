@@ -23,17 +23,6 @@ final class ComposerCooldownPolicyTest extends TestCase
 
     private string $directory;
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/intakt-cooldown-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->directory);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->directory);
-    }
-
     public function testAnUpdateWithTheRepositoryPolicyLeavesOutAReleaseInsideTheCooldown(): void
     {
         $this->projectRequiringAPackageReleasedAt(self::INSIDE_THE_PERIOD);
@@ -48,20 +37,27 @@ final class ComposerCooldownPolicyTest extends TestCase
         self::assertSame('1.1.0', $this->lockedVersionAfterAnUpdate());
     }
 
-    public function testTheRepositoryPolicyExceptsOnlyTheSymfonyComponentsAtTheOneTimeVersion(): void
+    public function testTheRepositoryPolicyHoldsNoCooldownExceptions(): void
     {
         $policy = $this->repositoryPolicy();
         self::assertIsArray($policy);
         self::assertIsArray($policy['cooldown'] ?? null);
 
-        $ignore = $policy['cooldown']['ignore'] ?? null;
-        self::assertIsArray($ignore);
-        self::assertSame(['symfony/*'], array_keys($ignore));
-        self::assertIsArray($ignore['symfony/*']);
-        self::assertSame('8.2.0-BETA2', $ignore['symfony/*']['constraint'] ?? null);
+        self::assertArrayNotHasKey('ignore', $policy['cooldown']);
         self::assertSame('3 days', $policy['cooldown']['period'] ?? null);
         self::assertTrue($policy['cooldown']['block'] ?? null);
         self::assertSame('fail', $policy['cooldown']['audit'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-cooldown-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
     }
 
     private function projectRequiringAPackageReleasedAt(string $newerRelease): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\RoundVerdicts;
@@ -42,11 +43,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 final class MarkVerdictsStaleTest extends KernelTestCase
 {
     private RoundFixture $fixture;
-
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
 
     public function testARoundMarkedStaleHasStaleVerdictsEvenOnItsUnchangedIdentity(): void
     {
@@ -87,6 +83,11 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         self::assertEquals([new PublishVerdict($round)], $commands->messages);
     }
 
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
     private function handler(): MarkVerdictsStaleHandler
     {
         return new MarkVerdictsStaleHandler($this->fixture->transactions(), new QueuedPublications());
@@ -94,6 +95,6 @@ final class MarkVerdictsStaleTest extends KernelTestCase
 
     private function verdictsAtTheSameHead(string $round): RoundVerdicts
     {
-        return $this->fixture->verdictsOf(new VerdictsOfRound($round, $this->fixture->identityAt(SampleIdentity::HEAD, 2), new HeadMove(HeadMoveKind::Unmoved, [])));
+        return $this->fixture->verdictsOf(new VerdictsOfRound($round, $this->fixture->identityAt(SampleIdentity::HEAD, 2), new HeadMove(HeadMoveKind::Unmoved, new Paths())));
     }
 }

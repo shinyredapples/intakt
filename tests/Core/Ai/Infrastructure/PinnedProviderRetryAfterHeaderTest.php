@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\ProjectModelCatalog;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -56,13 +57,6 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
     private PinnedProviderCooldownWindows $pins;
 
     private AccountWindowsOnAClock $accounts;
-
-    protected function setUp(): void
-    {
-        $this->clock = new MockClock('2026-11-19T12:00:00.400000+00:00');
-        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
-        $this->accounts = new AccountWindowsOnAClock($this->clock, [self::ROUTER->value => [Account::DEFAULT]]);
-    }
 
     #[DataProvider('retryAfterHeaders')]
     public function testARouter429CoolsThePinAndTheAccountForTheRetryAfterHeaderAndTheNextCallIsSkippedWithoutARequest(string $header, int $seconds, ?string $now = null): void
@@ -129,6 +123,13 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
         yield 'delta seconds with a trailing NUL' => ["137\0"];
     }
 
+    protected function setUp(): void
+    {
+        $this->clock = new MockClock('2026-11-19T12:00:00.400000+00:00');
+        $this->pins = new PinnedProviderCooldownWindows(new ArrayAdapter(), $this->clock, new LockFactory(new InMemoryStore()));
+        $this->accounts = new AccountWindowsOnAClock($this->clock, [self::ROUTER->value => [Account::DEFAULT]]);
+    }
+
     /**
      * @param list<string> $headers
      */
@@ -150,22 +151,12 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
             modelCatalog: new InMemoryModelCatalog($models->models(self::ROUTER)),
         );
 
-        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $bridge], $this->accounts, $this->clock, new NullLogger(), $this->pins);
+        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $bridge], $this->accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
     }
 
     private function messages(): MessageBag
     {
         return new MessageBag(Message::ofUser('Review.'));
-    }
-
-    private function account(): Account
-    {
-        return new Account(self::ROUTER, Account::DEFAULT);
-    }
-
-    private function pin(): PinnedProvider
-    {
-        return new PinnedProvider($this->account(), 'router');
     }
 
     private function failureOf(callable $call): Throwable
@@ -177,5 +168,15 @@ final class PinnedProviderRetryAfterHeaderTest extends TestCase
         }
 
         self::fail('The call was expected to fail.');
+    }
+
+    private function pin(): PinnedProvider
+    {
+        return new PinnedProvider($this->account(), 'router');
+    }
+
+    private function account(): Account
+    {
+        return new Account(self::ROUTER, Account::DEFAULT);
     }
 }

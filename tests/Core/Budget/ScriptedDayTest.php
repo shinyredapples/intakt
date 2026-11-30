@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Budget;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -18,6 +17,7 @@ use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -26,11 +26,14 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // Through the Doctrine store, because a worker decides on the readings it keeps, refusals and ages included.
 #[Group('persistence')]
 #[CoversClass(CeilingStartGuard::class)]
 #[UsesClass(DoctrineMeasuredUse::class)]
+#[UsesClass(AccountReadingLock::class)]
 #[UsesClass(WindowReadingRecord::class)]
 #[UsesClass(StartDecision::class)]
 #[UsesClass(WindowReading::class)]
@@ -45,17 +48,6 @@ final class ScriptedDayTest extends KernelTestCase
     private MockClock $clock;
     private DoctrineMeasuredUse $measured;
     private CeilingStartGuard $guard;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
-        $this->measured = new DoctrineMeasuredUse($entities, $this->clock, new EventDispatcher());
-        $this->guard = new CeilingStartGuard($this->measured, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]);
-    }
 
     public function testTheGuardDecidesEachStartOfAScriptedDayFromTheMeasuredUseOfItsOwnAccount(): void
     {
@@ -81,6 +73,16 @@ final class ScriptedDayTest extends KernelTestCase
             '14:00 with 0 running: at-ceiling',
             '23:00 with 1 running: start',
         ], $decisions);
+    }
+
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
+        $this->measured = new DoctrineMeasuredUse($entities, $this->clock, new EventDispatcher(), new AccountReadingLock(new LockFactory(new InMemoryStore())));
+        $this->guard = new CeilingStartGuard($this->measured, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]);
     }
 
     /**

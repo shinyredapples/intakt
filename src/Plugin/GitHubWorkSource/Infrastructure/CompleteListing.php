@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubWorkSource\Infrastructure;
 
+use Intakt\Core\Build\Contract\SplitUmbrellas;
+use Intakt\Core\Watcher\Contract\EligibilityLabels;
+use Intakt\Core\Watcher\Contract\ProjectNamesNoEligibilityLabel;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -35,9 +38,10 @@ final readonly class CompleteListing
         private IssueHistories $histories,
         private SteeringAccounts $accounts,
         private IntakeStore $store,
-        private IntakeRules $rules,
+        private EligibilityLabels $labels,
         private IssueReferences $references,
         private LoggerInterface $logger,
+        private SplitUmbrellas $umbrellas,
     ) {
     }
 
@@ -57,45 +61,22 @@ final readonly class CompleteListing
     {
         $readBefore = $this->store->syncStateOf($project);
         try {
+            // Each project names its own eligibility label, so a project beside another loop builds only what carries its label; a project without a watch section has no label to build by, so nothing is listed for it.
+            $label = $this->labels->of($project);
             $listing = $this->reads->listOpen($project, $readBefore->validator);
             $rows = $this->rowsOf($project, $listing);
-            $vouched = $this->vouchWhatSteers($project, $rows);
-        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $short) {
+            $vouched = $this->vouchWhatSteers($project, $rows, $label);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked|ProjectNamesNoEligibilityLabel $short) {
             return $this->shortListing($project, $short);
         }
 
         if ($listing->isUnchanged() && [] === $vouched) {
-            return $this->planOver($project, $rows);
+            return $this->planOver($project, $rows, $label);
         }
 
         $listed = new ListingRows($rows, $listing->isUnchanged() ? $readBefore->validator : $listing->validator);
 
-        return $this->store->recordIfStill($project, $readBefore, $listed) ? $this->planOver($project, $rows) : $this->planOverTheNewerRows($project);
-    }
-
-    // Another worker that stored a listing meanwhile holds the newer rows, but vouched them under its own eligibility label, so a row that is a candidate under this one has its history read first; the rows are not written again, because only a write that won may write.
-    private function planOverTheNewerRows(string $project): ?IntakePlan
-    {
-        $readBefore = $this->store->syncStateOf($project);
-        $newer = $this->store->issuesOf($project);
-        try {
-            $this->vouchWhatSteers($project, $newer);
-        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $short) {
-            return $this->shortListing($project, $short);
-        }
-
-        $failures = $this->store->failuresOf($project);
-        $this->stillNewestSince($project, $readBefore);
-
-        return $this->planOverWith($newer, $failures);
-    }
-
-    // Checked once, after the last read the plan is answered from, and never retried, because a winning write is never answered from rows older than the newest committed listing, and the history and failure reads leave time for a third worker to commit one.
-    private function stillNewestSince(string $project, SyncState $readBefore): void
-    {
-        if ($this->store->syncStateOf($project)->generation !== $readBefore->generation) {
-            throw ListingReplacedMeanwhile::of($project);
-        }
+        return $this->store->recordIfStill($project, $readBefore, $listed) ? $this->planOver($project, $rows, $label) : $this->planOverTheNewerRows($project, $label);
     }
 
     // An unchanged listing is answered from the stored rows, and so is the history of an item whose update time stands; the rest is taken from the listing, because the milestone due date changes without moving it.
@@ -132,9 +113,9 @@ final readonly class CompleteListing
      *
      * @return list<int>
      */
-    private function vouchWhatSteers(string $project, array $rows): array
+    private function vouchWhatSteers(string $project, array $rows, string $label): array
     {
-        $needing = array_map(static fn (QueuedIssue $item): int => $item->number(), $this->rules->itemsNeedingHistory(array_map(static fn (StoredIssue $row): QueuedIssue => $row->queued(), $rows)));
+        $needing = array_map(static fn (QueuedIssue $item): int => $item->number(), new IntakeRules($label)->itemsNeedingHistory(array_map(static fn (StoredIssue $row): QueuedIssue => $row->queued(), $rows)));
         $steers = fn (string $account): bool => $this->accounts->steers($project, $account);
 
         $vouched = [];
@@ -161,7 +142,7 @@ final readonly class CompleteListing
         return $history;
     }
 
-    private function shortListing(string $project, ForgeReadFailed|ForgeRateLimited|TrustNotChecked|ProjectHeldByAnotherWriter|ListingReplacedMeanwhile $short): null
+    private function shortListing(string $project, ForgeReadFailed|ForgeRateLimited|TrustNotChecked|ProjectNamesNoEligibilityLabel|ProjectHeldByAnotherWriter|ListingReplacedMeanwhile $short): null
     {
         $this->logger->warning('The open-issue listing of project {project} came back short, so nothing is picked and no wait closes this tick: {reason}', ['project' => $project, 'reason' => $short->getMessage(), 'exception' => $short]);
 
@@ -171,17 +152,50 @@ final readonly class CompleteListing
     /**
      * @param list<StoredIssue> $rows
      */
-    private function planOver(string $project, array $rows): IntakePlan
+    private function planOver(string $project, array $rows, string $label): IntakePlan
     {
-        return $this->planOverWith($rows, $this->store->failuresOf($project));
+        $failures = $this->store->failuresOf($project);
+
+        return $this->planOverWith($this->rulesOf($project, $label), $rows, $failures);
+    }
+
+    // Another worker that stored a listing meanwhile holds the newer rows, but vouched them under its own eligibility label, so a row that is a candidate under this one has its history read first; the rows are not written again, because only a write that won may write.
+    private function planOverTheNewerRows(string $project, string $label): ?IntakePlan
+    {
+        $readBefore = $this->store->syncStateOf($project);
+        $newer = $this->store->issuesOf($project);
+        try {
+            $this->vouchWhatSteers($project, $newer, $label);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked $short) {
+            return $this->shortListing($project, $short);
+        }
+
+        $failures = $this->store->failuresOf($project);
+        $this->stillNewestSince($project, $readBefore);
+
+        return $this->planOverWith($this->rulesOf($project, $label), $newer, $failures);
+    }
+
+    // Called last, after the listing, the histories and the failures, because a split plan recorded while those were read must still hold its original; build admission checks again for a plan recorded after this.
+    private function rulesOf(string $project, string $label): IntakeRules
+    {
+        return new IntakeRules($label, $this->umbrellas->of($project));
     }
 
     /**
      * @param list<StoredIssue>  $rows
      * @param array<int, string> $failures
      */
-    private function planOverWith(array $rows, array $failures): IntakePlan
+    private function planOverWith(IntakeRules $rules, array $rows, array $failures): IntakePlan
     {
-        return $this->rules->planOf(array_map(static fn (StoredIssue $row): QueuedIssue => $row->queued(), $rows), $failures);
+        return $rules->planOf(array_map(static fn (StoredIssue $row): QueuedIssue => $row->queued(), $rows), $failures);
+    }
+
+    // Checked once, after the last read the plan is answered from, and never retried, because a winning write is never answered from rows older than the newest committed listing, and the history and failure reads leave time for a third worker to commit one.
+    private function stillNewestSince(string $project, SyncState $readBefore): void
+    {
+        if ($this->store->syncStateOf($project)->generation !== $readBefore->generation) {
+            throw ListingReplacedMeanwhile::of($project);
+        }
     }
 }

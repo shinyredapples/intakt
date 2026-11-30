@@ -28,7 +28,10 @@ use Intakt\Core\Watchdog\Infrastructure\LedgerOwnerPushNotices;
 use Intakt\Core\Watchdog\Infrastructure\MainHistory;
 use Intakt\Core\Watchdog\Infrastructure\NoticeNotRecorded;
 use Intakt\Core\Watchdog\Infrastructure\OwnerKey;
+use Intakt\Core\Watchdog\Infrastructure\OwnerKeyRefused;
+use Intakt\Core\Watchdog\Infrastructure\TrustedSignatures;
 use Intakt\Core\Watchdog\UseCase\CheckMain\CheckMain;
+use Intakt\Core\Watchdog\UseCase\CheckMain\TrustedKeys;
 use Intakt\Core\Watchdog\UseCase\GuardMain\AHaltNamesItsProject;
 use Intakt\Core\Watchdog\UseCase\GuardMain\GuardedMain;
 use Intakt\Core\Watchdog\UseCase\GuardMain\GuardMain;
@@ -58,6 +61,9 @@ use Symfony\Component\Process\Process;
 #[CoversClass(GuardedMain::class)]
 #[CoversClass(AHaltNamesItsProject::class)]
 #[CoversClass(ConsoleReport::class)]
+#[UsesClass(TrustedKeys::class)]
+#[UsesClass(TrustedSignatures::class)]
+#[UsesClass(OwnerKeyRefused::class)]
 #[UsesClass(LedgerOwnerPushNotices::class)]
 #[UsesClass(OwnerPushNoticePayload::class)]
 #[UsesClass(NoticeNotRecorded::class)]
@@ -92,29 +98,6 @@ final class GuardMainCommandTest extends TestCase
     private LedgerOwnerPushNotices $notices;
     private BeforeTheLock $store;
     private ?string $path = null;
-
-    #[Override]
-    protected function setUp(): void
-    {
-        $this->repository = new TemporaryRepository();
-        $this->keys = sys_get_temp_dir().'/intakt-watchdog-keys-'.bin2hex(random_bytes(6));
-        mkdir($this->keys);
-        $this->ledger = new HaltLedger();
-        $payloads = new LedgerPayloads(StoredSerializerFactory::create());
-        $this->halts = new LedgerHalts($this->ledger, $payloads);
-        $this->notices = new LedgerOwnerPushNotices($this->ledger, $payloads);
-        $this->store = new BeforeTheLock(new InMemoryStore());
-    }
-
-    #[Override]
-    protected function tearDown(): void
-    {
-        if (null !== $this->path) {
-            putenv('PATH='.$this->path);
-        }
-        $this->repository->remove();
-        new Filesystem()->remove($this->keys);
-    }
 
     public function testASeededUnsignedCommitHaltsTheProjectWithACardNamingTheCommitAndExitsWithOne(): void
     {
@@ -234,6 +217,69 @@ final class GuardMainCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertSame(sprintf("notice acme/shop: commit %s owner_signed, pushed without the gate\nacme/shop is not halted: no owner card stands\n", $owner), $tester->getDisplay());
         self::assertSame([LedgerEventKind::OwnerPushNoticed], $this->ledger->kinds());
+    }
+
+    public function testAPeerSignedMergePrintsAnInfoLineRaisesNoCardGivesNoNoticeAndExitsWithZero(): void
+    {
+        $seen = $this->repository->commitEmpty('Seen');
+        $peer = $this->repository->commitSignedWith($this->privateKey('peer'), 'Peer merge');
+
+        $tester = $this->whenTheGuardRuns($seen, ['--owner-key' => [$this->publicKey('owner')], '--peer-key' => [$this->publicKey('peer')]]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame(sprintf("info: peer merge %s peer_signed\nacme/shop is not halted: no owner card stands\n", $peer), $tester->getDisplay());
+        self::assertSame([], $this->ledger->kinds());
+    }
+
+    public function testAPeerMergeAndARecordedMergeLeaveTheProjectNotHalted(): void
+    {
+        $seen = $this->repository->commitEmpty('Seen');
+        $this->repository->checkoutNewBranch('change');
+        $this->repository->commitEmpty('Built change');
+        $this->repository->checkout('main');
+        $recorded = $this->repository->merge('change');
+        $peer = $this->repository->commitSignedWith($this->privateKey('peer'), 'Peer merge');
+
+        $tester = $this->whenTheGuardRuns($seen, ['--recorded-merge' => [$seen.'..'.$recorded], '--peer-key' => [$this->publicKey('peer')]]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame(sprintf("info: peer merge %s peer_signed\nacme/shop is not halted: no owner card stands\n", $peer), $tester->getDisplay());
+    }
+
+    public function testAPeerMergeNextToAnUnsignedCommitIsShownAndTheCardStillHalts(): void
+    {
+        $seen = $this->repository->commitEmpty('Seen');
+        $peer = $this->repository->commitSignedWith($this->privateKey('peer'), 'Peer merge');
+        $unsigned = $this->repository->commitEmpty('Unsigned change');
+
+        $tester = $this->whenTheGuardRuns($seen, ['--peer-key' => [$this->publicKey('peer')]]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith(sprintf("info: peer merge %s peer_signed\ncard ", $peer), $tester->getDisplay());
+        self::assertSame($unsigned, $this->onlyStandingCard()->violation?->commit);
+    }
+
+    public function testAMergeSignedByThePeerKeyIsAnUnknownKeyCardWhenThePeerKeyIsNotGiven(): void
+    {
+        $seen = $this->repository->commitEmpty('Seen');
+        $peer = $this->repository->commitSignedWith($this->privateKey('peer'), 'Peer merge');
+
+        $tester = $this->whenTheGuardRuns($seen, ['--owner-key' => [$this->publicKey('owner')]]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame($peer, $this->onlyStandingCard()->violation?->commit);
+    }
+
+    public function testAMalformedPeerKeyExitsInvalidAndRecordsNothing(): void
+    {
+        $seen = $this->repository->commitEmpty('Seen');
+
+        $tester = $this->whenTheGuardRuns($seen, ['--peer-key' => ['cert-authority secret-looking-value']]);
+
+        self::assertSame(Command::INVALID, $tester->getStatusCode());
+        self::assertStringContainsString('Peer key 1', $tester->getDisplay());
+        self::assertStringNotContainsString('secret-looking-value', $tester->getDisplay());
+        self::assertSame([], $this->ledger->kinds());
     }
 
     public function testTheSameOwnerSignedCommitSeenAgainGivesNoSecondNotice(): void
@@ -481,34 +527,27 @@ final class GuardMainCommandTest extends TestCase
         self::assertStringContainsString(sprintf('notice <info>demo</info>: commit %s owner_signed', $owner), $tester->getDisplay());
     }
 
-    private function onlyStandingCard(): OwnerCard
+    #[Override]
+    protected function setUp(): void
     {
-        $standing = $this->halts->standing();
-        self::assertCount(1, $standing);
-
-        return $standing[0];
+        $this->repository = new TemporaryRepository();
+        $this->keys = sys_get_temp_dir().'/intakt-watchdog-keys-'.bin2hex(random_bytes(6));
+        mkdir($this->keys);
+        $this->ledger = new HaltLedger();
+        $payloads = new LedgerPayloads(StoredSerializerFactory::create());
+        $this->halts = new LedgerHalts($this->ledger, $payloads);
+        $this->notices = new LedgerOwnerPushNotices($this->ledger, $payloads);
+        $this->store = new BeforeTheLock(new InMemoryStore());
     }
 
-    /**
-     * @param array<string, list<string>> $options
-     */
-    private function whenTheGuardRuns(string $seen, array $options): CommandTester
+    #[Override]
+    protected function tearDown(): void
     {
-        return $this->whenTheGuardRunsWith(['project' => self::PROJECT, 'repository' => $this->repository->path, 'last-seen-head' => $seen, ...$options]);
-    }
-
-    /**
-     * @param array<string, string|list<string>> $input
-     */
-    private function whenTheGuardRunsWith(array $input): CommandTester
-    {
-        $guard = new GuardMain(new CheckMain(new HardenedGit(), new Filesystem()), $this->halts, $this->notices, new LockFactory($this->store));
-        $application = new Application();
-        $application->addCommand(new GuardMainCommand($guard));
-        $tester = new CommandTester($application->find(GuardMainCommand::NAME));
-        $tester->execute($input);
-
-        return $tester;
+        if (null !== $this->path) {
+            putenv('PATH='.$this->path);
+        }
+        $this->repository->remove();
+        new Filesystem()->remove($this->keys);
     }
 
     // Through the application, because a ledger that throws on a read is caught and reported there, as on a real install.
@@ -536,6 +575,20 @@ final class GuardMainCommandTest extends TestCase
         return $clone;
     }
 
+    /**
+     * @param array<string, string|list<string>> $input
+     */
+    private function whenTheGuardRunsWith(array $input): CommandTester
+    {
+        $guard = new GuardMain(new CheckMain(new HardenedGit(), new Filesystem()), $this->halts, $this->notices, new LockFactory($this->store));
+        $application = new Application();
+        $application->addCommand(new GuardMainCommand($guard));
+        $tester = new CommandTester($application->find(GuardMainCommand::NAME));
+        $tester->execute($input);
+
+        return $tester;
+    }
+
     // A git on the PATH that moves main right after the watchdog reads it, because only that forces a push between two of the guard's reads.
     private function gitMovesMainAfterItsFirstRead(string $commit): void
     {
@@ -548,6 +601,11 @@ final class GuardMainCommandTest extends TestCase
         $this->gitMovesMainAfterARead(sprintf('if [ -f %1$s ]; then %2$s update-ref refs/heads/main %3$s; rm %1$s; else %2$s update-ref refs/heads/main %4$s; touch %1$s; fi', $flip, $this->realGit(), $one, $other));
     }
 
+    private function realGit(): string
+    {
+        return escapeshellarg(new ExecutableFinder()->find('git') ?? self::fail('git is not installed'));
+    }
+
     private function gitMovesMainAfterARead(string $move): void
     {
         $bin = $this->keys.'/bin';
@@ -556,11 +614,6 @@ final class GuardMainCommandTest extends TestCase
         chmod($bin.'/git', 0o755);
         $this->path = (string) getenv('PATH');
         putenv('PATH='.$bin.PATH_SEPARATOR.$this->path);
-    }
-
-    private function realGit(): string
-    {
-        return escapeshellarg(new ExecutableFinder()->find('git') ?? self::fail('git is not installed'));
     }
 
     private function privateKey(string $name): string
@@ -578,5 +631,21 @@ final class GuardMainCommandTest extends TestCase
         $parts = explode(' ', trim((string) file_get_contents($this->privateKey($name).'.pub')));
 
         return $parts[0].' '.$parts[1];
+    }
+
+    /**
+     * @param array<string, list<string>> $options
+     */
+    private function whenTheGuardRuns(string $seen, array $options): CommandTester
+    {
+        return $this->whenTheGuardRunsWith(['project' => self::PROJECT, 'repository' => $this->repository->path, 'last-seen-head' => $seen, ...$options]);
+    }
+
+    private function onlyStandingCard(): OwnerCard
+    {
+        $standing = $this->halts->standing();
+        self::assertCount(1, $standing);
+
+        return $standing[0];
     }
 }

@@ -1,0 +1,19 @@
+{% extends 'dashboard/base.html.twig' %}
+
+{% block title %}History - Intakt{% endblock %}
+
+{% block body %}
+<div class="page-head">
+    <div>
+        <h1>History</h1>
+        <p class="lead">Every change made on the dashboard or by Intakt to how work runs, newest first.</p>
+    </div>
+</div>
+{{ include('dashboard/_history_subtabs.html.twig', {current: 'ledger'}, with_context = false) }}
+{% if history.rows is empty %}
+{# A target of its own, because the first live update replaces it with the table (stream/history_row.stream.html.twig). #}
+<div id="history-empty">{{ include('dashboard/components/empty.html.twig', {title: 'No history yet', text: 'Nothing has been recorded yet.', pose: enum('Intakt\\Core\\Dashboard\\Domain\\MascotPose').Waiting}, with_context = false) }}</div>
+{% else %}
+{{ include('dashboard/_history_table.html.twig', {rows: history.rows, project_names: project_names, linked_project: linked_project}, with_context = false) }}
+{% endif %}
+{% endblock %}

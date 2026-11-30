@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\Domain;
 
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
@@ -27,7 +28,14 @@ final readonly class BuilderPrompt
 
     private const string FIRST_BUILD = 'When the change is complete, write the pull request text to PR.md in the checkout root: a title in Conventional Commits form on the first line, a blank line, then the body.';
 
+    private const string BUG_TEST_FIRST = 'This task is a bug. Its first acceptance criterion is a regression test that fails today: write that test first, run it and watch it fail for the reason the task gives under "Today", commit it on its own, and only then fix the bug, so that the same test passes on your last commit. Keep what the task lists under "Must keep working" unchanged. A head without such a test, or whose test also passes on the base, is refused before the push. A bug that no test can reproduce belongs in a task without the bug label; never decide that on your own.';
+
     private const string REWORK = 'This build is a rework of a published pull request: its commits are on the branch. Fix what the act list and the CI log below name, then edit the published pull request text: change only the lines this build changes, and write the result to PR.md in the checkout root.';
+
+    // Where the build job mounts docker/job/precheck.sh, named here because the instructions name it.
+    public const string PRECHECK = '/input/precheck.sh';
+
+    private const string SELF_CHECK = 'Before you end with PR.md, run "sh %s" in the checkout. It repeats the checks of what you hand back that you can fix here: a new commit on the task\'s branch, a history that continues from the branch as you received it, no merge commit, and PR.md. Fix each line it prints and run it again until it prints "precheck clean". It is advice: Intakt checks what you hand back itself.';
 
     private const string QUESTION = 'If you need a decision the task does not cover, do not guess and write no PR.md: write the file %s in the checkout root instead, a JSON object with "question" (text), "choices" (a list of one or more texts) and "recommendation" (one of the choices), and stop.';
 
@@ -44,6 +52,7 @@ final readonly class BuilderPrompt
             new PromptPart(self::INSTRUCTIONS),
             new PromptPart('The task:', $this->cut->fenced(UntrustedSource::Task, $brief->task)),
             ...$this->decisionsOf($brief),
+            ...$this->testFirstOf($brief->kind),
             ...$this->closingOf($brief->rework),
         );
     }
@@ -53,14 +62,15 @@ final readonly class BuilderPrompt
      */
     private function decisionsOf(BuildBrief $brief): array
     {
-        if ([] === $brief->decisions) {
+        if ($brief->decisions->isEmpty()) {
             return [];
         }
 
+        $decisions = [...$brief->decisions];
         $numbered = array_map(
             static fn (int $index, string $decision): string => sprintf('D%d: %s', $index + 1, $decision),
-            array_keys($brief->decisions),
-            $brief->decisions,
+            array_keys($decisions),
+            $decisions,
         );
 
         return [new PromptPart("The maintainer's decisions on this task; apply each one:", $this->fence->wrap(UntrustedSource::Decisions, implode("\n", $numbered)))];
@@ -69,19 +79,33 @@ final readonly class BuilderPrompt
     /**
      * @return list<PromptPart>
      */
+    private function testFirstOf(TaskKind $kind): array
+    {
+        return TaskKind::Bug === $kind ? [new PromptPart(self::BUG_TEST_FIRST)] : [];
+    }
+
+    /**
+     * @return list<PromptPart>
+     */
     private function closingOf(?Rework $rework): array
     {
         if (!$rework instanceof Rework) {
-            return [new PromptPart(self::FIRST_BUILD), $this->questionPart()];
+            return [new PromptPart(self::FIRST_BUILD), $this->selfCheckPart(), $this->questionPart()];
         }
 
         return [
             new PromptPart(self::REWORK),
+            $this->selfCheckPart(),
             $this->questionPart(),
             ...$this->actListOf($rework),
             ...$this->ciLogOf($rework),
             new PromptPart('The published pull request text to edit:', $this->cut->fenced(UntrustedSource::PullRequestText, $rework->publishedText)),
         ];
+    }
+
+    private function selfCheckPart(): PromptPart
+    {
+        return new PromptPart(sprintf(self::SELF_CHECK, self::PRECHECK));
     }
 
     private function questionPart(): PromptPart

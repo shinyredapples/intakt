@@ -4,10 +4,18 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ledger\Infrastructure;
 
+use Closure;
 use DateTimeZone;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Platforms\Exception\NotSupported;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Exception\EntityManagerClosed;
+use Doctrine\ORM\Query\ResultSetMappingBuilder;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -20,9 +28,11 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use NoDiscard;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\UuidV7;
 
 // The ledger owns the default entity manager: append flushes every pending change in it and a failed append's reset discards them, so a second entity needs its own manager or a flush of only the ledger record.
+#[AsAlias(Ledger::class)]
 final readonly class DoctrineLedger implements Ledger
 {
     // SQLite refuses an expression deeper than 1000, and each text adds one LIKE to the OR chain, so a long list is read in parts.
@@ -65,11 +75,66 @@ final readonly class DoctrineLedger implements Ledger
         return $this->recordedEventsOf(['kind' => $kind->value]);
     }
 
+    // The index finds the rows, and the comparison here keeps only the exact subject, because a database collation may ignore case (MySQL's default does).
+    public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
+    {
+        return $this->eventsOf(array_filter($this->recordsOf(['kind' => $kind->value, 'subject' => $subject]), static fn (EventRecord $record): bool => $record->subject() === $subject));
+    }
+
+    // Compared by bytes in the query, because with one row fetched a newer row that a case-insensitive collation also matches would hide the real one; the plain comparisons keep the index usable.
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        $manager = $this->registry->getManager();
+        assert($manager instanceof EntityManagerInterface);
+        $platform = $manager->getConnection()->getDatabasePlatform();
+        $mapping = new ResultSetMappingBuilder($manager);
+        $mapping->addRootEntityFromClassMetadata(EventRecord::class, 'event');
+        $sql = 'SELECT '.$mapping->generateSelectClause().' FROM ledger_event event'
+            .' WHERE event.kind = :kind AND event.subject = :subject'
+            .' AND '.$this->sameBytes('event.kind', ':kind', $platform).' AND '.$this->sameBytes('event.subject', ':subject', $platform)
+            .' ORDER BY event.position DESC';
+
+        $record = $manager->createNativeQuery($platform->modifyLimitQuery($sql, 1), $mapping)
+            ->setParameters(['kind' => $kind->value, 'subject' => $subject])
+            ->getOneOrNullResult();
+
+        return $record instanceof EventRecord ? $this->eventOf($record) : null;
+    }
+
+    public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
+    {
+        return $this->recordedEventsOf(['kind' => $kind->value, 'subject' => null]);
+    }
+
     public function readMentioning(Mentions $texts): RecordedEvents
+    {
+        return $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query);
+    }
+
+    public function readOfKindsMentioning(Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        if ([] === $kinds) {
+            return new RecordedEvents([]);
+        }
+
+        // A caller that repeats a kind must not push the query past SQLite's parameter limit: at most one bound value per case.
+        $values = array_values(array_unique(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $kinds)));
+
+        return $this->eventsMentioning($texts, static fn (QueryBuilder $query): QueryBuilder => $query->andWhere('event.kind IN (:kinds)')->setParameter('kinds', $values));
+    }
+
+    // Both mention reads share the chunking and the append order, so an event named in two chunks is kept once and the reads cannot drift apart.
+    /**
+     * @param Closure(QueryBuilder): QueryBuilder $narrowed
+     */
+    private function eventsMentioning(Mentions $texts, Closure $narrowed): RecordedEvents
     {
         $records = [];
         foreach (array_chunk([...$texts], self::TEXTS_PER_QUERY) as $chunk) {
-            foreach ($this->recordsMentioningAnyOf($chunk) as $record) {
+            /** @var list<EventRecord> $found */
+            $found = $narrowed($this->queryMentioningAnyOf($chunk))->getQuery()->getResult();
+
+            foreach ($found as $record) {
                 $records[$record->position] = $record;
             }
         }
@@ -81,31 +146,38 @@ final readonly class DoctrineLedger implements Ledger
 
     /**
      * @param list<string> $texts
-     *
-     * @return list<EventRecord>
      */
-    private function recordsMentioningAnyOf(array $texts): array
+    private function queryMentioningAnyOf(array $texts): QueryBuilder
     {
         $manager = $this->registry->getManager();
         assert($manager instanceof EntityManagerInterface);
         $query = $manager->createQueryBuilder()->select('event')->from(EventRecord::class, 'event');
+        $mentions = [];
 
         foreach ($texts as $index => $text) {
-            $query->orWhere("event.payload LIKE :text{$index} ESCAPE '!'")->setParameter('text'.$index, '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $text).'%');
+            $mentions[] = "event.payload LIKE :text{$index} ESCAPE '!'";
+            $query->setParameter('text'.$index, '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $text).'%');
         }
 
-        /** @var list<EventRecord> $records */
-        $records = $query->getQuery()->getResult();
-
-        return $records;
+        return $query->where($query->expr()->orX(...$mentions));
     }
 
     /**
-     * @param array<string, string> $criteria
+     * @param array<string, string|null> $criteria
      */
     private function recordedEventsOf(array $criteria): RecordedEvents
     {
-        return $this->eventsOf($this->registry->getManager()->getRepository(EventRecord::class)->findBy($criteria, ['position' => 'ASC']));
+        return $this->eventsOf($this->recordsOf($criteria));
+    }
+
+    /**
+     * @param array<string, string|null> $criteria
+     *
+     * @return list<EventRecord>
+     */
+    private function recordsOf(array $criteria): array
+    {
+        return $this->registry->getManager()->getRepository(EventRecord::class)->findBy($criteria, ['position' => 'ASC']);
     }
 
     /**
@@ -113,17 +185,28 @@ final readonly class DoctrineLedger implements Ledger
      */
     private function eventsOf(array $records): RecordedEvents
     {
-        $events = [];
-        foreach ($records as $record) {
-            $kind = $record->kind();
-            if (!$kind instanceof LedgerEventKind) {
-                continue;
-            }
+        return new RecordedEvents(array_values(array_filter(array_map($this->eventOf(...), array_values($records)))));
+    }
 
-            $events[] = new RecordedEvent($record->id(), new LedgerEvent($kind, $record->payload()), $record->recordedAt());
+    // Chosen by platform, because the supported engines have no common spelling of a byte comparison. MySQL converts both sides to utf8mb4 first, because a column may store another character set than the connection sends.
+    private function sameBytes(string $column, string $parameter, AbstractPlatform $platform): string
+    {
+        return match (true) {
+            $platform instanceof SQLitePlatform => $column.' COLLATE BINARY = '.$parameter,
+            $platform instanceof PostgreSQLPlatform => $column.' COLLATE "C" = '.$parameter,
+            $platform instanceof AbstractMySQLPlatform => 'CAST(CONVERT('.$column.' USING utf8mb4) AS BINARY) = CAST(CONVERT('.$parameter.' USING utf8mb4) AS BINARY)',
+            default => throw NotSupported::new('newestOfKindAbout'),
+        };
+    }
+
+    private function eventOf(EventRecord $record): ?RecordedEvent
+    {
+        $kind = $record->kind();
+        if (!$kind instanceof LedgerEventKind) {
+            return null;
         }
 
-        return new RecordedEvents($events);
+        return new RecordedEvent($record->id(), new LedgerEvent($kind, $record->payload(), $record->subject()), $record->recordedAt());
     }
 
     // The id takes its time from the same moment, so the id of an event carries when it was stored.
@@ -131,6 +214,6 @@ final readonly class DoctrineLedger implements Ledger
     {
         $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
 
-        return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now);
+        return new EventRecord(new UuidV7(UuidV7::generate($now)), $event->kind->value, $event->payload, $now, $event->subject);
     }
 }

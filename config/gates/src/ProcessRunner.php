@@ -74,7 +74,7 @@ final class ProcessRunner
     /**
      * @param list<string> $command
      */
-    public function runWithin(array $command, string $directory, int $seconds): ProcessResult
+    public function runWithin(array $command, string $directory, int|float $seconds): ProcessResult
     {
         $refusal = $this->refusal($command[0], $seconds);
 
@@ -88,7 +88,7 @@ final class ProcessRunner
         $group = $this->startHeld($process, $release);
 
         if (!$group instanceof ProcessGroup) {
-            return $this->resultOf($process, self::CANNOT_RUN, $command[0]);
+            return $this->resultOf($process, $group, $command[0]);
         }
 
         $forwarding = StopSignalForwarding::through($group->kill(...));
@@ -111,9 +111,9 @@ final class ProcessRunner
      *
      * @return array<Name, ProcessResult>
      */
-    public function runConcurrently(array $commands, string $directory, int $seconds = self::OVERALL_TIMEOUT_SECONDS): array
+    public function runConcurrently(array $commands, string $directory, int|float $seconds = self::OVERALL_TIMEOUT_SECONDS): array
     {
-        if ($seconds < 1) {
+        if ($this->endsAtOnce($seconds)) {
             return array_map(fn (array $command): ProcessResult => $this->timedOut($command[0][0], $seconds), $commands);
         }
 
@@ -137,7 +137,7 @@ final class ProcessRunner
     /**
      * @param list<string> $command
      */
-    public function runToItsEnd(array $command, string $directory, int $seconds = self::OVERALL_TIMEOUT_SECONDS): ProcessResult
+    public function runToItsEnd(array $command, string $directory, int|float $seconds = self::OVERALL_TIMEOUT_SECONDS): ProcessResult
     {
         return $this->toItsEnd($this->startedHeld(new Process($this->held($command), $directory, getenv(), null, null), $command[0], $seconds));
     }
@@ -171,7 +171,23 @@ final class ProcessRunner
         return $this->endedWith($child, $failure);
     }
 
-    private function startedHeld(Process $process, string $program, int $seconds): RunningChild|ProcessResult
+    private function runCall(GitCall $call): ProcessResult
+    {
+        return $this->run($call->command, $call->directory, $call->environment);
+    }
+
+    // Because in a PID and user namespace git saw other owners and a gate child became PID 1, a gate child gets only a session.
+    /**
+     * @param list<string> $command
+     *
+     * @return list<string>
+     */
+    private function held(array $command): array
+    {
+        return ['setsid', 'sh', '-c', self::HOLD_UNTIL_RELEASED, 'sh', ...$command];
+    }
+
+    private function startedHeld(Process $process, string $program, int|float $seconds): RunningChild|ProcessResult
     {
         $refusal = $this->refusal($program, $seconds);
 
@@ -185,7 +201,7 @@ final class ProcessRunner
         $group = $this->startHeld($process, $release);
 
         if (!$group instanceof ProcessGroup) {
-            return $this->resultOf($process, self::CANNOT_RUN, $program);
+            return $this->resultOf($process, $group, $program);
         }
 
         return new RunningChild($process, $group, $deadline, $program, $seconds);
@@ -217,6 +233,88 @@ final class ProcessRunner
         }
     }
 
+    private function refusal(string $program, int|float $seconds): ?ProcessResult
+    {
+        $endsAtOnce = $this->endsAtOnce($seconds);
+        $lacking = ProcessGroup::whatTheStopLacks();
+
+        if (null !== $lacking) {
+            return new ProcessResult(self::CANNOT_RUN, '', 'cannot run '.$program.': '.$lacking);
+        }
+
+        return $endsAtOnce ? $this->timedOut($program, $seconds) : null;
+    }
+
+    // Because a limit that is not finite in nanoseconds would turn the deadline off, TimeLimit refuses it here, before anything starts.
+    private function endsAtOnce(int|float $seconds): bool
+    {
+        return new TimeLimit($seconds)->seconds <= 0;
+    }
+
+    /**
+     * @param list<string> $command
+     *
+     * @return list<string>
+     */
+    private function contained(array $command): array
+    {
+        if (self::PID_NAMESPACE === $this->containment()) {
+            return $this->held([$this->unshare, ...self::NAMESPACE_OPTIONS, ...$command]);
+        }
+
+        return $this->held($command);
+    }
+
+    private function startHeld(Process $process, InputStream $release): ProcessGroup|int
+    {
+        // Because a process that failed to start or timed out in its start is not running, it has no pid.
+        $failures = $this->startAll([$process]);
+        // Because a launcher whose start time cannot be read is killed at once, it is named while still held, before it runs anything.
+        $group = ProcessGroup::ofLauncherIfRunning($process->getPid());
+        $release->write("\n");
+        $release->close();
+
+        if (!$group instanceof ProcessGroup) {
+            $process->stop(0);
+
+            return $failures[0] ?? self::CANNOT_RUN;
+        }
+
+        return $group;
+    }
+
+    private function namespacesAreAvailable(): bool
+    {
+        $probe = new Process([$this->unshare, ...self::NAMESPACE_OPTIONS, 'true'], null, null, null, self::PROBE_TIMEOUT_SECONDS);
+
+        try {
+            return 0 === $probe->run();
+        } catch (ExceptionInterface) {
+            return false;
+        }
+    }
+
+    private function poll(Process $process): ?int
+    {
+        try {
+            $process->checkTimeout();
+
+            if ($process->isRunning()) {
+                return self::STILL_RUNNING;
+            }
+
+            $process->wait();
+        } catch (ProcessTimedOutException) {
+            return self::TIMED_OUT;
+        } catch (ExceptionInterface) {
+            $process->stop(0);
+
+            return self::CANNOT_RUN;
+        }
+
+        return null;
+    }
+
     private function endedWith(RunningChild $child, ?int $failure): ProcessResult
     {
         $process = $child->process;
@@ -243,101 +341,19 @@ final class ProcessRunner
         return new ProcessResult($process->getExitCode() ?? 128 + $signal, $process->getOutput(), trim($process->getErrorOutput()."\n".$ended));
     }
 
-    private function runCall(GitCall $call): ProcessResult
+    private function resultOf(Process $process, ?int $failure, string $program): ProcessResult
     {
-        return $this->run($call->command, $call->directory, $call->environment);
-    }
-
-    /**
-     * @param array<array-key, Process> $processes
-     *
-     * @return array<array-key, int>
-     */
-    private function failuresOf(array $processes): array
-    {
-        $failures = $this->startAll($processes);
-
-        return $failures + $this->waitForAll(array_diff_key($processes, $failures));
-    }
-
-    /**
-     * @param list<string> $command
-     *
-     * @return list<string>
-     */
-    private function contained(array $command): array
-    {
-        if (self::PID_NAMESPACE === $this->containment()) {
-            return $this->held([$this->unshare, ...self::NAMESPACE_OPTIONS, ...$command]);
+        if (self::TIMED_OUT === $failure) {
+            return $this->timedOut($program, (float) $process->getTimeout());
         }
 
-        return $this->held($command);
-    }
+        $exitCode = null === $failure ? $process->getExitCode() : null;
 
-    // Because in a PID and user namespace git saw other owners and a gate child became PID 1, a gate child gets only a session.
-    /**
-     * @param list<string> $command
-     *
-     * @return list<string>
-     */
-    private function held(array $command): array
-    {
-        return ['setsid', 'sh', '-c', self::HOLD_UNTIL_RELEASED, 'sh', ...$command];
-    }
-
-    private function refusal(string $program, int $seconds): ?ProcessResult
-    {
-        if (!function_exists('posix_kill')) {
-            return new ProcessResult(self::CANNOT_RUN, '', 'cannot run '.$program.': the PHP posix extension is missing');
+        if (null === $exitCode) {
+            return new ProcessResult(self::CANNOT_RUN, '', 'cannot run '.$program);
         }
 
-        return $seconds < 1 ? $this->timedOut($program, $seconds) : null;
-    }
-
-    private function startHeld(Process $process, InputStream $release): ?ProcessGroup
-    {
-        $leader = [] === $this->startAll([$process]) ? $process->getPid() : null;
-        $release->write("\n");
-        $release->close();
-
-        if (null === $leader) {
-            $process->stop(0);
-
-            return null;
-        }
-
-        return new ProcessGroup($leader);
-    }
-
-    private function namespacesAreAvailable(): bool
-    {
-        $probe = new Process([$this->unshare, ...self::NAMESPACE_OPTIONS, 'true'], null, null, null, self::PROBE_TIMEOUT_SECONDS);
-
-        try {
-            return 0 === $probe->run();
-        } catch (ExceptionInterface) {
-            return false;
-        }
-    }
-
-    /**
-     * @param array<array-key, Process> $processes
-     *
-     * @return array<array-key, int>
-     */
-    private function startAll(array $processes): array
-    {
-        $failures = [];
-
-        foreach ($processes as $name => $process) {
-            try {
-                $process->start();
-            } catch (ExceptionInterface) {
-                $failures[$name] = self::CANNOT_RUN;
-            }
-        }
-
-        return $failures;
+        return new ProcessResult($exitCode, $process->getOutput(), $process->getErrorOutput());
     }
 
     /**
@@ -380,44 +396,43 @@ final class ProcessRunner
         return $finished;
     }
 
-    private function poll(Process $process): ?int
+    private function timedOut(string $program, int|float $seconds): ProcessResult
     {
-        try {
-            $process->checkTimeout();
+        return new ProcessResult(self::TIMED_OUT, '', $program.' timed out after '.new TimeLimit($seconds)->label());
+    }
 
-            if ($process->isRunning()) {
-                return self::STILL_RUNNING;
+    /**
+     * @param array<array-key, Process> $processes
+     *
+     * @return array<array-key, int>
+     */
+    private function failuresOf(array $processes): array
+    {
+        $failures = $this->startAll($processes);
+
+        return $failures + $this->waitForAll(array_diff_key($processes, $failures));
+    }
+
+    /**
+     * @param array<array-key, Process> $processes
+     *
+     * @return array<array-key, int>
+     */
+    private function startAll(array $processes): array
+    {
+        $failures = [];
+
+        foreach ($processes as $name => $process) {
+            // Because Symfony checks the limit as the start ends, a limit shorter than the start itself times out there.
+            try {
+                $process->start();
+            } catch (ProcessTimedOutException) {
+                $failures[$name] = self::TIMED_OUT;
+            } catch (ExceptionInterface) {
+                $failures[$name] = self::CANNOT_RUN;
             }
-
-            $process->wait();
-        } catch (ProcessTimedOutException) {
-            return self::TIMED_OUT;
-        } catch (ExceptionInterface) {
-            $process->stop(0);
-
-            return self::CANNOT_RUN;
         }
 
-        return null;
-    }
-
-    private function resultOf(Process $process, ?int $failure, string $program): ProcessResult
-    {
-        if (self::TIMED_OUT === $failure) {
-            return $this->timedOut($program, (int) $process->getTimeout());
-        }
-
-        $exitCode = null === $failure ? $process->getExitCode() : null;
-
-        if (null === $exitCode) {
-            return new ProcessResult(self::CANNOT_RUN, '', 'cannot run '.$program);
-        }
-
-        return new ProcessResult($exitCode, $process->getOutput(), $process->getErrorOutput());
-    }
-
-    private function timedOut(string $program, int $seconds): ProcessResult
-    {
-        return new ProcessResult(self::TIMED_OUT, '', $program.' timed out after '.$seconds.' seconds');
+        return $failures;
     }
 }

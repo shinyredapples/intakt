@@ -50,6 +50,8 @@ use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -114,12 +116,6 @@ final class CutStreamRetryVendorTest extends KernelTestCase
      */
     private array $streamed = [];
 
-    protected function setUp(): void
-    {
-        $this->ledger = new InMemoryLedger();
-        $this->updates = new RecordedRoundUpdates();
-    }
-
     public function testAReviewerAskedAgainAfterACutStreamIsMarkedBeforeTheAnswerOfItsRetryAndTheCutAnswerIsNeverShown(): void
     {
         $answer = $this->cutThen(static fn (): TextResult => new TextResult(VerdictDocument::fromTheDesign()->with('resolved', [])->json()));
@@ -127,7 +123,7 @@ final class CutStreamRetryVendorTest extends KernelTestCase
 
         $this->vendor($answer)->review('alpha', Tier::Strong, $this->request($inARound));
 
-        self::assertSame(['asked again '.self::REVIEWER, 'answer '.self::REVIEWER.' changes [P1 ...:12 ...]'], $this->updates->seen);
+        self::assertSame(['asked again '.self::REVIEWER, 'answer '.self::REVIEWER.' changes [P1 ...:12 A cart loses its discount]'], $this->updates->seen);
     }
 
     public function testTheFirstTryOfAReviewerIsNotMarkedAsAskedAgain(): void
@@ -137,7 +133,7 @@ final class CutStreamRetryVendorTest extends KernelTestCase
 
         $this->vendor($answer)->review('alpha', Tier::Strong, $this->request($inARound));
 
-        self::assertSame(['answer '.self::REVIEWER.' changes [P1 ...:12 ...]'], $this->updates->seen);
+        self::assertSame(['answer '.self::REVIEWER.' changes [P1 ...:12 A cart loses its discount]'], $this->updates->seen);
     }
 
     public function testAStreamCutOffMidAnswerLeavesItsUsageUnsettledOnceBeforeItsRetry(): void
@@ -241,7 +237,7 @@ final class CutStreamRetryVendorTest extends KernelTestCase
     {
         $cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new MockClock(self::NOW)), new ArrayAdapter(), new LockFactory(new InMemoryStore()), new MockClock(self::NOW), new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), ['anthropic' => [Account::DEFAULT]]);
         $outage = $this->cutThen(static fn (): TextResult => new TextResult(VerdictDocument::fromTheDesign()->json()), new ServerException(503));
-        $onlyAccount = static fn (PlatformInterface $platform): PlatformInterface => new AccountFailoverPlatform(Provider::Anthropic, [Account::DEFAULT => $platform], $cooldowns, new MockClock(self::NOW), new NullLogger(), new NoPinnedProviderCooldowns());
+        $onlyAccount = static fn (PlatformInterface $platform): PlatformInterface => new AccountFailoverPlatform(Provider::Anthropic, [Account::DEFAULT => $platform], $cooldowns, new MockClock(self::NOW), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
 
         $verdict = $this->vendor($outage, $onlyAccount, $cooldowns)->review('alpha', Tier::Strong, $this->request())->verdict;
 
@@ -249,6 +245,12 @@ final class CutStreamRetryVendorTest extends KernelTestCase
         self::assertStringContainsString('The provider failed after the answer had started streaming.', $verdict->findings[0]->text);
         self::assertSame([true], $this->streamed);
         self::assertSame(['started', 'unsettled'], array_column($this->ledger->payloads(), 'phase'));
+    }
+
+    protected function setUp(): void
+    {
+        $this->ledger = new InMemoryLedger();
+        $this->updates = new RecordedRoundUpdates();
     }
 
     /**
@@ -290,13 +292,6 @@ final class CutStreamRetryVendorTest extends KernelTestCase
         return null;
     }
 
-    private function request(?ReviewerConversation $conversation = null): ReviewRequest
-    {
-        $open = new Finding('F1', Severity::P2, null, null, null, 'Earlier.', FixableBy::Builder, false, null, null);
-
-        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$open], 1), $conversation ?? new ReviewerConversation('You review for correctness.', new UuidV7()));
-    }
-
     /**
      * @param ?Closure(PlatformInterface): PlatformInterface $accounts
      */
@@ -310,5 +305,12 @@ final class CutStreamRetryVendorTest extends KernelTestCase
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
         return new SymfonyAiVendor($tiers, $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($this->ledger, new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
+    }
+
+    private function request(?ReviewerConversation $conversation = null): ReviewRequest
+    {
+        $open = new Finding('F1', Severity::P2, null, null, null, 'Earlier.', FixableBy::Builder, false, null, null);
+
+        return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$open], 1), $conversation ?? new ReviewerConversation('You review for correctness.', new UuidV7()));
     }
 }

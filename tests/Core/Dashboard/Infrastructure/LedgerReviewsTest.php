@@ -44,6 +44,7 @@ use Intakt\Tests\Support\UnpricedRoundCosts;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Uid\Uuid;
@@ -73,11 +74,6 @@ use Symfony\Component\Uid\Uuid;
 final class LedgerReviewsTest extends TestCase
 {
     private DashboardLedger $ledger;
-
-    protected function setUp(): void
-    {
-        $this->ledger = new DashboardLedger();
-    }
 
     public function testEventsOfKindsTheDashboardDoesNotReadAreIgnored(): void
     {
@@ -293,6 +289,8 @@ final class LedgerReviewsTest extends TestCase
         $this->ledger->judgeRound('r1');
         $costs = $this->createMock(RoundCosts::class);
         $costs->expects($this->never())->method('costOf');
+        $costs->expects($this->never())->method('costsOf');
+        $costs->expects($this->never())->method('costsIn');
         $queries = $this->createMock(MessageBusInterface::class);
         $queries->expects($this->never())->method('dispatch');
 
@@ -311,25 +309,19 @@ final class LedgerReviewsTest extends TestCase
         self::assertSame([ReviewState::InProgress, ReviewOutcome::Failed], [$reviews[0]->state, $reviews[0]->outcome]);
     }
 
-    /**
-     * @return list<ReviewSummary>
-     */
-    private function listWith(RoundCosts $costs, MessageBusInterface $queries, RoundEndings $endings): array
+    protected function setUp(): void
     {
-        $pages = new LedgerReviewPages($this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, new ReplayMarks($queries));
-
-        return new LedgerReviews($pages)->newestFirst();
+        $this->ledger = new DashboardLedger();
     }
 
     /**
      * @return list<ReviewSummary>
      */
-    private function reviewsOf(RecordedEvent ...$events): array
+    private function listWith(RoundCosts $costs, MessageBusInterface $queries, RoundEndings $endings): array
     {
-        $ledger = self::createStub(Ledger::class);
-        $ledger->method('readInOrder')->willReturn(new RecordedEvents(array_values($events)));
+        $pages = new LedgerReviewPages(new MockClock(), $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), $costs, new ChangeDecision(), new FailureInWords(), $endings, new ReplayMarks($queries));
 
-        return $this->listOf($ledger);
+        return new LedgerReviews($pages)->newestFirst();
     }
 
     /**
@@ -349,5 +341,16 @@ final class LedgerReviewsTest extends TestCase
     private function event(LedgerEventKind $kind, string $payload): RecordedEvent
     {
         return new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, $payload), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+    }
+
+    /**
+     * @return list<ReviewSummary>
+     */
+    private function reviewsOf(RecordedEvent ...$events): array
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readInOrder')->willReturn(new RecordedEvents(array_values($events)));
+
+        return $this->listOf($ledger);
     }
 }

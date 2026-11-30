@@ -26,13 +26,17 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000/design/mocks/review-scoreboard/index.html`. Its fonts come from the repository, so it needs no network.
 
+## Technical writer sketches
+
+[technical-writer-sketches.html](technical-writer-sketches.html) offers the owner three candidate animals for the Technical writer's character (#3563): an otter, a heron and a red panda, drawn as inline SVG. Each stands beside the Maintainer (`assets/maintainer-light.webp` and `assets/maintainer-dark.webp`, copied from `assets/images/characters/` so that a server rooted in this folder can serve them), in the light and the dark variant at once, whatever the page theme. The owner chose B, the heron: it joins the team strip after the Maintainer and shows on the Technical writer card of `team.html` (`assets/technical_writer-light.webp` and `assets/technical_writer-dark.webp`, copied from `assets/images/characters/` like the Maintainer's files) (#3588). Serve it from this folder (`docs/design/mocks`), as in "Opening the mocks", and open `http://localhost:8000/technical-writer-sketches.html`; the rail does not link to it.
+
 ## Fonts
 
 The other mocks load their fonts from Google Fonts, so opening them or running `tools/screenshots.js` needs the network; without it the browser falls back to other fonts and the screenshots differ from the approved set. The mocks are design documents, not shipped code: the dashboard serves its fonts itself.
 
 ## Screenshots
 
-The screenshots are not committed. `tools/screenshots.js` writes all of them for the pages in this folder, light and dark, at 1440 and 390 wide, to `screens/` with an index in `screens/INDEX.md`. It needs Node.js and Playwright:
+The screenshots are not committed. `tools/screenshots.js` writes all of them for the pages in this folder, light and dark, at 1440 and 390 wide (the board, the task page and the Team page also at 1920 and 2560), to `screens/` with an index in `screens/INDEX.md`. It needs Node.js and Playwright:
 
 ```sh
 npm install --global playwright

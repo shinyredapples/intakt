@@ -38,21 +38,21 @@ final readonly class ModelRouting
         return new TierChoice($rules->defaultTier, TierReason::Default);
     }
 
-    private function escalates(RoutingRules $rules, BuildFacts $facts): bool
-    {
-        return $facts->setback instanceof Setback && in_array($facts->setback, $rules->escalateOn, true);
-    }
-
     private function touchesSensitivePath(RoutingRules $rules, BuildFacts $facts): bool
     {
         foreach ($rules->sensitivePaths as $glob) {
             $pattern = new PathGlob($glob);
 
-            if ([] !== array_filter($facts->paths, $pattern->matches(...))) {
+            if (array_any([...$facts->paths], $pattern->matches(...))) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private function escalates(RoutingRules $rules, BuildFacts $facts): bool
+    {
+        return $facts->setback instanceof Setback && in_array($facts->setback, $rules->escalateOn, true);
     }
 }

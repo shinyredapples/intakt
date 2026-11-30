@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase\KeepProviderKey;
 use ArrayObject;
 use Intakt\Core\Ai\Contract\ConfiguredKey;
 use Intakt\Core\Ai\Contract\KeyNotRecognised;
+use Intakt\Core\Ai\Contract\ProjectNames;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ProviderKey;
 use Intakt\Core\Ai\Contract\ProviderKeyAlreadyKept;
@@ -53,16 +54,6 @@ final class KeepProviderKeyTest extends TestCase
     private const string BODY = 'abcdefgh12345678';
 
     private string $directory;
-
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/'.uniqid('keep-key-', true);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->directory);
-    }
 
     public function testARecognisedKeyTheProviderAcceptsIsKeptAsConfiguredWithItsLastCharactersOnly(): void
     {
@@ -181,6 +172,16 @@ final class KeepProviderKeyTest extends TestCase
         }
     }
 
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/'.uniqid('keep-key-', true);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->directory);
+    }
+
     /**
      * @param array<string, mixed> $body
      */
@@ -208,7 +209,7 @@ final class KeepProviderKeyTest extends TestCase
     {
         $tiers = self::createStub(TierResolver::class);
         // One project per provider, each with its light tier on that provider, so every key has a check model.
-        $tiers->method('projects')->willReturn(array_map(static fn (Provider $provider): string => $provider->value, Provider::cases()));
+        $tiers->method('projects')->willReturn(new ProjectNames(...array_map(static fn (Provider $provider): string => $provider->value, Provider::cases())));
         $tiers->method('configured')->willReturnCallback(static fn (string $project): ResolvedModel => new ResolvedModel(Provider::from($project), 'light-'.$project));
 
         return $tiers;

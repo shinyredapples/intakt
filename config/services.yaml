@@ -22,14 +22,23 @@ parameters:
     !php/const Intakt\Core\Build\Contract\BuildServices::SLOTS: 1
     # The seconds one tool call of the builder's session may run (at least 1, below the session's 3000-second allowance), above the slowest bin/check --fast, because checks of 7 to 9 minutes on a shared host ran past the CLI's 10-minute default and went to the background (docs/reference/user-manual.md#running-a-build).
     !php/const Intakt\Core\Build\Contract\BuildServices::TOOL_TIME_LIMIT: 1500
+    # The limits that end a build over its allowance (docs/reference/user-manual.md#the-build-limits); literal whole numbers of at least 1, the ceiling not below the allowance, checked when the container is built. Starting points to tune from recorded stop causes, because no sizing sets them yet.
+    !php/const Intakt\Core\Build\Contract\BuildServices::ALLOWANCE_TOKENS: 5000000
+    !php/const Intakt\Core\Build\Contract\BuildServices::IDLE_SECONDS: 600
+    !php/const Intakt\Core\Build\Contract\BuildServices::CEILING_TOKENS: 20000000
+    !php/const Intakt\Core\Build\Contract\BuildServices::TASK_TOTAL_TOKENS: 50000000
     # Trusted dependency installs live here, written only by the orchestrator's own process and never mounted into a build job (docs/architecture/check-job.md#the-dependency-snapshot-store).
     !php/const Intakt\Core\HandBack\Contract\HandBackServices::DEPENDENCY_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/dependency-snapshots'
     # The snapshots the store keeps (at least 1); the least recently used one past the count is evicted unless a check holds it.
     !php/const Intakt\Core\HandBack\Contract\HandBackServices::DEPENDENCY_SNAPSHOT_COUNT: 10
     # One bare mirror per project lives here, rebuilt from the remote if lost.
     !php/const Intakt\Core\Git\Contract\GitServices::MIRRORS_DIRECTORY: '%kernel.project_dir%/var/mirrors'
+    # Deleted branch heads are kept here, under var/data because that is where the image keeps its volume: unlike the mirrors, the archive survives a container replacement.
+    !php/const Intakt\Core\Git\Contract\GitServices::BRANCH_ARCHIVE_DIRECTORY: '%kernel.project_dir%/var/data/branch-archive'
     # The orchestrator's own private key, under var/data because that is where the image keeps its volume; it is never mounted into a job.
     !php/const Intakt\Core\Git\Contract\GitServices::SIGNING_KEY: '%kernel.project_dir%/var/data/keys/signing_key'
+    # The port the Caddyfile listens on when SERVER_PORT is unset, so the doctor's web server check asks where the server is.
+    env(SERVER_PORT): '7781'
 
 services:
     # default configuration for services in *this* file
@@ -47,9 +56,11 @@ services:
             # Defined in config/packages/ai.php beside the parameters they read, because the scan runs later and would replace those definitions.
             - '../src/Core/Budget/Domain/CeilingStartGuard.php'
             - '../src/Core/Ai/UseCase/ProbeCodexLogin/ProbeCodexLoginCommand.php'
+            - '../src/Core/Watcher/Contract/EligibilityLabels.php'
 
     # Wired here, because a Domain class carries no container attributes; its ceiling guard is wired in config/packages/ai.php.
     Intakt\Core\Budget\Contract\StartGuard: '@Intakt\Core\Budget\Domain\BudgetGuard'
+    Intakt\Core\Budget\Contract\AccountRanking: '@Intakt\Core\Budget\Domain\MeasuredRoomRanking'
 
     # Semaphores over file locks, because every worker runs on this host; Symfony's other semaphore store needs Redis.
     Symfony\Component\Lock\Store\FlockStore:
@@ -64,6 +75,14 @@ services:
     Intakt\Core\Build\Domain\GatesAtOnce:
         factory: ['@Intakt\Core\Build\Infrastructure\HostProcessors', 'gatesAtOnce']
 
+    # Wired here, because a Domain class carries no container attributes; CheckBuildLimitsPass refuses a bad value before this runs.
+    Intakt\Core\Build\Domain\BuildLimits:
+        arguments:
+            - '%intakt.build.allowance_tokens%'
+            - '%intakt.build.idle_seconds%'
+            - '%intakt.build.ceiling_tokens%'
+            - '%intakt.build.task_total_tokens%'
+
     # Only the App's identity, because Intakt acts as itself, never with the owner's token (docs/guide/setting-up-intakt.md).
     Intakt\Plugin\GitHubForge\Infrastructure\AppJwt:
         arguments:
@@ -75,6 +94,13 @@ services:
     Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens:
         arguments:
             $installationId: '%env(GITHUB_APP_INSTALLATION_ID)%'
+    # Measures the forge check's deadline, because a wall clock set back during the run would lengthen it.
+    Symfony\Component\Clock\MonotonicClock: ~
+    Intakt\Plugin\GitHubForge\Infrastructure\ForgeConnectionCheck:
+        arguments:
+            $appId: '%env(GITHUB_APP_ID)%'
+            $installationId: '%env(GITHUB_APP_INSTALLATION_ID)%'
+            $privateKey: '%env(GITHUB_APP_PRIVATE_KEY)%'
     Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting:
         arguments:
             $appId: '%env(GITHUB_APP_ID)%'
@@ -94,6 +120,10 @@ services:
     # Memory is written by the orchestrator only; the indexer is the AI bundle's, over the SQLite store in config/packages/ai.php.
     Intakt\Core\Memory\Contract\MemoryIndex: '@Intakt\Core\Memory\Infrastructure\StoreMemoryIndex'
     Symfony\AI\Store\Indexer\DocumentIndexer: '@ai.indexer.memory'
+    Intakt\Core\Memory\Infrastructure\StoreMemoryIndex:
+        arguments:
+            $vectorizer: '@ai.vectorizer.memory'
+            $store: '@ai.store.sqlite.memory'
     # Reviewers get the read side only; the Retriever is the AI bundle's, over the same store.
     Intakt\Core\Review\Infrastructure\OptionalProjectMemory:
         arguments:
@@ -122,22 +152,33 @@ services:
             $vault: '@?secrets.vault'
             $kept: '@Intakt\Core\Ai\Contract\KeptProviderKeys'
 
-    # Replaces the framework's fallback logger so every record is a redacted JSON line with the failure's class and trace on the service output (the journal).
+    # Replaces the framework's fallback logger so every record is a redacted JSON line with the failure's class and trace on the service output (the journal), at every level INTAKT_LOG_LEVEL lets through.
     logger:
         class: Symfony\Component\HttpKernel\Log\Logger
         arguments:
-            $minLevel: warning
+            $minLevel: '%env(log_level:INTAKT_LOG_LEVEL)%'
             $output: 'php://stderr'
             $formatter: '@Intakt\Core\Platform\Infrastructure\RedactedJsonFormatter'
 
     Intakt\Core\Git\Domain\Mirrors:
         arguments:
             $directory: '%intakt.git.mirrors_directory%'
+    # The same folder rule as the mirrors, over the archive's own directory.
+    intakt.git.branch_archives:
+        class: Intakt\Core\Git\Domain\Mirrors
+        arguments:
+            $directory: '%intakt.git.branch_archive_directory%'
+    Intakt\Core\Git\Contract\BranchArchive: '@Intakt\Core\Git\UseCase\ArchiveBranch\MirrorBranchArchive'
 
     # Built from the forge's and the vendors' configuration, because its probes are values, not services.
     Intakt\Core\Outage\Infrastructure\ProbedConnectivity:
         factory: ['@Intakt\Core\Outage\Infrastructure\ConfiguredProbes', 'connectivity']
     Intakt\Core\Outage\Contract\Connectivity: '@Intakt\Core\Outage\Infrastructure\ProbedConnectivity'
+
+    # Built by a factory, because a container parameter holds plain numbers and cannot hold the typed limits.
+    Intakt\Core\Review\Contract\ReviewSizeLimits:
+        factory: ['Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration', 'sizeLimits']
+        arguments: ['%intakt.review.size_limits%']
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
@@ -170,6 +211,14 @@ when@test:
         - { resource: '../tests/Journeys/services.yaml', ignore_errors: not_found }
         # The pinned provider cooldowns under a public test name, so their test proves the store the container builds even when no provider is enabled to take it.
         - { resource: '../tests/Core/Ai/services.yaml', ignore_errors: not_found }
+        # The eligibility labels under a public test name, and the recorded reads intakt:queue:show makes after the listing, so a test and an install without GitHub prove the label and the queue the container hands out.
+        - { resource: '../tests/Plugin/GitHubWorkSource/services.yaml', ignore_errors: not_found }
+        # The team roster under a public test name, so a test proves the accounts and states it reads from the config file before a page uses it.
+        - { resource: '../tests/Core/Dashboard/services.yaml', ignore_errors: not_found }
+        # Disk readings a test sets, and the disk check under a public test name, so a test proves the floors the container binds hold and release work.
+        - { resource: '../tests/Core/Disk/services.yaml', ignore_errors: not_found }
+        # The Language contract under a public test name, so a test proves the PHP plugin the container wires before a command takes it.
+        - { resource: '../tests/Plugin/PhpLanguage/services.yaml', ignore_errors: not_found }
     services:
         # The development definition above, through its anchor, so an opted-in test profile keeps messenger also with APP_DEBUG=0.
         data_collector.messenger: *messenger_data_collector

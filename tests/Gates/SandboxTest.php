@@ -22,19 +22,6 @@ final class SandboxTest extends TestCase
 
     private string $outside;
 
-    protected function setUp(): void
-    {
-        $this->sandbox = Sandbox::ownedBy(self::class);
-        $this->outside = sys_get_temp_dir().'/intakt-sandbox-target-'.bin2hex(random_bytes(6));
-        new Filesystem()->dumpFile($this->outside.'/console', '#!/usr/bin/env php');
-    }
-
-    protected function tearDown(): void
-    {
-        $this->sandbox->remove();
-        new Filesystem()->remove($this->outside);
-    }
-
     public function testTheSameOwnerGetsTheSameFolderInOneProcess(): void
     {
         self::assertSame($this->sandbox->root, Sandbox::ownedBy(self::class)->root);
@@ -101,6 +88,24 @@ final class SandboxTest extends TestCase
         self::assertSame(dirname(__DIR__, 2).'/bin/console', readlink($this->sandbox->root.'/bin/console'));
     }
 
+    public function testBootingTheFixtureKernelKeepsTheCallerOfTheRuleFixture(): void
+    {
+        $this->sandbox->replaceFixtureWith('private-get-service-id-in-union');
+
+        $this->sandbox->bootFixtureKernel();
+
+        self::assertFileEquals(__DIR__.'/Fixtures/private-get-service-id-in-union/src/Lookup.php.fixture', $this->sandbox->root.'/src/Lookup.php');
+        self::assertFileExists($this->sandbox->root.'/src/Kernel.php');
+    }
+
+    public function testBootingTheFixtureKernelLeavesItsOwnCallerOut(): void
+    {
+        $this->sandbox->bootFixtureKernel();
+
+        self::assertFileDoesNotExist($this->sandbox->root.'/src/Lookup.php');
+        self::assertFileExists($this->sandbox->root.'/config/services.yaml');
+    }
+
     public function testAGateRunInTheTestProcessReadsAsItsCheckLine(): void
     {
         $this->sandbox->write('README.md', "Plain \u{2014} text\n");
@@ -133,5 +138,18 @@ final class SandboxTest extends TestCase
 
         self::assertCount(12, $result->findings);
         self::assertSame('2', $this->sandbox->runGate(new LongDashesGate())->omittedOf('dashes'));
+    }
+
+    protected function setUp(): void
+    {
+        $this->sandbox = Sandbox::ownedBy(self::class);
+        $this->outside = sys_get_temp_dir().'/intakt-sandbox-target-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($this->outside.'/console', '#!/usr/bin/env php');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->sandbox->remove();
+        new Filesystem()->remove($this->outside);
     }
 }

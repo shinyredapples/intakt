@@ -19,7 +19,7 @@ use Symfony\Component\Yaml\Yaml;
 final class AppImageWorkflowTest extends TestCase
 {
     private const string WORKFLOWS = __DIR__.'/../../.github/workflows';
-    private const string FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push'";
+    private const string FORK_GUARD = "\${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}";
     private const string BUILD = 'docker build --tag intakt:ci .';
     private const string DECIDE = 'upgrade';
 
@@ -176,14 +176,6 @@ final class AppImageWorkflowTest extends TestCase
     }
 
     /**
-     * @param WorkflowFile $workflow
-     */
-    private function runsOnPullRequestsOrBranchPushes(array $workflow): bool
-    {
-        return $this->startsOnPullRequestsOrBranchPushes($workflow['on'] ?? []);
-    }
-
-    /**
      * @param string|array<mixed> $on
      */
     private function startsOnPullRequestsOrBranchPushes(string|array $on): bool
@@ -217,5 +209,13 @@ final class AppImageWorkflowTest extends TestCase
         $workflow = Yaml::parseFile($path);
 
         return $workflow;
+    }
+
+    /**
+     * @param WorkflowFile $workflow
+     */
+    private function runsOnPullRequestsOrBranchPushes(array $workflow): bool
+    {
+        return $this->startsOnPullRequestsOrBranchPushes($workflow['on'] ?? []);
     }
 }

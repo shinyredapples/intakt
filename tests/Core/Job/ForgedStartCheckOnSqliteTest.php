@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Job;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobId;
@@ -78,18 +79,6 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
 
     private string $root = '';
 
-    protected function setUp(): void
-    {
-        $this->root = sys_get_temp_dir().'/intakt-forged-start-check-'.bin2hex(random_bytes(4));
-        new Filesystem()->mkdir($this->root);
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->root);
-        parent::tearDown();
-    }
-
     public function testAForgedPassAfterAFailedCheckIsStoredAsTheFailureInTheSqliteLedger(): void
     {
         $engine = new FakeDockerEngine();
@@ -100,7 +89,7 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
             return [0, false];
         });
 
-        (void) $this->runnerOn($engine)->run(new JobSpec(new JobId('build-1'), 'sample:latest', ['composer', 'test'], [new JobInput('/srv/mirror/sample.git', '/input/repository')], new JobLimits(512 * 1024 * 1024, 1.0, 60), JobEgress::none()));
+        (void) $this->runnerOn($engine)->run(new JobSpec(new JobId('build-1'), 'sample:latest', new JobCommand('composer', 'test'), [new JobInput('/srv/mirror/sample.git', '/input/repository')], new JobLimits(512 * 1024 * 1024, 1.0, 60), JobEgress::none()));
 
         self::assertSame(
             [
@@ -109,6 +98,18 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
             ],
             $this->manager()->getConnection()->fetchAllAssociative('SELECT kind, payload FROM ledger_event ORDER BY position'),
         );
+    }
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir().'/intakt-forged-start-check-'.bin2hex(random_bytes(4));
+        new Filesystem()->mkdir($this->root);
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->root);
+        parent::tearDown();
     }
 
     private function runnerOn(FakeDockerEngine $fake): ContainerJobRunner

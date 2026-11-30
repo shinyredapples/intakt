@@ -31,19 +31,6 @@ final class HardenedGitCallTest extends TestCase
 
     private string $workingDirectory;
 
-    protected function setUp(): void
-    {
-        $this->workingDirectory = (string) getcwd();
-        $this->sandbox = Sandbox::empty();
-        $this->sandbox->startRepository();
-    }
-
-    protected function tearDown(): void
-    {
-        chdir($this->workingDirectory);
-        $this->sandbox->remove();
-    }
-
     public function testARelativeDirectoryIsPinnedAsAnAbsoluteWorkTree(): void
     {
         $this->sandbox->write('note.txt', "public\n");
@@ -80,14 +67,14 @@ final class HardenedGitCallTest extends TestCase
     public function testTheForgeCopyBuildsTheSameCalls(): void
     {
         $gate = new HardenedGitCall()->call(['status'], $this->sandbox->root);
-        $forge = new HardenedGit()->call(['status'], $this->sandbox->root);
+        $forge = new HardenedGit()->call($this->sandbox->root, 'status');
 
-        self::assertSame($gate->command, $forge->command);
+        self::assertSame($gate->command, [...$forge->command]);
         self::assertSame($gate->directory, $forge->directory);
-        self::assertSame($gate->environment, $forge->environment);
+        self::assertSame($gate->environment, [...$forge->environment]);
         self::assertSame(
             new HardenedGitCall()->callWithPathspecMagic(['status'], $this->sandbox->root)->command,
-            new HardenedGit()->callWithPathspecMagic(['status'], $this->sandbox->root)->command,
+            [...new HardenedGit()->callWithPathspecMagic($this->sandbox->root, 'status')->command],
         );
     }
 
@@ -113,7 +100,7 @@ final class HardenedGitCallTest extends TestCase
         $this->sandbox->git('config', 'diff.evil.textconv', 'cat');
         $this->sandbox->git('config', 'filter.evil.clean', 'cat');
 
-        self::assertSame(new HardenedGitCall()->environment($this->sandbox->root), new HardenedGit()->environment($this->sandbox->root));
+        self::assertSame(new HardenedGitCall()->environment($this->sandbox->root), [...new HardenedGit()->environment($this->sandbox->root)]);
     }
 
     public function testGitStartedByAnotherToolRunsNoTextconvDriverThatTheRepositoryAttributesName(): void
@@ -179,6 +166,19 @@ final class HardenedGitCallTest extends TestCase
         } catch (RepositoryAttributesRefused $refused) {
             self::assertStringContainsString('/.git/info/attributes exists', $refused->getMessage());
         }
+    }
+
+    protected function setUp(): void
+    {
+        $this->workingDirectory = (string) getcwd();
+        $this->sandbox = Sandbox::empty();
+        $this->sandbox->startRepository();
+    }
+
+    protected function tearDown(): void
+    {
+        chdir($this->workingDirectory);
+        $this->sandbox->remove();
     }
 
     private function logWithTheHardenedEnvironment(): string

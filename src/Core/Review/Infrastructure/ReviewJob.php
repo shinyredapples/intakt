@@ -6,7 +6,9 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
+use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
@@ -24,7 +26,7 @@ use NoDiscard;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 
-// Not called by the review flow yet, because the choice between this and the in-process reviewer belongs to the runner's issue (part 2 of #1650).
+// Not called by the review flow yet, because the choice between this and the in-process reviewer belongs to part 2 of #2017.
 final readonly class ReviewJob
 {
     public const string CHECKOUT = '/input/checkout';
@@ -84,8 +86,8 @@ final readonly class ReviewJob
     private function egressOf(Provider $provider): JobEgress
     {
         return match ($provider) {
-            Provider::ClaudeCode => JobEgress::to(['api.anthropic.com']),
-            Provider::Codex => JobEgress::to(['chatgpt.com']),
+            Provider::ClaudeCode => JobEgress::to(new EgressHosts('api.anthropic.com')),
+            Provider::Codex => JobEgress::to(new EgressHosts('chatgpt.com')),
             default => throw ReviewJobFailure::withoutCli($provider),
         };
     }
@@ -111,14 +113,6 @@ final readonly class ReviewJob
         return $file;
     }
 
-    /**
-     * @return list<string>
-     */
-    private function commandFor(ReviewJobRequest $request): array
-    {
-        return ['/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model];
-    }
-
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
     private function idOf(ReviewJobRequest $request): JobId
     {
@@ -126,6 +120,11 @@ final readonly class ReviewJob
         $key = implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts));
 
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
+    }
+
+    private function commandFor(ReviewJobRequest $request): JobCommand
+    {
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model);
     }
 
     private function ranJob(JobSpec $spec): ?JobResult
@@ -154,15 +153,6 @@ final readonly class ReviewJob
         };
     }
 
-    // The script refuses before the CLI runs, so the log holds only its own lines and git's.
-    private function refusalIn(JobOutput $output): ?string
-    {
-        $refusals = array_filter(explode("\n", $output->contents(self::LOG) ?? ''), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
-        $last = array_last($refusals);
-
-        return null === $last ? null : substr($last, strlen(self::REFUSAL));
-    }
-
     private function answered(Provider $provider, JobOutput $output): ReviewJobAnswer
     {
         $status = $this->cliStatusIn($provider, $output);
@@ -172,6 +162,15 @@ final readonly class ReviewJob
         }
 
         return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '');
+    }
+
+    // The script refuses before the CLI runs, so the log holds only its own lines and git's.
+    private function refusalIn(JobOutput $output): ?string
+    {
+        $refusals = array_filter(explode("\n", $output->contents(self::LOG) ?? ''), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
+        $last = array_last($refusals);
+
+        return null === $last ? null : substr($last, strlen(self::REFUSAL));
     }
 
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.

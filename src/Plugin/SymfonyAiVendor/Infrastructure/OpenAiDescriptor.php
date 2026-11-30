@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
+use Intakt\Core\Ai\Contract\EnvironmentVariables;
 use Intakt\Core\Ai\Contract\Provider;
 use SensitiveParameter;
 use Symfony\AI\Platform\Bridge\OpenResponses\Factory;
@@ -15,6 +16,11 @@ use Uri\Rfc3986\Uri;
 
 final readonly class OpenAiDescriptor implements SymfonyAiProvider
 {
+    public function __construct(
+        private Uri $baseUrl = new Uri('https://api.openai.com'),
+    ) {
+    }
+
     public function id(): string
     {
         return Provider::OpenAi->value;
@@ -26,7 +32,7 @@ final readonly class OpenAiDescriptor implements SymfonyAiProvider
     }
 
     // Read from the enum, because its accounts still build their variables from it until its match arms move into descriptors.
-    public function variables(): array
+    public function variables(): EnvironmentVariables
     {
         return Provider::OpenAi->variables();
     }
@@ -35,11 +41,6 @@ final readonly class OpenAiDescriptor implements SymfonyAiProvider
     public function keyPattern(): string
     {
         return '/^sk-(?!ant-)[A-Za-z0-9_-]{8,}$/D';
-    }
-
-    public function __construct(
-        private Uri $baseUrl = new Uri('https://api.openai.com'),
-    ) {
     }
 
     public function baseUrl(): Uri

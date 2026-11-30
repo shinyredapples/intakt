@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
+use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Contract\JudgedFinding;
@@ -83,11 +84,6 @@ use Symfony\Component\Serializer\SerializerInterface;
 final class ReadRoundToolsTest extends KernelTestCase
 {
     private RoundFixture $fixture;
-
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
 
     public function testTheStatusOfARoundWaitingForItsReviewersListsThemQueued(): void
     {
@@ -204,7 +200,7 @@ final class ReadRoundToolsTest extends KernelTestCase
         $data = json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
 
         self::assertSame(['roundId', 'judged', 'act', 'mark'], array_keys($data));
-        self::assertSame(['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'repeat', 'requirement', 'evidence', 'regression', 'merged', 'judge_note'], array_keys($this->firstActEntryAsJson($answer)));
+        self::assertSame(['id', 'severity', 'file', 'line', 'symbol', 'text', 'fixable_by', 'repeat', 'requirement', 'evidence', 'regression', 'gate_gap', 'title', 'kind', 'merged', 'judge_note'], array_keys($this->firstActEntryAsJson($answer)));
     }
 
     public function testAJudgeAnswerThatRejectsAP1LeavesItOnTheActListWithTheJudgesNote(): void
@@ -296,8 +292,37 @@ final class ReadRoundToolsTest extends KernelTestCase
             'requirement' => null,
             'evidence' => null,
             'regression' => false,
+            'gate_gap' => false,
+            'title' => null,
+            'kind' => null,
             'merged' => [],
         ], $findings[0]);
+    }
+
+    public function testTheFindingsResourceKeepsAFreshFindingsTitleAndKind(): void
+    {
+        $titled = new Finding(
+            'A',
+            Severity::P2,
+            null,
+            null,
+            null,
+            'Text of A.',
+            FixableBy::Builder,
+            false,
+            null,
+            null,
+            title: Finding::TITLE_EXAMPLE,
+            kind: FindingKind::Logic,
+        );
+        $round = $this->fixture->start(1);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$titled], [], [])]));
+        $id = $round->id()->toRfc4122();
+
+        /** @var list<array<string, mixed>> $findings */
+        $findings = json_decode($this->findingsResource()($id, 'intakt://rounds/'.$id.'/findings'), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(['F1', Finding::TITLE_EXAMPLE, FindingKind::Logic->value], [$findings[0]['id'], $findings[0]['title'], $findings[0]['kind']]);
     }
 
     public function testEachToolRefusesAnUnknownRoundAsAnMcpToolError(): void
@@ -359,6 +384,11 @@ final class ReadRoundToolsTest extends KernelTestCase
         self::assertSame(ReplayMark::Replay, $this->actList()($round->id()->toRfc4122())->mark);
     }
 
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
     private function flag(string $project): void
     {
         new FlagProjectAsReplayHandler($this->fixture->entities)(new FlagProjectAsReplay($project));
@@ -393,18 +423,6 @@ final class ReadRoundToolsTest extends KernelTestCase
     private function notesOf(array $act): array
     {
         return array_combine(array_map(static fn (Finding $entry): string => $entry->id, $act), array_map(static fn (Finding $entry): ?string => $entry->judgeNote(), $act));
-    }
-
-    /**
-     * @param list<Finding> $findings
-     */
-    private function judgedRoundReporting(array $findings): ReviewRound
-    {
-        $round = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
-        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round->id()->toRfc4122()));
-
-        return $this->fixture->round($round->id()->toRfc4122());
     }
 
     private function statusTool(): RoundStatusTool
@@ -487,6 +505,18 @@ final class ReadRoundToolsTest extends KernelTestCase
     private function quoting(string $id, string $text): Finding
     {
         return new Finding($id, Severity::P1, 'src/Thing.php', 1, null, $text, FixableBy::Builder, false, null, null);
+    }
+
+    /**
+     * @param list<Finding> $findings
+     */
+    private function judgedRoundReporting(array $findings): ReviewRound
+    {
+        $round = $this->fixture->start(1);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round->id()->toRfc4122()));
+
+        return $this->fixture->round($round->id()->toRfc4122());
     }
 
     private function finding(string $id, Severity $severity): Finding

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\HandBack\UseCase\CheckHandBack;
 
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
@@ -69,6 +70,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(HandBackBranchRefused::class)]
 #[UsesClass(CredentialVariableUnset::class)]
 #[UsesClass(PullRequestTextUnreadable::class)]
+#[UsesClass(RepositoryAttributesRefused::class)]
 final class CheckHandBackCommandTest extends TestCase
 {
     private const string CREDENTIAL = 'INTAKT_TEST_MOUNTED_CREDENTIAL';
@@ -80,18 +82,6 @@ final class CheckHandBackCommandTest extends TestCase
     private RecordingLedger $ledger;
 
     private LockFactory $locks;
-
-    protected function setUp(): void
-    {
-        $this->history = new BuildHistory();
-        $this->ledger = new RecordingLedger();
-        $this->locks = new LockFactory(new InMemoryStore());
-    }
-
-    protected function tearDown(): void
-    {
-        $this->history->remove();
-    }
 
     public function testAnAcceptedBundlePrintsItsHeadThePushedBaseAndHowManyCommitsWereRewritten(): void
     {
@@ -149,16 +139,16 @@ final class CheckHandBackCommandTest extends TestCase
         self::assertStringContainsString('refused, handed over: '.HandBackRefusal::TouchesMain->reason(), $this->flat($tester));
     }
 
-    public function testAPullRequestTextThatCannotBeReadFailsWithItsPath(): void
+    public function testAPullRequestTextWithANameLongerThanTheErrorBlockFailsWithItsWholePathAndWritesNothing(): void
     {
         $this->history->commit('First');
-        $missing = $this->history->folder.'/missing.md';
+        // Longer than the block's 120 columns, so the name is always cut, whatever the checkout path or terminal.
+        $missing = $this->history->folder.'/'.str_repeat('missing-', 25).'text.md';
 
         $tester = $this->executed(['repository' => $this->history->mirror, 'branch' => 'task', 'bundle' => $this->history->bundle('main..task'), 'pull-request-text' => $missing]);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        // Without the folder, because the error block wraps a long path.
-        self::assertStringContainsString('missing.md" cannot be read', $this->flat($tester));
+        self::assertStringContainsString($this->unwrapped('"'.$missing.'" cannot be read'), $this->unwrapped($tester->getDisplay()));
         self::assertSame([], $this->ledger->kinds());
     }
 
@@ -230,6 +220,18 @@ final class CheckHandBackCommandTest extends TestCase
         self::assertStringContainsString('"a..b" is not a branch name git accepts', $this->flat($tester));
     }
 
+    public function testAMirrorHoldingInfoAttributesFailsWithTheRefusal(): void
+    {
+        $this->history->commit('Build work');
+        $bundle = $this->history->bundle('main..task');
+        new Filesystem()->dumpFile($this->history->mirror.'/info/attributes', "* -text\n");
+
+        $tester = $this->executed(['repository' => $this->history->mirror, 'branch' => 'task', 'bundle' => $bundle, 'pull-request-text' => $this->text()]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('info/attributes exists: git reads it', $this->flat($tester));
+    }
+
     public function testAnUnexpectedInvalidArgumentExceptionPassesThroughTheCommand(): void
     {
         $files = self::createStub(Filesystem::class);
@@ -253,6 +255,26 @@ final class CheckHandBackCommandTest extends TestCase
         self::assertStringNotContainsString($key, $tester->getDisplay());
     }
 
+    protected function setUp(): void
+    {
+        $this->history = new BuildHistory();
+        $this->ledger = new RecordingLedger();
+        $this->locks = new LockFactory(new InMemoryStore());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->history->remove();
+    }
+
+    private function text(string $content = 'Adds the change.'): string
+    {
+        $path = $this->history->folder.'/'.bin2hex(random_bytes(4)).'.md';
+        new Filesystem()->dumpFile($path, $content);
+
+        return $path;
+    }
+
     /**
      * @param array<string, string|bool|list<string>> $input
      */
@@ -268,16 +290,14 @@ final class CheckHandBackCommandTest extends TestCase
         return $tester;
     }
 
-    private function text(string $content = 'Adds the change.'): string
-    {
-        $path = $this->history->folder.'/'.bin2hex(random_bytes(4)).'.md';
-        new Filesystem()->dumpFile($path, $content);
-
-        return $path;
-    }
-
     private function flat(CommandTester $tester): string
     {
         return (string) preg_replace('/\s+/', ' ', $tester->getDisplay());
+    }
+
+    // Every space goes, because the block cuts a long word anywhere and indents the rest.
+    private function unwrapped(string $text): string
+    {
+        return (string) preg_replace('/\s+/', '', $text);
     }
 }

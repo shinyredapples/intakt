@@ -28,13 +28,57 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         self::assertSame('Search', $search->filter('.ph-short')->text());
     }
 
-    // A phone's bar holds Now, You and Trends, so Projects is reached through More.
+    // A phone's bar holds Now, You, History and Team, as DESIGN.md's bar holds Team, so only Projects is reached through More.
     public function testTheMoreItemOpensTheSheetWithProjects(): void
     {
         $page = $this->browser->request('GET', '/projects');
 
         self::assertCount(1, $page->filter('.rail-in button.nav.more[data-more-toggle]'));
         self::assertSame(['Projects'], $page->filter('#more.menu[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
+    }
+
+    public function testTheTeamItemStaysInThePhoneBarAndLeavesMoreNotCurrentOnItsPage(): void
+    {
+        $rail = $this->browser->request('GET', '/team')->filter('.rail');
+
+        self::assertSame('nav', $rail->filter('a.nav[data-k="team"]')->attr('class'));
+        self::assertSame('page', $rail->filter('a.nav[data-k="team"]')->attr('aria-current'));
+        self::assertNull($rail->filter('[data-more-toggle]')->attr('aria-current'));
+    }
+
+    public function testAnItemUnderMoreMarkedForThePhoneBarLeavesTheSheetAndAnUnmarkedOneStays(): void
+    {
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        $rail = new Crawler($twig->render('dashboard/_rail.html.twig', [
+            'rail_items' => [],
+            'more_items' => [
+                ['key' => 'history', 'label' => 'History', 'icon' => 'clock', 'route' => DashboardRoutes::LIST_REVIEWS],
+                ['key' => 'team', 'label' => 'Team', 'icon' => 'team', 'route' => DashboardRoutes::SHOW_TEAM, 'phone_bar' => true],
+            ],
+            'current_route' => DashboardRoutes::LIST_PROJECTS,
+            'current_section' => null,
+        ]));
+
+        self::assertSame(['nav in-more', 'nav'], $rail->filter('.rail-in a.nav')->each(static fn (Crawler $item): string => (string) $item->attr('class')));
+        self::assertSame(['History'], $rail->filter('[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
+    }
+
+    public function testNoMoreItemOrSheetIsShownWhenEveryItemUnderMoreIsInThePhoneBar(): void
+    {
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        $rail = new Crawler($twig->render('dashboard/_rail.html.twig', [
+            'rail_items' => [],
+            'more_items' => [['key' => 'team', 'label' => 'Team', 'icon' => 'team', 'route' => DashboardRoutes::SHOW_TEAM, 'phone_bar' => true]],
+            'current_route' => DashboardRoutes::LIST_PROJECTS,
+            'current_section' => null,
+        ]));
+
+        self::assertCount(0, $rail->filter('[data-more-toggle]'));
+        self::assertCount(0, $rail->filter('[data-more-sheet]'));
     }
 
     public function testTheMoreItemOpensTheSheetOfThePagesUnderIt(): void
@@ -184,6 +228,24 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         self::assertStringContainsString('display: flex', $rules['.topbar .brand-m'] ?? '');
     }
 
+    public function testOnPhonesHistoryShowsItsOwnProjectPickerThatADesktopLeavesToTheTopBar(): void
+    {
+        $sheet = $this->sheets('components')[0];
+
+        // Unindented, so the rule stands outside every media block.
+        self::assertMatchesRegularExpression('/^\.filters #history-project \{ display: none; \}$/m', $sheet);
+        self::assertStringContainsString('display: block', $this->phoneRulesOf($sheet)['.filters #history-project'] ?? '');
+        self::assertStringContainsString('height: 48px', $this->phoneRulesOf($sheet)['.filters #history-project'] ?? '');
+    }
+
+    public function testOnPhonesHistoryClipsItsColumnHeadersInsteadOfRemovingThemFromScreenReaders(): void
+    {
+        $headers = $this->phoneRules()['.ledger.history thead'] ?? '';
+
+        self::assertStringContainsString('clip-path: inset(50%)', $headers);
+        self::assertStringNotContainsString('display: none', $headers);
+    }
+
     public function testOnPhonesTheTopBarLeavesOutTheOfflineMarkerAndTheReconnectingLineWraps(): void
     {
         $rules = $this->phoneRules();
@@ -232,16 +294,6 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
     }
 
     /**
-     * @return array<string, string>
-     */
-    private function phoneRulesOf(string $sheet): array
-    {
-        preg_match_all('/@media \(max-width: 760px\) \{(.*?)\n\}/s', $sheet, $blocks);
-
-        return $this->rulesOf(implode("\n", $blocks[1]));
-    }
-
-    /**
      * @return list<string>
      */
     private function sheets(string ...$names): array
@@ -252,6 +304,16 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         $addresses = array_map(static fn (string $name): string => (string) $page->filter('link[rel="stylesheet"][href*="/'.$name.'-"]')->attr('href'), $names);
 
         return array_values(array_map($this->servedAsset(...), $addresses));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function phoneRulesOf(string $sheet): array
+    {
+        preg_match_all('/@media \(max-width: 760px\) \{(.*?)\n\}/s', $sheet, $blocks);
+
+        return $this->rulesOf(implode("\n", $blocks[1]));
     }
 
     private function servedAsset(string $address): string

@@ -148,26 +148,6 @@ final readonly class BenchReport
         );
     }
 
-    // A reviewer that failed before any call recorded a model joins the one model line of its role and tier, so its harness failure is not apart from the rest.
-    /**
-     * @param list<BenchReviewerResult> $results
-     */
-    private function totalsName(BenchReviewerResult $reviewer, array $results): string
-    {
-        if ([] !== $reviewer->models) {
-            return $reviewer->name();
-        }
-
-        $names = [];
-        foreach ($results as $other) {
-            if ([] !== $other->models && $other->role === $reviewer->role && $other->tier === $reviewer->tier) {
-                $names[$other->name()] = true;
-            }
-        }
-
-        return 1 === count($names) ? array_key_first($names) : $reviewer->name();
-    }
-
     /**
      * @param list<RepeatedChange> $changes
      *
@@ -178,6 +158,26 @@ final readonly class BenchReport
         $runs = array_merge(...array_map(static fn (RepeatedChange $change): array => $change->runs, $changes));
 
         return array_merge(...array_map(static fn (BenchReview $run): array => $run->reviewers, $runs));
+    }
+
+    // A reviewer that failed before any call recorded a model joins the one model line of its role and tier, so its harness failure is not apart from the rest.
+    /**
+     * @param list<BenchReviewerResult> $results
+     */
+    private function totalsName(BenchReviewerResult $reviewer, array $results): string
+    {
+        if (!$reviewer->models->isEmpty()) {
+            return $reviewer->name();
+        }
+
+        $names = [];
+        foreach ($results as $other) {
+            if (!$other->models->isEmpty() && $other->role === $reviewer->role && $other->tier === $reviewer->tier) {
+                $names[$other->name()] = true;
+            }
+        }
+
+        return 1 === count($names) ? array_key_first($names) : $reviewer->name();
     }
 
     /**

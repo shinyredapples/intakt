@@ -8,6 +8,7 @@ use Intakt\Tests\Journeys\Support\JourneyTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\Group;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\DomCrawler\Crawler;
 
 #[CoversNothing]
 #[Group('journeys')]
@@ -19,11 +20,6 @@ final class JudgesPageAfterTheDemoRunJourneyTest extends JourneyTestCase
     // Far above the recording's length in seconds, so the replay writes its rows without waiting between them.
     private const string REPLAY_FACTOR = '100000';
 
-    protected function journey(): string
-    {
-        return 'judges page after the demo run';
-    }
-
     public function testAfterTheDemoRunTheJudgesPageLeadsToTheKeyFormAndTheDemoCommandInsteadOfAButtonThatIsGone(): void
     {
         $this->step('create the database', $this->createTheDatabase(...));
@@ -32,6 +28,11 @@ final class JudgesPageAfterTheDemoRunJourneyTest extends JourneyTestCase
         $this->step('open the dashboard on the board', fn () => $this->openTheDashboardOnTheBoard($dashboard));
         $this->step('find the key form but no start button on the setup page', fn () => $this->findTheKeyFormButNoStartButton($dashboard));
         $this->step('read the route the judges page gives', $this->readTheRouteTheJudgesPageGives(...));
+    }
+
+    protected function journey(): string
+    {
+        return 'judges page after the demo run';
     }
 
     private function createTheDatabase(): void
@@ -47,20 +48,34 @@ final class JudgesPageAfterTheDemoRunJourneyTest extends JourneyTestCase
         $this->console(['intakt:demo:replay', self::ROOT.'/fixtures/demo/sample-change-review.json', '--factor='.self::REPLAY_FACTOR], $this->environment());
     }
 
-    private function openTheDashboardOnTheBoard(KernelBrowser $dashboard): void
+    /**
+     * @return array{INTAKT_COMPOSE_SERVICE: string}
+     */
+    private function environment(): array
     {
-        $dashboard->request('GET', '/');
-
-        self::assertSame(200, $dashboard->getResponse()->getStatusCode());
+        return ['INTAKT_COMPOSE_SERVICE' => 'intakt'];
     }
 
+    private function openTheDashboardOnTheBoard(KernelBrowser $dashboard): void
+    {
+        $page = $dashboard->request('GET', '/');
+
+        self::assertSame(200, $dashboard->getResponse()->getStatusCode());
+        // The refusal of the journey's admin URL, so the board never asked an admin API that happens to listen on this machine.
+        self::assertSame(array_fill(0, 3, $this->refusedAdminApiReason()), $page->filter('#infrastructure .infra-reason')->each(
+            static fn (Crawler $reason): string => trim($reason->text(), '()'),
+        ));
+    }
+
+    // On two steps, because the setup wizard keeps the key form on its AI account step and the recorded review on its Ready step.
     private function findTheKeyFormButNoStartButton(KernelBrowser $dashboard): void
     {
-        $page = $dashboard->request('GET', '/setup');
+        self::assertCount(1, $dashboard->request('GET', '/setup?step=3')->filter('form.keep-provider-key'));
 
-        self::assertCount(1, $page->filter('form.keep-provider-key'));
-        self::assertSame('Open the review', $page->filter('#step-first-review a.btn')->text());
-        self::assertCount(0, $page->filter('form.start-first-review'));
+        $ready = $dashboard->request('GET', '/setup?step=5');
+
+        self::assertSame('Open the review', $ready->filter('#step-first-review a.btn')->text());
+        self::assertCount(0, $ready->filter('form.start-first-review'));
     }
 
     private function readTheRouteTheJudgesPageGives(): void
@@ -81,13 +96,5 @@ final class JudgesPageAfterTheDemoRunJourneyTest extends JourneyTestCase
         $start = (int) strpos($page, $from);
 
         return substr($page, $start, (int) strpos($page, $to) - $start);
-    }
-
-    /**
-     * @return array{INTAKT_COMPOSE_SERVICE: string}
-     */
-    private function environment(): array
-    {
-        return ['INTAKT_COMPOSE_SERVICE' => 'intakt'];
     }
 }

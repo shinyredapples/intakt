@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Mcp\Contract;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
@@ -38,6 +37,23 @@ final class DemoOwnerTokenSdkClientTest extends KernelTestCase
     /** @var array<string, string> */
     private array $previous = [];
 
+    public function testThePrintedTokenOfAFirstStartListsTheToolsAndStartsAReview(): void
+    {
+        $client = $this->connectedWith($this->printedToken($this->tokenTheFirstStartMade()));
+
+        self::assertContains('start_review', array_map(static fn (Tool $tool): string => $tool->name, $client->listTools()->tools));
+        $result = $client->callTool('start_review', ['review' => [
+            'project' => 'alpha',
+            'task' => SampleProject::TASK,
+            'change' => SampleRepository::BRANCH,
+            'repository' => $this->directory.'/sample-repository',
+            'base' => SampleRepository::BASE,
+        ]]);
+        self::assertFalse($result->isError);
+        self::assertIsArray($result->structuredContent);
+        self::assertSame(1, $result->structuredContent['round']);
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-demo-owner-token-'.bin2hex(random_bytes(6));
@@ -59,23 +75,6 @@ final class DemoOwnerTokenSdkClientTest extends KernelTestCase
         }
 
         parent::tearDown();
-    }
-
-    public function testThePrintedTokenOfAFirstStartListsTheToolsAndStartsAReview(): void
-    {
-        $client = $this->connectedWith($this->printedToken($this->tokenTheFirstStartMade()));
-
-        self::assertContains('start_review', array_map(static fn (Tool $tool): string => $tool->name, $client->listTools()->tools));
-        $result = $client->callTool('start_review', ['review' => [
-            'project' => 'alpha',
-            'task' => SampleProject::TASK,
-            'change' => SampleRepository::BRANCH,
-            'repository' => $this->directory.'/sample-repository',
-            'base' => SampleRepository::BASE,
-        ]]);
-        self::assertFalse($result->isError);
-        self::assertIsArray($result->structuredContent);
-        self::assertSame(1, $result->structuredContent['round']);
     }
 
     // The entrypoint runs with a stand-in php whose seed step fails, so the start ends right after it has made the token, without a server.
@@ -129,8 +128,7 @@ final class DemoOwnerTokenSdkClientTest extends KernelTestCase
         $container = self::getContainer();
         $entities = $container->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in($container);
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn($container);
         $container->set(ChangeReviews::class, $container->get('intakt.test.mcp.review_change'));
         $container->set(Panels::class, $container->get(OnePanel::class));
 

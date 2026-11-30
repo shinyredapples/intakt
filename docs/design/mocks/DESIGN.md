@@ -143,10 +143,11 @@ Rail: Board, Waiting on you, Projects, Team, History, Settings. New pages live u
 
 | Page | Lives under | How you get there |
 |---|---|---|
-| `trends.html` | History | Sub-tab "Trends" beside "Ledger"; until History is built, the dashboard lists Trends as a rail item after Projects (decided in #2858) |
+| `trends.html` | History | Sub-tab "Trends" beside "Ledger" (built in #3743; until then the dashboard listed Trends as a rail item after Projects, decided in #2858) |
 | `project.html` | Projects | Click a project name; breadcrumb back |
 | `add-project.html` | Projects | "Add a project"; search action |
 | `health.html` | Projects | Sub-tab "Health" (shows the broken count); board's CI banner |
+| `journey.html` | Projects | "Open the journey" on a project's page; breadcrumb back to the project. Tokens only: usage against limits is in `team.html#usage-by-project`, the admin area |
 | `add-account.html` | Team | "Add an account"; search action |
 | Notifications | Settings | Its own group: channels, quiet hours, the fixed rule |
 | `components.html` | none | Link at the bottom of Settings, for the people who build pages |
@@ -172,7 +173,7 @@ Use the plain wording in UI copy. Where the term must stay, mark it with `.term`
 | round | round (review round in running text) | One build, its checks and its review. Sending work back starts the next round. |
 | protected path | protected files | Files that always need your approval to change, such as secret handling or CI. You choose them per project. |
 | floor | reserve | The smallest part of the week's capacity kept for this project, even when other projects are busy. |
-| act list | to fix | The act list: every P1 and P2 finding that passed the quote check, whatever the judge marked, and each P3 finding the judge kept, to fix before approval. |
+| act list | to fix | The act list: every P1 and P2 finding that passed the quote check, whatever the judge marked, and each P3 finding the judge kept, to fix before approval; a P3 gate gap goes to the follow-ups instead. |
 | judged | checked | Judged: the judge weighed every reviewer's findings and gave the verdict. |
 | round (on the review page) | review pass | A round: one review of the change, by its reviewers and then the judge. |
 

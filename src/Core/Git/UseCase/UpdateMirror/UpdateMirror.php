@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\UseCase\UpdateMirror;
 
+use Intakt\Core\Disk\Contract\DiskHold;
+use Intakt\Core\Disk\Contract\DiskSpace;
+use Intakt\Core\Disk\Contract\FreeSpaceUnreadable;
+use Intakt\Core\Disk\Contract\NearestFolder;
+use Intakt\Core\Disk\Contract\NewWorkHeld;
 use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\GitCommand;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
@@ -18,6 +24,7 @@ use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Process\Exception\ExceptionInterface as ProcessFailure;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 final readonly class UpdateMirror
@@ -36,6 +43,7 @@ final readonly class UpdateMirror
         private Filesystem $filesystem,
         private LockFactory $locks,
         private Mirrors $mirrors,
+        private DiskSpace $disk,
     ) {
     }
 
@@ -51,9 +59,81 @@ final readonly class UpdateMirror
     public function update(string $project, string $remote): string
     {
         $path = $this->mirrors->pathOf($project);
+        $destination = $this->destinationOf($path);
+        $this->holdBelowTheDiskFloors($path, $destination);
+
+        // Asked again, because a mirror removed or published during the reading would send the write to a disk that was not measured; the next update measures again.
+        if ($this->destinationOf($path) !== $destination) {
+            throw MirrorNotUpdated::at($path, 'the mirror changed while its disk was measured');
+        }
+
+        return $this->writeTo($project, $remote, $destination);
+    }
+
+    // Never held below a disk floor, because it serves work already running, which a floor does not cut.
+    /**
+     * @throws ProjectNameRefused
+     * @throws NetworkGitFailed
+     * @throws MirrorNotUpdated
+     * @throws IOException
+     * @throws RepositoryAttributesRefused
+     * @throws ProcessFailure
+     * @throws LockFailure
+     */
+    public function refresh(string $project, string $remote): string
+    {
+        return $this->writeTo($project, $remote, $this->destinationOf($this->mirrors->pathOf($project)));
+    }
+
+    // Public, because the list of existing mirrors (MirrorsOnDisk) must name exactly the folders an update measures and fetches into.
+    public function isMirror(string $path): bool
+    {
+        // Because git looks upward from a folder that is not a repository and would find the install's own checkout.
+        if (!is_file($path.'/HEAD') || !is_dir($path.'/objects') || !is_dir($path.'/refs')) {
+            return false;
+        }
+
+        try {
+            $bare = $this->local(['rev-parse', '--is-bare-repository'], $path);
+        } catch (WorkTreeInBareRepository) {
+            // Because the bare call refuses a folder whose config gives it a work tree, which is no mirror either; a call that was killed or timed out is no answer and propagates, so a valid mirror is never replaced for it.
+            return false;
+        }
+
+        return $bare->isSuccessful() && 'true' === trim($bare->getOutput());
+    }
+
+    private function destinationOf(string $path): string
+    {
+        // Because the floors guard the folder the update writes to: a fetch fills the mirror itself, which may be mounted on a disk of its own, while a first clone or the replacement of a folder that is no mirror goes to staging in the mirrors folder.
+        return $this->isMirror($path) ? $path : $this->mirrors->directory;
+    }
+
+    private function holdBelowTheDiskFloors(string $path, string $destination): void
+    {
+        $folder = NearestFolder::of($destination);
+
+        try {
+            $hold = $this->disk->holdAt($folder);
+        } catch (FreeSpaceUnreadable $unreadable) {
+            throw MirrorNotUpdated::at($path, $unreadable->getMessage(), $unreadable);
+        } catch (ProcessTimedOutException $timedOut) {
+            // Fixed words and no cause, as for git, so a timeout names df and not the git step around it.
+            throw MirrorNotUpdated::at($path, new FreeSpaceUnreadable($folder, sprintf('df timed out after %s seconds', $timedOut->getExceededTimeout()))->getMessage());
+        }
+
+        if ($hold instanceof DiskHold) {
+            throw MirrorNotUpdated::at($path, $hold->reason(), new NewWorkHeld($hold));
+        }
+    }
+
+    private function writeTo(string $project, string $remote, string $destination): string
+    {
+        $path = $this->mirrors->pathOf($project);
         $remote = $this->fromMirrorsDirectory($remote);
 
-        if ($this->isMirror($path)) {
+        // Decided by the folder that was measured, never by a new look at the path, so the write lands on the disk the floors were checked on.
+        if ($destination === $path) {
             $this->fill($path, $remote);
 
             return $path;
@@ -72,69 +152,6 @@ final readonly class UpdateMirror
         }
 
         return Path::makeAbsolute($remote, $this->mirrors->directory);
-    }
-
-    private function isMirror(string $path): bool
-    {
-        // Because git looks upward from a folder that is not a repository and would find the install's own checkout.
-        if (!is_file($path.'/HEAD') || !is_dir($path.'/objects') || !is_dir($path.'/refs')) {
-            return false;
-        }
-
-        try {
-            $bare = $this->local(['rev-parse', '--is-bare-repository'], $path);
-        } catch (WorkTreeInBareRepository) {
-            // Because the bare call refuses a folder whose config gives it a work tree, which is no mirror either; a call that was killed or timed out is no answer and propagates, so a valid mirror is never replaced for it.
-            return false;
-        }
-
-        return $bare->isSuccessful() && 'true' === trim($bare->getOutput());
-    }
-
-    private function createMirror(string $project, string $remote, string $path): void
-    {
-        $this->filesystem->mkdir($this->mirrors->directory);
-        $attempts = [];
-        $staging = '';
-
-        try {
-            // A clone takes the remote's object format, which "init" would have to guess; each attempt gets a new staging folder, so a retry never clones into what a killed attempt left.
-            $this->network->runEachAttempt(function () use ($project, $remote, &$attempts, &$staging): GitCall {
-                $attempts[] = $staging = $this->stagingPath($project);
-
-                // The work tree stays pinned to the mirrors folder, because a mirror clone takes none.
-                return $this->withoutAttributeSource($this->hardened->call(['clone', '--mirror', '--quiet', '--', $remote, $staging], $this->mirrors->directory));
-            });
-            $this->forgetRemote($staging);
-            $published = $this->publish($project, $staging, $path);
-        } finally {
-            $this->filesystem->remove($attempts);
-        }
-
-        // Because the update that won fetched at its own moment, possibly before this one: the published mirror is fetched again so it is at least as fresh as this fetch.
-        if (!$published) {
-            $this->fill($path, $remote);
-        }
-    }
-
-    private function withoutAttributeSource(GitCall $call): GitCall
-    {
-        // Because the clone runs in the mirrors folder, where HardenedGit names SHA-1's empty tree, and a "file://" remote hands that on to its upload-pack, which refuses it in a SHA-256 repository; a bare mirror clone checks out nothing and reads no attributes, and the attributes file and system settings stay off.
-        $command = array_values(array_filter($call->command, static fn (string $part): bool => !str_starts_with($part, '--attr-source=')));
-
-        return new GitCall($command, $call->directory, [...$call->environment, 'GIT_ATTR_SOURCE' => false]);
-    }
-
-    private function stagingPath(string $project): string
-    {
-        // A leading dot is never a project name, so a staging folder cannot be taken for a mirror; a clone that dies half-way stays there and is never published.
-        return $this->mirrors->directory.'/.'.$project.'.git.'.bin2hex(random_bytes(6));
-    }
-
-    private function forgetRemote(string $staging): void
-    {
-        // Because the clone saves the remote's address, credential included, as "remote.origin.url"; the remote is named on every call instead, so the mirror keeps no address.
-        $this->mustRun(['config', '--remove-section', 'remote.origin'], $staging);
     }
 
     private function fill(string $repository, string $remote): void
@@ -157,12 +174,50 @@ final readonly class UpdateMirror
         }
     }
 
-    private function mustResolveHead(string $repository, string $ref): void
+    private function createMirror(string $project, string $remote, string $path): void
     {
-        // Because the remote may delete the branch between "ls-remote" and the fetch: the update then fails, and the next one repairs HEAD.
-        if (!$this->local(['rev-parse', '--verify', '--quiet', 'HEAD'], $repository)->isSuccessful()) {
-            throw MirrorNotUpdated::at($repository, sprintf('HEAD names %s, which the mirror does not hold', $ref));
+        $this->filesystem->mkdir($this->mirrors->directory);
+        $attempts = [];
+        $staging = '';
+
+        try {
+            // A clone takes the remote's object format, which "init" would have to guess; each attempt gets a new staging folder, so a retry never clones into what a killed attempt left.
+            $this->network->runEachAttempt(function () use ($project, $remote, &$attempts, &$staging): GitCall {
+                $attempts[] = $staging = $this->stagingPath($project);
+
+                // The work tree stays pinned to the mirrors folder, because a mirror clone takes none.
+                return $this->withoutAttributeSource($this->hardened->call($this->mirrors->directory, 'clone', '--mirror', '--quiet', '--', $remote, $staging));
+            });
+            $this->forgetRemote($staging);
+            $published = $this->publish($project, $staging, $path);
+        } finally {
+            $this->filesystem->remove($attempts);
         }
+
+        // Because the update that won fetched at its own moment, possibly before this one: the published mirror is fetched again so it is at least as fresh as this fetch.
+        if (!$published) {
+            $this->fill($path, $remote);
+        }
+    }
+
+    private function stagingPath(string $project): string
+    {
+        // A leading dot is never a project name, so a staging folder cannot be taken for a mirror; a clone that dies half-way stays there and is never published.
+        return $this->mirrors->directory.'/.'.$project.'.git.'.bin2hex(random_bytes(6));
+    }
+
+    private function withoutAttributeSource(GitCall $call): GitCall
+    {
+        // Because the clone runs in the mirrors folder, where HardenedGit names SHA-1's empty tree, and a "file://" remote hands that on to its upload-pack, which refuses it in a SHA-256 repository; a bare mirror clone checks out nothing and reads no attributes, and the attributes file and system settings stay off.
+        $command = array_filter([...$call->command], static fn (string $part): bool => !str_starts_with($part, '--attr-source='));
+
+        return new GitCall(new GitCommand(...$command), $call->directory, $call->environment->unsetting('GIT_ATTR_SOURCE'));
+    }
+
+    private function forgetRemote(string $staging): void
+    {
+        // Because the clone saves the remote's address, credential included, as "remote.origin.url"; the remote is named on every call instead, so the mirror keeps no address.
+        $this->mustRun(['config', '--remove-section', 'remote.origin'], $staging);
     }
 
     private function publish(string $project, string $staging, string $path): bool
@@ -190,22 +245,10 @@ final readonly class UpdateMirror
     /**
      * @param list<string> $arguments
      */
-    private function mustRun(array $arguments, string $directory): void
-    {
-        $process = $this->local($arguments, $directory);
-
-        if (!$process->isSuccessful()) {
-            throw MirrorNotUpdated::at($directory, trim($process->getErrorOutput()));
-        }
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
     private function local(array $arguments, string $repository): Process
     {
         $call = $this->inMirror($arguments, $repository);
-        $process = new Process($call->command, $call->directory, $call->environment);
+        $process = new Process([...$call->command], $call->directory, [...$call->environment]);
         $process->run();
 
         return $process;
@@ -216,6 +259,26 @@ final readonly class UpdateMirror
      */
     private function inMirror(array $arguments, string $repository): GitCall
     {
-        return $this->hardened->callInBareRepository($arguments, $repository);
+        return $this->hardened->callInBareRepository($repository, ...$arguments);
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function mustRun(array $arguments, string $directory): void
+    {
+        $process = $this->local($arguments, $directory);
+
+        if (!$process->isSuccessful()) {
+            throw MirrorNotUpdated::at($directory, trim($process->getErrorOutput()));
+        }
+    }
+
+    private function mustResolveHead(string $repository, string $ref): void
+    {
+        // Because the remote may delete the branch between "ls-remote" and the fetch: the update then fails, and the next one repairs HEAD.
+        if (!$this->local(['rev-parse', '--verify', '--quiet', 'HEAD'], $repository)->isSuccessful()) {
+            throw MirrorNotUpdated::at($repository, sprintf('HEAD names %s, which the mirror does not hold', $ref));
+        }
     }
 }

@@ -26,6 +26,7 @@ use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\JudgingFailed;
+use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
@@ -76,10 +77,10 @@ final readonly class RoundLedger
         ));
     }
 
-    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it.
+    // The model goes with the start, because the dashboard names a reviewer by it from the ledger alone and a later change of the tier's model must not rename it; the round is the subject, because the starts of one round are then read through the index without reading every other round's.
     public function reviewerStarted(RoundReviewer $reviewer): void
     {
-        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)));
+        $this->append(LedgerEventKind::ReviewerStarted, new ReviewerStarted(...$this->identify($reviewer), model: $this->modelOf($reviewer)), $reviewer->round()->id()->toRfc4122());
     }
 
     // The mode goes with each verdict, because the mode of its moment is lost once the project is switched.
@@ -100,8 +101,8 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::ReviewerFindingsRecorded, new ReviewerFindingsRecorded(
             $reported->reviewer->round()->id()->toRfc4122(),
             $reported->reviewer->id()->toRfc4122(),
-            $reported->findings,
-            $reported->severities,
+            new FindingIds(...$reported->findings),
+            array_map(Severity::from(...), $reported->severities),
         ));
     }
 
@@ -178,23 +179,6 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::EscalationFailed, $failed);
     }
 
-    // Keyed at the head the round judged, because only the reviewed checkout holds the files a P1 named as the reviewers saw them.
-    /**
-     * @return array<string, ?string>
-     */
-    private function p1KeysOf(ReviewRound $round, JudgedFindings $judged): array
-    {
-        $keys = [];
-
-        foreach ($judged->findings as $finding) {
-            if (Severity::P1 === $finding->severity) {
-                $keys[$finding->id] = $this->keys->of($finding, $round->checkoutRoot())?->value;
-            }
-        }
-
-        return $keys;
-    }
-
     // An act entry is recorded as the act list holds it (highest severity, merged ids), so the review page shows it the way the console does; the merged findings stay recorded for their ids, each with its own judge's note, because the act list read back (StoredFindings::actListOf()) gives an entry its own note or else the first of a finding it merged.
     /**
      * @param list<string> $act
@@ -211,7 +195,38 @@ final readonly class RoundLedger
 
         $shown = array_map(static fn (Finding $finding): Finding => $entries[$finding->id] ?? $finding, $findings);
 
-        return array_map(fn (Finding $finding): JudgeDoneFinding => new JudgeDoneFinding($finding->id, $finding->severity, $finding->text, $finding->merged, $finding->file, $finding->line, $this->storedNote($judged->notes->noteOf($finding->id))), $shown);
+        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged), $shown);
+    }
+
+    // The title and kind are the reviewer's own, and a merged act entry carries its survivor's, because OnePerPlace builds the entry on the surviving finding.
+    private function recorded(Finding $finding, JudgedFindings $judged): JudgeDoneFinding
+    {
+        return new JudgeDoneFinding(
+            $finding->id,
+            $finding->severity,
+            $finding->text,
+            $finding->merged,
+            $finding->file,
+            $finding->line,
+            $this->storedNote($judged->notes->noteOf($finding->id)),
+            $finding->gate_gap,
+            $finding->title,
+            $finding->kind,
+        );
+    }
+
+    // Keyed at the head the round judged, because only the reviewed checkout holds the files a P1 named as the reviewers saw them.
+    private function p1KeysOf(ReviewRound $round, JudgedFindings $judged): P1Keys
+    {
+        $keys = new P1Keys();
+
+        foreach ($judged->findings as $finding) {
+            if (Severity::P1 === $finding->severity) {
+                $keys = $keys->with($finding->id, $this->keys->of($finding, $round->checkoutRoot())?->value);
+            }
+        }
+
+        return $keys;
     }
 
     // Redacted and then trimmed, because the note is model text that may quote a held credential, and a credential held with edge whitespace leaves that whitespace behind.
@@ -224,16 +239,6 @@ final readonly class RoundLedger
         $stored = trim($this->redactor->redact($note));
 
         return '' === $stored ? null : $stored;
-    }
-
-    // A tier that does not resolve still records the start, without a model, because the reviewer's own call then fails on its usual path.
-    private function modelOf(RoundReviewer $reviewer): ?string
-    {
-        try {
-            return $this->tiers->resolve($reviewer->round()->project(), $reviewer->tier())->model;
-        } catch (TierResolutionFailure) {
-            return null;
-        }
     }
 
     // The first substitute on that provider, because the vendor tries the tier's substitutes in order and an outage takes a whole provider out.
@@ -256,9 +261,19 @@ final readonly class RoundLedger
         return ['round' => $reviewer->round()->id()->toRfc4122(), 'reviewer' => $reviewer->id()->toRfc4122(), 'role' => $reviewer->roleName(), 'tier' => $reviewer->tier()];
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed $payload): void
+    // A tier that does not resolve still records the start, without a model, because the reviewer's own call then fails on its usual path.
+    private function modelOf(RoundReviewer $reviewer): ?string
     {
-        $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT)));
+        try {
+            return $this->tiers->resolve($reviewer->round()->project(), $reviewer->tier())->model;
+        } catch (TierResolutionFailure) {
+            return null;
+        }
+    }
+
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed $payload, ?string $subject = null): void
+    {
+        $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 
         if (!$result->succeeded()) {
             throw ReviewEventNotRecorded::for($kind->value, (string) $result->failure);

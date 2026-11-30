@@ -24,6 +24,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
 
 // The query as the container wires it, so the settings and the scoped client are proven together, with GitHub's recorded answers.
 #[CoversClass(GitHubAuthorTrust::class)]
@@ -60,6 +61,33 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
     /** @var array<string, mixed> */
     private array $savedEnv = [];
 
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function pullRequests(): iterable
+    {
+        yield 'a writer' => [RecordedTrust::PULL_BY_WRITER, true];
+        yield 'a non-writer' => [RecordedTrust::PULL_BY_TRIAGE, false];
+        yield 'a failing check' => [RecordedTrust::PULL_BY_STRANGER, false];
+        yield "Intakt's own identity" => [RecordedTrust::PULL_BY_OWN_IDENTITY, true];
+    }
+
+    #[DataProvider('pullRequests')]
+    public function testTheWiredQueryAnswersFromRecordedAnswers(string $pullRequest, bool $trusted): void
+    {
+        self::bootKernel();
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $github = new RecordedTrust($clock)->client();
+        // Both clients, so no request leaves the test: the token door uses the default client, the trust reads the scoped one.
+        self::getContainer()->set('http_client', $github);
+        self::getContainer()->set('github.client', $github);
+        $trust = self::getContainer()->get('intakt.test.author_trust');
+        self::assertInstanceOf(GitHubAuthorTrust::class, $trust);
+
+        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest)));
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = [];
@@ -83,30 +111,5 @@ final class AuthorTrustOnTheContainerTest extends KernelTestCase
         $_SERVER = [...$_SERVER, ...$this->savedServer];
         $_ENV = [...$_ENV, ...$this->savedEnv];
         parent::tearDown();
-    }
-
-    /**
-     * @return iterable<string, array{string, bool}>
-     */
-    public static function pullRequests(): iterable
-    {
-        yield 'a writer' => [RecordedTrust::PULL_BY_WRITER, true];
-        yield 'a non-writer' => [RecordedTrust::PULL_BY_TRIAGE, false];
-        yield 'a failing check' => [RecordedTrust::PULL_BY_STRANGER, false];
-        yield "Intakt's own identity" => [RecordedTrust::PULL_BY_OWN_IDENTITY, true];
-    }
-
-    #[DataProvider('pullRequests')]
-    public function testTheWiredQueryAnswersFromRecordedAnswers(string $pullRequest, bool $trusted): void
-    {
-        self::bootKernel();
-        $github = new RecordedTrust()->client();
-        // Both clients, so no request leaves the test: the token door uses the default client, the trust reads the scoped one.
-        self::getContainer()->set('http_client', $github);
-        self::getContainer()->set('github.client', $github);
-        $trust = self::getContainer()->get('intakt.test.author_trust');
-        self::assertInstanceOf(GitHubAuthorTrust::class, $trust);
-
-        self::assertSame($trusted, $trust->isAuthorTrusted(new ChangeId($pullRequest)));
     }
 }

@@ -67,16 +67,6 @@ final class PushBranchTest extends TestCase
 {
     private PushScenario $scenario;
 
-    protected function setUp(): void
-    {
-        $this->scenario = new PushScenario();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->scenario->remove();
-    }
-
     public function testEveryPushedCommitVerifiesAgainstTheOrchestratorsKey(): void
     {
         $pushed = $this->scenario->push()->push($this->scenario->request());
@@ -112,7 +102,7 @@ final class PushBranchTest extends TestCase
         $outcome = $this->scenario->push()->push($this->scenario->request());
 
         self::assertInstanceOf(MainConflicts::class, $outcome);
-        self::assertSame(['b.txt'], $outcome->paths);
+        self::assertSame(['b.txt'], [...$outcome->paths]);
         self::assertNull($this->scenario->remoteTip());
         self::assertSame([], $this->scenario->ledger->kinds());
         self::assertSame(0, $this->scenario->changes->calls);
@@ -127,7 +117,7 @@ final class PushBranchTest extends TestCase
         $outcome = $this->scenario->push()->push($this->scenario->request(null, $head));
 
         self::assertInstanceOf(MainConflicts::class, $outcome);
-        self::assertSame([$name], $outcome->paths);
+        self::assertSame([$name], [...$outcome->paths]);
     }
 
     /**
@@ -148,7 +138,7 @@ final class PushBranchTest extends TestCase
         $outcome = $this->scenario->push()->push($this->scenario->request());
 
         self::assertInstanceOf(MainConflicts::class, $outcome);
-        self::assertSame(['b.txt', 'c.txt'], $outcome->paths);
+        self::assertSame(['b.txt', 'c.txt'], [...$outcome->paths]);
     }
 
     public function testABranchThatDoesNotConflictWithAMovedMainIsPushed(): void
@@ -932,6 +922,16 @@ final class PushBranchTest extends TestCase
 
         self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame($mainTip, $this->scenario->repository->objectAt($pushed->head.'^2'));
+    }
+
+    protected function setUp(): void
+    {
+        $this->scenario = new PushScenario();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scenario->remove();
     }
 
     // On top of the first build's signed head, because a retry of the first head then meets a branch that moved past it.

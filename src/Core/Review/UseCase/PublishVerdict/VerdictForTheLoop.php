@@ -10,6 +10,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
@@ -71,15 +72,15 @@ final readonly class VerdictForTheLoop
         return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round));
     }
 
-    private function unreviewed(ReviewRound $round): PublishedVerdict
-    {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not review this head.', null, $this->tokenOf($round));
-    }
-
     // The round's id, so a retried publication finds the comment an earlier attempt posted.
     private function tokenOf(ReviewRound $round): ReviewToken
     {
         return new ReviewToken($round->id()->toRfc4122());
+    }
+
+    private function unreviewed(ReviewRound $round): PublishedVerdict
+    {
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not review this head.', null, $this->tokenOf($round));
     }
 
     // A reviewer without a verdict votes as blocked, so a failed review can never help a quorum; a verdict counts as the judge step recorded it, and as it was given when that step recorded no vote for it (a round judged before votes were counted).
@@ -91,7 +92,7 @@ final readonly class VerdictForTheLoop
         $given = $this->verdicts->ofReviewer($reviewer)?->verdict;
         $vote = $given instanceof Decision ? $counted[$reviewer->id()->toRfc4122()] ?? $given : Decision::Blocked;
 
-        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []));
+        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []), ReviewLane::ofRole($reviewer->roleName()));
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
+use Intakt\Core\Ai\Contract\ReviewTools;
 use Intakt\Core\Ai\Infrastructure\IsolatedClaudeCodeCli;
 use Intakt\Core\Ai\Infrastructure\RemovedAfterRun;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -36,26 +37,6 @@ final class IsolatedClaudeCodeCliTest extends TestCase
     private string $root;
 
     private string $path;
-
-    protected function setUp(): void
-    {
-        $this->root = sys_get_temp_dir().'/intakt-claude-code-'.bin2hex(random_bytes(6));
-        new Filesystem()->dumpFile($this->root.'/bin/claude', self::FAKE_CLI);
-        chmod($this->root.'/bin/claude', 0o700);
-        $this->path = (string) getenv('PATH');
-        putenv('PATH='.$this->root.'/bin:'.$this->path);
-        putenv(self::INHERITED.'=inherited');
-        $_ENV[self::INHERITED] = 'inherited';
-    }
-
-    protected function tearDown(): void
-    {
-        putenv('PATH='.$this->path);
-        putenv(self::INHERITED);
-        putenv(self::LATE);
-        unset($_ENV[self::INHERITED], $_ENV[self::LATE]);
-        new Filesystem()->remove($this->root);
-    }
 
     public function testTheCliRunsInItsOwnDirectoryAndNeverInIntaktsOrACheckout(): void
     {
@@ -143,9 +124,29 @@ final class IsolatedClaudeCodeCliTest extends TestCase
         self::assertNull($seen['configuration']);
     }
 
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir().'/intakt-claude-code-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($this->root.'/bin/claude', self::FAKE_CLI);
+        chmod($this->root.'/bin/claude', 0o700);
+        $this->path = (string) getenv('PATH');
+        putenv('PATH='.$this->root.'/bin:'.$this->path);
+        putenv(self::INHERITED.'=inherited');
+        $_ENV[self::INHERITED] = 'inherited';
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('PATH='.$this->path);
+        putenv(self::INHERITED);
+        putenv(self::LATE);
+        unset($_ENV[self::INHERITED], $_ENV[self::LATE]);
+        new Filesystem()->remove($this->root);
+    }
+
     private function access(): ReviewServerAccess
     {
-        return new ReviewServerAccess('intakt-review', 'http://localhost:7780/mcp/review', self::BEARER, ['read_file']);
+        return new ReviewServerAccess('intakt-review', 'http://localhost:7780/mcp/review', self::BEARER, new ReviewTools('read_file'));
     }
 
     /**

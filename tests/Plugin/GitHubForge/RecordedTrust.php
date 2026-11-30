@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -69,6 +70,7 @@ final class RecordedTrust
     public array $credentials = [];
 
     public function __construct(
+        private readonly ClockInterface $readerClock,
         private readonly int $tokenStatus = 201,
     ) {
     }
@@ -97,35 +99,6 @@ final class RecordedTrust
         };
     }
 
-    private function pull(string $path): MockResponse
-    {
-        $fixture = self::PULLS[(int) substr($path, strlen('/repos/acme/widget/pulls/'))] ?? null;
-
-        return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
-    }
-
-    private function token(): MockResponse
-    {
-        if (201 !== $this->tokenStatus) {
-            return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/access_tokens_401.json'), ['http_code' => $this->tokenStatus]);
-        }
-
-        return new MockResponse(json_encode(['token' => 'minted-value', 'expires_at' => '2026-11-25T11:00:00Z'], JSON_THROW_ON_ERROR), ['http_code' => 201]);
-    }
-
-    private function permission(string $path): MockResponse
-    {
-        $matched = preg_match('#^/repos/acme/widget/collaborators/([^/]+)/permission$#', $path, $parts);
-        $fixture = 1 === $matched ? (self::PERMISSIONS[strtolower(rawurldecode($parts[1]))] ?? null) : null;
-
-        return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
-    }
-
-    private function fixture(string $name): MockResponse
-    {
-        return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/'.$name));
-    }
-
     /**
      * @param array<mixed> $options
      */
@@ -135,5 +108,34 @@ final class RecordedTrust
         $headers = is_array($normalized) ? ($normalized['authorization'] ?? null) : null;
 
         return is_array($headers) && is_string($headers[0] ?? null) ? $headers[0] : '';
+    }
+
+    private function token(): MockResponse
+    {
+        if (201 !== $this->tokenStatus) {
+            return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/access_tokens_401.json'), ['http_code' => $this->tokenStatus]);
+        }
+
+        return new MockResponse(json_encode(['token' => 'minted-value', 'expires_at' => RecordedTokenExpiry::anHourAfter($this->readerClock)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
+    private function fixture(string $name): MockResponse
+    {
+        return new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/'.$name));
+    }
+
+    private function pull(string $path): MockResponse
+    {
+        $fixture = self::PULLS[(int) substr($path, strlen('/repos/acme/widget/pulls/'))] ?? null;
+
+        return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
+    }
+
+    private function permission(string $path): MockResponse
+    {
+        $matched = preg_match('#^/repos/acme/widget/collaborators/([^/]+)/permission$#', $path, $parts);
+        $fixture = 1 === $matched ? (self::PERMISSIONS[strtolower(rawurldecode($parts[1]))] ?? null) : null;
+
+        return null === $fixture ? new MockResponse((string) file_get_contents(__DIR__.'/Fixtures/not_found.json'), ['http_code' => 404]) : $this->fixture($fixture);
     }
 }

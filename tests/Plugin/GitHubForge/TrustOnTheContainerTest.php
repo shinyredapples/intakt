@@ -23,6 +23,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -59,6 +60,36 @@ final class TrustOnTheContainerTest extends KernelTestCase
     /** @var array<string, mixed> */
     private array $savedEnv = [];
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function accounts(): iterable
+    {
+        yield 'a writer' => [RecordedTrust::WRITER, 'alice on acme/widget: writer, steers'];
+        yield 'a non-writer' => [RecordedTrust::TRIAGE, 'mallory on acme/widget: non-writer, does not steer'];
+        yield 'a foreign bot' => [RecordedTrust::FOREIGN_BOT, 'dependabot[bot] on acme/widget: foreign-bot, does not steer'];
+        yield "Intakt's own identity" => [RecordedTrust::OWN_IDENTITY, 'acme-intakt[bot] on acme/widget: own-identity, steers'];
+        yield 'the maintainer' => [RecordedTrust::MAINTAINER, 'acme-intakt-maintainer[bot] on acme/widget: maintainer, steers'];
+    }
+
+    #[DataProvider('accounts')]
+    public function testTheWiredCommandShowsTheTrustDecisionFromRecordedAnswers(string $account, string $decision): void
+    {
+        $kernel = self::bootKernel();
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $github = new RecordedTrust($clock)->client();
+        // Both clients, so no request leaves the test: the token door uses the default client, the trust reads the scoped one.
+        self::getContainer()->set('http_client', $github);
+        self::getContainer()->set('github.client', $github);
+        $tester = new CommandTester(new Application($kernel)->find('intakt:forge:trust'));
+
+        $tester->execute(['repository' => 'acme/widget', 'account' => $account]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame($decision, trim($tester->getDisplay()));
+    }
+
     protected function setUp(): void
     {
         $this->savedServer = [];
@@ -82,33 +113,5 @@ final class TrustOnTheContainerTest extends KernelTestCase
         $_SERVER = [...$_SERVER, ...$this->savedServer];
         $_ENV = [...$_ENV, ...$this->savedEnv];
         parent::tearDown();
-    }
-
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function accounts(): iterable
-    {
-        yield 'a writer' => [RecordedTrust::WRITER, 'alice on acme/widget: writer, steers'];
-        yield 'a non-writer' => [RecordedTrust::TRIAGE, 'mallory on acme/widget: non-writer, does not steer'];
-        yield 'a foreign bot' => [RecordedTrust::FOREIGN_BOT, 'dependabot[bot] on acme/widget: foreign-bot, does not steer'];
-        yield "Intakt's own identity" => [RecordedTrust::OWN_IDENTITY, 'acme-intakt[bot] on acme/widget: own-identity, steers'];
-        yield 'the maintainer' => [RecordedTrust::MAINTAINER, 'acme-intakt-maintainer[bot] on acme/widget: maintainer, steers'];
-    }
-
-    #[DataProvider('accounts')]
-    public function testTheWiredCommandShowsTheTrustDecisionFromRecordedAnswers(string $account, string $decision): void
-    {
-        $kernel = self::bootKernel();
-        $github = new RecordedTrust()->client();
-        // Both clients, so no request leaves the test: the token door uses the default client, the trust reads the scoped one.
-        self::getContainer()->set('http_client', $github);
-        self::getContainer()->set('github.client', $github);
-        $tester = new CommandTester(new Application($kernel)->find('intakt:forge:trust'));
-
-        $tester->execute(['repository' => 'acme/widget', 'account' => $account]);
-
-        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame($decision, trim($tester->getDisplay()));
     }
 }

@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -47,6 +49,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(StoredSessionSummaries::class)]
 #[CoversClass(RoundToolCalls::class)]
 #[CoversClass(RoundToolCall::class)]
+#[UsesClass(Redaction::class)]
+#[UsesClass(Paths::class)]
 #[UsesClass(ReviewedRepository::class)]
 #[UsesClass(SessionSummary::class)]
 #[UsesClass(ToolCallCount::class)]
@@ -59,17 +63,6 @@ final class StoredSessionSummariesTest extends KernelTestCase
     private RoundFixture $fixture;
 
     private ReviewCredential $credential;
-
-    protected function setUp(): void
-    {
-        $kernel = self::bootKernel();
-        self::assertInstanceOf(Kernel::class, $kernel);
-        $this->app = $kernel;
-        $this->fixture = new RoundFixture(self::getContainer());
-        $credential = self::getContainer()->get(ReviewCredential::class);
-        self::assertInstanceOf(ReviewCredential::class, $credential);
-        $this->credential = $credential;
-    }
 
     public function testToolCallsAreCountedByKind(): void
     {
@@ -108,7 +101,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $this->call($server, 'read_file', ['path' => 'RecordingBus.php']);
         $this->call($server, 'read_file', ['path' => 'RoundFixture.php']);
 
-        self::assertSame(['RoundFixture.php', 'RecordingBus.php'], $this->summaryOf($round)->filesRead);
+        self::assertSame(['RoundFixture.php', 'RecordingBus.php'], [...$this->summaryOf($round)->filesRead]);
     }
 
     public function testOneFileReadUnderTwoSpellingsIsListedOnce(): void
@@ -119,7 +112,18 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $this->call($server, 'read_file', ['path' => 'RoundFixture.php']);
         $this->call($server, 'read_file', ['path' => './RoundFixture.php']);
 
-        self::assertSame(['RoundFixture.php'], $this->summaryOf($round)->filesRead);
+        self::assertSame(['RoundFixture.php'], [...$this->summaryOf($round)->filesRead]);
+    }
+
+    public function testAFileReadWhosePathHoldsACredentialIsListedWithTheMarker(): void
+    {
+        $round = $this->fixture->start(1);
+        $token = 'ghp_'.str_repeat('B', 36);
+
+        $this->toolCalls()->read($round, 'read_file', 'fixtures/key_'.$token.'.txt');
+
+        $filesRead = $this->summaryOf($round->id()->toRfc4122())->filesRead;
+        self::assertSame(['fixtures/key_[redacted].txt'], [...$filesRead]);
     }
 
     public function testARefusedReadCountsAsACallButNotAsAFileRead(): void
@@ -130,7 +134,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
 
         $summary = $this->summaryOf($round);
         self::assertEquals([new ToolCallCount('read_file', 1)], $summary->toolCalls);
-        self::assertSame([], $summary->filesRead);
+        self::assertTrue($summary->filesRead->isEmpty());
     }
 
     public function testASearchOrAListingReadsNoFile(): void
@@ -141,7 +145,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $this->call($server, 'list_directory', []);
         $this->call($server, 'search_files', ['text' => 'final readonly class', 'path' => 'RoundFixture.php']);
 
-        self::assertSame([], $this->summaryOf($round)->filesRead);
+        self::assertTrue($this->summaryOf($round)->filesRead->isEmpty());
     }
 
     public function testTheCallsOfAnotherRoundAreNotCounted(): void
@@ -153,7 +157,7 @@ final class StoredSessionSummariesTest extends KernelTestCase
 
         $summary = $this->summaryOf($round);
         self::assertSame([], $summary->toolCalls);
-        self::assertSame([], $summary->filesRead);
+        self::assertTrue($summary->filesRead->isEmpty());
         self::assertSame(0, $summary->totalToolCalls());
     }
 
@@ -309,12 +313,15 @@ final class StoredSessionSummariesTest extends KernelTestCase
         self::assertNull($this->summaries()->ofRound('round-1'));
     }
 
-    private function summaryOf(string $roundId, ?Cost $cost = null): SessionSummary
+    protected function setUp(): void
     {
-        $summary = $this->summaries($cost)->ofRound($roundId);
-        self::assertInstanceOf(SessionSummary::class, $summary);
-
-        return $summary;
+        $kernel = self::bootKernel();
+        self::assertInstanceOf(Kernel::class, $kernel);
+        $this->app = $kernel;
+        $this->fixture = new RoundFixture(self::getContainer());
+        $credential = self::getContainer()->get(ReviewCredential::class);
+        self::assertInstanceOf(ReviewCredential::class, $credential);
+        $this->credential = $credential;
     }
 
     private function summaries(?Cost $cost = null): StoredSessionSummaries
@@ -322,15 +329,12 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $costs = self::createStub(RoundCosts::class);
         $costs->method('costOf')->willReturn($cost ?? Cost::none());
 
-        return new StoredSessionSummaries($this->fixture->transactions(), $this->fixture->findingStore(), $costs, new RoundToolCalls($this->fixture->entities, new NullLogger()));
+        return new StoredSessionSummaries($this->fixture->transactions(), $this->fixture->findingStore(), $costs, $this->toolCalls());
     }
 
-    private function completedRound(Verdict $verdict): string
+    private function toolCalls(): RoundToolCalls
     {
-        $started = $this->startedRound();
-        $this->finish($started, $verdict);
-
-        return $started['round'];
+        return new RoundToolCalls($this->fixture->entities, new NullLogger(), new Redaction());
     }
 
     /**
@@ -390,6 +394,20 @@ final class StoredSessionSummariesTest extends KernelTestCase
         $server->call('tools/call', ['name' => $tool, 'arguments' => $arguments], 3);
     }
 
+    private function summaryOf(string $roundId, ?Cost $cost = null): SessionSummary
+    {
+        $summary = $this->summaries($cost)->ofRound($roundId);
+        self::assertInstanceOf(SessionSummary::class, $summary);
+
+        return $summary;
+    }
+
+    // The table is dropped, because then the insert fails in the database itself, as it would when the database refuses it.
+    private function recordingFails(): void
+    {
+        $this->fixture->entities->getConnection()->executeStatement('DROP TABLE round_tool_call');
+    }
+
     /**
      * @param array<string, string> $arguments
      *
@@ -403,15 +421,17 @@ final class StoredSessionSummariesTest extends KernelTestCase
         return ['isError' => $response['result']['isError'] ?? false, 'text' => $response['result']['content'][0]['text']];
     }
 
-    // The table is dropped, because then the insert fails in the database itself, as it would when the database refuses it.
-    private function recordingFails(): void
-    {
-        $this->fixture->entities->getConnection()->executeStatement('DROP TABLE round_tool_call');
-    }
-
     private function finding(string $id, ?string $text = null): Finding
     {
         return new Finding($id, Severity::P2, 'src/A.php', 3, null, $text ?? 'Text '.$id, FixableBy::Builder, false, null, null);
+    }
+
+    private function completedRound(Verdict $verdict): string
+    {
+        $started = $this->startedRound();
+        $this->finish($started, $verdict);
+
+        return $started['round'];
     }
 
     /**

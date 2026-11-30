@@ -23,6 +23,7 @@ final readonly class DoctrineOutageNotices
         private EntityManagerInterface $entities,
         private LockFactory $locks,
         private LoggerInterface $logger,
+        private AccountReadingLock $accountLock,
         private EventDispatcherInterface $events,
     ) {
     }
@@ -37,17 +38,28 @@ final readonly class DoctrineOutageNotices
         }
 
         try {
-            $this->noticeUnlessNoticed($outage);
+            $stored = $this->noticeWhileNoReadingIsCommitting($outage);
         } finally {
             $lock->release();
         }
+
+        // After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
+        if ($stored) {
+            $this->announceUnlessACallerOwnsTheCommit();
+        }
+    }
+
+    // Waiting, because a reading holds the lock only while it commits; the last look then runs either before the reading's update, which ends the notice, or after its commit, which the look sees.
+    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage): bool
+    {
+        return $this->accountLock->around($outage->account, fn (): bool => $this->noticeUnlessNoticed($outage));
     }
 
     // The warning goes before the row, because a warning that failed must be tried again, and a crash between the two costs at most a repeated warning.
-    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage): void
+    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage): bool
     {
         if ($this->wasNoticed($outage)) {
-            return;
+            return false;
         }
 
         $this->logger->warning('No usage of account {account} has been read since {since}, so only one call at a time runs on it.', [
@@ -58,7 +70,8 @@ final readonly class DoctrineOutageNotices
         $this->entities->persist($notice);
         $this->entities->flush();
         $this->endIfReadSince($notice);
-        $this->announceUnlessACallerOwnsTheCommit();
+
+        return true;
     }
 
     // Inside a caller's transaction nothing is committed yet, and its rollback would erase a notice a listener already heard of, so the caller that owns the commit announces.
@@ -71,18 +84,22 @@ final readonly class DoctrineOutageNotices
         $this->events->dispatch(new OwnerNoticesChanged());
     }
 
-    // A reading can land any time before this row is stored, and its own end of outages found no row yet, so the notice is ended by it here; looked up only once the row is stored, because a reading stored later finds the row itself. It looks again until the earliest reading stays the same across an update, because an earlier reading stored meanwhile skips a notice with no end yet (it cannot tell it from one that predates ends being kept), and a competing writer may have saved the same end first, which moves no row here; the loop stops once a pass changes nothing: it finds no reading after the outage, or the same earliest reading as the one it just ended with.
+    private function wasNoticed(UsageReadingsStayedAway $outage): bool
+    {
+        return null !== $this->entities->getRepository(OutageNoticeRecord::class)->findOneBy([
+            'provider' => $outage->account->provider,
+            'account' => $outage->account->name,
+            'lastReadingAt' => $outage->lastReadingAt,
+        ]);
+    }
+
+    // A reading committed before this row was stored found no row to end, so the notice is ended by it here; the look repeats until no earlier reading appears, because a reading inside a caller's transaction takes no account lock and may commit between the look and the update, while one stored after the last look finds the ended row itself.
     private function endIfReadSince(OutageNoticeRecord $notice): void
     {
-        $endedWith = null;
-        while (true) {
-            $earliest = $this->earliestReadingSince($notice);
-            if (!$earliest instanceof DateTimeImmutable || $earliest->getTimestamp() === $endedWith?->getTimestamp()) {
-                return;
-            }
-
+        $ended = null;
+        while (($earliest = $this->earliestReadingSince($notice)) instanceof DateTimeImmutable && (!$ended instanceof DateTimeImmutable || $earliest < $ended)) {
             $this->endWith($notice, $earliest);
-            $endedWith = $earliest;
+            $ended = $earliest;
         }
     }
 
@@ -118,14 +135,5 @@ final readonly class DoctrineOutageNotices
             ->setParameter('position', $notice->position)
             ->getQuery()
             ->execute();
-    }
-
-    private function wasNoticed(UsageReadingsStayedAway $outage): bool
-    {
-        return null !== $this->entities->getRepository(OutageNoticeRecord::class)->findOneBy([
-            'provider' => $outage->account->provider,
-            'account' => $outage->account->name,
-            'lastReadingAt' => $outage->lastReadingAt,
-        ]);
     }
 }

@@ -36,21 +36,6 @@ final class EntrypointSampleSeedTest extends TestCase
 
     private ?Process $entrypoint = null;
 
-    protected function setUp(): void
-    {
-        $this->directory = sys_get_temp_dir().'/intakt-entrypoint-seed-'.bin2hex(random_bytes(6));
-        new Filesystem()->copy(dirname(__DIR__, 4).'/config/sample-project.yaml', $this->dataFile());
-        // Linked and written here because the start asks Symfony Runtime for the kernel's environment and folders with the real PHP, which reads both from its working directory.
-        new Filesystem()->symlink(dirname(__DIR__, 4).'/vendor', $this->directory.'/vendor');
-        new Filesystem()->dumpFile($this->directory.'/.env', '');
-    }
-
-    protected function tearDown(): void
-    {
-        $this->entrypoint?->stop(15);
-        new Filesystem()->remove($this->directory);
-    }
-
     public function testTheDemoBuildsTheContainerAgainBeforeAndAfterTheSeed(): void
     {
         self::assertSame([
@@ -541,6 +526,63 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertStringNotContainsString('frankenphp run', $this->calls());
     }
 
+    #[DataProvider('adminListenersOffLoopback')]
+    public function testAnAdminListenerOffLoopbackStopsTheStartBeforeTheServer(string $listener): void
+    {
+        $this->startEntrypoint(['CADDY_ADMIN' => $listener]);
+
+        $this->entrypoint?->wait();
+
+        self::assertNotSame(0, $this->entrypoint?->getExitCode());
+        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1]', (string) $this->entrypoint?->getErrorOutput());
+        self::assertSame('', $this->calls());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function adminListenersOffLoopback(): iterable
+    {
+        yield 'a bare port, which binds every interface' => [':2999'];
+        yield 'every interface' => ['0.0.0.0:2999'];
+        yield 'another host' => ['192.0.2.1:2999'];
+        yield 'a name that only starts like localhost' => ['localhost.example:2999'];
+        yield 'localhost without a port' => ['localhost'];
+        yield 'a second listener after the port' => ['localhost:2999 :3000'];
+    }
+
+    public function testARefusedAdminListenerStaysOutOfTheLogBecauseItMayHoldACredential(): void
+    {
+        $this->startEntrypoint(['CADDY_ADMIN' => 'http://user:example-canary@localhost:2999']);
+
+        $this->entrypoint?->wait();
+
+        self::assertNotSame(0, $this->entrypoint?->getExitCode());
+        self::assertStringContainsString('CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1] (for example localhost:2019)', (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringNotContainsString('example-canary', $this->entrypoint?->getErrorOutput().$this->entrypoint?->getOutput());
+    }
+
+    #[DataProvider('adminListenersOnLoopback')]
+    public function testAnAdminListenerOnLoopbackStartsTheServer(string $listener): void
+    {
+        $this->startEntrypoint(['CADDY_ADMIN' => $listener]);
+
+        $this->waitForTheServer();
+
+        self::assertStringContainsString('frankenphp run', $this->calls());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function adminListenersOnLoopback(): iterable
+    {
+        yield 'localhost' => ['localhost:2999'];
+        yield 'the IPv4 loopback address' => ['127.0.0.1:2999'];
+        yield 'the IPv6 loopback address' => ['[::1]:2999'];
+        yield 'an empty setting, which is the default listener' => [''];
+    }
+
     public function testAFailedSeedStopsTheEntrypointBeforeTheServerStarts(): void
     {
         $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SEED_STATUS' => '1']);
@@ -562,6 +604,16 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertCount(4, $asked, $this->calls());
         self::assertStringEndsWith('http://localhost:2019/metrics', $calls[$asked[2]]);
         self::assertStringEndsWith('http://localhost:7781/', $calls[$asked[3]]);
+    }
+
+    public function testTheStartMessageAsksTheServerPortWithThePublishedHostAndPrintsThePublishedAddress(): void
+    {
+        $this->startEntrypoint(['INTAKT_SAMPLE_REPOSITORY' => '/data/sample', 'INTAKT_CONFIG' => $this->directory.'/intakt.yaml', 'SERVER_PORT' => '7781', 'DASHBOARD_PORT' => '8080']);
+
+        $this->waitForTheAddress('http://localhost:8080');
+
+        self::assertStringContainsString('curl --fail --silent --max-time 2 --output /dev/null -H Host: localhost:8080 http://localhost:7781/', $this->calls());
+        self::assertStringEndsWith('http://localhost:8080', trim((string) $this->entrypoint?->getOutput()));
     }
 
     public function testTheDemoStartPrintsTheDashboardAddressAndNotTheReviewCommand(): void
@@ -765,6 +817,21 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertStringNotContainsString('intakt:sample:seed', $this->calls());
     }
 
+    protected function setUp(): void
+    {
+        $this->directory = sys_get_temp_dir().'/intakt-entrypoint-seed-'.bin2hex(random_bytes(6));
+        new Filesystem()->copy(dirname(__DIR__, 4).'/config/sample-project.yaml', $this->dataFile());
+        // Linked and written here because the start asks Symfony Runtime for the kernel's environment and folders with the real PHP, which reads both from its working directory.
+        new Filesystem()->symlink(dirname(__DIR__, 4).'/vendor', $this->directory.'/vendor');
+        new Filesystem()->dumpFile($this->directory.'/.env', '');
+    }
+
+    protected function tearDown(): void
+    {
+        $this->entrypoint?->stop(15);
+        new Filesystem()->remove($this->directory);
+    }
+
     /**
      * @param array<string, false|string> $environment
      */
@@ -900,15 +967,15 @@ final class EntrypointSampleSeedTest extends TestCase
         return $programs;
     }
 
-    private function waitForTheAddress(): void
+    private function waitForTheAddress(string $address = 'http://localhost:7781'): void
     {
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
-        while (hrtime(true) < $deadline && !str_contains((string) $this->entrypoint?->getOutput(), 'http://localhost:7781')) {
+        while (hrtime(true) < $deadline && !str_contains((string) $this->entrypoint?->getOutput(), $address)) {
             usleep(50_000);
         }
 
-        self::assertStringContainsString('http://localhost:7781', (string) $this->entrypoint?->getOutput(), (string) $this->entrypoint?->getErrorOutput());
+        self::assertStringContainsString($address, (string) $this->entrypoint?->getOutput(), (string) $this->entrypoint?->getErrorOutput());
     }
 
     private function waitForTheCall(string $call): void
@@ -920,16 +987,6 @@ final class EntrypointSampleSeedTest extends TestCase
         }
 
         self::assertStringContainsString($call, $this->calls(), (string) $this->entrypoint?->getErrorOutput());
-    }
-
-    // The signal reaches only the entrypoint, as a container stop does, so its children end only when its trap runs.
-    private function secondsToStop(): float
-    {
-        $sent = hrtime(true);
-        $this->entrypoint?->signal(self::TERMINATE);
-        $this->entrypoint?->wait();
-
-        return (hrtime(true) - $sent) / 1_000_000_000;
     }
 
     // Two and a half polls of the entrypoint's one-second loop, so a step it repeats or prints later would have run.
@@ -951,6 +1008,16 @@ final class EntrypointSampleSeedTest extends TestCase
         self::assertSame($consumers, substr_count($this->calls(), 'a consumer ignores the stop'), (string) $this->entrypoint?->getErrorOutput());
     }
 
+    // The signal reaches only the entrypoint, as a container stop does, so its children end only when its trap runs.
+    private function secondsToStop(): float
+    {
+        $sent = hrtime(true);
+        $this->entrypoint?->signal(self::TERMINATE);
+        $this->entrypoint?->wait();
+
+        return (hrtime(true) - $sent) / 1_000_000_000;
+    }
+
     private function waitForTheServer(): void
     {
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
@@ -960,25 +1027,6 @@ final class EntrypointSampleSeedTest extends TestCase
         }
 
         self::assertStringContainsString('frankenphp run', $this->calls(), (string) $this->entrypoint?->getErrorOutput());
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function consoleCallsBeforeTheConsumers(): array
-    {
-        $calls = [];
-        foreach (explode("\n", $this->calls()) as $call) {
-            if (str_contains($call, 'messenger:consume')) {
-                break;
-            }
-
-            if (str_starts_with($call, 'php ')) {
-                $calls[] = substr($call, 4);
-            }
-        }
-
-        return $calls;
     }
 
     private function seen(): string
@@ -1010,5 +1058,24 @@ final class EntrypointSampleSeedTest extends TestCase
     private function callsFile(): string
     {
         return $this->directory.'/calls';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function consoleCallsBeforeTheConsumers(): array
+    {
+        $calls = [];
+        foreach (explode("\n", $this->calls()) as $call) {
+            if (str_contains($call, 'messenger:consume')) {
+                break;
+            }
+
+            if (str_starts_with($call, 'php ')) {
+                $calls[] = substr($call, 4);
+            }
+        }
+
+        return $calls;
     }
 }

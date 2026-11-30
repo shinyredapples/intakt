@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { PAGES, jobsFor, measureFloors, report, failed } = createRequire(import.meta.url)('../../../../bin/ui-check');
+const { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown } = createRequire(import.meta.url)('../../../../bin/ui-check');
 
 const floors = { text: 15, target: 44 };
 
@@ -84,12 +84,131 @@ test('the first-run page at /setup is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'setup' && page.path === '/setup'));
 });
 
+test('every step of the setup wizard and of Add project is checked', () => {
+    for (const step of [2, 3, 4, 5]) assert.ok(PAGES.some((page) => page.name === `setup-${step}` && page.path === `/setup?step=${step}`));
+    for (const step of [1, 2, 3, 4, 5]) assert.ok(PAGES.some((page) => page.name === `add-project-${step}` && page.path === `/projects/new?step=${step}`));
+});
+
 test('the Status page at /lanes is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'status' && page.path === '/lanes'));
 });
 
+test('the History page at /history is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'history' && page.path === '/history'));
+});
+
+test('the page of the first project the Projects cards link to is checked', () => {
+    assert.deepEqual(projectPageOf(['/projects/owner/repo', '/projects/new/overview'], 'http://localhost:7780'), { name: 'project', path: '/projects/owner/repo' });
+});
+
+test('a project whose plain address is taken is checked at its overview address', () => {
+    assert.deepEqual(projectPageOf(['/projects/new/overview'], 'http://localhost:7780'), { name: 'project', path: '/projects/new/overview' });
+});
+
+test('no project on /projects stops the check before it runs', () => {
+    assert.throws(() => projectPageOf([], 'http://localhost:7780'), /^Error: no project on http:\/\/localhost:7780\/projects, so the page of a project cannot be checked: add a project first$/);
+});
+
 test('the Waiting on you page at /waiting is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'waiting' && page.path === '/waiting'));
+});
+
+test('the Health page at /projects/health is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'health' && page.path === '/projects/health'));
+});
+
+test('the demo and History pages, which render the rail too, are checked', () => {
+    for (const path of ['/demo', '/history']) assert.ok(PAGES.some((page) => page.name === path.slice(1) && page.path === path));
+});
+
+test('the Team page at /team is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'team' && page.path === '/team'));
+});
+
+test('the search overlay is checked with Team typed, so its Pages group shows the Team row', () => {
+    assert.deepEqual(PAGES.filter((page) => page.search !== undefined).map((page) => [page.name, page.search]), [['search', 'Team']]);
+});
+
+// The overlay as search.js leaves it: the field, the results (busy while a newer question waits) and the answer's groups with their links.
+// A page is a path drawn at 120 by 32 px, or { path, width, height, visibility } for a link that is not drawn.
+function link(page) {
+    const { path, width = 120, height = 32, visibility = 'visible' } = typeof page === 'string' ? { path: page } : page;
+
+    return { href: 'http://localhost:7780' + path, visibility, getBoundingClientRect: () => ({ width, height }) };
+}
+
+function searchView({ typed, busy = false, pages = [] }) {
+    const group = {
+        querySelector: (selector) => (selector === '.grp' ? { textContent: ' Pages ' } : null),
+        querySelectorAll: (selector) => (selector === 'a[href]' ? pages.map(link) : []),
+    };
+    const results = { hasAttribute: (name) => name === 'aria-busy' && busy };
+
+    return {
+        getComputedStyle: (element) => ({ visibility: element.visibility }),
+        document: {
+            querySelector: (selector) => ({ '#search-q': { value: typed }, '#search-results': results })[selector] ?? null,
+            querySelectorAll: (selector) => (selector === '#search-results [role="group"]' ? [group] : []),
+        },
+    };
+}
+
+// A page whose waits answer from the view it is given, so a test decides the order in which the answers arrive.
+function searchPage(views) {
+    let view = views.shift();
+    const settle = (fn, arg) => {
+        for (;;) {
+            if (fn(arg, view)) return Promise.resolve();
+            if (views.length === 0) return Promise.reject(new Error('Timeout 30000ms exceeded.\nwaiting for function'));
+            view = views.shift();
+        }
+    };
+
+    return {
+        keyboard: { press: async () => {}, type: async () => {} },
+        waitForSelector: async () => {},
+        waitForFunction: settle,
+        evaluate: async (fn, arg) => fn(arg, view),
+    };
+}
+
+test('the search wait passes over an older answer still marked busy and checks the newest one', async () => {
+    const errors = [];
+    const older = searchView({ typed: 'Team', busy: true, pages: ['/team'] });
+    const newest = searchView({ typed: 'Team', pages: ['/team'] });
+
+    assert.equal(searchSettled('Team', older), false);
+    assert.equal(searchSettled('Team', newest), true);
+    await openSearch(searchPage([searchView({ typed: 'Tea', pages: ['/team'] }), older, newest]), 'Team', errors);
+    assert.deepEqual(errors, []);
+});
+
+test('the newest answer without the Team row in Pages is a failed search run, not a stopped check', async () => {
+    const errors = [];
+
+    await openSearch(searchPage([searchView({ typed: 'Team', busy: true, pages: ['/team'] }), searchView({ typed: 'Team', pages: ['/trends'] })]), 'Team', errors);
+
+    assert.deepEqual(errors, ['the search for "Team" answered without a shown link to /team in its Pages group']);
+    assert.equal(failed([run({ page: 'search', errors })]), true);
+});
+
+test('a search that never settles is a failed search run, not a stopped check', async () => {
+    const errors = [];
+
+    await openSearch(searchPage([searchView({ typed: 'Team', busy: true, pages: ['/team'] })]), 'Team', errors);
+
+    assert.deepEqual(errors, ['the search for "Team" did not settle: Timeout 30000ms exceeded.']);
+});
+
+test('the Pages row must link to the typed page, not merely contain its letters', () => {
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: ['/team'] })), true);
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: ['/teams', '/trends'] })), false);
+});
+
+test('a Team link in the Pages group that is not drawn does not count', () => {
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', visibility: 'hidden' }] })), false);
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', width: 0, height: 0 }] })), false);
+    assert.equal(pagesRowShown('Team', searchView({ typed: 'Team', pages: [{ path: '/team', width: 0, height: 0 }, '/team'] })), true);
 });
 
 test('every page is checked in both themes at 1440, 1920 and 390 wide', () => {

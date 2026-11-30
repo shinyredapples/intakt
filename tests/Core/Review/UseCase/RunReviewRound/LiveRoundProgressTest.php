@@ -36,11 +36,6 @@ final class LiveRoundProgressTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
-
     public function testAWorkerThatFinishesWhileAnotherPublishesNeverShowsTheRoundGoingBackwards(): void
     {
         $round = $this->fixture->start(2);
@@ -132,13 +127,18 @@ final class LiveRoundProgressTest extends KernelTestCase
         $round = $this->fixture->start(1);
 
         try {
-            $this->fixture->deliver($this->fixture->bus->messages[0], new ScriptedVendor(new ProviderRateLimited(30, new RuntimeException('429'))));
+            $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(failure: new ProviderRateLimited(30, new RuntimeException('429'))));
             self::fail('The rate limit was recorded as a failure.');
         } catch (ReviewerRateLimited) {
         }
 
         self::assertSame(0, $this->fixture->round($round->id()->toRfc4122())->progress()->reviewersStarted);
         self::assertSame([[1, 0], [0, 0]], array_map(static fn (RoundProgress $progress): array => [$progress->reviewersStarted, $progress->reviewersFinished], $this->fixture->updates->progress));
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
     }
 
     private function state(ReviewRound $round, string $finished): string

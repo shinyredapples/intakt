@@ -35,12 +35,6 @@ final class GitHubForgeBudgetsTest extends TestCase
     private MockClock $clock;
     private RateLimitReadings $readings;
 
-    protected function setUp(): void
-    {
-        $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $this->readings = FreshReadings::at($this->clock);
-    }
-
     public function testAnInstallWithoutAGitHubAppShowsNoBudget(): void
     {
         self::assertSame([], $this->budgets('')->thisHour());
@@ -107,6 +101,12 @@ final class GitHubForgeBudgetsTest extends TestCase
         self::assertFalse($this->budgets('679')->thisHour()[0]->isRead());
     }
 
+    protected function setUp(): void
+    {
+        $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $this->readings = FreshReadings::at($this->clock);
+    }
+
     private function read(int $remaining): void
     {
         $reset = new MockClock('2026-11-25 10:30:00 UTC')->now()->getTimestamp();
@@ -118,7 +118,7 @@ final class GitHubForgeBudgetsTest extends TestCase
     {
         $jwt = new AppJwt('12345', 'never-signed', $this->clock);
         $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, new MockHttpClient(), new NullLogger()), $installationId, $this->clock);
-        $reserve = new BudgetReserve(new ArrayAdapter(), $this->readings, $tokens, $this->clock, new LockFactory(new InMemoryStore()), FreshReadings::RESERVE_PERCENT);
+        $reserve = new BudgetReserve(new ArrayAdapter(clock: $this->clock), $this->readings, $tokens, $this->clock, new LockFactory(new InMemoryStore()), FreshReadings::RESERVE_PERCENT);
 
         return new GitHubForgeBudgets($tokens, $this->readings, $reserve);
     }

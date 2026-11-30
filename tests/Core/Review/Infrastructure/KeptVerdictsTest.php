@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Domain\KeptVerdict;
@@ -28,16 +27,6 @@ final class KeptVerdictsTest extends KernelTestCase
     private KeptVerdicts $verdicts;
 
     private EntityManagerInterface $entities;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->entities = $entities;
-        $this->verdicts = new KeptVerdicts($entities, new MockClock('2026-11-21 10:00:00'));
-    }
 
     public function testAKeptVerdictIsFoundByItsKeyWithItsOutcomeAndReasons(): void
     {
@@ -111,5 +100,14 @@ final class KeptVerdictsTest extends KernelTestCase
         } catch (VerdictAlreadyKept) {
             self::assertSame(EscalationOutcome::Confirmed, $this->verdicts->ofKey('finding-twice')?->outcome);
         }
+    }
+
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->entities = $entities;
+        $this->verdicts = new KeptVerdicts($entities, new MockClock('2026-11-21 10:00:00'));
     }
 }

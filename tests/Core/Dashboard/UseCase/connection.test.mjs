@@ -49,11 +49,55 @@ class FakeStreamSource extends FakeElement {
     }
 }
 
+// The notes a held action placed after itself, which the page lists as the shell's querySelectorAll would.
+let notes = [];
+
+class FakeNote extends FakeElement {
+    remove() {
+        notes = notes.filter((note) => note !== this);
+    }
+}
+
 class FakeButton extends FakeElement {
     constructor(disabled = false) {
         super();
         this.disabled = disabled;
     }
+
+    after(note) {
+        this.note = note;
+        notes.push(note);
+    }
+}
+
+// As a browser's MutationObserver: the test calls appear() where the browser would report a render into the page.
+let observers = [];
+
+class FakeMutationObserver {
+    watching = false;
+
+    constructor(callback) {
+        this.callback = callback;
+        observers.push(this);
+    }
+
+    observe(target, options) {
+        this.target = target;
+        this.options = options;
+        this.watching = true;
+    }
+
+    disconnect() {
+        this.watching = false;
+    }
+}
+
+// As a Turbo stream render that adds a POST form anywhere inside the shell.
+function appear(shell, actions, action) {
+    actions.push(action);
+    observers
+        .filter((observer) => observer.watching && observer.target === shell.element && observer.options.childList && observer.options.subtree)
+        .forEach((observer) => observer.callback([]));
 }
 
 function hiddenElapsedTime() {
@@ -65,17 +109,21 @@ function hiddenElapsedTime() {
 
 async function connectedShell(t, sources = [new FakeStreamSource()], page = {}) {
     t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: DROPPED_AT });
+    notes = [];
+    observers = [];
 
     return shellOn(sources, page);
 }
 
 // A shell that Stimulus connects to a page, as when Turbo renders it or restores it from its cache.
-async function shellOn(sources, { actions = [], elapsed = [] } = {}) {
+async function shellOn(sources, { actions = [], elapsed = [], address = 'http://localhost:7781/reviews/round-1' } = {}) {
     globalThis.EventSource = FakeEventSource;
     globalThis.customElements = { whenDefined: async () => undefined };
+    globalThis.document = { createElement: () => new FakeNote() };
+    globalThis.MutationObserver = FakeMutationObserver;
     const shell = new ConnectionController();
-    const found = { 'turbo-mercure-stream-source': sources, 'form[method="post"] button[type="submit"]': actions };
-    shell.element = { baseURI: 'http://localhost:7780/reviews/round-1', querySelectorAll: (selector) => found[selector] };
+    const found = { 'turbo-mercure-stream-source': () => sources, 'form[method="post"] button[type="submit"]': () => actions, '[data-connection-note]': () => notes };
+    shell.element = { baseURI: address, querySelectorAll: (selector) => found[selector]() };
     shell.frozenTargets = elapsed;
     shell.lineTarget = new FakeElement();
     shell.lineTarget.hidden = true;
@@ -321,13 +369,77 @@ test('Try now leaves a try still under way to finish', async (t) => {
     assert.equal(source.es, slow);
 });
 
+test('a try still pending after three countdowns is replaced by a new try', async (t) => {
+    const { source } = await connectedShell(t);
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const hung = source.es;
+
+    t.mock.timers.tick(15000);
+
+    assert.notEqual(source.es, hung);
+    assert.equal(hung.readyState, FakeEventSource.CLOSED);
+});
+
+test('a try pending for less than three countdowns is still left to finish', async (t) => {
+    const { source } = await connectedShell(t);
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const slow = source.es;
+
+    t.mock.timers.tick(14999);
+
+    assert.equal(source.es, slow);
+});
+
+test('Try now does not replace a pending try sooner than the countdowns would', async (t) => {
+    const { shell, source } = await connectedShell(t);
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const slow = source.es;
+
+    shell.tryNow(new FakeClick());
+    shell.tryNow(new FakeClick());
+    shell.tryNow(new FakeClick());
+    shell.tryNow(new FakeClick());
+
+    assert.equal(source.es, slow);
+});
+
+test('Try now keeps a try that has been pending for 14 seconds', async (t) => {
+    const { shell, source } = await connectedShell(t);
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const slow = source.es;
+    t.mock.timers.tick(14000);
+
+    shell.tryNow(new FakeClick());
+
+    assert.equal(source.es, slow);
+});
+
+test('Try now replaces a try pending for three countdowns',async (t) => {
+    const { shell, source } = await connectedShell(t);
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    const hung = source.es;
+    t.mock.timers.tick(12000);
+    shell.tryNow(new FakeClick());
+    t.mock.timers.tick(3000);
+
+    shell.tryNow(new FakeClick());
+
+    assert.notEqual(source.es, hung);
+});
+
 test('a shell that leaves the page before Turbo is ready watches nothing', async (t) => {
     t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: DROPPED_AT });
+    notes = [];
     let ready;
     globalThis.customElements = { whenDefined: () => new Promise((resolve) => { ready = resolve; }) };
     const source = new FakeStreamSource();
     const shell = new ConnectionController();
-    shell.element = { baseURI: 'http://localhost:7780/reviews/round-1', querySelectorAll: () => [source] };
+    shell.element = { baseURI: 'http://localhost:7781/reviews/round-1', querySelectorAll: (selector) => (selector === 'turbo-mercure-stream-source' ? [source] : []) };
     shell.frozenTargets = [];
     const connecting = shell.connect();
 
@@ -345,6 +457,77 @@ test('a drop disables every action of the page', async (t) => {
     source.es.emit('error');
 
     assert.deepEqual(actions.map((action) => action.disabled), [true, true]);
+});
+
+test('a held action says it is connecting to live updates', async (t) => {
+    const action = new FakeButton();
+    const { source } = await connectedShell(t, undefined, { actions: [action] });
+
+    source.es.emit('error');
+
+    assert.equal(action.note.textContent, 'Connecting to live updates…');
+    assert.equal(action.note.getAttribute('role'), 'status');
+    assert.equal(action.note.className, 'held-note');
+});
+
+test('a dropped connection holds the Check button of the setup wizard\'s address check with the connecting note', async (t) => {
+    const check = new FakeButton();
+    const { source } = await connectedShell(t, undefined, { actions: [check], address: 'http://localhost:7781/setup?step=1' });
+
+    source.es.emit('error');
+
+    assert.equal(check.disabled, true);
+    assert.equal(check.note.textContent, 'Connecting to live updates…');
+});
+
+test('a held action still says it is connecting just before the first try ends', async (t) => {
+    const action = new FakeButton();
+    const { source } = await connectedShell(t, undefined, { actions: [action] });
+    source.es.emit('error');
+
+    t.mock.timers.tick(4000);
+
+    assert.equal(action.note.textContent, 'Connecting to live updates…');
+});
+
+test('a held action says why it waits and what to do after five seconds without a connection', async (t) => {
+    const action = new FakeButton();
+    const { source } = await connectedShell(t, undefined, { actions: [action] });
+    source.es.emit('error');
+
+    t.mock.timers.tick(5000);
+
+    assert.equal(action.note.textContent, 'No live connection, so this waits. Open http://localhost:7781 on the machine running Intakt, or reach it from another device through an SSH tunnel.');
+});
+
+test('a page on the default port names the address without a port', async (t) => {
+    const action = new FakeButton();
+    const { source } = await connectedShell(t, undefined, { actions: [action], address: 'http://localhost/reviews/round-1' });
+    source.es.emit('error');
+
+    t.mock.timers.tick(5000);
+
+    assert.match(action.note.textContent, /Open http:\/\/localhost on the machine/);
+});
+
+test('a connection that opens again removes the line beside each held action', async (t) => {
+    const actions = [new FakeButton(), new FakeButton()];
+    const { source } = await connectedShell(t, undefined, { actions });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+
+    source.es.emit('open');
+
+    assert.deepEqual(notes, []);
+});
+
+test('an action the page showed disabled gets no connecting line', async (t) => {
+    const unavailable = new FakeButton(true);
+    const { source } = await connectedShell(t, undefined, { actions: [unavailable] });
+
+    source.es.emit('error');
+
+    assert.equal(unavailable.note, undefined);
 });
 
 test('a connection that opens again enables the actions it disabled', async (t) => {
@@ -379,6 +562,64 @@ test('the actions stay disabled while another live connection of the page is sti
     source.es.emit('open');
 
     assert.equal(action.disabled, true);
+});
+
+test('an action that appears while another live connection is still down is held until every connection is back', async (t) => {
+    const actions = [];
+    const other = new FakeStreamSource();
+    const { shell, source } = await connectedShell(t, [new FakeStreamSource(), other], { actions });
+    source.es.emit('error');
+    other.es.emit('error');
+    t.mock.timers.tick(5000);
+    source.es.emit('open');
+    const rendered = new FakeButton();
+
+    appear(shell, actions, rendered);
+    assert.equal(rendered.disabled, true);
+    assert.equal(rendered.note.textContent, 'Connecting to live updates…');
+    other.es.emit('open');
+
+    assert.equal(rendered.disabled, false);
+    assert.deepEqual(notes, []);
+});
+
+test('an action that appears disabled while offline gets no connecting line and stays disabled when the connection is back', async (t) => {
+    const actions = [];
+    const { shell, source } = await connectedShell(t, undefined, { actions });
+    source.es.emit('error');
+    const unavailable = new FakeButton(true);
+
+    appear(shell, actions, unavailable);
+    t.mock.timers.tick(5000);
+    source.es.emit('open');
+
+    assert.equal(unavailable.note, undefined);
+    assert.equal(unavailable.disabled, true);
+});
+
+test('an action that appears after the connection is back is not held', async (t) => {
+    const actions = [];
+    const { shell, source } = await connectedShell(t, undefined, { actions });
+    source.es.emit('error');
+    t.mock.timers.tick(5000);
+    source.es.emit('open');
+    const rendered = new FakeButton();
+
+    appear(shell, actions, rendered);
+
+    assert.equal(rendered.disabled, false);
+});
+
+test('an action that appears after the shell left the page while offline is not held', async (t) => {
+    const actions = [];
+    const { shell, source } = await connectedShell(t, undefined, { actions });
+    source.es.emit('error');
+    shell.disconnect();
+    const rendered = new FakeButton();
+
+    appear(shell, actions, rendered);
+
+    assert.equal(rendered.disabled, false);
 });
 
 test('a shell that leaves the page while offline enables the actions it disabled', async (t) => {

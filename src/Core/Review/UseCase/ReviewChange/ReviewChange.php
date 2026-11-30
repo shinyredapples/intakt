@@ -14,12 +14,12 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\IgnoredProgress;
-use Intakt\Core\Review\Contract\ModelNames;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewerOutcome;
+use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewProgress;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundTierNotMapped;
@@ -182,7 +182,7 @@ final readonly class ReviewChange implements ChangeReviews
         $given = $this->verdicts->ofReviewer($reviewer)?->verdict;
         $vote = $given instanceof Decision ? $counted[$reviewer->id()->toRfc4122()] ?? $given : Decision::Blocked;
 
-        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []));
+        return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []), ReviewLane::ofRole($reviewer->roleName()));
     }
 
     /**
@@ -191,30 +191,6 @@ final readonly class ReviewChange implements ChangeReviews
     private function actListOf(ReviewRound $round): array
     {
         return $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
-    }
-
-    /**
-     * @return list<ReviewerOutcome>
-     */
-    private function outcomesOf(string $roundId, ReviewRound $round): array
-    {
-        return array_map(fn (RoundReviewer $reviewer): ReviewerOutcome => $this->outcomeOf($roundId, $reviewer), $round->reviewers());
-    }
-
-    private function outcomeOf(string $roundId, RoundReviewer $reviewer): ReviewerOutcome
-    {
-        $reviewerId = $reviewer->id()->toRfc4122();
-        $failure = $reviewer->failure();
-
-        return new ReviewerOutcome(
-            $reviewer->roleName(),
-            $reviewer->tier(),
-            $this->verdicts->ofReviewer($reviewer),
-            null === $failure ? null : $this->failures->of($failure),
-            $this->ledger->tokensOfReviewer($roundId, $reviewerId),
-            $this->ledger->millisecondsOfReviewer($reviewerId),
-            new ModelNames(...$this->ledger->modelsOfReviewer($roundId, $reviewerId)),
-        );
     }
 
     private function reasonsOf(ReviewRound $round): BlockReasons
@@ -230,6 +206,31 @@ final readonly class ReviewChange implements ChangeReviews
         }
 
         return new BlockReasons(...$reasons);
+    }
+
+    /**
+     * @return list<ReviewerOutcome>
+     */
+    private function outcomesOf(string $roundId, ReviewRound $round): array
+    {
+        $figures = $this->ledger->figuresOfReviewers($roundId, array_map(static fn (RoundReviewer $reviewer): string => $reviewer->id()->toRfc4122(), $round->reviewers()));
+
+        return array_map(fn (RoundReviewer $reviewer): ReviewerOutcome => $this->outcomeOf($reviewer, $figures[$reviewer->id()->toRfc4122()]), $round->reviewers());
+    }
+
+    private function outcomeOf(RoundReviewer $reviewer, ReviewerFigures $figures): ReviewerOutcome
+    {
+        $failure = $reviewer->failure();
+
+        return new ReviewerOutcome(
+            $reviewer->roleName(),
+            $reviewer->tier(),
+            $this->verdicts->ofReviewer($reviewer),
+            null === $failure ? null : $this->failures->of($failure),
+            $figures->tokens,
+            $figures->milliseconds,
+            $figures->models,
+        );
     }
 
     // Blocked and failed are named apart, so the line says what the dashboard's chip says for the same reviewer.

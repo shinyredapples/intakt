@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\MakeBuildClone;
 
+use Intakt\Core\Disk\Contract\DiskSpace;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGit;
@@ -54,20 +55,6 @@ final class MakeBuildCloneCommandTest extends TestCase
     private string $clone;
 
     private TemporaryRepository $remote;
-
-    protected function setUp(): void
-    {
-        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
-        $this->clone = $this->mirrors.'-clone';
-        $this->remote = new TemporaryRepository();
-        $this->remote->commitFile('a.txt', 'one');
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove([$this->mirrors, $this->mirrors.'-clone', $this->mirrors.'-clone-<info>literal<', $this->mirrors.'-task.md']);
-        $this->remote->remove();
-    }
 
     public function testTheCommandPrintsThePathOfTheBuildCloneAndExitsWithZero(): void
     {
@@ -223,6 +210,20 @@ final class MakeBuildCloneCommandTest extends TestCase
         $this->commandReadingTasksWith($filesystem)->execute(['project' => 'alpha', 'branch' => 'feat/task', 'directory' => $this->clone, '--task' => $this->mirrors.'-task.md']);
     }
 
+    protected function setUp(): void
+    {
+        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
+        $this->clone = $this->mirrors.'-clone';
+        $this->remote = new TemporaryRepository();
+        $this->remote->commitFile('a.txt', 'one');
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove([$this->mirrors, $this->mirrors.'-clone', $this->mirrors.'-clone-<info>literal<', $this->mirrors.'-task.md']);
+        $this->remote->remove();
+    }
+
     private function givenTheSourceBranch(): string
     {
         $this->remote->checkoutNewBranch('feat/big');
@@ -251,7 +252,7 @@ final class MakeBuildCloneCommandTest extends TestCase
     private function givenTheProjectHasAMirror(): void
     {
         $network = new NetworkGit(new RecordingClock(), new NullLogger());
-        new UpdateMirror(new HardenedGit(), $network, new Filesystem(), new LockFactory(new InMemoryStore()), new Mirrors($this->mirrors))->update('alpha', $this->remote->path);
+        new UpdateMirror(new HardenedGit(), $network, new Filesystem(), new LockFactory(new InMemoryStore()), new Mirrors($this->mirrors), self::createStub(DiskSpace::class))->update('alpha', $this->remote->path);
     }
 
     private function displayOnOneLine(CommandTester $tester): string
@@ -274,7 +275,7 @@ final class MakeBuildCloneCommandTest extends TestCase
     private function commandReadingTasksWith(Filesystem $taskFiles): CommandTester
     {
         $application = new Application();
-        $application->addCommand(new MakeBuildCloneCommand(new MakeBuildClone(new HardenedGit(), new Filesystem(), new Mirrors($this->mirrors)), $taskFiles));
+        $application->addCommand(new MakeBuildCloneCommand(new MakeBuildClone(new HardenedGit(), new Filesystem(), new Mirrors($this->mirrors), self::createStub(DiskSpace::class)), $taskFiles));
 
         return new CommandTester($application->find('intakt:build:clone'));
     }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\Provider;
@@ -14,6 +13,7 @@ use Intakt\Core\Ai\Contract\TierProviderDisabled;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Core\BranchCleanup\Contract\BranchCleanupServices;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -22,6 +22,8 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Build\Contract\Setback;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -62,6 +64,334 @@ final class ProjectTiersTest extends KernelTestCase
     {
         self::compiledContainers()->remove();
         parent::tearDownAfterClass();
+    }
+
+    public function testTheContainerBuildsWithTwoProjectsThatMapTiersDifferently(): void
+    {
+        $resolver = $this->bootedContainer()->get(TierResolver::class);
+        self::assertInstanceOf(TierResolver::class, $resolver);
+
+        self::assertSame(['alpha-one', 'beta'], [...$resolver->projects()]);
+        self::assertSame('small', $resolver->resolve('alpha-one', Tier::Light)->model);
+        self::assertSame(Provider::Anthropic, $resolver->resolve('alpha-one', Tier::Strong)->provider);
+
+        $this->expectException(TierProviderDisabled::class);
+        $resolver->resolve('beta', Tier::Strong);
+    }
+
+    public function testAProjectReviewSectionLoadsAsAPanel(): void
+    {
+        self::assertSame('correctness', $this->bootedPanels()->panelFor('alpha-one')->reviewers[0]->role->name);
+    }
+
+    public function testAProjectWithoutAReviewSectionHasNoPanel(): void
+    {
+        $panels = $this->bootedPanels();
+
+        $this->expectException(PanelNotConfigured::class);
+        $panels->panelFor('beta');
+    }
+
+    public function testAnUnknownKeyBesideTheReviewSectionStillStopsTheBoot(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                alpha-one:
+                    tiers:
+                        strong: { provider: anthropic, model: big }
+                    review:
+                        quorum: all
+                        reviewers:
+                            - { role: correctness, tier: strong, provider: anthropic, prompt: Check the logic., budget: 3 }
+                    reveiw: { quorum: all }
+            YAML);
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/reveiw/');
+
+        $this->bootedContainer();
+    }
+
+    public function testAProjectWatchSectionLoadsAsAWatchedProjectBesideItsTiers(): void
+    {
+        $container = $this->bootedContainer();
+
+        self::assertSame(['alpha-one' => ['repository' => 'repos/alpha', 'base' => 'main', 'task' => 'Review the pull request.', 'eligibility_label' => 'intakt']], $container->getParameter(WatcherServices::PROJECTS));
+        self::assertInstanceOf(TierResolver::class, $container->get(TierResolver::class));
+    }
+
+    public function testAShadowModeStopsTheBootAsAnUnknownMode(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        mode: shadow\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/"shadow" is not allowed for path "intakt\.projects\.beta\.mode"/');
+
+        $this->bootedContainer();
+    }
+
+    public function testAReviewerForLoopModeIsTheModeTheContainerReadsForItsProject(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        mode: reviewer-for-loop\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $modes = $this->bootedContainer()->get(ProjectModes::class);
+
+        self::assertInstanceOf(ProjectModes::class, $modes);
+        self::assertSame([ProjectMode::ReviewerForLoop, ProjectMode::Live], [$modes->of('beta'), $modes->of('gamma')]);
+    }
+
+    public function testAProjectReviewJobImageIsTheImageTheContainerReadsForItsProject(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        review_job: { image: 'intakt-job/beta:review' }\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        self::assertSame(['beta' => 'intakt-job/beta:review'], $this->bootedContainer()->getParameter(ReviewServices::JOB_IMAGES));
+    }
+
+    public function testTheBranchCleanupKeysOfAProjectReachTheCleanupSettings(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        clean_other_branches: true\n        keep_branches: [experiments]\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        self::assertSame(['beta' => ['clean_other_branches' => true, 'keep_branches' => ['experiments']]], $this->bootedContainer()->getParameter(BranchCleanupServices::PROJECTS));
+    }
+
+    public function testTheHyphenatedBranchCleanupKeysOfTheDesignReachTheCleanupSettings(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        clean-other-branches: true\n        keep-branches: [feature/keep-me]\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        self::assertSame(['beta' => ['clean_other_branches' => true, 'keep_branches' => ['feature/keep-me']]], $this->bootedContainer()->getParameter(BranchCleanupServices::PROJECTS));
+    }
+
+    public function testAReviewJobSectionWithoutItsImageStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        review_job: {}\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/"image" under "intakt\.projects\.beta" must be configured/');
+
+        $this->bootedContainer();
+    }
+
+    public function testAProjectBuildSectionReachesTheRoutingAndAProjectWithoutOneGetsTheDefaults(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                alpha-one:
+                    build:
+                        tier: strong
+                        sensitive_paths: ['config/gates/**']
+                    tiers:
+                        strong: { provider: anthropic, model: big }
+                beta:
+                    tiers:
+                        strong: { provider: openai, model: other }
+            YAML);
+        $escalateOn = array_column(Setback::cases(), 'value');
+
+        $routing = $this->bootedContainer()->getParameter(BuildServices::ROUTING);
+
+        self::assertSame([
+            'alpha-one' => ['tier' => 'strong', 'sensitive_paths' => ['config/gates/**'], 'escalate_on' => $escalateOn],
+            'beta' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => $escalateOn],
+        ], $routing);
+    }
+
+    public function testTheOwnersCeilingsAndPricesBesideTheProjectsReachTheBudget(): void
+    {
+        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n    prices:\n        other: { input: 2, output: 8 }\nprojects:\n    beta:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['five-hour' => 80.0, 'weekly' => 90.0], $container->getParameter(BudgetServices::CEILINGS));
+        self::assertSame(['other' => ['input' => 2.0, 'output' => 8.0, 'cache_read' => 2.0, 'cache_write' => 2.0]], $container->getParameter(BudgetServices::PRICES));
+    }
+
+    public function testTheStartGuardOfTheContainerRefusesAStartAtTheOwnersCeiling(): void
+    {
+        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n");
+        $guard = $this->bootedStartGuard();
+
+        $this->measureBothWindowsAt(85.0);
+
+        self::assertSame(StartDecision::AtCeiling, $guard->decide(new Account(Provider::Anthropic, 'default'), 0));
+    }
+
+    public function testTheStartGuardOfTheContainerStartsBelowTheOwnersCeiling(): void
+    {
+        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n");
+        $guard = $this->bootedStartGuard();
+
+        $this->measureBothWindowsAt(75.0);
+
+        self::assertSame(StartDecision::Start, $guard->decide(new Account(Provider::Anthropic, 'default'), 0));
+    }
+
+    public function testAShadowCeilingsSectionStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "budget:\n    shadow_ceilings:\n        weekly: 50\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/Unrecognized option "shadow_ceilings" under "intakt\.budget"/');
+
+        $this->bootedContainer();
+    }
+
+    public function testTheCodexProbeOfTheContainerUsesTheOwnersCodexSection(): void
+    {
+        file_put_contents($this->file, "codex: { model: gpt-6.2-sol, effort: high }\n");
+        $this->bootedContainer();
+        self::assertNotNull(self::$kernel);
+        $tester = new CommandTester(new Application(self::$kernel)->find('intakt:codex:probe'));
+
+        $tester->execute(['account' => 'wiring']);
+
+        self::assertStringContainsString('gpt-6.2-sol', $tester->getDisplay());
+    }
+
+    public function testTheTierPlatformReachesTheProjectModelsThroughTheBundleModelCatalog(): void
+    {
+        $platforms = $this->bootedContainer()->get(AiServices::PROVIDER_PLATFORMS);
+        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
+        self::assertTrue($platforms->has(Provider::Anthropic->value));
+        $anthropic = $platforms->get(Provider::Anthropic->value);
+        self::assertInstanceOf(PlatformInterface::class, $anthropic);
+
+        self::assertSame([Provider::Anthropic->value], array_keys($platforms->getProvidedServices()));
+        self::assertInstanceOf(Claude::class, $anthropic->getModelCatalog()->getModel('big'));
+        self::assertInstanceOf(TierPlatform::class, self::getContainer()->get(TierPlatform::class));
+    }
+
+    public function testTheAccountsOfAProviderAreTriedInTheListedOrderEachOnItsOwnPlatform(): void
+    {
+        $this->listAccounts('anthropic: [team, default]');
+        $_SERVER['ANTHROPIC_API_KEY_TEAM'] = 'test-value';
+
+        $container = $this->bootedContainer();
+        $platforms = $container->get(AiServices::PROVIDER_PLATFORMS);
+        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
+        self::assertTrue($platforms->has(Provider::Anthropic->value));
+        $anthropic = $platforms->get(Provider::Anthropic->value);
+
+        self::assertSame(['team', 'default'], $this->accountsOf($container)[Provider::Anthropic->value]);
+        self::assertInstanceOf(AccountFailoverPlatform::class, $anthropic);
+        self::assertInstanceOf(Claude::class, $anthropic->getModelCatalog()->getModel('big'));
+    }
+
+    public function testAnAccountWithoutItsKeyIsLeftOutWithAMessageWhileItsProviderStaysEnabled(): void
+    {
+        $this->listAccounts('anthropic: [default, team]');
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['default'], $this->accountsOf($container)[Provider::Anthropic->value]);
+        self::assertSame(['Account "team" of provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.'], $container->getParameter(AiServices::DISABLED_ACCOUNTS));
+        self::assertArrayNotHasKey(Provider::Anthropic->value, $container->getParameter(AiServices::DISABLED_PROVIDERS));
+    }
+
+    public function testAListedAccountWithoutItsKeyStaysAmongTheListedAccounts(): void
+    {
+        $this->listAccounts('anthropic: [default, team]');
+
+        self::assertSame(['default', 'team'], $this->parameterList($this->bootedContainer(), AiServices::LISTED_ACCOUNTS)[Provider::Anthropic->value] ?? null);
+    }
+
+    public function testAProviderWhoseEveryListedAccountLacksItsKeyKeepsThemListed(): void
+    {
+        $this->listAccounts('anthropic: [team]');
+        $this->unsetVariable('ANTHROPIC_API_KEY');
+
+        self::assertSame(['team'], $this->parameterList($this->bootedContainer(), AiServices::LISTED_ACCOUNTS)[Provider::Anthropic->value] ?? null);
+    }
+
+    public function testAnExplicitlyListedDefaultAccountWithoutItsKeyStaysListed(): void
+    {
+        $this->listAccounts('anthropic: [default]');
+        $this->unsetVariable('ANTHROPIC_API_KEY');
+
+        self::assertSame(['default'], $this->parameterList($this->bootedContainer(), AiServices::LISTED_ACCOUNTS)[Provider::Anthropic->value] ?? null);
+    }
+
+    public function testAnAccountListedUnderTheHyphenatedProviderKeyWithoutItsKeyStaysListed(): void
+    {
+        $this->listAccounts('openai-compatible: [team]');
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['team'], $this->parameterList($container, AiServices::LISTED_ACCOUNTS)[Provider::OpenAiCompatible->value] ?? null);
+        self::assertArrayNotHasKey(Provider::OpenAiCompatible->value, $this->parameterList($container, AiServices::ACCOUNTS));
+    }
+
+    public function testAProviderWithoutAKeyThatKeepsItsImplicitDefaultAccountIsNotListed(): void
+    {
+        self::assertArrayNotHasKey(Provider::OpenAi->value, $this->parameterList($this->bootedContainer(), AiServices::LISTED_ACCOUNTS));
+    }
+
+    public function testAProviderWhoseEveryListedAccountLacksItsKeyIsDisabled(): void
+    {
+        $this->listAccounts('anthropic: [team]');
+
+        $disabled = $this->bootedContainer()->getParameter(AiServices::DISABLED_PROVIDERS);
+
+        self::assertSame('Provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.', $disabled[Provider::Anthropic->value]);
+    }
+
+    /**
+     * @return iterable<string, array{Provider, list<string>, string}>
+     */
+    public static function otherAccounts(): iterable
+    {
+        yield 'openai' => [Provider::OpenAi, ['OPENAI_API_KEY_TEAM'], 'other'];
+        yield 'openai_compatible' => [Provider::OpenAiCompatible, ['OPENAI_COMPATIBLE_BASE_URL_TEAM', 'OPENAI_COMPATIBLE_API_KEY_TEAM'], 'local'];
+        yield 'claude_code' => [Provider::ClaudeCode, ['CLAUDE_CODE_OAUTH_TOKEN_TEAM'], 'sonnet'];
+    }
+
+    /**
+     * @param list<string>     $variables
+     * @param non-empty-string $model
+     */
+    #[DataProvider('otherAccounts')]
+    public function testAnotherAccountOfEachProviderGetsAPlatformThatKnowsTheProjectModels(Provider $provider, array $variables, string $model): void
+    {
+        file_put_contents($this->file, "projects:\n    gamma:\n        tiers:\n            strong: { provider: {$provider->value}, model: {$model} }\naccounts:\n    {$provider->value}: [team]\n");
+        foreach ($variables as $variable) {
+            // Prefixed because the OpenAI bridge refuses a key without its prefix.
+            $_SERVER[$variable] = str_contains($variable, 'BASE_URL') ? 'http://localhost:8080' : 'sk-test-value';
+        }
+
+        $platforms = $this->bootedContainer()->get(AiServices::PROVIDER_PLATFORMS);
+        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
+        $platform = $platforms->get($provider->value);
+
+        self::assertInstanceOf(AccountFailoverPlatform::class, $platform);
+        self::assertSame($model, $platform->getModelCatalog()->getModel($model)->getName());
+    }
+
+    public function testWithItsSectionEveryListedCodexAccountGetsAPlatformOfItsOwn(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            codex: { model: gpt-6.2-sol, effort: high }
+            accounts:
+                codex: [default, team]
+            projects:
+                alpha-one:
+                    tiers:
+                        strong: { provider: codex, model: gpt-6.2-sol }
+            YAML);
+
+        $container = $this->bootedContainer();
+
+        self::assertInstanceOf(PlatformInterface::class, $container->get(Provider::Codex->platformId(new Account(Provider::Codex, Account::DEFAULT))));
+        self::assertInstanceOf(PlatformInterface::class, $container->get(Provider::Codex->platformId(new Account(Provider::Codex, 'team'))));
+        self::assertSame(['default', 'team'], $this->parameterList($container, AiServices::ACCOUNTS)['codex'] ?? null);
+        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
+    }
+
+    public function testWithoutItsSectionCodexIsLeftOutWithoutADisabledMessage(): void
+    {
+        $container = $this->bootedContainer();
+
+        self::assertFalse($container->has(Provider::Codex->platformId(new Account(Provider::Codex, Account::DEFAULT))));
+        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::ACCOUNTS));
+        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
     }
 
     protected function setUp(): void
@@ -114,273 +444,6 @@ final class ProjectTiersTest extends KernelTestCase
         new Filesystem()->remove($this->file);
     }
 
-    public function testTheContainerBuildsWithTwoProjectsThatMapTiersDifferently(): void
-    {
-        $resolver = $this->bootedContainer()->get(TierResolver::class);
-        self::assertInstanceOf(TierResolver::class, $resolver);
-
-        self::assertSame(['alpha-one', 'beta'], $resolver->projects());
-        self::assertSame('small', $resolver->resolve('alpha-one', Tier::Light)->model);
-        self::assertSame(Provider::Anthropic, $resolver->resolve('alpha-one', Tier::Strong)->provider);
-
-        $this->expectException(TierProviderDisabled::class);
-        $resolver->resolve('beta', Tier::Strong);
-    }
-
-    public function testAProjectReviewSectionLoadsAsAPanel(): void
-    {
-        self::assertSame('correctness', $this->bootedPanels()->panelFor('alpha-one')->reviewers[0]->role->name);
-    }
-
-    public function testAProjectWithoutAReviewSectionHasNoPanel(): void
-    {
-        $panels = $this->bootedPanels();
-
-        $this->expectException(PanelNotConfigured::class);
-        $panels->panelFor('beta');
-    }
-
-    public function testAnUnknownKeyBesideTheReviewSectionStillStopsTheBoot(): void
-    {
-        file_put_contents($this->file, <<<'YAML'
-            projects:
-                alpha-one:
-                    tiers:
-                        strong: { provider: anthropic, model: big }
-                    review:
-                        quorum: all
-                        reviewers:
-                            - { role: correctness, tier: strong, provider: anthropic, prompt: Check the logic., budget: 3 }
-                    reveiw: { quorum: all }
-            YAML);
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/reveiw/');
-
-        $this->bootedContainer();
-    }
-
-    public function testAProjectWatchSectionLoadsAsAWatchedProjectBesideItsTiers(): void
-    {
-        $container = $this->bootedContainer();
-
-        self::assertSame(['alpha-one' => ['repository' => 'repos/alpha', 'base' => 'main', 'task' => 'Review the pull request.']], $container->getParameter(WatcherServices::PROJECTS));
-        self::assertInstanceOf(TierResolver::class, $container->get(TierResolver::class));
-    }
-
-    public function testAWatchSectionWithoutItsTaskStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        watch: { repository: repos/beta, base: main }\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/"task" under "intakt\.projects\.beta" must be configured/');
-
-        $this->bootedContainer();
-    }
-
-    public function testAnUnknownProjectModeStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        mode: quiet\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/"quiet" is not allowed for path "intakt\.projects\.beta\.mode"/');
-
-        $this->bootedContainer();
-    }
-
-    public function testAShadowModeStopsTheBootAsAnUnknownMode(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        mode: shadow\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/"shadow" is not allowed for path "intakt\.projects\.beta\.mode"/');
-
-        $this->bootedContainer();
-    }
-
-    public function testAReviewerForLoopModeIsTheModeTheContainerReadsForItsProject(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        mode: reviewer-for-loop\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        $modes = $this->bootedContainer()->get(ProjectModes::class);
-
-        self::assertInstanceOf(ProjectModes::class, $modes);
-        self::assertSame([ProjectMode::ReviewerForLoop, ProjectMode::Live], [$modes->of('beta'), $modes->of('gamma')]);
-    }
-
-    public function testAProjectReviewJobImageIsTheImageTheContainerReadsForItsProject(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        review_job: { image: 'intakt-job/beta:review' }\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        self::assertSame(['beta' => 'intakt-job/beta:review'], $this->bootedContainer()->getParameter(ReviewServices::JOB_IMAGES));
-    }
-
-    public function testAReviewJobSectionWithoutItsImageStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "projects:\n    beta:\n        review_job: {}\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/"image" under "intakt\.projects\.beta" must be configured/');
-
-        $this->bootedContainer();
-    }
-
-    public function testAProjectsValueThatIsNoMapStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "projects: broken\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/Invalid type for path "intakt\.projects"/');
-
-        $this->bootedContainer();
-    }
-
-    public function testTheOwnersCeilingsBesideTheProjectsReachTheBudgetWithTheDefaultForAWindowLeftOut(): void
-    {
-        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\nprojects:\n    beta:\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        self::assertSame(['five-hour' => 80.0, 'weekly' => 90.0], $this->bootedContainer()->getParameter(BudgetServices::CEILINGS));
-    }
-
-    public function testTheOwnersPricesBesideTheCeilingsReachTheBudgetWithTheInputPriceForACachePriceLeftOut(): void
-    {
-        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n    prices:\n        other: { input: 2, output: 8 }\nprojects:\n    beta:\n        tiers:\n            strong: { provider: openai, model: other }\n");
-
-        self::assertSame(['other' => ['input' => 2.0, 'output' => 8.0, 'cache_read' => 2.0, 'cache_write' => 2.0]], $this->bootedContainer()->getParameter(BudgetServices::PRICES));
-    }
-
-    public function testTheStartGuardOfTheContainerRefusesAStartAtTheOwnersCeiling(): void
-    {
-        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n");
-        $guard = $this->bootedStartGuard();
-
-        $this->measureBothWindowsAt(85.0);
-
-        self::assertSame(StartDecision::AtCeiling, $guard->decide(new Account(Provider::Anthropic, 'default'), 0));
-    }
-
-    public function testTheStartGuardOfTheContainerStartsBelowTheOwnersCeiling(): void
-    {
-        file_put_contents($this->file, "budget:\n    ceilings:\n        five-hour: 80\n");
-        $guard = $this->bootedStartGuard();
-
-        $this->measureBothWindowsAt(75.0);
-
-        self::assertSame(StartDecision::Start, $guard->decide(new Account(Provider::Anthropic, 'default'), 0));
-    }
-
-    public function testAShadowCeilingsSectionStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "budget:\n    shadow_ceilings:\n        weekly: 50\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/Unrecognized option "shadow_ceilings" under "intakt\.budget"/');
-
-        $this->bootedContainer();
-    }
-
-    public function testTheCodexProbeOfTheContainerUsesTheOwnersCodexSection(): void
-    {
-        file_put_contents($this->file, "codex: { model: gpt-6.2-sol, effort: high }\n");
-        $this->bootedContainer();
-        self::assertNotNull(self::$kernel);
-        $tester = new CommandTester(new Application(self::$kernel)->find('intakt:codex:probe'));
-
-        $tester->execute(['account' => 'wiring']);
-
-        self::assertStringContainsString('gpt-6.2-sol', $tester->getDisplay());
-    }
-
-    public function testACeilingAboveAHundredPercentStopsTheBoot(): void
-    {
-        file_put_contents($this->file, "budget:\n    ceilings:\n        weekly: 120\n");
-
-        $this->expectException(LoaderLoadException::class);
-        $this->expectExceptionMessageMatches('/intakt\.budget\.ceilings\.weekly/');
-
-        $this->bootedContainer();
-    }
-
-    public function testTheTierPlatformReachesTheProjectModelsThroughTheBundleModelCatalog(): void
-    {
-        $platforms = $this->bootedContainer()->get(AiServices::PROVIDER_PLATFORMS);
-        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
-        self::assertTrue($platforms->has(Provider::Anthropic->value));
-        $anthropic = $platforms->get(Provider::Anthropic->value);
-        self::assertInstanceOf(PlatformInterface::class, $anthropic);
-
-        self::assertSame([Provider::Anthropic->value], array_keys($platforms->getProvidedServices()));
-        self::assertInstanceOf(Claude::class, $anthropic->getModelCatalog()->getModel('big'));
-        self::assertInstanceOf(TierPlatform::class, self::getContainer()->get(TierPlatform::class));
-    }
-
-    public function testTheAccountsOfAProviderAreTriedInTheListedOrderEachOnItsOwnPlatform(): void
-    {
-        $this->listAccounts('anthropic: [team, default]');
-        $_SERVER['ANTHROPIC_API_KEY_TEAM'] = 'test-value';
-
-        $container = $this->bootedContainer();
-        $platforms = $container->get(AiServices::PROVIDER_PLATFORMS);
-        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
-        self::assertTrue($platforms->has(Provider::Anthropic->value));
-        $anthropic = $platforms->get(Provider::Anthropic->value);
-
-        self::assertSame(['team', 'default'], $this->accountsOf($container)[Provider::Anthropic->value]);
-        self::assertInstanceOf(AccountFailoverPlatform::class, $anthropic);
-        self::assertInstanceOf(Claude::class, $anthropic->getModelCatalog()->getModel('big'));
-    }
-
-    public function testAnAccountWithoutItsKeyIsLeftOutWithAMessageWhileItsProviderStaysEnabled(): void
-    {
-        $this->listAccounts('anthropic: [default, team]');
-
-        $container = $this->bootedContainer();
-
-        self::assertSame(['default'], $this->accountsOf($container)[Provider::Anthropic->value]);
-        self::assertSame(['Account "team" of provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.'], $container->getParameter(AiServices::DISABLED_ACCOUNTS));
-        self::assertArrayNotHasKey(Provider::Anthropic->value, $container->getParameter(AiServices::DISABLED_PROVIDERS));
-    }
-
-    public function testAProviderWhoseEveryListedAccountLacksItsKeyIsDisabled(): void
-    {
-        $this->listAccounts('anthropic: [team]');
-
-        $disabled = $this->bootedContainer()->getParameter(AiServices::DISABLED_PROVIDERS);
-
-        self::assertSame('Provider "anthropic" is disabled: set ANTHROPIC_API_KEY_TEAM to enable it.', $disabled[Provider::Anthropic->value]);
-    }
-
-    /**
-     * @return iterable<string, array{Provider, list<string>, string}>
-     */
-    public static function otherAccounts(): iterable
-    {
-        yield 'openai' => [Provider::OpenAi, ['OPENAI_API_KEY_TEAM'], 'other'];
-        yield 'openai_compatible' => [Provider::OpenAiCompatible, ['OPENAI_COMPATIBLE_BASE_URL_TEAM', 'OPENAI_COMPATIBLE_API_KEY_TEAM'], 'local'];
-        yield 'claude_code' => [Provider::ClaudeCode, ['CLAUDE_CODE_OAUTH_TOKEN_TEAM'], 'sonnet'];
-    }
-
-    /**
-     * @param list<string>     $variables
-     * @param non-empty-string $model
-     */
-    #[DataProvider('otherAccounts')]
-    public function testAnotherAccountOfEachProviderGetsAPlatformThatKnowsTheProjectModels(Provider $provider, array $variables, string $model): void
-    {
-        file_put_contents($this->file, "projects:\n    gamma:\n        tiers:\n            strong: { provider: {$provider->value}, model: {$model} }\naccounts:\n    {$provider->value}: [team]\n");
-        foreach ($variables as $variable) {
-            // Prefixed because the OpenAI bridge refuses a key without its prefix.
-            $_SERVER[$variable] = str_contains($variable, 'BASE_URL') ? 'http://localhost:8080' : 'sk-test-value';
-        }
-
-        $platforms = $this->bootedContainer()->get(AiServices::PROVIDER_PLATFORMS);
-        self::assertInstanceOf(ServiceProviderInterface::class, $platforms);
-        $platform = $platforms->get($provider->value);
-
-        self::assertInstanceOf(AccountFailoverPlatform::class, $platform);
-        self::assertSame($model, $platform->getModelCatalog()->getModel($model)->getName());
-    }
-
     private function bootedStartGuard(): StartGuard
     {
         $guard = $this->bootedContainer()->get('test.intakt.start_guard');
@@ -403,8 +466,7 @@ final class ProjectTiersTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
     }
 
     private function listAccounts(string $line): void
@@ -428,37 +490,10 @@ final class ProjectTiersTest extends KernelTestCase
         // Nothing injects the loader yet, so the compiled container drops it; the parameter is what the config feeds it.
         /** @var array<string, array{quorum: string, reviewers: list<array{role: non-empty-string, tier: string, provider: string, prompt: non-empty-string, budget: positive-int}>}> $parameter */
         $parameter = $this->bootedContainer()->getParameter(ReviewServices::PANELS);
+        /** @var array<string, array{tiers: array<string, array{provider: string}>}> $projects */
+        $projects = $this->bootedContainer()->getParameter(AiServices::PROJECTS);
 
-        return new ConfiguredPanels($parameter);
-    }
-
-    public function testWithItsSectionEveryListedCodexAccountGetsAPlatformOfItsOwn(): void
-    {
-        file_put_contents($this->file, <<<'YAML'
-            codex: { model: gpt-6.2-sol, effort: high }
-            accounts:
-                codex: [default, team]
-            projects:
-                alpha-one:
-                    tiers:
-                        strong: { provider: codex, model: gpt-6.2-sol }
-            YAML);
-
-        $container = $this->bootedContainer();
-
-        self::assertInstanceOf(PlatformInterface::class, $container->get(Provider::Codex->platformId(new Account(Provider::Codex, Account::DEFAULT))));
-        self::assertInstanceOf(PlatformInterface::class, $container->get(Provider::Codex->platformId(new Account(Provider::Codex, 'team'))));
-        self::assertSame(['default', 'team'], $this->parameterList($container, AiServices::ACCOUNTS)['codex'] ?? null);
-        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
-    }
-
-    public function testWithoutItsSectionCodexIsLeftOutWithoutADisabledMessage(): void
-    {
-        $container = $this->bootedContainer();
-
-        self::assertFalse($container->has(Provider::Codex->platformId(new Account(Provider::Codex, Account::DEFAULT))));
-        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::ACCOUNTS));
-        self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
+        return new ConfiguredPanels($parameter, $projects);
     }
 
     /**

@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\HeadFailure;
@@ -31,17 +30,6 @@ final class PendingHeadsTest extends KernelTestCase
     private EntityManagerInterface $entities;
     private MockClock $clock;
     private PendingHeads $pending;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $this->entities = $entities;
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
-        $this->pending = new PendingHeads($entities, $this->clock);
-    }
 
     public function testAKeptHeadWaitsUntilItsReadAgainTime(): void
     {
@@ -167,6 +155,16 @@ final class PendingHeadsTest extends KernelTestCase
         $due = $this->pending->dueFor('alpha');
 
         self::assertSame([], $due);
+    }
+
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $this->entities = $entities;
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
+        $this->pending = new PendingHeads($entities, $this->clock);
     }
 
     private function pendingDecision(OpenChange $open): HeadDecision

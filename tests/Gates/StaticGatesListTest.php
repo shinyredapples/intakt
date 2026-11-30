@@ -27,14 +27,14 @@ final class StaticGatesListTest extends TestCase
     {
         $static = $this->namesIn($this->check('--static-gates'), 'static');
 
-        self::assertSame(['environment', 'cs', 'rector', 'architecture', 'comments', 'audit', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'ratchet', 'workflows', 'left-undone'], $static);
+        self::assertSame(['environment', 'cs', 'rector', 'architecture', 'comments', 'audit', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'ratchet', 'docs', 'workflows', 'left-undone', 'ignored', 'ai-pins'], $static);
     }
 
     public function testTheOrderNamesEveryGateInGateOrder(): void
     {
         $order = $this->namesIn($this->check('--static-gates'), 'order');
 
-        self::assertSame(['environment', 'cs', 'phpstan', 'rector', 'architecture', 'comments', 'audit', 'tests', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'container', 'ratchet', 'workflows', 'left-undone'], $order);
+        self::assertSame(['environment', 'cs', 'phpstan', 'rector', 'architecture', 'comments', 'audit', 'tests', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'container', 'ratchet', 'docs', 'workflows', 'left-undone', 'ignored', 'routes', 'ai-pins'], $order);
     }
 
     public function testACodeGateSitsBetweenStaticGatesInTheOrder(): void
@@ -59,17 +59,6 @@ final class StaticGatesListTest extends TestCase
     }
 
     /**
-     * @return array<mixed>
-     */
-    private function listIn(ProcessResult $run): array
-    {
-        $list = json_decode($run->output, true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($list);
-
-        return $list;
-    }
-
-    /**
      * @return list<string>
      */
     private function namesIn(ProcessResult $run, string $key): array
@@ -85,5 +74,16 @@ final class StaticGatesListTest extends TestCase
         $home = dirname(__DIR__, 2);
 
         return new ProcessRunner()->run(['php', $home.'/bin/check', ...array_values($arguments)], $home);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function listIn(ProcessResult $run): array
+    {
+        $list = json_decode($run->output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($list);
+
+        return $list;
     }
 }

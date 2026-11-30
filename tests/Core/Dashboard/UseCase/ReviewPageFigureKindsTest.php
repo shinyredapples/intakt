@@ -8,6 +8,7 @@ use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Budget\Contract\Prices;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Platform\Contract\FigureKind;
 use Intakt\Core\Review\Contract\SessionSummaries;
 use Intakt\Core\Review\Contract\SessionSummary;
@@ -162,7 +163,7 @@ final class ReviewPageFigureKindsTest extends DashboardPageTestCase
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
 
-        $stream = $twig->render('dashboard/stream/summary_changed.stream.html.twig', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::inUsd(0.9, '2026-11-13'), [], [], [], [], false)]);
+        $stream = $twig->render('dashboard/stream/summary_changed.stream.html.twig', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::inUsd(0.9, '2026-11-13'), new Paths(), [], [], [], false)]);
 
         $cost = new Crawler($stream)->filter('turbo-stream[target="round-round-1-summary-cost"]');
         self::assertSame('0.9000 USD, prices of 2026-11-13', new Crawler($cost->filter('template')->html())->text());
@@ -253,6 +254,11 @@ final class ReviewPageFigureKindsTest extends DashboardPageTestCase
         self::assertSame($labels->each(static fn (Crawler $label): string => 'anchor-name: --'.$label->attr('aria-describedby')), $anchors);
     }
 
+    private function givenPricesOf(?string $day): void
+    {
+        self::getContainer()->set(Prices::class, new ConfiguredPrices(['model-a' => ['input' => 2.0, 'output' => 10.0, 'cache_read' => 0.2, 'cache_write' => 2.5]], $day));
+    }
+
     private function givenAJudgedRound(string $round = 'round-1', int $number = 1): void
     {
         $this->ledger->startRoundOf('feat/thing', $round, $number);
@@ -262,11 +268,6 @@ final class ReviewPageFigureKindsTest extends DashboardPageTestCase
         $this->ledger->judgeFindings($round, ['F1' => 'act', 'F2' => 'defer']);
     }
 
-    private function givenPricesOf(?string $day): void
-    {
-        self::getContainer()->set(Prices::class, new ConfiguredPrices(['model-a' => ['input' => 2.0, 'output' => 10.0, 'cache_read' => 0.2, 'cache_write' => 2.5]], $day));
-    }
-
     // Running, because the page shows the session summary only for a round still in progress.
     private function givenARunningRoundWhoseSessionCosts(Cost $cost): void
     {
@@ -274,7 +275,7 @@ final class ReviewPageFigureKindsTest extends DashboardPageTestCase
         $this->ledger->startReviewer('round-1', 'correctness');
         $this->ledger->useTokens('round-1', 1000, 300);
         $summaries = self::createStub(SessionSummaries::class);
-        $summaries->method('ofRound')->willReturn(new SessionSummary([], $cost, [], [], [], [], false));
+        $summaries->method('ofRound')->willReturn(new SessionSummary([], $cost, new Paths(), [], [], [], false));
         self::getContainer()->set(SessionSummaries::class, $summaries);
     }
 

@@ -62,17 +62,27 @@ class FakeElement {
     }
 }
 
-// The project filter as the layout renders it: All projects with the empty value, then one option per project, the linked projects marked selected. A browser shows the last marked option when several are.
+// The project filter as the layout renders it: All projects with the empty value, then one option per project, the linked projects marked selected and the projects only the page adds marked as its own. A browser shows the last marked option when several are.
 class FakeSelect extends FakeElement {
-    constructor(page, projects, linked) {
+    constructor(page, projects, linked, pageProjects = []) {
         super(page);
         this.options = [{ value: '', textContent: 'All projects' }, ...projects.map((project) => ({ value: project, textContent: project }))]
-            .map((option) => ({ ...option, defaultSelected: linked.includes(option.value) }));
+            .map((option) => ({ ...option, defaultSelected: linked.includes(option.value), dataset: pageProjects.includes(option.value) ? { pageOption: '' } : {} }));
         this.value = this.options.findLast((option) => option.defaultSelected)?.value ?? '';
     }
 
     get selectedOptions() {
         return this.options.filter((option) => option.value === this.value);
+    }
+
+    add(option) {
+        this.options.push(option);
+    }
+
+    // As in a browser, replacing the options leaves the first one chosen.
+    replaceChildren(...options) {
+        this.options = options;
+        this.value = options[0]?.value ?? '';
     }
 }
 
@@ -134,6 +144,16 @@ class FakeWorkingNow extends FakeElement {
     }
 }
 
+// The Projects page's cards as a push brings them: one per project, none hidden.
+class FakeProjectCards extends FakeElement {
+    id = 'project-cards';
+
+    constructor(page, projects) {
+        super(page);
+        this.cards = projects.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+    }
+}
+
 class FakeKey {
     defaultPrevented = false;
 
@@ -152,7 +172,9 @@ class FakeKey {
 export class Browser {
     storage = new Map();
 
-    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false } = {}) {
+    constructor(systemTheme, { storageRefused = false, platform = 'Linux x86_64', projects = ['alpha', 'beta'], rows = ['beta', 'alpha', 'beta'], address = 'http://localhost/reviews', linked = null, more = false, phone = false, pageProjects = [], history = false } = {}) {
+        this.pageProjects = pageProjects;
+        this.history = history;
         this.systemTheme = systemTheme;
         this.more = more;
         this.phone = phone;
@@ -200,6 +222,7 @@ export class Browser {
             history,
             URL,
             Event,
+            TextEncoder,
         };
         const window = {
             page,
@@ -228,7 +251,7 @@ export class Browser {
         const themeToggles = [new FakeElement(page), new FakeElement(page)];
         const body = new FakeElement(page);
         // The server marks the project of the address selected when the install lists it; a test may name the marked options itself.
-        const projectFilter = new FakeSelect(page, this.projects, this.linked ?? [new URL(this.address).searchParams.get('project')]);
+        const projectFilter = new FakeSelect(page, this.projects, this.linked ?? [new URL(this.address).searchParams.get('project')], this.pageProjects);
         const rows = this.rows.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
         // The layout renders the More item and its sheet only for a page that has pages under More.
         const more = this.more ? new FakeElement(page) : null;
@@ -239,7 +262,7 @@ export class Browser {
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow };
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#project-cards': new FakeProjectCards(page, []) };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -247,13 +270,26 @@ export class Browser {
                 delete shownElements['[data-project-trail]'];
             };
         }
-        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [] };
+        // The rows' empty line as the server renders them: hidden, its container holding the rows.
+        const emptyLine = Object.assign(new FakeElement(page), { hidden: true, parentElement: Object.assign(new FakeElement(page), { querySelectorAll: (selector) => (selector === '[data-project]' ? rows : []) }) });
+        const allShown = { '[data-theme-toggle]': themeToggles, '[data-project]': [...rows, ...workingNow.cards], '[data-section-current]': trail ? [projectsItem] : [], '[data-project-empty]': [emptyLine] };
+        // The History page's toolbar, no chip pressed and no text typed, with its picker listing the rendered rows' projects, and its status line, for assets/history-filter.js; its rows are the same rows the shell filters.
+        const historyStatus = Object.assign(new FakeElement(page), { dataset: { none: 'No entries match.' } });
+        if (this.history) {
+            const picker = { options: [{ value: '' }, ...this.projects.map((value) => ({ value }))], value: '', add: (option) => picker.options.push(option) };
+            shownElements['[data-history-filter]'] = new FakeElement(page, '', { select: picker, input: { value: '' } });
+            shownElements['.history-none'] = historyStatus;
+            allShown['.ledger tbody tr'] = rows;
+        }
 
         show(shownElements, allShown);
         context.location.href = this.address;
         runInNewContext(shellScript, context);
 
         return {
+            document: context.document,
+            phoneWidth,
+            historyStatus,
             theme: () => root.dataset.theme,
             rail: () => root.dataset.rail,
             flip: (toggle = 0) => themeToggles[toggle].dispatch('click'),
@@ -275,6 +311,7 @@ export class Browser {
             projectsMarked: () => projectsItem.hasAttribute('aria-current'),
             history,
             shownRows: () => rows.filter((row) => !row.hidden).map((row) => row.dataset.project),
+            emptyLineShown: () => !emptyLine.hidden,
             // What a script listening on the document, such as assets/column-more.js, sees of each filter run: the rows it left shown.
             listenForShownProjects: () => {
                 const seen = [];
@@ -310,7 +347,7 @@ export class Browser {
                     target: stream,
                     detail: {
                         render: () => {
-                            projectFilter.options = [{ value: '', textContent: 'All projects' }, ...projects.map((project) => ({ value: project, textContent: project }))];
+                            projectFilter.options = [{ value: '', textContent: 'All projects' }, ...projects.map((project) => ({ value: project, textContent: project }))].map((option) => ({ ...option, dataset: {} }));
                             projectFilter.value = '';
                         },
                     },
@@ -351,6 +388,42 @@ export class Browser {
                         render: () => {
                             shownElements['#working-now'] = new FakeWorkingNow(page, projects);
                             show(shownElements, { ...allShown, '[data-project]': [...rows, ...shownElements['#working-now'].cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
+            shownProjectCards: () => shownElements['#project-cards'].cards.filter((card) => !card.hidden).map((card) => card.dataset.project),
+            // What Turbo does with the Projects page's replace stream: put the server's cards, every project's shown, where the shown ones were.
+            pushProjectCards: (projects = ['alpha', 'beta']) => {
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', 'replace');
+                stream.setAttribute('target', 'project-cards');
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            shownElements['#project-cards'] = new FakeProjectCards(page, projects);
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...shownElements['#project-cards'].cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
+            // What Turbo does with the History page's streams: the prepend puts the server's row, shown, above the listed rows; the replace of an empty page's empty state puts in the table holding that one row.
+            pushHistoryRow: (project, action = 'prepend', target = 'history-rows') => {
+                shownElements[`#${target}`] ??= new FakeElement(page);
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', action);
+                stream.setAttribute('target', target);
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            rows.unshift(Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
                         },
                     },
                 };

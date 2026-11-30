@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\UpdateMirror;
 
+use Intakt\Core\Disk\Contract\DiskSpace;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGit;
@@ -45,24 +46,6 @@ final class UpdateMirrorTest extends TestCase
     private string $wrapper;
 
     private ?string $originalPath = null;
-
-    protected function setUp(): void
-    {
-        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
-        $this->wrapper = $this->mirrors.'-bin';
-        $this->remote = new TemporaryRepository();
-        $this->remote->commitFile('a.txt', 'one');
-    }
-
-    protected function tearDown(): void
-    {
-        if (null !== $this->originalPath) {
-            $this->withPath($this->originalPath);
-        }
-
-        new Filesystem()->remove([$this->mirrors, $this->wrapper]);
-        $this->remote->remove();
-    }
 
     public function testTheFirstUpdateOfAProjectCreatesItsBareMirror(): void
     {
@@ -438,6 +421,24 @@ final class UpdateMirrorTest extends TestCase
         }
     }
 
+    protected function setUp(): void
+    {
+        $this->mirrors = sys_get_temp_dir().'/intakt-mirrors-'.bin2hex(random_bytes(6));
+        $this->wrapper = $this->mirrors.'-bin';
+        $this->remote = new TemporaryRepository();
+        $this->remote->commitFile('a.txt', 'one');
+    }
+
+    protected function tearDown(): void
+    {
+        if (null !== $this->originalPath) {
+            $this->withPath($this->originalPath);
+        }
+
+        new Filesystem()->remove([$this->mirrors, $this->wrapper]);
+        $this->remote->remove();
+    }
+
     private function beforeTheFirstGitCallWith(string $command, string $action): void
     {
         // A git first on PATH runs the action once, right before the call, so the remote changes at that exact moment instead of by chance.
@@ -468,7 +469,7 @@ final class UpdateMirrorTest extends TestCase
     {
         $network = new NetworkGit($clock ?? new RecordingClock(), new NullLogger());
 
-        return new UpdateMirror(new HardenedGit(), $network, new Filesystem(), new LockFactory(new InMemoryStore()), new Mirrors($this->mirrors))->update($project, $remote);
+        return new UpdateMirror(new HardenedGit(), $network, new Filesystem(), new LockFactory(new InMemoryStore()), new Mirrors($this->mirrors), self::createStub(DiskSpace::class))->update($project, $remote);
     }
 
     private function git(string $directory, string ...$arguments): string

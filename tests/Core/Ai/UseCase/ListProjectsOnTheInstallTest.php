@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\UseCase;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Ai\Contract\ProjectNames;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\UseCase\ListProjects\ListedProject;
 use Intakt\Core\Ai\UseCase\ListProjects\ListProjectsTool;
@@ -25,14 +25,6 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(ListedProject::class)]
 final class ListProjectsOnTheInstallTest extends KernelTestCase
 {
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-    }
-
     public function testAConfiguredProjectFlaggedAsReplayIsListedWithTheReplayMark(): void
     {
         $this->configure(['demo']);
@@ -48,13 +40,20 @@ final class ListProjectsOnTheInstallTest extends KernelTestCase
         self::assertSame(ReplayMark::Live, $this->tool()()->projects[0]->mark);
     }
 
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        EmptyDatabase::rowsIn(self::getContainer());
+    }
+
     /**
      * @param list<string> $projects
      */
     private function configure(array $projects): void
     {
         $resolver = self::createStub(TierResolver::class);
-        $resolver->method('projects')->willReturn($projects);
+        $resolver->method('projects')->willReturn(new ProjectNames(...$projects));
         self::getContainer()->set(TierResolver::class, $resolver);
     }
 

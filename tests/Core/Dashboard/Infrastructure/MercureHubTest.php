@@ -28,6 +28,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\HttpClient;
@@ -82,36 +83,6 @@ final class MercureHubTest extends TestCase
     private MercureRoundUpdates $updates;
 
     private string $round;
-
-    protected function setUp(): void
-    {
-        $this->startTheHub();
-        $this->round = Uuid::v7()->toRfc4122();
-        $this->client = HttpClient::create();
-        $logger = new BufferingLogger();
-        // Registered because the judged stream renders a component, which asks for its options through this function.
-        $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 4).'/templates'));
-        $twig->addFunction(new TwigFunction('component_option', new ComponentOptions()->of(...)));
-        // Registered because the judged stream explains "checked" with its glossary term.
-        $twig->addFunction(new TwigFunction('glossary_explanation', new GlossaryExplanations()->of(...)));
-        $this->updates = new MercureRoundUpdates(
-            new MercureLiveUpdates(new Hub($this->url, new StaticTokenProvider($this->token(new Grant([Grant::ACTION_PUBLISH], ['*']))), httpClient: $this->client), $logger),
-            $twig,
-            self::createStub(SessionSummaries::class),
-            new LedgerReviewPages(new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), self::createStub(RoundCosts::class), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus())),
-            new LockFactory(new InMemoryStore()),
-            $logger,
-        );
-    }
-
-    protected function tearDown(): void
-    {
-        $this->hub?->stop(5);
-
-        if (null !== $this->storage) {
-            new Filesystem()->remove($this->storage);
-        }
-    }
 
     public function testEventsPublishedByARoundReachASubscribedClientInOrder(): void
     {
@@ -171,11 +142,34 @@ final class MercureHubTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
     }
 
-    private function publishThree(): void
+    protected function setUp(): void
     {
-        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(1, 2, false));
-        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(2, 2, false));
-        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(2, 2, true));
+        $this->startTheHub();
+        $this->round = Uuid::v7()->toRfc4122();
+        $this->client = HttpClient::create();
+        $logger = new BufferingLogger();
+        // Registered because the judged stream renders a component, which asks for its options through this function.
+        $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 4).'/templates'));
+        $twig->addFunction(new TwigFunction('component_option', new ComponentOptions()->of(...)));
+        // Registered because the judged stream explains "checked" with its glossary term.
+        $twig->addFunction(new TwigFunction('glossary_explanation', new GlossaryExplanations()->of(...)));
+        $this->updates = new MercureRoundUpdates(
+            new MercureLiveUpdates(new Hub($this->url, new StaticTokenProvider($this->token(new Grant([Grant::ACTION_PUBLISH], ['*']))), httpClient: $this->client), $logger),
+            $twig,
+            self::createStub(SessionSummaries::class),
+            new LedgerReviewPages(new MockClock(), new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), self::createStub(RoundCosts::class), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus())),
+            new LockFactory(new InMemoryStore()),
+            $logger,
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        $this->hub?->stop(5);
+
+        if (null !== $this->storage) {
+            new Filesystem()->remove($this->storage);
+        }
     }
 
     private function subscribe(string $lastEventId): ResponseInterface
@@ -196,6 +190,13 @@ final class MercureHubTest extends TestCase
                 return;
             }
         }
+    }
+
+    private function publishThree(): void
+    {
+        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(1, 2, false));
+        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(2, 2, false));
+        $this->updates->roundChanged(Uuid::fromString($this->round), new RoundProgress(2, 2, true));
     }
 
     /**

@@ -187,6 +187,16 @@ final class SearchControllerTest extends DashboardPageTestCase
         self::assertStringStartsWith('All projects', $row->filter('.sub')->text());
     }
 
+    public function testSearchingForTeamListsTheTeamPageInThePagesGroup(): void
+    {
+        $crawler = $this->browser->request('GET', '/search?q=Team');
+
+        $row = $this->rowsOf($crawler, 'Pages');
+        self::assertSame('Team', $row->filter('.lbl')->text());
+        self::assertSame('/team', $row->attr('href'));
+        self::assertSame('All projects, every account and the roles it serves', $row->filter('.sub')->text());
+    }
+
     public function testAnActionIsFoundByItsWordsAndHasNoLink(): void
     {
         $crawler = $this->browser->request('GET', '/search?q=theme');
@@ -196,6 +206,16 @@ final class SearchControllerTest extends DashboardPageTestCase
         self::assertSame('All projects', $row->filter('.sub')->text());
         self::assertSame('div', $row->nodeName());
         self::assertNull($row->attr('href'));
+    }
+
+    public function testAddAProjectIsAnActionThatLinksToTheFlow(): void
+    {
+        $row = $this->rowsOf($this->browser->request('GET', '/search?q=add'), 'Actions');
+
+        self::assertSame('Add a project', $row->filter('.lbl')->text());
+        self::assertSame('a', $row->nodeName());
+        self::assertSame('/projects/new', $row->attr('href'));
+        self::assertNull($row->attr('data-search-action'));
     }
 
     public function testAnActionRowNamesTheActionTheOverlayRuns(): void

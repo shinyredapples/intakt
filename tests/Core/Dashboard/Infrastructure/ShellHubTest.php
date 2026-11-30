@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
+use Intakt\Core\Ai\Contract\ProjectNames;
+use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Domain\ProjectSummary;
 use Intakt\Core\Dashboard\Domain\ReviewSummary;
 use Intakt\Core\Dashboard\Domain\RoundStart;
+use Intakt\Core\Dashboard\Infrastructure\ConfiguredProjects;
 use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
@@ -59,6 +62,7 @@ use Twig\Loader\FilesystemLoader;
 #[UsesClass(DashboardTopics::class)]
 #[UsesClass(PublishProjectFilter::class)]
 #[UsesClass(FilterProjects::class)]
+#[UsesClass(ConfiguredProjects::class)]
 #[UsesClass(LedgerReviews::class)]
 #[UsesClass(LedgerReviewPages::class)]
 #[UsesClass(LedgerRounds::class)]
@@ -71,6 +75,7 @@ use Twig\Loader\FilesystemLoader;
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
 #[UsesClass(LedgerEvent::class)]
+#[UsesClass(ProjectNames::class)]
 final class ShellHubTest extends TestCase
 {
     private const string SECRET = 'a-test-key-that-is-at-least-thirty-two-bytes-long';
@@ -88,44 +93,6 @@ final class ShellHubTest extends TestCase
     private HttpClientInterface $client;
 
     private BufferingLogger $logger;
-
-    protected function setUp(): void
-    {
-        $frankenphp = new ExecutableFinder()->find('frankenphp');
-
-        if (null === $frankenphp) {
-            self::markTestSkipped('The hub tests need the frankenphp binary, see docs/architecture/requirements.md.');
-        }
-
-        $ports = WorkerPorts::ofThisWorker();
-        $port = $ports->next();
-        $this->storage = sys_get_temp_dir().'/intakt-hub-'.bin2hex(random_bytes(6));
-        mkdir($this->storage);
-        $this->issuer = 'http://localhost:'.$port;
-        $this->url = $this->issuer.'/.well-known/mercure';
-        $this->hub = new Process([$frankenphp, 'run', '--config', 'Caddyfile', '--adapter', 'caddyfile'], dirname(__DIR__, 4), [
-            'SERVER_PORT' => (string) $port,
-            'CADDY_ADMIN' => 'localhost:'.$ports->next(),
-            'MERCURE_JWT_SECRET' => self::SECRET,
-            'MERCURE_JWT_ISSUER' => $this->issuer,
-            'MERCURE_BOLT_PATH' => $this->storage.'/hub.db',
-        ]);
-        $this->hub->start();
-        $this->waitForTheHub($port);
-        $this->client = HttpClient::create();
-        $this->logger = new BufferingLogger();
-    }
-
-    protected function tearDown(): void
-    {
-        if (isset($this->hub)) {
-            $this->hub->stop(5);
-        }
-
-        if (isset($this->storage)) {
-            new Filesystem()->remove($this->storage);
-        }
-    }
 
     public function testAnEventPublishedForTheShellTopicReachesASubscriberOfTheShellTopic(): void
     {
@@ -152,7 +119,7 @@ final class ShellHubTest extends TestCase
         $ledger->method('readInOrder')->willReturn(new RecordedEvents([
             new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewStarted, '{"round":"r1","project":"alpha","reviewers":1}'), new DateTimeImmutable('2026-11-10T12:00:00+00:00')),
         ]));
-        $projects = new FilterProjects(ListedReviews::on($ledger));
+        $projects = new FilterProjects(ListedReviews::on($ledger), new ConfiguredProjects(self::createConfiguredStub(TierResolver::class, ['projects' => new ProjectNames()]), []));
         $twig = new Environment(new FilesystemLoader(dirname(__DIR__, 4).'/templates'));
 
         new PublishProjectFilter($projects, $twig, $this->updates(), new LockFactory(new InMemoryStore()), $this->logger)(new RoundOpened('r1', 'alpha'));
@@ -210,11 +177,42 @@ final class ShellHubTest extends TestCase
         self::assertStringNotContainsString('round progress', $this->receivedWithin($stream, 'round progress', 2));
     }
 
-    private function updates(): MercureLiveUpdates
+    protected function setUp(): void
     {
-        $hub = new Hub($this->url, new StaticTokenProvider($this->token(Grant::ACTION_PUBLISH, '*')), httpClient: $this->client);
+        $frankenphp = new ExecutableFinder()->find('frankenphp');
 
-        return new MercureLiveUpdates($hub, $this->logger);
+        if (null === $frankenphp) {
+            self::markTestSkipped('The hub tests need the frankenphp binary, see docs/architecture/requirements.md.');
+        }
+
+        $ports = WorkerPorts::ofThisWorker();
+        $port = $ports->next();
+        $this->storage = sys_get_temp_dir().'/intakt-hub-'.bin2hex(random_bytes(6));
+        mkdir($this->storage);
+        $this->issuer = 'http://localhost:'.$port;
+        $this->url = $this->issuer.'/.well-known/mercure';
+        $this->hub = new Process([$frankenphp, 'run', '--config', 'Caddyfile', '--adapter', 'caddyfile'], dirname(__DIR__, 4), [
+            'SERVER_PORT' => (string) $port,
+            'CADDY_ADMIN' => 'localhost:'.$ports->next(),
+            'MERCURE_JWT_SECRET' => self::SECRET,
+            'MERCURE_JWT_ISSUER' => $this->issuer,
+            'MERCURE_BOLT_PATH' => $this->storage.'/hub.db',
+        ]);
+        $this->hub->start();
+        $this->waitForTheHub($port);
+        $this->client = HttpClient::create();
+        $this->logger = new BufferingLogger();
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->hub)) {
+            $this->hub->stop(5);
+        }
+
+        if (isset($this->storage)) {
+            new Filesystem()->remove($this->storage);
+        }
     }
 
     private function subscribeToTheShell(): ResponseInterface
@@ -227,6 +225,13 @@ final class ShellHubTest extends TestCase
         self::assertSame(200, $response->getStatusCode());
 
         return $response;
+    }
+
+    private function updates(): MercureLiveUpdates
+    {
+        $hub = new Hub($this->url, new StaticTokenProvider($this->token(Grant::ACTION_PUBLISH, '*')), httpClient: $this->client);
+
+        return new MercureLiveUpdates($hub, $this->logger);
     }
 
     /**

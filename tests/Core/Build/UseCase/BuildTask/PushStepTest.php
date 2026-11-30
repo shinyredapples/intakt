@@ -14,6 +14,7 @@ use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\Contract\RefusedPush;
 use Intakt\Core\Git\Contract\UnsignedCommitRefused;
@@ -77,17 +78,6 @@ final class PushStepTest extends TestCase
     private PushScenario $scenario;
     private string $forge;
 
-    protected function setUp(): void
-    {
-        $this->scenario = new PushScenario();
-        $this->forge = $this->scenario->localGitForge();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->scenario->remove();
-    }
-
     public function testABranchTheLocalGitForgeAcceptsIsPushedAndGivesNoFailure(): void
     {
         $failure = $this->stepOf($this->scenario->push())->failureOf($this->request(), $this->accepted(), $this->text());
@@ -119,7 +109,7 @@ final class PushStepTest extends TestCase
 
     public function testABranchThatConflictsWithMainGivesTheCountOfPathsAndNoneOfTheirNames(): void
     {
-        $failure = $this->stepOf($this->pushReturning(new MainConflicts(['src/<builder chosen>.php', 'b.txt'])))->failureOf($this->request(), $this->accepted(), $this->text());
+        $failure = $this->stepOf($this->pushReturning(new MainConflicts(new Paths('src/<builder chosen>.php', 'b.txt'))))->failureOf($this->request(), $this->accepted(), $this->text());
 
         self::assertSame('the branch conflicts with main, so nothing was pushed (conflicting paths: 2)', $failure);
     }
@@ -165,6 +155,17 @@ final class PushStepTest extends TestCase
 
         self::assertStringStartsWith('The branch was not pushed: the lock store failed: ', (string) $failure);
         self::assertNull($this->scenario->remoteTip($this->forge));
+    }
+
+    protected function setUp(): void
+    {
+        $this->scenario = new PushScenario();
+        $this->forge = $this->scenario->localGitForge();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scenario->remove();
     }
 
     private function stepOf(BranchPush $branches): PushStep

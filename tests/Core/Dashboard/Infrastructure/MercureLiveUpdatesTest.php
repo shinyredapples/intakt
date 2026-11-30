@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Contract\RefusalLogging;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -17,9 +18,11 @@ use Symfony\Component\Mercure\Exception\InvalidArgumentException;
 use Symfony\Component\Mercure\Exception\RuntimeException;
 use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Throwable;
 
 #[CoversClass(MercureLiveUpdates::class)]
 #[UsesClass(LiveEvent::class)]
+#[UsesClass(RefusalLogging::class)]
 final class MercureLiveUpdatesTest extends TestCase
 {
     private const string HUB = 'http://localhost/.well-known/mercure';
@@ -40,11 +43,6 @@ final class MercureLiveUpdatesTest extends TestCase
 
     private BufferingLogger $log;
 
-    protected function setUp(): void
-    {
-        $this->log = new BufferingLogger();
-    }
-
     public function testAnEventIsPostedToTheHubOnItsTopicWithItsTurboStream(): void
     {
         $this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM));
@@ -52,6 +50,13 @@ final class MercureLiveUpdatesTest extends TestCase
         self::assertSame('POST '.self::HUB, $this->posted[0]['request']);
         self::assertSame(['topic' => self::TOPIC, 'data' => self::STREAM, 'private' => 'on'], $this->posted[0]['form']);
         self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testAnEventIdIsPostedAsTheUpdateId(): void
+    {
+        $this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM, 'urn:uuid:0193b9a0-0000-7000-8000-000000000001'));
+
+        self::assertSame('urn:uuid:0193b9a0-0000-7000-8000-000000000001', $this->posted[0]['form']['id'] ?? null);
     }
 
     public function testAnEventIsPostedWithThePublisherToken(): void
@@ -102,6 +107,37 @@ final class MercureLiveUpdatesTest extends TestCase
 
         self::assertSame([['warning', self::WARNING, self::TOPIC, InvalidArgumentException::class]], $this->loggedWarnings());
         self::assertSame([], $this->posted);
+    }
+
+    public function testAnEventTheHubTookIsReportedAsDelivered(): void
+    {
+        self::assertTrue($this->updates($this->hubThatAccepts())->publish(new LiveEvent(self::TOPIC, self::STREAM)));
+    }
+
+    public function testAnEventTheHubRefusedIsReportedAsNotDelivered(): void
+    {
+        $delivered = $this->updates(new MockHttpClient(new MockResponse('down', ['http_code' => 503])))->publish(new LiveEvent(self::TOPIC, self::STREAM));
+
+        self::assertFalse($delivered);
+        self::assertCount(1, $this->loggedWarnings());
+    }
+
+    public function testARefusalItsCallerLogsItselfIsReportedWithItsReasonAndNoWarning(): void
+    {
+        $delivered = $this->updates(new MockHttpClient(new MockResponse('down', ['http_code' => 503])))->publish(new LiveEvent(self::TOPIC, self::STREAM, refusals: RefusalLogging::ByCaller));
+
+        self::assertFalse($delivered);
+        $logs = $this->log->cleanLogs();
+        self::assertCount(1, $logs);
+        $record = is_array($logs[0] ?? null) ? $logs[0] : [];
+        $context = is_array($record[2] ?? null) ? $record[2] : [];
+        self::assertSame('info', $record[0] ?? null);
+        self::assertInstanceOf(Throwable::class, $context['exception'] ?? null);
+    }
+
+    protected function setUp(): void
+    {
+        $this->log = new BufferingLogger();
     }
 
     private function hubThatAccepts(): MockHttpClient

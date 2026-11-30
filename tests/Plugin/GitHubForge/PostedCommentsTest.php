@@ -126,11 +126,11 @@ final class PostedCommentsTest extends TestCase
     }
 
     /**
-     * @return list<string>
+     * @return list<array<string, string>>
      */
-    private function toPost(PostedComments $comments): array
+    private function others(int $count): array
     {
-        return $comments->notYetPosted($this->address(), self::MARKER, [self::COMMENT]);
+        return array_fill(0, $count, ['body' => 'Another reviewer\'s comment.']);
     }
 
     /**
@@ -154,14 +154,6 @@ final class PostedCommentsTest extends TestCase
         };
     }
 
-    /**
-     * @return list<array<string, string>>
-     */
-    private function others(int $count): array
-    {
-        return array_fill(0, $count, ['body' => 'Another reviewer\'s comment.']);
-    }
-
     private function address(): PullRequestAddress
     {
         return PullRequestAddress::of(new ChangeId('https://github.com/acme/widget/pull/7'));
@@ -170,7 +162,7 @@ final class PostedCommentsTest extends TestCase
     private function comments(callable|MockResponse $answer): PostedComments
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $identity = new RecordedInstallation('installation-secret')->client();
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
         $jwt = new AppJwt((string) self::APP_ID, AppKey::generate()->private, $clock);
         $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
         $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
@@ -178,5 +170,13 @@ final class PostedCommentsTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
 
         return new PostedComments(new GitHubCalls(new MockHttpClient($answer, 'https://api.github.com'), $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), (string) self::APP_ID);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function toPost(PostedComments $comments): array
+    {
+        return $comments->notYetPosted($this->address(), self::MARKER, [self::COMMENT]);
     }
 }

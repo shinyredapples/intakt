@@ -19,13 +19,14 @@
 {% for main in failing_mains %}
     {% set headline = 'Main of ' ~ main.project ~ ' does not boot' %}
     {% embed 'dashboard/components/banner.html.twig' with {icon: 'broken', broken: true, project: main.project, short: headline, title: headline ~ '.', text: 'Reviews go ahead without the boot gate until it boots again: ' ~ main.reason} only %}
+        {% block action %}<a class="btn quiet sm" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_HEALTH')) }}">Open health</a>{% endblock %}
     {% endembed %}
 {% endfor %}
 {% for head in failing %}
     {% set headline = 'Pull request ' ~ head.change ~ ' of ' ~ head.project ~ ' failed' %}
     {% set state = head.handedOver ? 'Handed over to the maintainer agent after ' ~ head.fault.failures ~ ' failures' : head.fault.failures ~ (head.fault.failures == 1 ? ' failure' : ' failures') ~ ' in a row, next try at ' ~ head.fault.retryAt|date('H:i', 'UTC') ~ ' UTC' %}
     {% embed 'dashboard/components/banner.html.twig' with {icon: 'broken', broken: true, project: head.project, short: headline, title: headline ~ '.', text: state ~ ': ' ~ head.fault.cause} only %}
-        {% block action %}<a class="btn quiet sm" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_REVIEWS')) }}#failing-heads">See the failed pull requests</a>{% endblock %}
+        {% block action %}<a class="btn quiet sm" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_REVIEWS')) }}#failing-heads">See the failed pull requests</a><a class="btn quiet sm" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_HEALTH')) }}">Open health</a>{% endblock %}
     {% endembed %}
 {% endfor %}
 {% if waiting is not empty %}{{ include('dashboard/_board_needs_you.html.twig', {waiting: waiting, now: now}, with_context = false) }}{% endif %}
@@ -49,4 +50,6 @@
     </div>
     </div>
 </section>
+{# Below the tasks, because the server figures matter to the owner only once something looks slow or stuck. #}
+{{ include('dashboard/_board_infrastructure.html.twig', {row: infrastructure}, with_context = false) }}
 {% endblock %}

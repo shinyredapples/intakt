@@ -7,6 +7,7 @@ namespace Intakt\Core\HandBack\UseCase\RunCheckJob;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
+use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
@@ -67,7 +68,6 @@ final readonly class DependencyJobs
 
     /**
      * @throws DockerEngineFailed
-     * @throws JobRefused
      * @throws JobEventNotRecorded
      */
     public function platformIn(string $image, DependencyStep $step, string $head): ?string
@@ -75,7 +75,7 @@ final readonly class DependencyJobs
         $spec = new JobSpec(
             new JobId('probe-'.substr($head, 0, 40)),
             $image,
-            ['/bin/sh', '-c', self::PROBE, 'intakt-probe', $step->platformProbe],
+            new JobCommand('/bin/sh', '-c', self::PROBE, 'intakt-probe', $step->platformProbe),
             [],
             new JobLimits(self::PROBE_MEMORY_BYTES, self::CPUS, self::PROBE_SECONDS),
             JobEgress::none(),
@@ -83,7 +83,8 @@ final readonly class DependencyJobs
 
         try {
             return $this->platformOf($this->jobs->run($spec));
-        } catch (JobOutputRefused) {
+        } catch (JobOutputRefused|JobRefused) {
+            // Any refusal of the probe only costs the reuse, so the check installs itself.
             return null;
         }
     }
@@ -134,18 +135,6 @@ final readonly class DependencyJobs
         return $installed && $removed;
     }
 
-    private function removed(string $folder): bool
-    {
-        try {
-            $this->filesystem->remove($folder);
-
-            return true;
-        } catch (IOException) {
-            // Not thrown, because the next install of the key removes the leftover in its prepare and this check only loses the reuse.
-            return false;
-        }
-    }
-
     private function platformOf(JobResult $result): ?string
     {
         $platform = $result->output->contents(self::PLATFORM) ?? '';
@@ -175,10 +164,10 @@ final readonly class DependencyJobs
         return new JobSpec(
             new JobId('install-'.substr(basename($folder), 0, 40)),
             $image,
-            ['/bin/sh', '-c', $this->filesystem->readFile($this->installScript), 'intakt-install', self::LOCK, $step->platformProbe, $step->install, ...$step->lockFiles],
+            new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->installScript), 'intakt-install', self::LOCK, $step->platformProbe, $step->install, ...$step->lockFiles),
             [new JobInput($folder.'/lock', self::LOCK)],
             new JobLimits(self::INSTALL_MEMORY_BYTES, self::CPUS, self::INSTALL_SECONDS),
-            [] === $hosts ? JobEgress::none() : JobEgress::to($hosts),
+            $hosts->isEmpty() ? JobEgress::none() : JobEgress::to($hosts),
             new JobKeptFolder($folder.'/kept'),
         );
     }
@@ -210,6 +199,18 @@ final readonly class DependencyJobs
             return true;
         } catch (IOException) {
             // The store refuses an install it cannot keep whole and read-only, a link out of it included, so the check installs itself.
+            return false;
+        }
+    }
+
+    private function removed(string $folder): bool
+    {
+        try {
+            $this->filesystem->remove($folder);
+
+            return true;
+        } catch (IOException) {
+            // Not thrown, because the next install of the key removes the leftover in its prepare and this check only loses the reuse.
             return false;
         }
     }

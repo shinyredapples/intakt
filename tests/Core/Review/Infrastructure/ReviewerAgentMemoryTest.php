@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Memory\Contract\MemoryEntry;
@@ -26,6 +28,7 @@ use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\FencedToolbox;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\MalformedToolCalls;
+use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
@@ -35,7 +38,7 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Infrastructure\Repository\ReviewCheckout;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
@@ -59,6 +62,7 @@ use Symfony\Component\Uid\UuidV7;
 
 // Runs a whole review through the agent, so what reaches the model is what the platform is really sent, not what the prompt builder returns.
 #[CoversClass(ReviewerAgent::class)]
+#[CoversClass(OpenFindingIds::class)]
 #[UsesClass(ReviewerRuns::class)]
 #[UsesClass(PromptCut::class)]
 #[UsesClass(ReviewerPrompt::class)]
@@ -77,7 +81,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictParser::class)]
 #[UsesClass(ReviewerToolboxFactory::class)]
 #[UsesClass(StrictVerdictConverter::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 #[UsesClass(StoreProjectMemory::class)]
 #[UsesClass(StoreMemoryIndex::class)]
 #[UsesClass(MemoryDocuments::class)]
@@ -95,17 +99,6 @@ final class ReviewerAgentMemoryTest extends KernelTestCase
      * @var list<array{role: string, content: string}>
      */
     private array $sent = [];
-
-    protected function setUp(): void
-    {
-        $this->fixture = new ReviewCheckout();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->fixture->remove();
-        parent::tearDown();
-    }
 
     public function testASecondReviewIsSentTheFindingAnEarlierReviewResolvedOnTheSameFile(): void
     {
@@ -131,6 +124,17 @@ final class ReviewerAgentMemoryTest extends KernelTestCase
         self::assertStringNotContainsString('Your answer must be changed to fit the given', $this->systemSent());
     }
 
+    protected function setUp(): void
+    {
+        $this->fixture = new ReviewCheckout();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->fixture->remove();
+        parent::tearDown();
+    }
+
     /**
      * @return array{StoreMemoryIndex, StoreProjectMemory}
      */
@@ -144,7 +148,7 @@ final class ReviewerAgentMemoryTest extends KernelTestCase
         $documents = new MemoryDocuments();
 
         return [
-            new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $documents),
+            new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $vectorizer, $store, $documents),
             new StoreProjectMemory(new Retriever($store, $vectorizer), $documents),
         ];
     }
@@ -162,7 +166,7 @@ final class ReviewerAgentMemoryTest extends KernelTestCase
         $prompt = new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser(), new ReviewerMemory($memory, new Fence(), new DiffPaths()));
         $reviewer = new ReviewerAgent($prompt, new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
 
-        $reviewer->review(new ReviewRequest($this->fixture->checkout, new ReviewBrief(new ChangeUnderReview('alpha', 'Fix the cart.', self::DIFF), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7())), $platform, 'reviewer-model');
+        $reviewer->review(new ReviewRequest($this->fixture->checkout, new ReviewBrief(new ChangeUnderReview('alpha', 'Fix the cart.', self::DIFF), [], 1), new ReviewerConversation('You review for correctness.', new UuidV7())), $platform, new ResolvedModel(Provider::Anthropic, 'reviewer-model'));
     }
 
     private function systemSent(): string

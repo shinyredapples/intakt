@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Budget\Contract\InstallWideFailures;
+use Intakt\Core\Disk\Contract\NewWorkHeld;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
@@ -39,14 +40,66 @@ final readonly class FailedHeads
     ) {
     }
 
+    public function isHeldByTheDisk(Throwable $failure): bool
+    {
+        return $this->causedBy($failure, NewWorkHeld::class);
+    }
+
     public function backOff(string $project, OpenChange $head, Throwable $failure): void
     {
+        if ($this->isHeldByTheDisk($failure)) {
+            $this->waitForRoomOnTheDisk($project, $head);
+
+            return;
+        }
+
         $failures = $this->pending->failuresOf($project, $head) + 1;
         $headFailure = new HeadFailure($project, $head, $this->causeOf($failure));
         $retryAt = $this->retryAt($failures);
 
         $this->reportToTheInstall($this->itemOf($project, $head), $failure);
         $this->recordOnce($headFailure, $failures, $retryAt);
+    }
+
+    // Along the whole chain, because the forge chains its credential refusal and the Git steps chain a disk hold as the cause of their own failure, which a step may wrap again.
+    /**
+     * @param class-string<Throwable> $kind
+     */
+    private function causedBy(Throwable $failure, string $kind): bool
+    {
+        for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if ($cause instanceof $kind) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // No failure and no install-wide report, because a hold clears by itself once space is back: counted, a long low-disk spell handed every head over, and the same words on two heads started the failure back-off.
+    private function waitForRoomOnTheDisk(string $project, OpenChange $head): void
+    {
+        $this->logger->info('A head waits for room on the disk.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
+        $this->pending->waitUntil($project, $head, $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS)));
+    }
+
+    // Scrubbed first, because a message may carry bytes of a path or a tool's output that are not UTF-8, and the ledger line must still be written; redacted as a log line is, because the cause is stored and shown on a card.
+    private function causeOf(Throwable $failure): string
+    {
+        return $failure::class.': '.$this->redactor->redact(mb_scrub($failure->getMessage(), 'UTF-8'));
+    }
+
+    private function retryAt(int $failures): DateTimeImmutable
+    {
+        $wait = min(self::FIRST_WAIT_SECONDS * 2 ** ($failures - 1), self::LONGEST_WAIT_SECONDS);
+
+        return $this->clock->now()->modify(sprintf('+%d seconds', $wait));
+    }
+
+    // Encoded as a list, because a project name may hold any character and a joined key could name two heads alike; the change alone, because a new commit of the same pull request is the same item.
+    private function itemOf(string $project, OpenChange $head): string
+    {
+        return json_encode(['watcher head', $project, $head->id->value], JSON_THROW_ON_ERROR);
     }
 
     // Contained, because the head's own back-off and the next heads must not depend on Budget's write, which fails on its own when the Budget table is locked or the database connection is lost.
@@ -61,19 +114,9 @@ final readonly class FailedHeads
         }
     }
 
-    // Budget's failed flush closes the entity manager for every holder and Doctrine refuses to reopen it, so without a reset the next head's step would fail with a cause it never had.
-    private function reopenEntityManager(): void
-    {
-        $entities = $this->doctrine->getManager();
-
-        if ($entities instanceof EntityManagerInterface && !$entities->isOpen()) {
-            $this->doctrine->resetManager();
-        }
-    }
-
     private function reportCauseOf(string $item, Throwable $failure): void
     {
-        if ($this->forgeRefusedCredentials($failure)) {
+        if ($this->causedBy($failure, ForgeCredentialsRefused::class)) {
             $this->installWide->forgeCredentialsRefused($failure);
 
             return;
@@ -82,22 +125,14 @@ final readonly class FailedHeads
         $this->installWide->itemFailed($item, $failure);
     }
 
-    // Along the whole chain, because the forge chains the refusal as the cause of its read or write failure, which a step may wrap again.
-    private function forgeRefusedCredentials(Throwable $failure): bool
+    // Budget's failed flush closes the entity manager for every holder and Doctrine refuses to reopen it, so without a reset the next head's step would fail with a cause it never had.
+    private function reopenEntityManager(): void
     {
-        for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
-            if ($cause instanceof ForgeCredentialsRefused) {
-                return true;
-            }
+        $entities = $this->doctrine->getManager();
+
+        if ($entities instanceof EntityManagerInterface && !$entities->isOpen()) {
+            $this->doctrine->resetManager();
         }
-
-        return false;
-    }
-
-    // Encoded as a list, because a project name may hold any character and a joined key could name two heads alike; the change alone, because a new commit of the same pull request is the same item.
-    private function itemOf(string $project, OpenChange $head): string
-    {
-        return json_encode(['watcher head', $project, $head->id->value], JSON_THROW_ON_ERROR);
     }
 
     private function recordOnce(HeadFailure $headFailure, int $failures, DateTimeImmutable $retryAt): void
@@ -121,30 +156,6 @@ final readonly class FailedHeads
         }
     }
 
-    // Logged and not thrown, because the hand-over's own failure is what the tick must report, never hidden behind the back-off's.
-    private function reportHandOverFailed(Throwable $handOver): void
-    {
-        try {
-            $this->installWide->handOverFailed($handOver);
-            // Boundary: logs a back-off that cannot start, because the hand-over's own failure is the one the caller rethrows.
-        } catch (Throwable $notStarted) {
-            $this->logger->error('The failed hand-over could not start the install-wide failure back-off.', ['exception' => $notStarted]);
-        }
-    }
-
-    // Scrubbed first, because a message may carry bytes of a path or a tool's output that are not UTF-8, and the ledger line must still be written; redacted as a log line is, because the cause is stored and shown on a card.
-    private function causeOf(Throwable $failure): string
-    {
-        return $failure::class.': '.$this->redactor->redact(mb_scrub($failure->getMessage(), 'UTF-8'));
-    }
-
-    private function retryAt(int $failures): DateTimeImmutable
-    {
-        $wait = min(self::FIRST_WAIT_SECONDS * 2 ** ($failures - 1), self::LONGEST_WAIT_SECONDS);
-
-        return $this->clock->now()->modify(sprintf('+%d seconds', $wait));
-    }
-
     // Handed over once, at the failure that reaches the limit, so the maintainer agent gets one line per head while later tries are recorded as failures.
     private function record(HeadFailure $failure, int $failures, DateTimeImmutable $retryAt): void
     {
@@ -155,5 +166,16 @@ final readonly class FailedHeads
         }
 
         $this->ledger->headFailed($failure, $failures, $retryAt);
+    }
+
+    // Logged and not thrown, because the hand-over's own failure is what the tick must report, never hidden behind the back-off's.
+    private function reportHandOverFailed(Throwable $handOver): void
+    {
+        try {
+            $this->installWide->handOverFailed($handOver);
+            // Boundary: logs a back-off that cannot start, because the hand-over's own failure is the one the caller rethrows.
+        } catch (Throwable $notStarted) {
+            $this->logger->error('The failed hand-over could not start the install-wide failure back-off.', ['exception' => $notStarted]);
+        }
     }
 }

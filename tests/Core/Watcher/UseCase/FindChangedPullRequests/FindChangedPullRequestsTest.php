@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
@@ -44,18 +43,6 @@ final class FindChangedPullRequestsTest extends KernelTestCase
     private EntityManagerInterface $entities;
     private LockFactory $locks;
     private RecordingLogger $log;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $this->entities = $entities;
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->forge = new RecordedForge();
-        $this->log = new RecordingLogger();
-        $this->locks = new LockFactory(new InMemoryStore());
-    }
 
     public function testAPullRequestSeenForTheFirstTimeIsReturned(): void
     {
@@ -245,6 +232,17 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         $this->entities->flush();
         $this->entities->clear();
         self::assertSame('new', $this->entities->find(ListingValidator::class, 'beta')?->value());
+    }
+
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $this->entities = $entities;
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->forge = new RecordedForge();
+        $this->log = new RecordingLogger();
+        $this->locks = new LockFactory(new InMemoryStore());
     }
 
     private function at(string $id, string $updatedAt): OpenChange

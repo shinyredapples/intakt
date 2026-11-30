@@ -22,18 +22,10 @@ use PHPUnit\Framework\Attributes\Group;
 final class ConcurrentVerdictStoreTest extends KernelTestCase
 {
     private RoundFixture $fixture;
-    private ScriptedVendor $first;
-    private ScriptedVendor $second;
+    private VerdictPerRole $first;
+    private VerdictPerRole $second;
     private SecondWorker $other;
     private BeforeFirstAppendOf $ledger;
-
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-        $this->fixture->useWalOnSqlite();
-        $this->first = new ScriptedVendor();
-        $this->second = new ScriptedVendor();
-    }
 
     public function testTwoVerdictsStoredAtOnceAreBothStoredWithOneCallToEachReviewer(): void
     {
@@ -56,6 +48,14 @@ final class ConcurrentVerdictStoreTest extends KernelTestCase
 
         self::assertSame(['the event was not stored: '.LockWaitTimeoutException::class], $this->ledger->failures);
         self::assertSame(1, $this->first->calls);
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+        $this->fixture->useWalOnSqlite();
+        $this->first = new VerdictPerRole();
+        $this->second = new VerdictPerRole();
     }
 
     private function storeBothVerdictsAtOnce(): string

@@ -27,6 +27,11 @@ final class EntrypointProcessesTest extends TestCase
     // The same 8 seconds as the entrypoint's grace period between SIGTERM and SIGKILL, because a stop that takes longer is cut off by Docker's 10 second stop timeout.
     private const int GRACE_SECONDS = 8;
 
+    private const string ZOMBIE = 'Z';
+
+    // Every stand-in inherits it from the entrypoint, so the cleanup kills a saved PID only while its environment holds exactly this name with the test's folder.
+    private const string STAND_IN_FOLDER = 'INTAKT_ENTRYPOINT_TEST_FOLDER';
+
     private const string CADDYFILE_REJECTED = 'parsing caddyfile tokens: wrong argument count, at Caddyfile:19';
 
     private Process $entrypoint;
@@ -35,35 +40,6 @@ final class EntrypointProcessesTest extends TestCase
 
     /** @var array<string, false|string> */
     private array $environment;
-
-    protected function setUp(): void
-    {
-        // The entrypoint is started per test, not per class, because each test kills, stops or restarts its processes and so cannot share them.
-        $this->directory = sys_get_temp_dir().'/intakt-entrypoint-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->directory);
-        $this->environment = [
-            'PATH' => $this->standInPrograms().':'.getenv('PATH'),
-            // In the test's folder, because every start removes the cache it builds again, and this one runs in the checkout.
-            'APP_CACHE_DIR' => $this->directory.'/cache',
-            'APP_BUILD_DIR' => false,
-            'MESSENGER_CONSUMERS' => '2',
-            'WORKER_MEMORY_CEILING_MB' => '256',
-            'APP_SECRET' => self::SECRET,
-            'MERCURE_JWT_SECRET' => self::SECRET,
-            'MERCURE_JWT_ISSUER' => 'http://localhost',
-        ];
-    }
-
-    protected function tearDown(): void
-    {
-        // Longer than the entrypoint's grace period, so it ends its children itself and none outlives the test.
-        $this->entrypoint->stop(15);
-        // Killed here because an entrypoint with the defect the forced-order test proves absent ends without stopping this child, which would otherwise outlive the test.
-        foreach ($this->childrenStartedBeforeTheStop() as $pid) {
-            posix_kill($pid, self::KILL);
-        }
-        new Filesystem()->remove($this->directory);
-    }
 
     public function testTheConsumersAndTheSchedulerRunBesideTheWebServerAlsoWithPlainPhp(): void
     {
@@ -103,7 +79,7 @@ final class EntrypointProcessesTest extends TestCase
         foreach ($killed as $pid) {
             posix_kill($pid, self::KILL);
         }
-        usleep(200_000);
+        $this->waitUntilEnded($killed);
         $this->entrypoint->signal(self::CONTINUE);
 
         $after = $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1], $killed);
@@ -123,7 +99,7 @@ final class EntrypointProcessesTest extends TestCase
         foreach ($killedFirst as $pid) {
             posix_kill($pid, self::KILL);
         }
-        usleep(200_000);
+        $this->waitUntilEnded($killedFirst);
         $this->entrypoint->signal(self::CONTINUE);
         $this->waitForErrorOutput('starting it again', 2);
 
@@ -211,6 +187,85 @@ final class EntrypointProcessesTest extends TestCase
         self::assertStringNotContainsString('started:', $this->entrypoint->getErrorOutput());
     }
 
+    public function testAnEntrypointATestLeftStoppedStillStopsEveryProcessWhenTheTestEnds(): void
+    {
+        $this->startEntrypoint();
+        $children = array_keys($this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]));
+        // Left stopped, because that is how a test that fails between its SIGSTOP and its SIGCONT leaves it.
+        $this->entrypoint->signal(self::STOP);
+
+        try {
+            $this->stopTheEntrypoint();
+
+            self::assertSame([], array_values(array_filter($children, $this->hasNotEnded(...))));
+        } finally {
+            $this->killStandInsStillRunning($children);
+        }
+    }
+
+    public function testTheCleanupKillsALeftOverStandInButNoProcessThatReusedASavedPid(): void
+    {
+        $this->startEntrypoint();
+        $standIn = (int) array_search('scheduler_watcher', $this->waitForProcesses(['web' => 1, 'async' => 2, 'scheduler_watcher' => 1]), true);
+        $unrelated = new Process(['sleep', '30']);
+        $unrelated->start();
+        $namingASimilarFolder = new Process(['sleep', '30'], env: [self::STAND_IN_FOLDER => $this->directory.'-other']);
+        $namingASimilarFolder->start();
+
+        try {
+            $this->waitUntilItsEnvironmentHolds((int) $namingASimilarFolder->getPid(), self::STAND_IN_FOLDER.'='.$this->directory.'-other');
+
+            $this->killStandInsStillRunning([$standIn, (int) $unrelated->getPid(), (int) $namingASimilarFolder->getPid()]);
+
+            $this->waitUntilEnded([$standIn]);
+            self::assertTrue($unrelated->isRunning());
+            self::assertTrue($namingASimilarFolder->isRunning());
+        } finally {
+            $unrelated->stop(0);
+            $namingASimilarFolder->stop(0);
+        }
+    }
+
+    protected function setUp(): void
+    {
+        // The entrypoint is started per test, not per class, because each test kills, stops or restarts its processes and so cannot share them.
+        $this->directory = sys_get_temp_dir().'/intakt-entrypoint-'.bin2hex(random_bytes(6));
+        new Filesystem()->mkdir($this->directory);
+        $this->environment = [
+            'PATH' => $this->standInPrograms().':'.getenv('PATH'),
+            self::STAND_IN_FOLDER => $this->directory,
+            // In the test's folder, because every start removes the cache it builds again, and this one runs in the checkout.
+            'APP_CACHE_DIR' => $this->directory.'/cache',
+            'APP_BUILD_DIR' => false,
+            'MESSENGER_CONSUMERS' => '2',
+            'WORKER_MEMORY_CEILING_MB' => '256',
+            'APP_SECRET' => self::SECRET,
+            'MERCURE_JWT_SECRET' => self::SECRET,
+            'MERCURE_JWT_ISSUER' => 'http://localhost',
+        ];
+    }
+
+    protected function tearDown(): void
+    {
+        $this->stopTheEntrypoint();
+        // Killed here because an entrypoint with the defect the forced-order test proves absent ends without stopping this child, which would otherwise outlive the test.
+        $this->killStandInsStillRunning($this->childrenStartedBeforeTheStop());
+        new Filesystem()->remove($this->directory);
+    }
+
+    private function stopTheEntrypoint(): void
+    {
+        $pid = $this->entrypoint->getPid();
+
+        // Resumed first, because a test that failed while holding it stopped would leave it unable to act on SIGTERM, so the kill below would end it before it stops its children.
+        if (null !== $pid) {
+            posix_kill($pid, self::CONTINUE);
+        }
+
+        // Longer than the entrypoint's grace period, so it ends its children itself and none outlives the test.
+        $this->entrypoint->stop(15);
+    }
+
     /**
      * @param list<string>          $command
      * @param array<string, string> $environment
@@ -250,16 +305,6 @@ final class EntrypointProcessesTest extends TestCase
         return $programs;
     }
 
-    /**
-     * @return list<int>
-     */
-    private function childrenStartedBeforeTheStop(): array
-    {
-        $noted = @file_get_contents($this->childrenStartedBeforeTheStopFile());
-
-        return is_string($noted) ? array_values(array_map(intval(...), array_filter(explode("\n", $noted), static fn (string $line): bool => '' !== $line))) : [];
-    }
-
     private function childrenStartedBeforeTheStopFile(): string
     {
         return $this->directory.'/children-started-before-the-stop';
@@ -270,10 +315,20 @@ final class EntrypointProcessesTest extends TestCase
         $deadline = hrtime(true) + $seconds * 1_000_000_000;
 
         while (hrtime(true) < $deadline && $this->entrypoint->isRunning()) {
-            usleep(50_000);
+            usleep(10_000);
         }
 
         self::assertFalse($this->entrypoint->isRunning(), sprintf('The entrypoint still runs %d seconds after SIGTERM, with %d children left.', $seconds, count(array_filter($this->childrenStartedBeforeTheStop(), static fn (int $pid): bool => file_exists('/proc/'.$pid)))));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function childrenStartedBeforeTheStop(): array
+    {
+        $noted = @file_get_contents($this->childrenStartedBeforeTheStopFile());
+
+        return is_string($noted) ? array_values(array_map(intval(...), array_filter(explode("\n", $noted), static fn (string $line): bool => '' !== $line))) : [];
     }
 
     /**
@@ -296,21 +351,77 @@ final class EntrypointProcessesTest extends TestCase
                 return $processes;
             }
 
-            usleep(200_000);
+            usleep(10_000);
         }
 
         self::fail('The entrypoint did not start every process: '.$this->entrypoint->getOutput().$this->entrypoint->getErrorOutput());
     }
 
-    private function waitForErrorOutput(string $line, int $times): void
+    /**
+     * @param list<int> $pids
+     */
+    private function waitUntilEnded(array $pids): void
     {
         $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
 
-        while (hrtime(true) < $deadline && substr_count($this->entrypoint->getErrorOutput(), $line) < $times) {
+        while (hrtime(true) < $deadline && [] !== array_filter($pids, $this->hasNotEnded(...))) {
             usleep(10_000);
         }
 
-        self::assertGreaterThanOrEqual($times, substr_count($this->entrypoint->getErrorOutput(), $line), $this->entrypoint->getErrorOutput());
+        self::assertSame([], array_values(array_filter($pids, $this->hasNotEnded(...))), 'A killed consumer still runs.');
+    }
+
+    // A child of the stopped entrypoint stays a zombie until the entrypoint waits for it, so a zombie has ended and its exit is waiting there.
+    private function hasNotEnded(int $pid): bool
+    {
+        $status = @file_get_contents('/proc/'.$pid.'/stat');
+
+        if (!is_string($status)) {
+            return false;
+        }
+
+        $end = strrpos($status, ')');
+
+        return false !== $end && self::ZOMBIE !== substr($status, $end + 2, 1);
+    }
+
+    // Only a running process whose environment holds this test's mark exactly, because a saved PID of a child that ended may already name an unrelated process.
+    /**
+     * @param list<int> $pids
+     */
+    private function killStandInsStillRunning(array $pids): void
+    {
+        foreach ($pids as $pid) {
+            // The PID may still be reused between this read and the signal: accepted, because the window is microseconds in a test and PHP has no pidfd to close it.
+            if ($this->hasNotEnded($pid) && in_array($this->standInMark(), $this->environmentOf($pid), true)) {
+                posix_kill($pid, self::KILL);
+            }
+        }
+    }
+
+    private function standInMark(): string
+    {
+        return self::STAND_IN_FOLDER.'='.$this->directory;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function environmentOf(int $pid): array
+    {
+        return explode("\0", (string) @file_get_contents('/proc/'.$pid.'/environ'));
+    }
+
+    // A process reads its parent's environment until it runs its own program, so the test waits for that before it checks the cleanup spares it.
+    private function waitUntilItsEnvironmentHolds(int $pid, string $entry): void
+    {
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && !in_array($entry, $this->environmentOf($pid), true)) {
+            usleep(1_000);
+        }
+
+        self::assertContains($entry, $this->environmentOf($pid));
     }
 
     /**
@@ -326,6 +437,17 @@ final class EntrypointProcessesTest extends TestCase
         $order->mustRun();
 
         return array_values(array_diff(array_map(intval(...), explode("\n", trim($order->getOutput()))), [$web]));
+    }
+
+    private function waitForErrorOutput(string $line, int $times): void
+    {
+        $deadline = hrtime(true) + self::SECONDS_TO_WAIT * 1_000_000_000;
+
+        while (hrtime(true) < $deadline && substr_count($this->entrypoint->getErrorOutput(), $line) < $times) {
+            usleep(10_000);
+        }
+
+        self::assertGreaterThanOrEqual($times, substr_count($this->entrypoint->getErrorOutput(), $line), $this->entrypoint->getErrorOutput());
     }
 
     /**

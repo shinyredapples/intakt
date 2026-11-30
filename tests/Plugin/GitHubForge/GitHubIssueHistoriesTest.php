@@ -198,7 +198,7 @@ final class GitHubIssueHistoriesTest extends TestCase
         $history = $this->answering('history_edited.json')->histories()->of('alpha', 12, $this->listedAt());
 
         self::assertSame('Waits for #3', $history->body);
-        self::assertSame(['intakt', 'priority:high'], $history->currentLabels);
+        self::assertSame(['intakt', 'priority:high'], [...$history->currentLabels]);
     }
 
     public function testAnEmptyBodyIsReadAsTheEmptyText(): void
@@ -297,17 +297,17 @@ final class GitHubIssueHistoriesTest extends TestCase
         throw new LogicException('The read was expected to be rate limited.');
     }
 
-    private function listedAt(): DateTimeImmutable
-    {
-        return new DateTimeImmutable('2026-11-10T10:00:00Z');
-    }
-
     private function answering(string $fixture): RecordedIssueApi
     {
         $api = new RecordedIssueApi();
         $api->graphql = RecordedIssueApi::fixture($fixture);
 
         return $api;
+    }
+
+    private function listedAt(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-10T10:00:00Z');
     }
 
     // The fixture is changed in exactly one place, so a test cannot pass on a replacement that matched nothing.

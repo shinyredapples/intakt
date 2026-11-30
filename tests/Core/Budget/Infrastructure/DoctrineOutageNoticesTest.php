@@ -6,12 +6,12 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
@@ -28,6 +28,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[Group('persistence')]
 #[CoversClass(DoctrineOutageNotices::class)]
 #[CoversClass(OutageNoticeRecord::class)]
+#[UsesClass(AccountReadingLock::class)]
 #[UsesClass(UsageReadingsStayedAway::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(OwnerNoticesChanged::class)]
@@ -37,18 +38,6 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
     private LockFactory $locks;
     private DateTimeImmutable $lastReading;
     private EventDispatcher $events;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $this->entities = $entities;
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->locks = new LockFactory(new InMemoryStore());
-        $this->lastReading = new MockClock('2026-11-02 08:00:00 UTC')->now();
-        $this->events = new EventDispatcher();
-    }
 
     // A listener reads the notices again, so it must hear only once the notice is committed and visible to every reader.
     public function testANewNoticeTellsListenersAfterItIsStored(): void
@@ -61,6 +50,23 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         $this->noticesTelling(1)->noticeOnce($this->outageOf($this->claude('main'), $this->lastReading));
 
         self::assertSame([[false, 1]], $heard);
+    }
+
+    // A listener renders and publishes a page, so a slow hub must not keep a start waiting on the account's locks.
+    public function testListenersHearOnlyOnceTheAccountsLocksAreReleased(): void
+    {
+        $account = $this->claude('main');
+        $free = [];
+        $this->events->addListener(OwnerNoticesChanged::class, function () use (&$free, $account): void {
+            foreach ([new AccountReadingLock($this->locks)->of($account), $this->locks->createLock('budget-outage-notice-'.$account->key())] as $lock) {
+                $free[] = $lock->acquire(false);
+                $lock->release();
+            }
+        });
+
+        $this->noticesTelling(1)->noticeOnce($this->outageOf($account, $this->lastReading));
+
+        self::assertSame([true, true], $free);
     }
 
     public function testAnOutageAlreadyNoticedTellsNoListenerAgain(): void
@@ -107,7 +113,7 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('warning')->with(self::anything(), ['account' => 'claude_code.main', 'since' => '2026-11-02T08:00:00+00:00']);
 
-        new DoctrineOutageNotices($this->entities, $this->locks, $logger, $this->events)->noticeOnce($this->outageOf($this->claude('main'), $this->lastReading));
+        new DoctrineOutageNotices($this->entities, $this->locks, $logger, new AccountReadingLock($this->locks), $this->events)->noticeOnce($this->outageOf($this->claude('main'), $this->lastReading));
     }
 
     public function testAWarningThatFailedIsTriedAgain(): void
@@ -119,7 +125,7 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
                 throw new RuntimeException('The warning could not be written.');
             }
         });
-        $notices = new DoctrineOutageNotices($this->entities, $this->locks, $logger, $this->events);
+        $notices = new DoctrineOutageNotices($this->entities, $this->locks, $logger, new AccountReadingLock($this->locks), $this->events);
 
         try {
             $notices->noticeOnce($this->outageOf($this->claude('main'), $this->lastReading));
@@ -164,21 +170,32 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         $notices->noticeOnce($this->outageOf(new Account(Provider::Anthropic, 'main'), $this->lastReading));
     }
 
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $this->entities = $entities;
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->lastReading = new MockClock('2026-11-02 08:00:00 UTC')->now();
+        $this->events = new EventDispatcher();
+    }
+
     private function noticesTelling(int $times): DoctrineOutageNotices
     {
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->exactly($times))->method('warning');
 
-        return new DoctrineOutageNotices($this->entities, $this->locks, $logger, $this->events);
-    }
-
-    private function outageOf(Account $account, DateTimeImmutable $lastReadingAt): UsageReadingsStayedAway
-    {
-        return new UsageReadingsStayedAway($account, $lastReadingAt, $lastReadingAt->modify('+4 hours'));
+        return new DoctrineOutageNotices($this->entities, $this->locks, $logger, new AccountReadingLock($this->locks), $this->events);
     }
 
     private function claude(string $name): Account
     {
         return new Account(Provider::ClaudeCode, $name);
+    }
+
+    private function outageOf(Account $account, DateTimeImmutable $lastReadingAt): UsageReadingsStayedAway
+    {
+        return new UsageReadingsStayedAway($account, $lastReadingAt, $lastReadingAt->modify('+4 hours'));
     }
 }

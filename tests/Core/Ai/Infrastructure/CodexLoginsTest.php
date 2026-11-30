@@ -32,18 +32,6 @@ final class CodexLoginsTest extends TestCase
 
     private InMemoryStore $lockStore;
 
-    protected function setUp(): void
-    {
-        $this->root = sys_get_temp_dir().'/intakt-codex-'.bin2hex(random_bytes(6));
-        $this->http = new MockHttpClient(new JsonMockResponse(['access_token' => 'access-2', 'refresh_token' => 'refresh-2']));
-        $this->lockStore = new InMemoryStore();
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->root);
-    }
-
     public function testACallGetsAReadOnlyCopyOfTheLoginInItsOwnHome(): void
     {
         $logins = $this->logins();
@@ -54,6 +42,35 @@ final class CodexLoginsTest extends TestCase
         self::assertSame($this->root.'/homes/team', $home);
         self::assertSame(json_decode(CodexLoginTest::json('2026-11-01T00:00:00Z'), true), json_decode((string) file_get_contents($home.'/auth.json'), true));
         self::assertSame(0o400, fileperms($home.'/auth.json') & 0o777);
+    }
+
+    public function testAnAccountWithAKeptLoginFileHasALogin(): void
+    {
+        $logins = $this->logins();
+        $this->storeLogin($logins, '2026-11-01T00:00:00Z');
+
+        self::assertTrue($logins->hasLogin('team'));
+    }
+
+    public function testAnAccountWithoutAKeptLoginFileHasNoLogin(): void
+    {
+        self::assertFalse($this->logins()->hasLogin('team'));
+    }
+
+    public function testAnAccountWhoseKeptLoginFileHoldsNoTokensHasNoLogin(): void
+    {
+        $logins = $this->logins();
+        new Filesystem()->dumpFile($logins->loginFile('team'), '{}');
+
+        self::assertFalse($logins->hasLogin('team'));
+    }
+
+    public function testAnAccountWhoseKeptLoginFileHasANulByteInItsLastRefreshHasNoLogin(): void
+    {
+        $logins = $this->logins();
+        new Filesystem()->dumpFile($logins->loginFile('team'), CodexLoginTest::json("2020-01-01T00:00:00Z\0"));
+
+        self::assertFalse($logins->hasLogin('team'));
     }
 
     public function testTheCallHomeNeverHoldsTheKeptLogin(): void
@@ -224,6 +241,18 @@ final class CodexLoginsTest extends TestCase
     {
         self::assertSame($this->root.'/logins/team_2/auth.json', $this->logins()->loginFile('team_2'));
         self::assertSame($this->root.'/logins/default/auth.json', $this->logins()->loginFile(Account::DEFAULT));
+    }
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir().'/intakt-codex-'.bin2hex(random_bytes(6));
+        $this->http = new MockHttpClient(new JsonMockResponse(['access_token' => 'access-2', 'refresh_token' => 'refresh-2']));
+        $this->lockStore = new InMemoryStore();
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->root);
     }
 
     private function logins(): CodexLogins

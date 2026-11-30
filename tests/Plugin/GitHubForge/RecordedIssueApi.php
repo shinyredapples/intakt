@@ -14,6 +14,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueHistories;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
@@ -69,23 +70,11 @@ final class RecordedIssueApi
         return new GitHubIssueHistories($calls, $checked, new WatchedRepositories(['alpha' => ['github' => 'acme/widgets'], 'beta' => []]), new GitHubMoments());
     }
 
-    /**
-     * @return array{GitHubCalls, CheckedInstallationTokens}
-     */
-    private function wiring(): array
+    public function pullRequestBranches(): GitHubPullRequestBranches
     {
-        $clock = new MockClock('2026-11-25 10:00:00 UTC');
-        $http = new MockHttpClient($this->answer(...), 'https://api.github.com');
-        $identity = new RecordedInstallation('installation-secret')->client();
-        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
-        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
-        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
-        $readings = FreshReadings::at($clock);
-        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
+        [$calls, $checked] = $this->wiring();
 
-        $this->reserve = FreshReadings::reserveOf($readings, $tokens, $clock);
-
-        return [new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens)];
+        return new GitHubPullRequestBranches($calls, $checked, new WatchedRepositories(['alpha' => ['github' => 'acme/widgets'], 'beta' => []]), new GitHubMoments());
     }
 
     public static function fixture(string $name): string
@@ -96,30 +85,22 @@ final class RecordedIssueApi
     }
 
     /**
-     * @param array<string, mixed> $options
+     * @return array{GitHubCalls, CheckedInstallationTokens}
      */
-    private function keepConditions(array $options): ?string
+    private function wiring(): array
     {
-        $condition = null;
-        $headers = $options['headers'] ?? [];
-        foreach (is_array($headers) ? $headers : [] as $header) {
-            if (is_string($header) && str_starts_with($header, 'If-None-Match: ')) {
-                $condition = substr($header, strlen('If-None-Match: '));
-                $this->conditions[] = $condition;
-            }
-        }
+        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $http = new MockHttpClient($this->answer(...), 'https://api.github.com');
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
 
-        return $condition;
-    }
+        $this->reserve = FreshReadings::reserveOf($readings, $tokens, $clock);
 
-    /**
-     * @param array<string, mixed> $options
-     */
-    private function answerHistory(array $options): ResponseInterface
-    {
-        $this->graphqlRequests[] = is_string($options['body'] ?? null) ? $options['body'] : '';
-
-        return 1 === preg_match('/^\d{3}$/', $this->graphql) ? new MockResponse('{}', ['http_code' => (int) $this->graphql]) : new MockResponse($this->graphql, ['response_headers' => $this->graphqlHeaders]);
+        return [new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens)];
     }
 
     /**
@@ -151,6 +132,33 @@ final class RecordedIssueApi
         }
 
         return new MockResponse($body, ['response_headers' => $headers]);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function keepConditions(array $options): ?string
+    {
+        $condition = null;
+        $headers = $options['headers'] ?? [];
+        foreach (is_array($headers) ? $headers : [] as $header) {
+            if (is_string($header) && str_starts_with($header, 'If-None-Match: ')) {
+                $condition = substr($header, strlen('If-None-Match: '));
+                $this->conditions[] = $condition;
+            }
+        }
+
+        return $condition;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function answerHistory(array $options): ResponseInterface
+    {
+        $this->graphqlRequests[] = is_string($options['body'] ?? null) ? $options['body'] : '';
+
+        return 1 === preg_match('/^\d{3}$/', $this->graphql) ? new MockResponse('{}', ['http_code' => (int) $this->graphql]) : new MockResponse($this->graphql, ['response_headers' => $this->graphqlHeaders]);
     }
 
     // A validator of its own for every page after the first, as GitHub sends, so a test sees that each page is asked again with its own.

@@ -103,21 +103,6 @@ final class ReviewBenchChangeCommandTest extends TestCase
 
     private string|false $temporary;
 
-    // The temporary folder is pointed at an empty one, because the command builds its checkout there and the test must see what it leaves.
-    protected function setUp(): void
-    {
-        $this->temporary = getenv('TMPDIR');
-        $this->workspace = sys_get_temp_dir().'/intakt-bench-command-'.bin2hex(random_bytes(4));
-        new Filesystem()->mkdir($this->workspace);
-        putenv('TMPDIR='.$this->workspace);
-    }
-
-    protected function tearDown(): void
-    {
-        putenv(false === $this->temporary ? 'TMPDIR' : 'TMPDIR='.$this->temporary);
-        new Filesystem()->remove($this->workspace);
-    }
-
     public function testTheCommandPrintsTheProvenanceAndEachReviewersFigures(): void
     {
         $tester = $this->runCommand(['change' => 'free-shipping', '--project' => 'alpha']);
@@ -125,7 +110,7 @@ final class ReviewBenchChangeCommandTest extends TestCase
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         $display = $tester->getDisplay();
         self::assertStringContainsString('change: free-shipping', $display);
-        self::assertStringContainsString('reviewer prompt: '.hash('sha256', ReviewerPrompt::INSTRUCTIONS), $display);
+        self::assertStringContainsString('reviewer prompt: '.new HashedReviewPrompts()->hashes()->reviewer, $display);
         self::assertStringContainsString('judge prompt: '.hash('sha256', JudgePrompt::INSTRUCTIONS), $display);
         self::assertStringContainsString("reviewer role-1 (standard)\n  caught: free-shipping-boundary\n  missed: \n  false alarms: 0\n  harness failure: -\n  tokens: 500 in, 40 out, 1 calls\n  time: 3000 ms", $display);
         self::assertStringContainsString('act: F1 src/shipping.js:', $display);
@@ -153,6 +138,21 @@ final class ReviewBenchChangeCommandTest extends TestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('There is no bench change named "no-such-change".', $tester->getDisplay());
         self::assertSame([], glob($this->workspace.'/*'));
+    }
+
+    // The temporary folder is pointed at an empty one, because the command builds its checkout there and the test must see what it leaves.
+    protected function setUp(): void
+    {
+        $this->temporary = getenv('TMPDIR');
+        $this->workspace = sys_get_temp_dir().'/intakt-bench-command-'.bin2hex(random_bytes(4));
+        new Filesystem()->mkdir($this->workspace);
+        putenv('TMPDIR='.$this->workspace);
+    }
+
+    protected function tearDown(): void
+    {
+        putenv(false === $this->temporary ? 'TMPDIR' : 'TMPDIR='.$this->temporary);
+        new Filesystem()->remove($this->workspace);
     }
 
     /**

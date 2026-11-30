@@ -37,16 +37,11 @@ final class DuplicateDeliveryTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
-
     public function testASecondDeliveryDuringALiveVendorCallLeavesTheReviewerToItsWorker(): void
     {
         $round = $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
-        $second = $this->fixture->secondWorker(new ScriptedVendor());
+        $second = $this->fixture->secondWorker(new VerdictPerRole());
         $seenMeanwhile = [];
 
         $this->fixture->deliver($message, new RedeliveredDuringTheCall(function () use ($second, $message, $round, &$seenMeanwhile): void {
@@ -70,7 +65,7 @@ final class DuplicateDeliveryTest extends KernelTestCase
     {
         $round = $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
-        $second = $this->fixture->secondWorker(new ScriptedVendor());
+        $second = $this->fixture->secondWorker(new VerdictPerRole());
         $seenMeanwhile = [];
 
         $this->fixture->deliver($message, new RedeliveredDuringTheCall(function () use ($second, $message, $round, &$seenMeanwhile): void {
@@ -115,5 +110,10 @@ final class DuplicateDeliveryTest extends KernelTestCase
         } catch (ReviewerRateLimited) {
             self::assertSame(ReviewerState::Running, $this->fixture->reviewer($message->reviewerId)->state());
         }
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
     }
 }

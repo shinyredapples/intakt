@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
+use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Kernel;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +34,9 @@ abstract class JourneyTestCase extends TestCase
     private const string QUEUE_VARIABLE = 'MESSENGER_TRANSPORT_DSN';
     // The instance's database, because the worker that steps a round is a console process of its own, which would never see a message queued in memory here.
     private const string SHARED_QUEUE = 'doctrine://default';
+    private const string ADMIN_API_VARIABLE = 'FRANKENPHP_ADMIN_URL';
+    // On a reserved name that resolves nowhere, so even a reader that sent a request would reach no server.
+    private const string REFUSED_ADMIN_API = 'http://admin-api.invalid';
 
     private JourneySteps $steps;
 
@@ -176,31 +180,17 @@ abstract class JourneyTestCase extends TestCase
      */
     final protected function dashboardWith(array $environment): KernelBrowser
     {
-        $browser = new KernelBrowser($this->bootDriverKernel($environment), ['HTTP_HOST' => 'localhost:'.$this->dashboardPort()]);
+        // An admin URL the reader refuses before any request, because the board reads the server status on each load and a journey must never reach an admin API that happens to listen on this machine; set in $_ENV, so it holds after the reboot KernelBrowser does before each later request, and first, so a journey can still override it.
+        $browser = new KernelBrowser($this->bootDriverKernel([self::ADMIN_API_VARIABLE => self::REFUSED_ADMIN_API, ...$environment]), ['HTTP_HOST' => 'localhost:'.$this->dashboardPort()]);
         $browser->followRedirects();
 
         return $browser;
     }
 
-    /**
-     * @param array<string,string> $environment
-     */
-    private function bootDriverKernel(array $environment): Kernel
+    // Asked of the reader's own refusal, so a journey reads the reason the board shows for the admin URL dashboardWith() sets.
+    final protected function refusedAdminApiReason(): string
     {
-        // Because a second call would otherwise save the first call's settings as the ones to put back.
-        $this->shutDownDriverKernel();
-
-        // Read from $_ENV first by the container, and put back after the test, so the harness's other tests keep what .env.test gives them.
-        foreach ([...$this->driverEnvironment(), ...$environment] as $name => $value) {
-            $before = $_ENV[$name] ?? null;
-            $this->environmentBefore[$name] = is_string($before) ? $before : null;
-            $_ENV[$name] = $value;
-        }
-
-        $this->driverKernel = new Kernel(self::ENVIRONMENT, false);
-        $this->driverKernel->boot();
-
-        return $this->driverKernel;
+        return AdminApiNotOnLocalhost::becauseOfTheAddress('http', parse_url(self::REFUSED_ADMIN_API, PHP_URL_HOST))->getMessage();
     }
 
     // On the shared queue, because the worker that runs the queued round is another console process than the tick that queued it.
@@ -230,25 +220,6 @@ abstract class JourneyTestCase extends TestCase
         $this->containerRebuild($this->console(...))->rebuild($environment, self::CONSOLE_SECONDS);
     }
 
-    /**
-     * @param Closure(list<string>, array<string,string>, int): string $console
-     */
-    private function watcherStartOn(Closure $console): WatcherStart
-    {
-        return new WatcherStart($console, $this->containerRebuild($console));
-    }
-
-    /**
-     * @param Closure(list<string>, array<string,string>, int): string $console
-     */
-    private function containerRebuild(Closure $console): ContainerRebuild
-    {
-        // Asked of the kernel, because it alone decides where the instance's container is compiled, from the APP_CACHE_DIR bin/instance gives the journey too.
-        $kernel = new Kernel(self::ENVIRONMENT, false);
-
-        return new ContainerRebuild(ContainerRebuild::loaderOf($kernel, $kernel->getBuildDir()), $console);
-    }
-
     #[After]
     final protected function shutDownDriverKernel(): void
     {
@@ -268,6 +239,57 @@ abstract class JourneyTestCase extends TestCase
         }
 
         $this->environmentBefore = [];
+    }
+
+    final protected function address(): string
+    {
+        $address = getenv(self::ADDRESS_VARIABLE);
+
+        if (!is_string($address) || '' === $address) {
+            self::fail(self::ADDRESS_VARIABLE.' is not set: run the journeys with bin/check --journeys');
+        }
+
+        return $address;
+    }
+
+    /**
+     * @param array<string,string> $environment
+     */
+    private function bootDriverKernel(array $environment): Kernel
+    {
+        // Because a second call would otherwise save the first call's settings as the ones to put back.
+        $this->shutDownDriverKernel();
+
+        // Read from $_ENV first by the container, and put back after the test, so the harness's other tests keep what .env.test gives them.
+        foreach ([...$this->driverEnvironment(), ...$environment] as $name => $value) {
+            $before = $_ENV[$name] ?? null;
+            $this->environmentBefore[$name] = is_string($before) ? $before : null;
+            $_ENV[$name] = $value;
+        }
+
+        $this->driverKernel = new Kernel(self::ENVIRONMENT, false);
+        $this->driverKernel->boot();
+
+        return $this->driverKernel;
+    }
+
+    /**
+     * @param Closure(list<string>, array<string,string>, int): string $console
+     */
+    private function watcherStartOn(Closure $console): WatcherStart
+    {
+        return new WatcherStart($console, $this->containerRebuild($console));
+    }
+
+    /**
+     * @param Closure(list<string>, array<string,string>, int): string $console
+     */
+    private function containerRebuild(Closure $console): ContainerRebuild
+    {
+        // Asked of the kernel, because it alone decides where the instance's container is compiled, from the APP_CACHE_DIR bin/instance gives the journey too.
+        $kernel = new Kernel(self::ENVIRONMENT, false);
+
+        return new ContainerRebuild(ContainerRebuild::loaderOf($kernel, $kernel->getBuildDir()), $console);
     }
 
     // The defaults bin/console reads, because the journey's PHPUnit loads no Dotenv; parsed rather than loaded, because a worker handed Dotenv's list of loaded names would load the in-memory queue of .env.test over the shared one.
@@ -305,16 +327,5 @@ abstract class JourneyTestCase extends TestCase
         $port = $this->settingsIn(self::TEST_SETTINGS)['DASHBOARD_PORT'] ?? null;
 
         return is_string($port) && '' !== $port ? $port : self::fail('DASHBOARD_PORT is not set in '.self::TEST_SETTINGS);
-    }
-
-    final protected function address(): string
-    {
-        $address = getenv(self::ADDRESS_VARIABLE);
-
-        if (!is_string($address) || '' === $address) {
-            self::fail(self::ADDRESS_VARIABLE.' is not set: run the journeys with bin/check --journeys');
-        }
-
-        return $address;
     }
 }

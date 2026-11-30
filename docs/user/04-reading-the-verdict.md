@@ -4,7 +4,7 @@
 
 ## The owl has spoken
 
-The review page stops moving. The owl's card reads "Changes needed", with "5 to fix · 2 urgent" under it. Below it are the To fix cards. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
+The review page stops moving. The owl's card reads "Changes needed", with "5 to fix" in large type, an urgency bar and the counts in words under it (for example "2 urgent, 2 should fix, 1 nice to have"), and one meerkat per reviewer marked with a check (approved) or a cross (changes needed); a reviewer without a verdict shows a dash and its status in words. A line under the faces says whether the reviewers agree; it appears only when at least one reviewer gave a verdict. Below it the findings stand in three groups: Urgent, Should fix and Nice to have. You have a list, and you want to know which item to open first and whether each one is real. This chapter reads the verdict with you, top to bottom.
 
 ## The judge's call
 
@@ -18,17 +18,17 @@ Plain code decides the outcome from the votes and the list, never from how a rev
 
 ## The list To fix
 
-Each card on the list is one thing to change. On the main view a card shows the urgency, the first sentence, the rest of the text cut to one line, and the place. Press a card to open the finding in the **Full record**, where the id, the other reviewers' reports and the owl's call are.
+On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a small symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. A group with nothing in it says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself, so it shows none), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
 
 ![Five finding cards from the list To fix: F1, P1, the discount check changed from "amount >= 100" to "amount > 100", at src/discount.js:3, also reported as F6, Fix now; F2, P1, command injection through customerName and execSync, at src/report.js:4, also reported as F5 and F7, Fix now; F3 and F4, P2, new functions without tests; F8, P3, a base charge written twice in src/shipping.js:6, Fix now](../assets/guide/findings.webp)
 
-In the Full record, read a card from left to right:
+The **Full record** lists the same findings as cards. Read a card from left to right:
 
 1. **The urgency.** P1 must be fixed, P2 should be, P3 is a small remark.
 2. **The id,** such as F1. It names this problem for the rest of the review.
 3. **The text.** What is wrong, and often how to fix it.
 4. **The place,** a file and a line, such as `src/discount.js:3`.
-5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once.
+5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
 6. **The owl's call,** in plain words: **Fix now**.
 
 Start with the P1 cards. In the demo, F1 brings back a discount bug and F2 lets a customer name run shell commands.
@@ -41,13 +41,13 @@ A dropped finding still shows on the page, apart from the others, marked **Quote
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the judge**.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it. A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the judge**.
 
 ## The next pass keeps the ids
 
 You fix F1 and F2, commit to the same branch, and press **Start round 2** on the review page. The path grows: Pass 1, Fix, Pass 2.
 
-In the second pass, every reviewer is shown the findings still open, with their ids. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round, and you can see at a glance what is left.
+In the second pass, every reviewer is shown the findings still open, with their ids. The Technical writer, which reads only the docs, is shown only the open findings on docs pages. It marks the ones it finds fixed as resolved and the ones still there as repeats, under the same id. So F2 is F2 in every round, and you can see at a glance what is left.
 
 From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks. Late surprises about code you did not touch stay small.
 

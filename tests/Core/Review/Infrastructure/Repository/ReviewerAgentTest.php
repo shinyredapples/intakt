@@ -44,17 +44,6 @@ final class ReviewerAgentTest extends WebTestCase
 
     private ReviewCheckout $fixture;
 
-    protected function setUp(): void
-    {
-        $this->fixture = new ReviewCheckout();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->fixture->remove();
-        parent::tearDown();
-    }
-
     public function testTheModelReadsAFileAtTheHeadThroughTheTools(): void
     {
         $answers = $this->runScript(new ToolCall('1', 'read_file', ['path' => 'src/Cart.php']));
@@ -220,6 +209,24 @@ final class ReviewerAgentTest extends WebTestCase
         self::assertSame('Binary file, not shown: 150001 bytes', $answers[0]);
     }
 
+    public function testALargeFileWhoseNulByteLiesWithinTheReadLimitIsNamedAsBinaryWithItsWholeSize(): void
+    {
+        $this->fixture->write('early.bin', "\0".str_repeat('a', 150_000));
+
+        $answers = $this->runScript(new ToolCall('1', 'read_file', ['path' => 'early.bin']));
+
+        self::assertSame('Binary file, not shown: 150001 bytes', $answers[0]);
+    }
+
+    public function testAFileOfOneNulByteIsNamedAsBinaryInTheSingular(): void
+    {
+        $this->fixture->write('one.bin', "\0");
+
+        $answers = $this->runScript(new ToolCall('1', 'read_file', ['path' => 'one.bin']));
+
+        self::assertSame('Binary file, not shown: 1 byte', $answers[0]);
+    }
+
     public function testAFileWithoutANulByteThatIsNotUtf8AnswersTheModelWithAnError(): void
     {
         $this->fixture->write('latin1.txt', "caf\xe9\n");
@@ -270,6 +277,17 @@ final class ReviewerAgentTest extends WebTestCase
             self::assertTrue($tool->getEffectHints()->readOnlyHint, $tool->getName());
             self::assertArrayHasKey(DenyPathsOutsideCheckout::PATH_ARGUMENT, $tool->getParameters()['properties'] ?? [], $tool->getName());
         }
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new ReviewCheckout();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->fixture->remove();
+        parent::tearDown();
     }
 
     // Because the toolbox is built per checkout and is no container service, the collector is built from this run's traceable platform and toolbox instead of a profiled request.

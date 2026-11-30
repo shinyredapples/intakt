@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -33,16 +32,6 @@ final class DoctrineHoldsTest extends KernelTestCase
 {
     private MockClock $clock;
     private DoctrineHolds $holds;
-
-    protected function setUp(): void
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
-        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
-        $this->holds = new DoctrineHolds($entities, $this->clock);
-    }
 
     public function testAUsageLimitCoolsTheAccountDownUntilItsReset(): void
     {
@@ -77,6 +66,18 @@ final class DoctrineHoldsTest extends KernelTestCase
         $this->clock->sleep(2 * 3600);
 
         self::assertTrue($this->holds->isCoolingDown($this->claude('main')));
+    }
+
+    public function testACooldownNamesTheEndOfTheLatestHoldStillAhead(): void
+    {
+        $this->cool($this->claude('main'), '+1 hour');
+        $this->cool($this->claude('main'), '+5 hours');
+        $this->cool($this->claude('main'), '+2 hours');
+
+        self::assertEquals($this->later('+5 hours'), $this->holds->coolingDownUntil($this->claude('main')));
+        self::assertNull($this->holds->coolingDownUntil($this->claude('team')));
+        $this->clock->sleep(5 * 3600);
+        self::assertNull($this->holds->coolingDownUntil($this->claude('main')));
     }
 
     public function testAResetAlreadyPassedCoolsNothingDown(): void
@@ -122,18 +123,27 @@ final class DoctrineHoldsTest extends KernelTestCase
         self::assertSame([], $this->holds->sharedInEffect());
     }
 
+    protected function setUp(): void
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        EmptyDatabase::rowsIn(self::getContainer());
+        $this->clock = new MockClock('2026-11-02 08:00:00 UTC');
+        $this->holds = new DoctrineHolds($entities, $this->clock);
+    }
+
     private function cool(Account $account, string $resetIn): void
     {
         self::assertSame(ReadingOutcome::Recorded, $this->holds->coolDown($account, $this->later($resetIn)));
     }
 
-    private function later(string $modifier): DateTimeImmutable
-    {
-        return $this->clock->now()->modify($modifier);
-    }
-
     private function claude(string $name): Account
     {
         return new Account(Provider::ClaudeCode, $name);
+    }
+
+    private function later(string $modifier): DateTimeImmutable
+    {
+        return $this->clock->now()->modify($modifier);
     }
 }
