@@ -39,43 +39,46 @@ final readonly class DoctrineOutageNotices
             return;
         }
 
-        $stored = 0;
+        $changes = 0;
         try {
-            $this->noticeAndRelease($lock, $outage, static function () use (&$stored): void {
-                ++$stored;
+            $this->noticeAndRelease($lock, $outage, static function () use (&$changes): void {
+                ++$changes;
             });
         } finally {
-            // Also after a failure that came once the row was stored, because a retry finds the row and stays silent. After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
-            if ($stored > 0) {
+            // Also after a failure that came once the row was stored, because a retry that finds the row announces only an end it saves. After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
+            if ($changes > 0) {
                 $this->announceUnlessACallerOwnsTheCommit();
             }
         }
     }
 
-    /** @param Closure(): void $onStored */
-    private function noticeAndRelease(SharedLockInterface $lock, UsageReadingsStayedAway $outage, Closure $onStored): void
+    /** @param Closure(): void $onChanged */
+    private function noticeAndRelease(SharedLockInterface $lock, UsageReadingsStayedAway $outage, Closure $onChanged): void
     {
         try {
-            $this->noticeWhileNoReadingIsCommitting($outage, $onStored);
+            $this->noticeWhileNoReadingIsCommitting($outage, $onChanged);
         } finally {
             $lock->release();
         }
     }
 
     // Waiting, because a reading holds the lock only while it commits; the last look then runs either before the reading's update, which ends the notice, or after its commit, which the look sees.
-    /** @param Closure(): void $onStored */
-    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage, Closure $onStored): void
+    /** @param Closure(): void $onChanged */
+    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage, Closure $onChanged): void
     {
-        $this->accountLock->around($outage->account, function () use ($outage, $onStored): void {
-            $this->noticeUnlessNoticed($outage, $onStored);
+        $this->accountLock->around($outage->account, function () use ($outage, $onChanged): void {
+            $this->noticeUnlessNoticed($outage, $onChanged);
         });
     }
 
     // The warning goes before the row, because a warning that failed must be tried again, and a crash between the two costs at most a repeated warning.
-    /** @param Closure(): void $onStored */
-    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage, Closure $onStored): void
+    /** @param Closure(): void $onChanged */
+    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage, Closure $onChanged): void
     {
-        if ($this->wasNoticed($outage)) {
+        $noticed = $this->noticeOf($outage);
+        if ($noticed instanceof OutageNoticeRecord) {
+            $this->endIfLeftOpen($noticed, $onChanged);
+
             return;
         }
 
@@ -86,8 +89,8 @@ final readonly class DoctrineOutageNotices
         $notice = new OutageNoticeRecord($outage->account, $outage->lastReadingAt, $outage->seenAt);
         $this->entities->persist($notice);
         $this->entities->flush();
-        $onStored();
-        $this->endIfReadSince($notice);
+        $onChanged();
+        $this->endIfReadSince($notice, $onChanged);
     }
 
     // Inside a caller's transaction nothing is committed yet, and its rollback would erase a notice a listener already heard of; the one such caller, the budget replay, always rolls back.
@@ -100,21 +103,33 @@ final readonly class DoctrineOutageNotices
         $this->events->dispatch(new OwnerNoticesChanged());
     }
 
-    private function wasNoticed(UsageReadingsStayedAway $outage): bool
+    private function noticeOf(UsageReadingsStayedAway $outage): ?OutageNoticeRecord
     {
-        return null !== $this->entities->getRepository(OutageNoticeRecord::class)->findOneBy([
+        return $this->entities->getRepository(OutageNoticeRecord::class)->findOneBy([
             'provider' => $outage->account->provider,
             'account' => $outage->account->name,
             'lastReadingAt' => $outage->lastReadingAt,
         ]);
     }
 
+    // Because the look that follows a new row may have failed, and only a retry makes up for it when the reading that ended the outage is already stored.
+    /** @param Closure(): void $onChanged */
+    private function endIfLeftOpen(OutageNoticeRecord $notice, Closure $onChanged): void
+    {
+        if (!$notice->endedAt instanceof DateTimeImmutable) {
+            $this->endIfReadSince($notice, $onChanged);
+        }
+    }
+
     // A reading committed before this row was stored found no row to end, so the notice is ended by it here; the look repeats until no earlier reading appears, because a reading inside a caller's transaction takes no account lock and may commit between the look and the update, while one stored after the last look finds the ended row itself.
-    private function endIfReadSince(OutageNoticeRecord $notice): void
+    /** @param Closure(): void $onChanged */
+    private function endIfReadSince(OutageNoticeRecord $notice, Closure $onChanged): void
     {
         $ended = null;
         while (($earliest = $this->earliestReadingSince($notice)) instanceof DateTimeImmutable && (!$ended instanceof DateTimeImmutable || $earliest < $ended)) {
-            $this->endWith($notice, $earliest);
+            if ($this->endWith($notice, $earliest)) {
+                $onChanged();
+            }
             $ended = $earliest;
         }
     }
@@ -140,9 +155,9 @@ final readonly class DoctrineOutageNotices
     }
 
     // One statement past the entity, because a reading may end the same row at once, and the earlier reading wins.
-    private function endWith(OutageNoticeRecord $notice, DateTimeImmutable $takenAt): void
+    private function endWith(OutageNoticeRecord $notice, DateTimeImmutable $takenAt): bool
     {
-        $this->entities->createQueryBuilder()
+        $rows = $this->entities->createQueryBuilder()
             ->update(OutageNoticeRecord::class, 'notice')
             ->set('notice.endedAt', ':takenAt')
             ->where('notice.position = :position')
@@ -151,5 +166,7 @@ final readonly class DoctrineOutageNotices
             ->setParameter('position', $notice->position)
             ->getQuery()
             ->execute();
+
+        return is_int($rows) && $rows > 0;
     }
 }

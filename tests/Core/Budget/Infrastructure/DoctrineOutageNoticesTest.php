@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
@@ -34,6 +38,9 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(UsageReadingsStayedAway::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(OwnerNoticesChanged::class)]
+#[UsesClass(Usage::class)]
+#[UsesClass(WindowReading::class)]
+#[UsesClass(WindowReadingRecord::class)]
 final class DoctrineOutageNoticesTest extends KernelTestCase
 {
     private EntityManagerInterface $entities;
@@ -111,22 +118,35 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         });
         $notices = $this->noticesTelling(1);
         $outage = $this->outageOf($this->claude('main'), $this->lastReading);
-        $connection = $this->entities->getConnection();
-        $table = $this->entities->getClassMetadata(WindowReadingRecord::class)->getTableName();
-        $failed = false;
-        $connection->executeStatement("ALTER TABLE {$table} RENAME TO unread_{$table}");
-        try {
-            $notices->noticeOnce($outage);
-        } catch (TableNotFoundException) {
-            $failed = true;
-        } finally {
-            $connection->executeStatement("ALTER TABLE unread_{$table} RENAME TO {$table}");
-        }
+        $failed = $this->failsWithoutTheReadings(static fn () => $notices->noticeOnce($outage));
 
         $notices->noticeOnce($outage);
 
         self::assertTrue($failed);
         self::assertSame(1, $heard);
+    }
+
+    // The reading that ended the outage is stored already, so no later one may come to end the notice the failed look left open.
+    public function testARetryEndsTheNoticeAFailedLookLeftOpenAndTellsListeners(): void
+    {
+        $heard = 0;
+        $this->events->addListener(OwnerNoticesChanged::class, static function () use (&$heard): void {
+            ++$heard;
+        });
+        $this->entities->persist(new WindowReadingRecord(new WindowReading($this->claude('main'), UsageWindow::FiveHour, new Usage(10.0, null)), $this->lastReading->modify('+4 hours 1 second')));
+        $this->entities->flush();
+        $notices = $this->noticesTelling(1);
+        $outage = $this->outageOf($this->claude('main'), $this->lastReading);
+        $failed = $this->failsWithoutTheReadings(static fn () => $notices->noticeOnce($outage));
+
+        $heardFirst = $heard;
+        $notices->noticeOnce($outage);
+        $heardOnTheRetry = $heard;
+        $notices->noticeOnce($outage);
+
+        self::assertTrue($failed);
+        self::assertSame([1, 2, 2], [$heardFirst, $heardOnTheRetry, $heard]);
+        self::assertSame(0, $this->entities->getRepository(OutageNoticeRecord::class)->count(['endedAt' => null]));
     }
 
     public function testAnOutageIsNoticedToTheOwnerOnce(): void
@@ -208,6 +228,23 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         $this->locks = new LockFactory(new InMemoryStore());
         $this->lastReading = new MockClock('2026-11-02 08:00:00 UTC')->now();
         $this->events = new EventDispatcher();
+    }
+
+    /** @param Closure(): void $work */
+    private function failsWithoutTheReadings(Closure $work): bool
+    {
+        $connection = $this->entities->getConnection();
+        $table = $this->entities->getClassMetadata(WindowReadingRecord::class)->getTableName();
+        $connection->executeStatement("ALTER TABLE {$table} RENAME TO unread_{$table}");
+        try {
+            $work();
+        } catch (TableNotFoundException) {
+            return true;
+        } finally {
+            $connection->executeStatement("ALTER TABLE unread_{$table} RENAME TO {$table}");
+        }
+
+        return false;
     }
 
     private function noticesTelling(int $times): DoctrineOutageNotices
