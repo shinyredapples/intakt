@@ -42,6 +42,7 @@ use RuntimeException;
 use Throwable;
 
 #[CoversClass(PullRequestStep::class)]
+#[UsesClass(AcceptedChange::class)]
 #[UsesClass(BuildTaskRequest::class)]
 #[UsesClass(PushBranch::class)]
 #[UsesClass(PushRecords::class)]
@@ -55,6 +56,7 @@ use Throwable;
 #[UsesClass(BranchNotPushed::class)]
 #[UsesClass(BuildCheckoutFailed::class)]
 #[UsesClass(ChangeTextHoldsSecret::class)]
+#[UsesClass(ForgeWriteFailed::class)]
 #[UsesClass(HardenedGit::class)]
 #[UsesClass(GitCall::class)]
 #[UsesClass(AcceptedHandBack::class)]

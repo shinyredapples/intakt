@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\JudgeRound;
 
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
+use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\RecordFailedEscalation;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -22,6 +24,7 @@ final readonly class RecordRecurringP1s
         private KeptVerdicts $verdicts,
         private RoundLedger $ledger,
         private MessageBusInterface $commands,
+        private RoundLedgerReading $judged,
     ) {
     }
 
@@ -44,13 +47,21 @@ final readonly class RecordRecurringP1s
             return;
         }
 
-        $this->escalate($found);
+        $this->escalate($found, $this->codeHashOf($found));
+    }
+
+    // The hash the recurring round's judge_done recorded while its checkout existed, so a recurrence that the judging of an earlier round unlocks for a later round, whose checkout is gone, is settled too; null for a row written before the hash was recorded.
+    private function codeHashOf(RecurringP1Found $found): ?string
+    {
+        $findings = $this->judged->judgeDoneOf($found->round)->findings ?? [];
+
+        return array_find($findings, static fn (JudgeDoneFinding $finding): bool => $finding->id === $found->finding)?->codeHash;
     }
 
     // With the record of its failure as its failure stamp, so an escalation parked for good ends in escalation_failed and its change is no longer pending.
-    private function escalate(RecurringP1Found $found): void
+    private function escalate(RecurringP1Found $found, ?string $codeHash): void
     {
-        $escalation = new EscalateRecurringP1($found->round, $found->finding, $found->key);
+        $escalation = new EscalateRecurringP1($found->round, $found->finding, $found->key, $codeHash);
 
         $this->commands->dispatch($escalation, [RecordFailedEscalation::onFailureOf($escalation)]);
     }
