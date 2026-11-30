@@ -79,7 +79,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because the walk skips the folders the check writes, a link there shows a folder on its way moved away and back only by the folders and links its route passes within $root and the folders above its target; a missing target ends the route at its last existing part, whose times show it.
+    // Because the walk skips the folders the check writes, a link there shows a move only by the folders and links its route passes within $root and those above its target; a missing target ends the route at its last existing part.
     public function foldersOnTheRoute(string $link, string $key, string $root): Generator
     {
         $target = yield from $this->route($link, $key, $root);
@@ -220,7 +220,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because the gates open a path through a link (a vendor/ that points at a shared install, a tracked path whose folder became a link), what is behind the link counts and not only where it points.
+    // Because the gates open a path through a link (a shared vendor/, say), what is behind the link counts, not only where it points.
     private function entriesBehind(string $link, string $key, array $entered): iterable
     {
         if (!file_exists($link)) {

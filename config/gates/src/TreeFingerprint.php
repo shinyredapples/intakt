@@ -13,7 +13,7 @@ final readonly class TreeFingerprint
     // Because a new shell sets these anew without changing what any gate sees.
     private const array VOLATILE_VARIABLES = ['_', 'OLDPWD', 'SHLVL'];
 
-    // Because the check itself writes these while its gates run (its report and record, the test result cache, the reference a debug kernel writes); they are left out only where the gates' own file listing does not name them.
+    // Because the check writes these while its gates run; they are left out only where the gates' own file listing does not name them.
     private const array WRITTEN_BY_THE_CHECK = ['var', '.phpunit.cache', 'config/reference.php', 'config/schema.json'];
 
     // Because the gates take their files with this same ignore option (Scope::repositoryFiles()).
@@ -55,7 +55,7 @@ final readonly class TreeFingerprint
         // With the realpath cache too: a link along a route that another process retargeted since the last fingerprint would otherwise still resolve to its old target.
         clearstatcache(true);
 
-        // Because a Git call that times out or any other failure leaves an input unread, it gives no fingerprint and the selected gates still run; an Error is a defect of the check and is never hidden.
+        // Because a failed or timed-out Git call leaves an input unread, it gives no fingerprint and the gates run; an Error is a defect and is never hidden.
         try {
             return $this->joined([
                 ...$this->commits(),
@@ -123,7 +123,7 @@ final readonly class TreeFingerprint
      * @throws RepositoryAttributesRefused
      * @throws UnexpectedValueException
      */
-    // Because the fast check takes its files from the index too, a staged edit is another check even when the working file is back as it was; the listing reads the index and never writes it or any object.
+    // Because the fast check reads the index too, a staged edit is another check even when the working file is back as it was; the listing never writes the index.
     private function index(): string
     {
         $hash = hash_init('sha256');

@@ -89,7 +89,7 @@ final class CheckReuseTest extends SandboxTestCase
         $sandbox->startRepository();
         $sandbox->write('README.md', "clean\n");
         $sandbox->write('.gitignore', $ignored);
-        // Because the folders above a counted path under var/ count too, the run that first creates the folder of the check notes nothing; that folder is there before, as after any earlier run.
+        // Because the folders above a counted path under var/ count too, the run that first creates the check's folder notes nothing.
         mkdir($sandbox->root.'/'.FullReport::FOLDER, 0o777, true);
         if ($tracked) {
             $sandbox->write($path, "clean\n");

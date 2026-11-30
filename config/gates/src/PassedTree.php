@@ -13,7 +13,7 @@ use Symfony\Component\Process\Exception\ExceptionInterface;
 
 final readonly class PassedTree
 {
-    // Because git tracks nothing in its own folder and the gates are handed nothing from there, no file of the project can stand at this name in it, and the record changes nothing the check judges.
+    // Because git tracks nothing in its own folder and the gates read nothing there, the record changes nothing the check judges.
     public const string RECORD = 'intakt-passed-check.json';
 
     private function __construct(private TreeFingerprint $fingerprint, private ?string $taken, private int $startedAt, private string $day, private ClockInterface $clock)

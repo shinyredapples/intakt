@@ -246,7 +246,7 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
-    // Because the record lies in git's own folder, no file under var/check is ever written or deleted for it: not a tracked one, one of a nested checkout, nor one of an earlier version's name.
+    // Because the record lies in git's own folder, no file under var/check is ever written or deleted for it.
     #[DataProvider('filesUnderTheFolderOfTheCheck')]
     public function testAPassIsRecordedAndReusedWithoutTouchingTheFolderOfTheCheck(bool $tracked, bool $nested): void
     {

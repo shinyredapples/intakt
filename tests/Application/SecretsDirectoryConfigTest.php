@@ -48,7 +48,7 @@ final class SecretsDirectoryConfigTest extends TestCase
     protected function setUp(): void
     {
         $temporary = sys_get_temp_dir();
-        // Because ai.php finds the vault and the kept key beside itself outside the test environment, it is loaded from an install of its own that has neither, so the test never reads the operator's.
+        // Because ai.php finds the vault and kept key beside itself outside tests, it is loaded from an install with neither, so the test never reads the operator's.
         $this->install = Path::canonicalize($temporary.'/intakt-secrets-'.bin2hex(random_bytes(6)));
         new Filesystem()->copy(dirname(__DIR__, 2).'/config/packages/ai.php', $this->install.'/config/packages/ai.php');
         $values = ['INTAKT_SECRETS_DIR' => $temporary.self::MOVED, 'INTAKT_CONFIG' => $temporary.'/missing-projects.yaml', 'INTAKT_PROVIDER_KEY_DIR' => $temporary.'/missing-kept-key', 'APP_RUNTIME_ENV' => 'missing-vault', 'SYMFONY_DECRYPTION_SECRET' => null];

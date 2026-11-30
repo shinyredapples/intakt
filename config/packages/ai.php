@@ -76,7 +76,7 @@ use Symfony\Component\Yaml\Yaml;
 return static function (ContainerConfigurator $container): void {
     $environmentValue = ProviderKeySource::environmentValue(...);
 
-    // Only the test environment reads a variable for it, so a test's vault lives outside the checkout the quality check fingerprints, and no other install can be pointed away from config/secrets/.
+    // Only the test environment reads a variable for it, so a test's vault lives outside the fingerprinted checkout and no install is pointed away from config/secrets/.
     $secretsDirectory = ('test' === $container->env() ? $environmentValue('INTAKT_SECRETS_DIR') : null) ?? __DIR__.'/../secrets';
     // config/packages/framework.yaml points the test environment's vault at it, so the build and the vault's env loader read one folder.
     $container->parameters()->set(AiServices::SECRETS_DIRECTORY, $secretsDirectory);
