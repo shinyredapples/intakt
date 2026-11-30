@@ -124,7 +124,7 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
         $session->record($id);
     }
 
-    // The event and field names come from a recorded stream of the CLI (tests/Fixtures/codex/thread-started.jsonl), never from a guess.
+    // The event and field names come from a recorded stream of the CLI (tests/Fixtures/Codex/first-run.jsonl), never from a guess.
     private function threadStartedIn(string $output): ?string
     {
         foreach (explode(PHP_EOL, $output) as $line) {

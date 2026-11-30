@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
@@ -278,6 +279,29 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         self::assertSame(['tools', 'setting_sources', 'strict_mcp_config', 'no_session_persistence', 'append_system_prompt', 'json_schema'], array_keys($cli->options));
         self::assertSame([[], '', true, true], [$cli->options['tools'], $cli->options['setting_sources'], $cli->options['strict_mcp_config'], $cli->options['no_session_persistence']]);
         self::assertSame($this->verdictSchema(), $cli->options['json_schema']);
+    }
+
+    public function testAReviewThatStoresItsSessionStartsTheCliUnderTheIdItStored(): void
+    {
+        $cli = RecordedClaudeCodeCli::replaying('complete');
+        $recorded = [];
+
+        $this->vendor($cli)->review('alpha', Tier::Strong, $this->requestIn(AgentSession::startedInto(static function (string $id) use (&$recorded): void {
+            $recorded[] = $id;
+        })));
+
+        self::assertSame($recorded, [$cli->options['session_id'] ?? null]);
+        self::assertArrayNotHasKey('no_session_persistence', $cli->options);
+    }
+
+    public function testAResumedReviewAsksTheCliToResumeItsStoredSession(): void
+    {
+        $cli = RecordedClaudeCodeCli::replaying('complete');
+
+        $this->vendor($cli)->review('alpha', Tier::Strong, $this->requestIn(AgentSession::resuming('session-1', static function (): void {})));
+
+        self::assertSame('session-1', $cli->options['resume'] ?? null);
+        self::assertArrayNotHasKey('session_id', $cli->options);
     }
 
     public function testTheVerdictSchemaIsNoLongerAppendedToTheSystemPrompt(): void
@@ -578,6 +602,13 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
     private function request(): ReviewRequest
     {
         return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$this->openFinding('F1'), $this->openFinding('F2')], 1), new ReviewerConversation('You review for correctness.', new UuidV7(), new UuidV7()));
+    }
+
+    private function requestIn(AgentSession $session): ReviewRequest
+    {
+        $request = $this->request();
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $session);
     }
 
     private function openFinding(string $id): Finding
