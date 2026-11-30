@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
-use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -1142,6 +1141,7 @@ final class RunBuildJobTest extends TestCase
     private function lookAfter(int $seconds, JobWatcher $watcher, ?array $files): bool
     {
         $this->clock->sleep($seconds);
+
         return $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
     }
 
