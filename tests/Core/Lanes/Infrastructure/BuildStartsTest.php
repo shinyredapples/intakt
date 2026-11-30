@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Lanes\Infrastructure;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Domain\BuildStart;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Clock\MockClock;
+
+#[Group('persistence')]
+#[CoversClass(BuildStarts::class)]
+#[CoversClass(BuildStart::class)]
+final class BuildStartsTest extends KernelTestCase
+{
+    // Wednesday.
+    private const string NOW = '2026-11-25 12:00:00 UTC';
+
+    public function testStartsAreCountedPerProject(): void
+    {
+        $this->recordAt(self::NOW, 'alpha', 'beta', 'alpha');
+
+        self::assertSame(['alpha' => 2, 'beta' => 1], $this->startsAt(self::NOW));
+    }
+
+    public function testStartsAreCountedByExactProjectNameSoAPrefixOrAnotherCaseCountsNone(): void
+    {
+        $this->recordAt(self::NOW, 'alpha', 'alpha-two', 'Alpha', 'alph');
+
+        self::assertSame(['alpha' => 1, 'alpha-two' => 1, 'Alpha' => 1, 'alph' => 1], $this->startsAt(self::NOW));
+    }
+
+    #[TestWith(['2026-11-23 00:00:00 UTC', 1], 'Monday at midnight counts')]
+    #[TestWith(['2026-11-22 23:59:59 UTC', 0], 'Sunday before midnight does not')]
+    public function testOnlyStartsSinceMondayMidnightCountAgainstAShare(string $startedAt, int $counted): void
+    {
+        $this->recordAt($startedAt, 'alpha');
+
+        self::assertSame($counted, $this->startsAt(self::NOW)['alpha'] ?? 0);
+    }
+
+    // A Sunday evening west of UTC is already Monday in UTC, so the week reads as a new one.
+    public function testTheWeekStartsOnMondayInUtcWhateverTheClocksTimeZone(): void
+    {
+        $this->recordAt('2026-11-29 12:00:00 UTC', 'alpha');
+
+        self::assertSame([], $this->startsAt('2026-11-29 20:00:00 America/New_York'));
+        self::assertSame(['alpha' => 1], $this->startsAt('2026-11-29 18:00:00 America/New_York'));
+    }
+
+    public function testAStartRecordedInATransactionRolledBackCountsNone(): void
+    {
+        $this->connection()->beginTransaction();
+        $this->recordAt(self::NOW, 'alpha');
+        $this->connection()->rollBack();
+
+        self::assertSame([], $this->startsAt(self::NOW));
+    }
+
+    protected function setUp(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($this->manager())->createSchema([$this->manager()->getClassMetadata(BuildStart::class)]);
+    }
+
+    private function recordAt(string $now, string ...$projects): void
+    {
+        $starts = new BuildStarts($this->connection(), new MockClock($now));
+        foreach ($projects as $project) {
+            $starts->record($project);
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function startsAt(string $now): array
+    {
+        return new BuildStarts($this->connection(), new MockClock($now))->thisWeek();
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager()->getConnection();
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+}

@@ -8,10 +8,13 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
@@ -26,19 +29,25 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
+    /**
+     * @param array<string, int> $weeklyShares
+     */
     public function __construct(
         private WorkSource $workSource,
         private BuildSlots $slots,
         private LaneTasks $tasks,
+        private BuildStarts $starts,
         private EntityManagerInterface $manager,
         #[Autowire(service: 'state_machine.lane_task')]
         private WorkflowInterface $laneTask,
         #[Autowire(param: BuildServices::SLOTS)]
         private int $slotCount,
+        #[Autowire(param: LanesServices::WEEKLY_SHARES)]
+        private array $weeklyShares,
     ) {
     }
 
-    // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) hold for every task a slot takes.
+    // Each pick comes from nextWork(), so the work source's checks before a pick (write access, a changed item, a failure) and its order inside a project hold for every task a slot takes; the weekly shares only decide which project's pick it takes.
     public function __invoke(FillBuildSlot $command): void
     {
         if ($command->slot < 1 || $command->slot > $this->slotCount) {
@@ -46,15 +55,15 @@ final readonly class FillBuildSlotHandler
         }
 
         $this->slots->open($command->slot);
-        $this->fillAgainWhenRefused($command);
+        $this->fillAgainWhenRefused($command->slot);
     }
 
     // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot starts again with a fresh read and gets the same pick, a bounded number of times before Messenger retries the message.
-    private function fillAgainWhenRefused(FillBuildSlot $command): void
+    private function fillAgainWhenRefused(int $slot): void
     {
         for ($refusals = 1;; ++$refusals) {
             try {
-                $this->fill($command);
+                $this->fill($slot);
 
                 return;
             } catch (RetryableException $refused) {
@@ -65,42 +74,84 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    private function fill(FillBuildSlot $command): void
+    private function fill(int $slot): void
     {
-        $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($command->project));
+        $passedOver = $this->passedOverByProject();
 
-        while ($this->slots->isFree($command->slot)) {
-            $task = $this->workSource->nextWork($command->project, WorkerState::Free, $passedOver)->task;
-
-            // A source that offers a passed-over task again would loop for ever, so the slot stays free instead.
-            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->claimed($command, $task)) {
+        while ($this->slots->isFree($slot)) {
+            $admission = $this->nextAdmission($passedOver);
+            if (!$admission instanceof Admission) {
                 return;
             }
 
-            $passedOver = $passedOver->with($task->number);
+            $claim = $this->claimed($slot, $admission);
+            if (Claim::Taken === $claim) {
+                return;
+            }
+
+            if (Claim::Lost === $claim) {
+                $passedOver[$admission->project] = $passedOver[$admission->project]->with($admission->task->number);
+            }
         }
+    }
+
+    // Tasks in a place other than waiting cost no forge call.
+    /**
+     * @return array<string, PassedOverTasks>
+     */
+    private function passedOverByProject(): array
+    {
+        $passedOver = [];
+        foreach (array_keys($this->weeklyShares) as $project) {
+            $passedOver[$project] = new PassedOverTasks(...$this->tasks->notWaiting((string) $project));
+        }
+
+        return $passedOver;
+    }
+
+    // A project with nothing to build leaves its share to the next one; so does a source that offers a passed-over task again, which would loop for ever.
+    /**
+     * @param array<string, PassedOverTasks> $passedOver
+     */
+    private function nextAdmission(array $passedOver): ?Admission
+    {
+        $standing = new ShareStanding($this->weeklyShares, $this->starts->thisWeek());
+
+        foreach ($standing->order() as $project) {
+            $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
+            if ($task instanceof Task && !$passedOver[$project]->contains($task->number)) {
+                return new Admission($project, $task, $standing->from($project));
+            }
+        }
+
+        return null;
     }
 
     // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
-    private function claimed(FillBuildSlot $command, Task $task): bool
+    private function claimed(int $slot, Admission $admission): Claim
     {
-        $this->tasks->record($command->project, $task->number);
+        $this->tasks->record($admission->project, $admission->task->number);
 
         try {
-            return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($command, $task));
+            return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($slot, $admission)) ? Claim::Taken : Claim::Lost;
         } catch (UniqueConstraintViolationException) {
-            return false;
+            return Claim::Lost;
+        } catch (ProjectMustStillBeFurthestBehindItsShare) {
+            return Claim::Outranked;
         }
     }
 
-    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. A task that cannot start answers false, which rolls the slot's claim back.
-    private function startHoldingTheSlot(FillBuildSlot $command, Task $task): bool
+    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. A server takes the admission lock first instead, so the standing read after it sees every start committed before. A task that cannot start answers false, which rolls the slot's claim back.
+    private function startHoldingTheSlot(int $slot, Admission $admission): bool
     {
-        if (!$this->slots->claim($command->slot, Branch::of($command->project, $task->number, $task->reworkBranch), $task->number)) {
+        $this->slots->lockAdmission();
+        $task = $admission->task;
+        if (!$this->slots->claim($slot, Branch::of($admission->project, $task->number, $task->reworkBranch), $task->number)) {
             return false;
         }
 
-        $laneTask = $this->tasks->locked($command->project, $task->number);
+        $this->confirmStillFurthestBehind($admission);
+        $laneTask = $this->tasks->locked($admission->project, $task->number);
 
         if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)) {
             return false;
@@ -108,7 +159,16 @@ final readonly class FillBuildSlotHandler
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
+        $this->starts->record($admission->project);
 
         return true;
+    }
+
+    // The standing was read before the pick, outside any lock, so another slot may have started a build in a rival project since; read again under the lock, it decides.
+    private function confirmStillFurthestBehind(Admission $admission): void
+    {
+        if (!$admission->rivals->withStarts($this->starts->thisWeek())->putsFirst($admission->project)) {
+            throw new ProjectMustStillBeFurthestBehindItsShare($admission->project);
+        }
     }
 }

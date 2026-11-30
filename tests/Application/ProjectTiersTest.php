@@ -24,6 +24,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -34,6 +35,7 @@ use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\AI\Platform\Bridge\Anthropic\Claude;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -159,6 +161,42 @@ final class ProjectTiersTest extends KernelTestCase
         file_put_contents($this->file, "projects:\n    beta:\n        clean-other-branches: true\n        keep-branches: [feature/keep-me]\n        tiers:\n            strong: { provider: openai, model: other }\n");
 
         self::assertSame(['beta' => ['clean_other_branches' => true, 'keep_branches' => ['feature/keep-me']]], $this->bootedContainer()->getParameter(BranchCleanupServices::PROJECTS));
+    }
+
+    public function testTheWeeklySharesOfTheWatchedProjectsReachTheLaneAndAProjectWithoutOneCountsAHundred(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                alpha:
+                    share: 70
+                    watch: { repository: repos/alpha, base: main, task: Build. }
+                    tiers: { strong: { provider: anthropic, model: big } }
+                beta:
+                    share: 0
+                    watch: { repository: repos/beta, base: main, task: Build. }
+                    tiers: { strong: { provider: anthropic, model: big } }
+                delta:
+                    watch: { repository: repos/delta, base: main, task: Build. }
+                    tiers: { strong: { provider: anthropic, model: big } }
+                gamma:
+                    share: 100
+                    tiers: { strong: { provider: anthropic, model: big } }
+            YAML);
+
+        self::assertSame(['alpha' => 70, 'beta' => 0, 'delta' => 100], $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES));
+    }
+
+    #[TestWith(['101'])]
+    #[TestWith(['-1'])]
+    #[TestWith(['ten'])]
+    public function testAWeeklyShareOutsideZeroToAHundredStopsTheBoot(string $share): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        share: {$share}\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/intakt\.projects\.beta\.share/');
+
+        $this->bootedContainer();
     }
 
     public function testAReviewJobSectionWithoutItsImageStopsTheBoot(): void

@@ -13,6 +13,7 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
@@ -31,6 +32,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -49,6 +51,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[UsesClass(LaneTaskTransition::class)]
 #[UsesClass(LaneTaskStateMachine::class)]
 #[UsesClass(LaneTaskMarkingStore::class)]
+#[UsesClass(BuildStarts::class)]
 final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 {
     /** @var list<object> */
@@ -182,7 +185,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2)(new FillBuildSlot('demo', $slot));
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()->getConnection(), new MockClock()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100])(new FillBuildSlot('demo', $slot));
     }
 
     private function release(int $slot, int $task, string $reason): void

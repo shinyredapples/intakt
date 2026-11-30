@@ -35,6 +35,8 @@ use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
+use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Infrastructure\WeeklyShareConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
@@ -104,6 +106,7 @@ return static function (ContainerConfigurator $container): void {
     $reviewJobs = [];
     $sizeLimits = [];
     $modes = [];
+    $shares = [];
     $watches = [];
     $builds = [];
     $protectedPaths = [];
@@ -153,6 +156,12 @@ return static function (ContainerConfigurator $container): void {
             if (is_array($project) && array_key_exists('build', $project)) {
                 $builds[$name] = ['build' => $project['build']];
                 unset($project['build']);
+                $contentProjects[$name] = $project;
+            }
+
+            if (is_array($project) && array_key_exists(WeeklyShareConfiguration::KEY, $project)) {
+                $shares[$name] = [WeeklyShareConfiguration::KEY => $project[WeeklyShareConfiguration::KEY]];
+                unset($project[WeeklyShareConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
@@ -392,6 +401,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
+    $container->parameters()->set(LanesServices::WEEKLY_SHARES, WeeklyShareConfiguration::sharesOf(array_map(strval(...), array_keys($projectWatches)), $shares));
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));
     $container->parameters()->set(ReviewerForLoopServices::MODES, array_map(static fn (array $project): string => $project['mode'], $projectModes));

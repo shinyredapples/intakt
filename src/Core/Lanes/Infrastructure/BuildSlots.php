@@ -7,6 +7,7 @@ namespace Intakt\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Lanes\Domain\Branch;
 use PDO;
@@ -40,6 +41,16 @@ final readonly class BuildSlots
     public function isFree(int $number): bool
     {
         return false !== $this->connection->fetchOne('SELECT 1 FROM build_slot WHERE number = ? AND task IS NULL', [$number]);
+    }
+
+    // Every slot's row under a write lock, in the order of their numbers, so two claims that both read the share standing take turns: every claimer opened its own slot before its transaction began, so any two of them lock at least one row in common. SQLite gets no statement, because a read first would let another writer in between, and the claim as its transaction's first statement already holds SQLite's one write lock.
+    public function lockAdmission(): void
+    {
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            return;
+        }
+
+        $this->connection->createQueryBuilder()->select('number')->from('build_slot')->orderBy('number')->forUpdate()->executeQuery()->free();
     }
 
     // False when the slot is busy. A task or branch another slot holds throws UniqueConstraintViolationException from the unique indexes, which the handler catches as a lost claim, because only they hold for two transactions that both read the slots before either wrote, on every engine and isolation level. The task's id is read by the statement itself, so this write can be the first statement of its transaction.

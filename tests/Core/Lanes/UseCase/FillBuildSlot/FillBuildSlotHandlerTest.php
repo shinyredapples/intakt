@@ -13,12 +13,17 @@ use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Admission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ProjectMustStillBeFurthestBehindItsShare;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -30,6 +35,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
@@ -37,6 +43,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
 #[CoversClass(Branch::class)]
+#[CoversClass(BuildStarts::class)]
+#[CoversClass(Admission::class)]
+#[CoversClass(Claim::class)]
+#[CoversClass(ProjectMustStillBeFurthestBehindItsShare::class)]
+#[UsesClass(ShareStanding::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(LaneTask::class)]
@@ -46,6 +57,76 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LaneTaskMarkingStore::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
+    private const string NOW = '2026-11-25 12:00:00 UTC';
+
+    // Alpha comes first by name and has fewer starts, but beta's two starts per 70 percent are fewer per percent than alpha's two per 30.
+    public function testAFreeSlotTakesTheTaskOfTheProjectFurthestBehindItsWeeklyShare(): void
+    {
+        $this->startedThisWeek('alpha', 2);
+        $this->startedThisWeek('beta', 3);
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)]), ['alpha' => 30, 'beta' => 70]);
+
+        self::assertEquals([20], $this->heldBySlots());
+        self::assertSame(['alpha' => 2, 'beta' => 4], $this->startsThisWeek());
+    }
+
+    public function testAProjectWithNothingToBuildLeavesItsShareToTheOtherProject(): void
+    {
+        $this->startedThisWeek('alpha', 5);
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 30, 'beta' => 70]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testAProjectAtShareZeroIsNeverAdmittedEvenWhenNoOtherProjectHasATask(): void
+    {
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 0, 'beta' => 100]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsThisWeek());
+    }
+
+    public function testTwoSlotsInTurnTakeOneTaskOfEachOfTwoProjectsWithEqualShares(): void
+    {
+        $source = $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(20, 21)]);
+
+        $this->fillFrom(1, $source, ['alpha' => 50, 'beta' => 50]);
+        $this->fillFrom(2, $source, ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([7, 20], $this->heldBySlots());
+    }
+
+    // Forced order: both slots read alpha first (no starts, first by name); slot 2 starts alpha's task 8 between slot 1's pick of task 7 and its claim. Under the claim's lock, alpha is no longer furthest behind, so slot 1's claim is rolled back and slot 1 takes beta's task.
+    public function testOfTwoSlotsThatChoseTheSameProjectTheSecondToClaimTakesTheOtherProjectsTask(): void
+    {
+        $shares = ['alpha' => 50, 'beta' => 50];
+        $slotTwoFirst = function () use ($shares): void {
+            $this->fillFrom(2, $this->sourceByProject(['alpha' => $this->tasksNumbered(8)]), $shares);
+        };
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)], $slotTwoFirst), $shares);
+
+        self::assertEquals([20, 8], $this->heldBySlots());
+        self::assertSame(['waiting', 'building', 'building'], $this->placesOf(7, 8, 20));
+        self::assertSame(['alpha' => 1, 'beta' => 1], $this->startsThisWeek());
+    }
+
+    // Forced order: the task is parked between its pick and the claim, so the claim is rolled back.
+    public function testAClaimRolledBackBecauseItsTaskCannotStartCountsNoStart(): void
+    {
+        $parkedMeanwhile = function (): void {
+            $this->tasks()->record('demo', 7);
+            $this->connection()->executeStatement("UPDATE lane_task SET state = 'parked' WHERE task = 7");
+        };
+
+        $this->fillFrom(1, $this->source($this->tasksNumbered(7), $parkedMeanwhile));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsThisWeek());
+    }
+
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
         $order = [7, 3, 9];
@@ -229,9 +310,11 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->source($this->tasksNumbered(7)),
             $this->slots(),
             $this->tasks(),
+            $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             32768,
+            ['demo' => 100],
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -290,17 +373,63 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return $source;
     }
 
-    private function fillFrom(int $slot, WorkSource $source): void
+    /**
+     * @param array<string, int> $shares
+     */
+    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 100]): void
     {
         $handler = new FillBuildSlotHandler(
             $source,
             $this->slots(),
             $this->tasks(),
+            $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             2,
+            $shares,
         );
         $handler(new FillBuildSlot('demo', $slot));
+    }
+
+    // Each project's tasks in its own order, so a pick never crosses projects; the hook runs once, after the first pick of the first project asked.
+    /**
+     * @param array<string, list<Task>> $byProject
+     */
+    private function sourceByProject(array $byProject, ?Closure $afterFirstPick = null): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($byProject, &$afterFirstPick): WorkPick {
+            $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
+            if ($afterFirstPick instanceof Closure) {
+                $hook = $afterFirstPick;
+                $afterFirstPick = null;
+                $hook();
+            }
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    private function startedThisWeek(string $project, int $times): void
+    {
+        for ($start = 0; $start < $times; ++$start) {
+            $this->starts()->record($project);
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function startsThisWeek(): array
+    {
+        return $this->starts()->thisWeek();
+    }
+
+    private function starts(): BuildStarts
+    {
+        return new BuildStarts($this->connection(), new MockClock(self::NOW));
     }
 
     /**
