@@ -367,6 +367,46 @@ final class ReviewerMemoryTest extends TestCase
         self::assertSame([4_000, true, ''], [strlen($atTheCap), str_contains($atTheCap, 'Reason: '.$reason), $this->briefing(self::DIFF)]);
     }
 
+    public function testASettledEntryWithAShortTextThatFillsTheCapExactlyIsGivenWhole(): void
+    {
+        $reason = str_repeat('r', 4_000 - $this->settledOverhead() - 1);
+        $this->settle('x', $reason);
+
+        $briefing = $this->briefing(self::DIFF);
+
+        self::assertSame([4_000, true, false], [strlen($briefing), str_contains($briefing, "src/Cart.php: x\nReason: ".$reason), str_contains($briefing, '[note shortened]')]);
+    }
+
+    public function testASettledEntryWithAShortTextOneByteOverTheCapIsLeftOut(): void
+    {
+        $this->settle('x', str_repeat('r', 4_000 - $this->settledOverhead()));
+        $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
+
+        $briefing = $this->briefing(self::DIFF);
+
+        self::assertLessThanOrEqual(4_000, strlen($briefing));
+        self::assertStringNotContainsString('src/Cart.php: x', $briefing);
+        self::assertStringContainsString('Cart totals were rounded twice.', $briefing);
+    }
+
+    public function testASettledFindingWhoseReasonCannotFitBetweenTwoThatFitLeavesOnlyItselfOut(): void
+    {
+        $code = $this->settle('Probe.', 'Probe.')->code;
+        $memory = self::createStub(ProjectMemory::class);
+        $memory->method('settledOn')->willReturnCallback(static fn (SettledQuery $query): SettledMemory => SettledMemory::sortedBy($query, [
+            new SettledFinding(self::PROJECT, 'First finding.', 'It is the tax rule.', $code),
+            new SettledFinding(self::PROJECT, 'Middle finding.', str_repeat('x', 3_900), $code),
+            new SettledFinding(self::PROJECT, 'Last finding.', 'It is intentional.', $code),
+        ]));
+        $memory->method('relevantTo')->willReturn(RelevantMemory::within([], 4_000));
+
+        $text = $this->textOf(new ReviewerMemory($memory, new Fence(), new DiffPaths())->briefingOn($this->brief(self::DIFF), $this->checkout()));
+
+        self::assertStringContainsString("src/Cart.php: First finding.\nReason: It is the tax rule.", $text);
+        self::assertStringContainsString("src/Cart.php: Last finding.\nReason: It is intentional.", $text);
+        self::assertStringNotContainsString('Middle finding.', $text);
+    }
+
     public function testALongSettledFindingWithALongReasonGivesUpFindingTextAndKeepsTheWholeReason(): void
     {
         $reason = str_repeat('Kept on purpose. ', 198).'The caller holds the lock.';
@@ -484,5 +524,15 @@ final class ReviewerMemoryTest extends TestCase
     private function messages(ReviewerPrompt $prompt): MessageBag
     {
         return $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), $this->brief(self::DIFF), $this->checkout());
+    }
+
+    // The briefing's bytes beside a settled entry's text and reason, measured on an empty text and a one-byte reason so a test can size an entry to the cap.
+    private function settledOverhead(): int
+    {
+        $probe = $this->settle('', 'r');
+        $overhead = strlen($this->briefing(self::DIFF)) - 1;
+        $this->index->forget($probe);
+
+        return $overhead;
     }
 }

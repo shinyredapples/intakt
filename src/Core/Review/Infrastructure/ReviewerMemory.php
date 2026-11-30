@@ -90,7 +90,7 @@ final readonly class ReviewerMemory
      */
     private function settledWithin(array $findings): ?FencedText
     {
-        $findings = array_values(array_filter($findings, fn (SettledFinding $finding): bool => $this->roomForTextOf($finding) >= 0));
+        $findings = array_values(array_filter($findings, fn (SettledFinding $finding): bool => $this->fitsWhole($finding) || $this->roomForTextOf($finding) >= 0));
 
         while ([] !== $findings) {
             $settled = $this->fenced(implode("\n\n", array_map(fn (SettledFinding $finding): string => $this->settledEntry($finding, $this->findingTextOf($finding)), $findings)));
@@ -109,7 +109,13 @@ final readonly class ReviewerMemory
         return null;
     }
 
-    // Negative when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
+    // Measured before any shortening, because an entry whose text is shorter than the shortening marker can fit whole where its shortened form would not.
+    private function fitsWhole(SettledFinding $finding): bool
+    {
+        return $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, $this->findingTextOf($finding)))) <= self::MAX_BYTES;
+    }
+
+    // Asked only of an entry that does not fit whole; negative when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
     private function roomForTextOf(SettledFinding $finding): int
     {
         return self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
