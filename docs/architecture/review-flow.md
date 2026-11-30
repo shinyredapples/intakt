@@ -169,7 +169,7 @@ After keeping, when the key's kept verdict is `rejected` and the finding has a r
 
 Every write (`escalation_reviewed`, `escalation_verdict_reused`, `escalation_failed`) runs under the round's lock and reads `recordedFor()` again there first, so a second delivery of the same message that settled the round and key while the key's lock had expired leaves them one outcome.
 
-The handler's writes also take the change's lock after the round's (`ReviewRounds::withLockedRoundAndChange()`, the order a judging takes them) and read `handedOver()` there, so a round handed over during the call gets no write (see [The third time](#the-third-time)).
+The handler's writes also take the change's lock after the round's (`ReviewRounds::withLockedRoundAndChange()`, the order a judging takes them) and read `handedOver()` there, so a round whose head is handed over during the call, for any key, gets no write (see [The third time](#the-third-time)).
 
 Any other exception from the call is thrown on as `EscalationCallFailed`: its message holds the key, Intakt's words for the failure (`FailureInWords`) and the failure's class, never the provider's message or its chain, so the worker's log and a failed message hold no provider text.
 The queue retries it like any other failure (the `async` transport's `max_retries`, two).
