@@ -390,9 +390,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
     {
-        // The CLI breaks git only once a report shows its commit's fingerprint with a command running, so the order is forced: a report kept from then on would show the ended command as running for good, and the runner's first look waits for one with that fingerprint and no command running.
-        // The first report is taken before the commit, with an empty fingerprint and the CLI itself running, so a running report alone does not show the commit was seen.
-        // The CLI then waits far past the looks, because only the watch's stop may end it; a script that ends first fails the runner.
+        // The CLI breaks git only once a report shows its commit's fingerprint with a command running (the first report, taken before the commit, shows the CLI itself running with no fingerprint), so the order is forced: a report kept from then on would show the ended command as running for good, the runner's first look waits for one with that fingerprint and no command running, and the CLI waits far past the looks, because only the watch's stop may end it.
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
