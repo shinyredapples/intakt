@@ -78,13 +78,43 @@ final class LedgerAccountSpendTest extends TestCase
         self::assertSame('unknown', $this->spendOf($ledger)[self::OVERFLOW]->week->reading());
     }
 
-    public function testAnUnsettledCallStillCountsTheTokensItSpent(): void
+    public function testAnUnsettledCallWhoseKeptRoundsArePricedReadsAsUnknownSpend(): void
     {
         $ledger = new UsageLedger()
             ->recordedAt('2026-11-25T10:00:00Z', $this->started('c1'))
-            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c1', 'phase' => 'unsettled', 'failure' => 'RuntimeException', 'usages' => [$this->usage(self::OVERFLOW, 100_000, 10_000)]]);
+            ->recordedAt('2026-11-25T10:01:00Z', $this->settled('c1', $this->usage(self::OVERFLOW, 100_000, 10_000)))
+            ->recordedAt('2026-11-25T11:00:00Z', $this->started('c2'))
+            ->recordedAt('2026-11-25T11:01:00Z', ['call' => 'c2', 'phase' => 'unsettled', 'failure' => 'RuntimeException', 'usages' => [$this->usage(self::OVERFLOW, 100_000, 10_000)]]);
 
-        self::assertSame('0.4500 USD', $this->spendOf($ledger)[self::OVERFLOW]->today->reading());
+        $spend = $this->spendOf($ledger)[self::OVERFLOW];
+
+        self::assertSame(['unknown', 'unknown'], [$spend->today->reading(), $spend->week->reading()]);
+    }
+
+    public function testAnUnsettledCallOfAnotherAccountLeavesThisAccountsSpendPriced(): void
+    {
+        $ledger = new UsageLedger()
+            ->recordedAt('2026-11-25T10:00:00Z', $this->started('c1'))
+            ->recordedAt('2026-11-25T10:01:00Z', $this->settled('c1', $this->usage(self::OVERFLOW, 100_000, 10_000)))
+            ->recordedAt('2026-11-25T11:00:00Z', $this->started('c2'))
+            ->recordedAt('2026-11-25T11:01:00Z', ['call' => 'c2', 'phase' => 'unsettled', 'failure' => 'RuntimeException', 'usages' => [$this->usage('anthropic.backup', 100_000, 10_000)]]);
+
+        $spends = $this->spendOf($ledger);
+
+        self::assertSame(['0.4500 USD', 'unknown'], [$spends[self::OVERFLOW]->week->reading(), $spends['anthropic.backup']->week->reading()]);
+    }
+
+    public function testAnUnsettledCallOnlyBeforeTodayLeavesTodaysSpendPriced(): void
+    {
+        $ledger = new UsageLedger()
+            ->recordedAt('2026-11-24T10:00:00Z', $this->started('c1'))
+            ->recordedAt('2026-11-24T10:01:00Z', ['call' => 'c1', 'phase' => 'unsettled', 'failure' => 'RuntimeException', 'usages' => [$this->usage(self::OVERFLOW, 100_000, 10_000)]])
+            ->recordedAt('2026-11-25T10:00:00Z', $this->started('c2'))
+            ->recordedAt('2026-11-25T10:01:00Z', $this->settled('c2', $this->usage(self::OVERFLOW, 100_000, 10_000)));
+
+        $spend = $this->spendOf($ledger)[self::OVERFLOW];
+
+        self::assertSame(['0.4500 USD', 'unknown'], [$spend->today->reading(), $spend->week->reading()]);
     }
 
     public function testACallOfAModelWithoutAPriceReadsAsUnknownNamingTheModel(): void

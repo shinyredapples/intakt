@@ -21,6 +21,7 @@ use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -50,6 +51,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(TeamRole::class)]
 #[UsesClass(TeamRoster::class)]
 #[UsesClass(LedgerAccountSpend::class)]
+#[UsesClass(ConfiguredPrices::class)]
 #[UsesClass(PaidSpend::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(Team::class)]

@@ -28,7 +28,7 @@
             {{ include('dashboard/components/bar.html.twig', {label: window.inWords, note: window.readingInWords, used: window.usedPercent, used_only: true}, with_context = false) }}
             {% endfor %}
             {% if row.spend is not null %}
-            <p class="acct-spend"><span class="muted">Paid API spend:</span> today {{ row.spend.today.reading }}, this week {{ row.spend.week.reading }}{% if row.spend.week.priceDate is not null %} (estimated, {{ row.spend.week.priceDateReading }}){% endif %}</p>
+            <p class="acct-spend"><span class="muted">Paid API spend:</span> today {{ row.spend.today.reading }}{% if row.spend.today.priceDate is not null %} (estimated, {{ row.spend.today.priceDateReading }}){% endif %}, this week {{ row.spend.week.reading }}{% if row.spend.week.priceDate is not null %} (estimated, {{ row.spend.week.priceDateReading }}){% endif %}</p>
             {% elseif row.windows is empty %}
             <p class="acct-windows muted">No window measured yet.</p>
             {% endif %}

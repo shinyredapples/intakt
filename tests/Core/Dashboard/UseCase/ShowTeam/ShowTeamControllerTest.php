@@ -20,6 +20,7 @@ use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -59,6 +60,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(Paths::class)]
 #[UsesClass(AccountWindow::class)]
 #[UsesClass(LedgerAccountSpend::class)]
+#[UsesClass(ConfiguredPrices::class)]
 #[UsesClass(PaidSpend::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(Usage::class)]
@@ -176,6 +178,21 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         );
     }
 
+    public function testAPricedTodayIsMarkedAsAnEstimateWhenTheWeekIsUnknown(): void
+    {
+        $usage = new UsageLedger()
+            ->recordedAt('2026-11-24T10:00:00Z', ['call' => 'c1', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-24T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [$this->usage(null)]])
+            ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c2', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c2', 'phase' => 'settled', 'usages' => [$this->usage(10_000)]]);
+        $this->givenAccounts([Provider::Anthropic->value => ['overflow']], [], null, $usage);
+
+        self::assertSame(
+            'Paid API spend: today 0.4500 USD (estimated, prices of 2026-11-01), this week unknown',
+            $this->browser->request('GET', '/team')->filter('.acct .acct-spend')->text(),
+        );
+    }
+
     public function testTheTeamPageMarksTeamAsTheCurrentRailEntry(): void
     {
         $this->givenAccounts([]);
@@ -187,11 +204,19 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function usage(?int $completion): array
+    {
+        return ['account' => 'anthropic.overflow', 'model' => 'big', 'prompt' => 100_000, 'completion' => $completion, 'thinking' => null, 'tool' => null, 'cached' => null, 'cache_creation' => null, 'cache_read' => null, 'total' => null, 'remaining' => null, 'remaining_minute' => null, 'remaining_month' => null];
+    }
+
+    /**
      * @param array<string, list<string>> $accounts
      * @param array<string, AccountState> $states
      */
     // States are keyed by the account key, and an account not named is ready, because most tests need only ready accounts.
-    private function givenAccounts(array $accounts, array $states = [], ?ReadingsInMemory $readings = null): void
+    private function givenAccounts(array $accounts, array $states = [], ?ReadingsInMemory $readings = null, UsageLedger $usage = new UsageLedger()): void
     {
         $clock = new MockClock('2026-11-25T12:00:00Z');
         $listed = self::createStub(ListedAccounts::class);
@@ -210,6 +235,6 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willThrowException(new PanelNotConfigured('alpha'));
 
-        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory(), $readings ?? new ReadingsInMemory($clock), UsageLedger::spendOf(new UsageLedger(), $clock)));
+        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory(), $readings ?? new ReadingsInMemory($clock), UsageLedger::spendOf($usage, $clock)));
     }
 }

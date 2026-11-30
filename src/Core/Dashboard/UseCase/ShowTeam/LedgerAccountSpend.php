@@ -106,9 +106,15 @@ final readonly class LedgerAccountSpend
             $key = $this->paidAccountOf($usage);
 
             if (null !== $key) {
-                $costs[$key] = ($costs[$key] ?? Cost::none())->plus($this->costOf($usage, $models[$ended->call] ?? null));
+                $costs[$key] = ($costs[$key] ?? Cost::none())->plus($this->costOf($usage, $models[$ended->call] ?? null))->plus($this->shortfallOf($ended));
             }
         }
+    }
+
+    // Unknown for an unsettled call, because its row keeps only the rounds whose usage could be read, so their sum would read as the whole call's cost.
+    private function shortfallOf(UsageSettled|UsageUnsettled $ended): Cost
+    {
+        return $ended instanceof UsageUnsettled ? Cost::unknown() : Cost::none();
     }
 
     // Tried as settled first, because an unsettled row also reads into UsageSettled and only its phase tells the two apart.
