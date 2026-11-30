@@ -413,7 +413,7 @@ final class ReviewJobTest extends TestCase
 
         self::assertSame('The disk is full.', $failure?->getMessage());
         self::assertNull($failure->getPrevious());
-        self::assertStringNotContainsString('PLANT', $failure->getTraceAsString());
+        self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
         self::assertSame([], glob($this->folder.'/prompts/*'));
     }
 
