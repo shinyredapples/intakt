@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Closure;
 use DateTimeZone;
+use Intakt\Gates\FoldersOnce;
 use Intakt\Gates\FullReport;
 use Intakt\Gates\GitCall;
 use Intakt\Gates\HardenedGitCall;
@@ -25,6 +26,7 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Process\Process;
 use UnexpectedValueException;
 
+#[CoversClass(FoldersOnce::class)]
 #[CoversClass(OutputInParts::class)]
 #[CoversClass(PassedTree::class)]
 #[CoversClass(TreeFingerprint::class)]
@@ -747,6 +749,19 @@ final class PassedTreeTest extends SandboxTestCase
 
         $this->assertGivesNothingToReuse($beyond);
         self::assertNotNull($this->fingerprintOfAtMostBytes(10_000, $root)->taken());
+    }
+
+    // Because every folder above a listed path is held to read it once, also above paths that are gone, a few deep ones would fill the memory that the listing itself does not.
+    public function testManyFoldersAboveMissingPathsGiveNoFingerprintAndRecordNoPass(): void
+    {
+        [$root] = $this->checkedTreeAndHome();
+        $blob = trim($root->git('rev-parse', 'HEAD:README.md')->output);
+        foreach (['one', 'two'] as $name) {
+            $root->git('update-index', '--add', '--cacheinfo', '100644,'.$blob.',var/'.str_repeat($name.'/', 100).'gone.md');
+        }
+
+        self::assertNotNull($this->fingerprintOfAtMostBytes(200_000, $root)->taken());
+        $this->assertGivesNothingToReuse($this->fingerprintOfAtMostBytes(20_000, $root));
     }
 
     public function testAnUntrackedFileUnderAVarThatIsNotIgnoredCountsThoughTheRestOfTheListingIsNotRead(): void

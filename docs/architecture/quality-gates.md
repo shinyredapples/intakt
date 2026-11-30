@@ -44,7 +44,7 @@ A tree whose gates' listing names the report a run writes under `var/check` keep
 
 #### No fingerprint
 
-A tree without `.git`, a git call that fails or times out, an unreadable path, a refused `info/attributes`, and a link that loops, or a folder's link that leads nowhere, give no fingerprint. Neither does a tree past `TreeFingerprint::MOST_ENTRIES` (100,000 entries) or `TreeFingerprint::MOST_BYTES` (16 MiB of keys plus entries; a git listing and the shallow file count against the same budget).
+A tree without `.git`, a git call that fails or times out, an unreadable path, a refused `info/attributes`, and a link that loops, or a folder's link that leads nowhere, give no fingerprint. Neither does a tree past `TreeFingerprint::MOST_ENTRIES` (100,000 entries) or `TreeFingerprint::MOST_BYTES` (16 MiB of keys plus entries; a git listing, the shallow file and the folders above the listed paths are each held to the same bounds).
 
 Any `RuntimeException` while it is taken does the same; every selected gate then runs and nothing is recorded. The listings are read in parts of at most 64 KiB under a deadline (`ProcessRunner::gitInParts()`, `OutputInParts`), and git is stopped past the budget.
 

@@ -192,19 +192,16 @@ final readonly class TreeFingerprint
         yield new TreeWalk([self::GIT_FOLDER, ...self::WRITTEN_BY_THE_CHECK], $settledBefore)->entries($root, '', [$root]);
 
         $walk = new TreeWalk([], $settledBefore);
-        $rules = $counted = [];
+        $rules = new FoldersOnce($this->mostEntries, $this->mostBytes);
+        $counted = new FoldersOnce($this->mostEntries, $this->mostBytes);
 
         foreach ($this->gateInputsAmongWhatTheCheckWrites() as $path) {
-            // Because many listed paths share the folders above them, each rule file and folder is read once.
-            $above = array_flip($this->foldersAbove($path));
-            yield from $this->ruleFilesIn(array_keys(array_diff_key($above, $rules)), $walk, $root);
-            $rules += $above;
+            yield from $this->ruleFilesIn($rules->above($path), $walk, $root);
 
             // Because the index, which is part of the fingerprint, already tells a tracked file that is gone.
             if (file_exists($root.'/'.$path) || is_link($root.'/'.$path)) {
                 yield from $this->foundAt($path, $walk, $root);
-                yield from $this->foldersAlone(array_keys(array_diff_key($above, $counted)), $walk, $root);
-                $counted += $above;
+                yield from $this->foldersAlone($counted->above($path), $walk, $root);
             }
         }
     }
@@ -232,22 +229,7 @@ final readonly class TreeFingerprint
     }
 
     /**
-     * @return list<string>
-     */
-    // Because the walk skips the folders the check writes, a tracked file under them would not show that its folder was moved away and back while the gates ran; a folder the walk already counts gives the same entry again.
-    private function foldersAbove(string $path): array
-    {
-        $folders = [];
-
-        for ($folder = dirname($path); '.' !== $folder; $folder = dirname($folder)) {
-            $folders[] = $folder;
-        }
-
-        return $folders;
-    }
-
-    /**
-     * @param list<int|string> $folders
+     * @param list<string> $folders
      *
      * @return iterable<iterable<string, string>>
      *
@@ -278,16 +260,17 @@ final readonly class TreeFingerprint
     }
 
     /**
-     * @param list<int|string> $folders
+     * @param list<string> $folders
      *
      * @return iterable<iterable<string, string>>
      *
      * @throws UnexpectedValueException
      */
+    // Because the walk skips the folders the check writes, a tracked file under them would not show that its folder was moved away and back while the gates ran; a folder the walk already counts gives the same entry again.
     private function foldersAlone(array $folders, TreeWalk $walk, string $root): iterable
     {
         foreach ($folders as $folder) {
-            yield $walk->folderAlone($root.'/'.$folder, strval($folder), $root);
+            yield $walk->folderAlone($root.'/'.$folder, $folder, $root);
         }
     }
 

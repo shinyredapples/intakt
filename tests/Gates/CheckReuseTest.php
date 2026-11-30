@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\CheckCommand;
+use Intakt\Gates\FoldersOnce;
 use Intakt\Gates\FullReport;
 use Intakt\Gates\GateSlots;
 use Intakt\Gates\JsonNode;
@@ -19,6 +20,7 @@ use Symfony\Component\Clock\NativeClock;
 
 #[CoversClass(CheckCommand::class)]
 #[CoversClass(Options::class)]
+#[UsesClass(FoldersOnce::class)]
 #[UsesClass(PassedTree::class)]
 #[UsesClass(TreeFingerprint::class)]
 #[UsesClass(TreeWalk::class)]
