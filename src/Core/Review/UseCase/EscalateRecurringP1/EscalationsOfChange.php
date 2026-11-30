@@ -51,8 +51,6 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     #[Override]
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome
     {
-        // Before the latest head is looked at, because the hand-over of the newest judged head stands while a newer head has only an opened round.
-        $this->handOvers->refuseWhenStandingIn($this->rounds->ofEverySpelling($project, $change), $change);
         $rounds = $this->roundsAtTheLatestHead($project, $change);
 
         // Read again after the ledger, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, and a change that keeps moving has no settled outcome yet.
@@ -65,6 +63,9 @@ final readonly class EscalationsOfChange implements ChangeEscalations
             $reread = $this->roundsAtTheLatestHead($project, $change);
 
             if ($reread === $rounds) {
+                // After the latest head has settled, because a hand-over committed while the latest head was read (with an unjudged round opened on a newer head) must still refuse, and the hand-over of the newest judged head stands while a newer head has only an opened round.
+                $this->handOvers->refuseWhenStandingIn($this->rounds->ofEverySpelling($project, $change), $change);
+
                 return $this->outcomeIn($events, $change);
             }
 
