@@ -8,7 +8,9 @@ The use case is `Core/Git/UseCase/PushBranch/PushBranch`; other modules call it 
 
 `BranchPushRequest` holds the project, the bare repository that holds the accepted head (the project's [mirror](mirror.md)), the remote's address, the task's branch, the `AcceptedHandBack` ([hand-back checks](hand-back.md)) and the builder's `ChangeText` (title and body).
 
-The result of `push()` is a `PushedBranch` (the signed head, and `changeRecords`: how many `change_intended` and `change_opened` records of this project and branch the ledger held when the push returned), `MainConflicts` (the conflicting paths: nothing was pushed) or `RefusedPush` (the remote refused the push, see steps 5 and 6: nothing was pushed, and the outcome is recorded). On `MainConflicts`, `intakt:build:task` records a failed `push` step and ends the run; sending the branch back to the builder as a merge-main rework is a later task.
+The result of `push()` is a `PushedBranch` (the signed head, and `changeRecords`: how many `change_intended` and `change_opened` records of this project and branch the ledger held when the push returned), `MainConflicts` (the conflicting paths: nothing was pushed) or `RefusedPush` (the remote refused the push, see steps 5 and 6: nothing was pushed, and the outcome is recorded).
+
+On `MainConflicts`, `intakt:build:task` records a failed `push` step and ends the run; sending the branch back to the builder as a merge-main rework is a later task.
 
 A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason names no remote address, also when a call was stopped instead of exiting, see [A call that does not finish](#a-call-that-does-not-finish)) or `UnsignedCommitRefused`.
 

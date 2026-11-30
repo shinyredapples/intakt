@@ -485,7 +485,7 @@ final class PushBranchTest extends TestCase
 
         $change = $this->pushAndOpen($this->scenario->push(), $this->scenario->requestOfProject('gadgets', $other));
 
-        self::assertNotNull($this->scenario->remoteTip($other));
+        self::assertSame($this->scenario->remoteTip(), $this->scenario->remoteTip($other));
         self::assertSame('https://github.com/acme/gadgets/pull/2', $change->value);
     }
 
