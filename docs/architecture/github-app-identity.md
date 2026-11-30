@@ -8,7 +8,9 @@ Anything but a 201 with a non-empty `token` and a parseable `expires_at`, a tran
 
 An `expires_at` that PHP parses only with a warning (a day that does not exist, such as November 31, which PHP would roll over to December 1) counts as unparseable, because a credential must not be cached on a guessed expiry. There is no other credential to fall back to, and a failed mint caches nothing.
 
-The key, the JWT and GitHub's answer are `#[SensitiveParameter]` (`AppJwt`'s constructor, the minter's exchange and its reading of the answer, which holds the minted token), so they never appear among a trace's arguments. Messages hold the status or the exception class only. Log records the status or the exception with its message and trace, redacted like every record (the logged trace names the file, line, class and function of each frame and never writes an argument value, see the Logging convention).
+The key, the JWT and GitHub's answer are `#[SensitiveParameter]` (`AppJwt`'s constructor, the minter's exchange and its reading of the answer, which holds the minted token), so they never appear among a trace's arguments. Messages hold the status or the exception class only.
+
+Log records the status or the exception with its message and trace, redacted like every record (the logged trace names the file, line, class and function of each frame and never writes an argument value, see the Logging convention).
 
 A transport error is not chained as the previous exception, because its trace carries the request options with the JWT. The three settings are the environment variables `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID` and `GITHUB_APP_PRIVATE_KEY`, wired in `config/services.yaml`. The tests (`tests/Plugin/GitHubForge/`) replay recorded GitHub answers with `MockHttpClient` and generate their RSA key at run time.
 
