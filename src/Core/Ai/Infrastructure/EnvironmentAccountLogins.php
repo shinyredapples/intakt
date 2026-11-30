@@ -159,17 +159,17 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return $seconds;
     }
 
+    // Rounded up, because a wait that ends a fraction of a second before the end is refused once more.
+    private function secondsTo(DateTimeImmutable $end, DateTimeImmutable $now): int
+    {
+        return max(0, $end->getTimestamp() - $now->getTimestamp() + ($end->format('u') > $now->format('u') ? 1 : 0));
+    }
+
     // At least a second at a ceiling, because only a ranking can say it is free again; none once a cooldown has ended, because its end is all that held the account, a Budget hold's end too, which the cooldown read does not know. An unknown end stands for the longest cooldown.
     private function secondsLeftOut(LeftOutAccount $left, DateTimeImmutable $now): int
     {
         $seconds = $left->resetsAt instanceof DateTimeImmutable ? $this->secondsTo($left->resetsAt, $now) : AccountCooldowns::LONGEST_SECONDS;
 
         return LeftOutCause::CoolingDown === $left->cause ? $seconds : max(1, $seconds);
-    }
-
-    // Rounded up, because a wait that ends a fraction of a second before the end is refused once more.
-    private function secondsTo(DateTimeImmutable $end, DateTimeImmutable $now): int
-    {
-        return max(0, $end->getTimestamp() - $now->getTimestamp() + ($end->format('u') > $now->format('u') ? 1 : 0));
     }
 }

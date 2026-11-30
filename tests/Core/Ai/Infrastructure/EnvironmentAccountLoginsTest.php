@@ -312,6 +312,14 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(10, $this->waitOf($this->logins($this->cooldownsReadSlowly($slowRead, 50, $isRejected))));
     }
 
+    public function testARejectedKeyLeftOutAtItsCeilingIsWaitedForUntilTheRecordedReset(): void
+    {
+        $this->atItsCeilingFor('default', 2);
+        $cooldowns = $this->cooldownsRejectedAtTheLastRead(['default'], teamSeconds: 90000);
+
+        self::assertSame(7200, $this->waitOf($this->logins($cooldowns)));
+    }
+
     public function testACooldownThatEndsDuringALaterReadGivesTheLogin(): void
     {
         self::assertSame('claude_code.default', $this->login($this->cooldownsReadSlowly('secondsUntilFree', 60))->account->key());
@@ -433,7 +441,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $reads = 0;
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturnCallback(function (Account $account) use ($ends, &$reads, $slowRead, $seconds): int {
-            // The second read of the other account after the pick is its last one, the first is the decision's.
+            // The second read after the pick, because the first is the decision's.
             if ('secondsUntilFree' === $slowRead && 'team' === $account->name && [] !== $this->picks->recorded && 2 === ++$reads) {
                 $this->clock->sleep($seconds);
             }
