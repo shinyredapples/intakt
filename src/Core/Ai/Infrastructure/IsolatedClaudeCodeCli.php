@@ -20,6 +20,11 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
 {
     private const float TIMEOUT = 300.0;
 
+    private const string RESUME = 'resume';
+
+    // What the CLI writes to its error output when no session has the id it was asked to resume (Claude Code 2.1).
+    private const string SESSION_NOT_FOUND = 'No conversation found with session ID';
+
     public function __construct(
         private string $directory,
         #[SensitiveParameter]
@@ -42,13 +47,13 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
         unset($options[ReviewServerAccess::OPTION]);
 
         if (!$access instanceof ReviewServerAccess) {
-            return $this->client()->request($model, $payload, $options);
+            return $this->resumedWhenAsked($this->client()->request($model, $payload, $options), $options);
         }
 
         $configuration = $this->configurationFileFor($access);
 
         try {
-            $run = $this->client()->request($model, $payload, [...$options, 'mcp_config' => $configuration]);
+            $run = $this->resumedWhenAsked($this->client()->request($model, $payload, [...$options, 'mcp_config' => $configuration]), $options);
             // Boundary: removes the bearer file on any failure to start the run and rethrows, because no run will read it.
         } catch (Throwable $notStarted) {
             new Filesystem()->remove($configuration);
@@ -57,6 +62,15 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
         }
 
         return new RemovedAfterRun($run, $configuration);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    // The same directory as the first run, as HOME and as working directory, because the CLI keeps its sessions under HOME, filed by the working directory.
+    private function resumedWhenAsked(RawResultInterface $run, array $options): RawResultInterface
+    {
+        return isset($options[self::RESUME]) ? new ResumedRun($run, self::SESSION_NOT_FOUND) : $run;
     }
 
     // Built for each request because a worker lives on while variables are added to its environment, and each must reach the CLI emptied.

@@ -24,7 +24,8 @@ use Throwable;
 final readonly class ReviewerLeases
 {
     private const string WORKER_STOPPED = 'the worker stopped twice before the reviewer had a verdict';
-    private const string MESSAGE_FAILED = 'the review message failed for good';
+    private const string SESSION_LOST = 'the agent session was gone on resume after the reviewer had already started over';
+    private const string MESSAGE_FAILED ='the review message failed for good';
     private const string CEILING_PASSED = 'the reviewer had no result within the review ceiling';
     private const int STORE_ATTEMPTS = 3;
 
@@ -48,6 +49,8 @@ final readonly class ReviewerLeases
         return $this->inOneTransaction(function () use ($row, $now): RoundReviewer {
             $reviewer = $this->lockedRow($row);
             $this->decide($reviewer, $now);
+            // Loaded here, because a resume writes no ledger row that would load the round, and the reads after this one clear the entity manager, after which the unloaded round can no longer load.
+            $this->entities->initializeObject($reviewer->round());
 
             return $reviewer;
         }, $row);
@@ -93,6 +96,42 @@ final readonly class ReviewerLeases
 
             return $reviewer->round()->id();
         }, $row);
+    }
+
+    // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs; only on this worker's own attempt, because a later attempt stores its own session.
+    public function recordAgentSession(RoundReviewer $reviewer, string $id): void
+    {
+        $this->inOneTransaction(function () use ($reviewer, $id): void {
+            $stored = $this->lockedRow($reviewer->id());
+
+            if ($this->isStillHeldBy($reviewer, $stored)) {
+                $stored->recordAgentSession($id);
+            }
+        }, $reviewer->id());
+    }
+
+    // The one retry a stopped worker may use, because a session that is gone cannot be continued and the reviewer must start over; a second start over blocks it as a second stopped worker does. Returns the new attempt, or null when there is none for this worker.
+    public function restartAfterLostSession(RoundReviewer $reviewer): ?RoundReviewer
+    {
+        $now = $this->clock->now();
+
+        return $this->inOneTransaction(function () use ($reviewer, $now): ?RoundReviewer {
+            $stored = $this->lockedRow($reviewer->id());
+
+            if (!$this->isStillHeldBy($reviewer, $stored)) {
+                return null;
+            }
+
+            if ($stored->hasRestarted()) {
+                $this->moves->block($stored, self::SESSION_LOST);
+
+                return null;
+            }
+
+            $this->moves->restart($stored, $now);
+
+            return $stored;
+        }, $reviewer->id());
     }
 
     // Not counted as a restart, because only a stopped worker may use the one retry.
