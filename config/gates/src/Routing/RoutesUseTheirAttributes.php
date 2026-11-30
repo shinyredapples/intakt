@@ -45,17 +45,18 @@ final readonly class RoutesUseTheirAttributes
     }
 
     /**
+     * @param list<string> $factoryServices
+     *
      * @return list<string>
      */
-    public function servicesToBuildIn(RouteCollection $routes): array
+    public function servicesToBuildIn(RouteCollection $routes, array $factoryServices): array
     {
         $ids = [];
 
-        // Because a service built by a factory serves whatever the factory returns, a service declared with a class outside the Intakt\ namespace may still serve an application class, so the booted console builds it and answers with the class it is.
         foreach ($routes as $route) {
             $target = $this->targetIn($route->getDefault('_controller'))[0] ?? null;
 
-            if (null !== $target && isset($this->classOfService[$target]) && !$this->isOwn($this->classOfService[$target])) {
+            if (null !== $target && $this->isBuiltToBeJudged($target, $factoryServices)) {
                 $ids[] = $target;
             }
         }
@@ -91,9 +92,9 @@ final readonly class RoutesUseTheirAttributes
      */
     private function targetIn(mixed $controller): ?array
     {
-        // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::createController() and then ContainerControllerResolver::instantiateController() of the locked version, where [class, method] serves the route just like Class::method.
-        if (is_array($controller) && array_is_list($controller) && 2 === count($controller) && is_string($controller[0]) && is_string($controller[1])) {
-            $controller = $controller[0].'::'.$controller[1];
+        // Because a spelling serves whatever Symfony resolves it to, this follows ControllerResolver::getController() and createController() and then ContainerControllerResolver::instantiateController() of the locked version, which takes the two parts of an array as they are, in any order of its keys, since a service ID may hold :: itself.
+        if (is_array($controller)) {
+            return 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null) ? [ltrim($controller[0], '\\'), $controller[1]] : null;
         }
 
         // Because Symfony calls a name that is a function before it looks up a service of that ID, such a route serves no class.
@@ -106,6 +107,15 @@ final readonly class RoutesUseTheirAttributes
 
         // Because ContainerControllerResolver strips every leading backslash before it looks up the service ID, \probe.show names the service probe.show.
         return [ltrim($target, '\\'), $method];
+    }
+
+    /**
+     * @param list<string> $factoryServices
+     */
+    private function isBuiltToBeJudged(string $target, array $factoryServices): bool
+    {
+        // Because a service built by a factory serves whatever the factory returns, its declared class says nothing, and a service declared with a class outside the Intakt\ namespace may still serve an application class, so the booted console builds it and answers with the class it is.
+        return isset($this->classOfService[$target]) && (!$this->isOwn($this->classOfService[$target]) || in_array($target, $factoryServices, true));
     }
 
     private function findingFor(string $name, Route $route): ?string

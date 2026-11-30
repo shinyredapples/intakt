@@ -108,6 +108,57 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_factory" (path /edge) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingAServiceDeclaredWithAnApplicationClassWhoseFactoryBuildsAVendorControllerPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.outbound', '".self::CONTROLLER."')->factory([self::class, 'makeController'])", 'return new VendorController();');
+        $this->writeSource($sandbox, 'src/Kernel.php', 'final class Kernel', "final class VendorController\n{\n    public function __invoke(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('vendor');\n    }\n}\n\nfinal class Kernel");
+        $sandbox->write('config/routes/probe.yaml', "probe_outbound:\n    path: /outbound\n    controller: probe.outbound\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAConfigRouteNamingAServiceWhoseFactoryReturnsAClosureOfAnApplicationMethodFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.closure', \\Closure::class)->factory([self::class, 'makeController'])", 'return new \\'.self::CONTROLLER.'()->raw(...);');
+        $sandbox->write('config/routes/probe.yaml', "probe_closure:\n    path: /closure\n    controller: probe.closure\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_closure" (path /closure) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAConfigRouteNamingALazyProxyOfAnApplicationControllerFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.lazy', Endpoint::class)->lazy()->factory([self::class, 'makeController'])", 'return new \\'.self::CONTROLLER.'();');
+        $this->writeSource($sandbox, 'src/Kernel.php', 'final class Kernel', "interface Endpoint\n{\n    public function __invoke(): \\Symfony\\Component\\HttpFoundation\\Response;\n}\n\nfinal class Kernel");
+        $this->writeSource($sandbox, 'src/ShowProbeController.php', 'final class ShowProbeController', 'final class ShowProbeController implements \\Fixture\\Endpoint');
+        $sandbox->write('config/routes/probe.yaml', "probe_lazy:\n    path: /lazy\n    controller: probe.lazy\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_lazy" (path /lazy) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
+    public function testAnArrayControllerWhoseServiceIdHoldsADoubleColonFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->writeSource($sandbox, 'src/Kernel.php', "'probe.show'", "'fixture::endpoint'");
+        $sandbox->write('config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_array', '/array')->controller(['fixture::endpoint', 'raw']);\n    \$routes->add('probe_reversed', '/reversed')->controller([1 => 'raw', 0 => 'fixture::endpoint']);\n};\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_array" (path /array) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_reversed" (path /reversed) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+    }
+
     public function testAConfigRouteNamingAServiceWhoseFactoryThrowsFailsTheGateWithItsError(): void
     {
         $sandbox = $this->attributeSandbox();
@@ -199,6 +250,19 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_config_alias" (path /from-alias) of Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController::raw is registered in config', $run->findingsOf('registration'));
     }
 
+    public function testAConfigRouteNamingAnAliasThatLoadingALaterRoutesClassDeclaresFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('src/LateController.php', "<?php\nnamespace Fixture;\nfinal class LateController\n{\n    public function __invoke(): void\n    {\n    }\n}\nclass_alias('".self::CONTROLLER."', 'Fixture\\\\LateAlias');\n");
+        $this->writeSource($sandbox, 'src/Kernel.php', 'final class Kernel', "spl_autoload_register(static function (string \$class): void {\n    if ('Fixture\\\\LateController' === \$class) {\n        require __DIR__.'/LateController.php';\n    }\n});\n\nfinal class Kernel");
+        $sandbox->write('config/routes/probe.yaml', "probe_alias:\n    path: /alias\n    controller: 'Fixture\\LateAlias::raw'\nprobe_late:\n    path: /late\n    controller: Fixture\\LateController\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_alias" (path /alias) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+    }
+
     public function testAConsoleWhoseAttributeReadingBootFailsFailsTheGateWithItsFirstErrorLine(): void
     {
         $sandbox = $this->attributeSandbox();
@@ -259,5 +323,19 @@ final class RegistrationGateTest extends SandboxTestCase
         $sandbox->useInstalledSymfony();
 
         return $sandbox;
+    }
+
+    private function addService(Sandbox $sandbox, string $definition, string $factoryBody): void
+    {
+        $this->writeSource($sandbox, 'src/Kernel.php', '$container->services()->set(', '$container->services()->'.$definition."->public();\n        \$container->services()->set(");
+        $this->writeSource($sandbox, 'src/Kernel.php', 'protected function configureRoutes', "public static function makeController(): object\n    {\n        ".$factoryBody."\n    }\n\n    protected function configureRoutes");
+    }
+
+    private function writeSource(Sandbox $sandbox, string $path, string $search, string $replacement): void
+    {
+        $source = (string) file_get_contents($sandbox->root.'/'.$path);
+
+        self::assertStringContainsString($search, $source);
+        $sandbox->write($path, str_replace($search, $replacement, $source));
     }
 }

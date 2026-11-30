@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 
 final class RegistrationGate implements RunsTheChangesCode
 {
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
@@ -16,7 +17,8 @@ final class RegistrationGate implements RunsTheChangesCode
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $read = ['functions' => array_values(array_filter($names, function_exists(...))), 'routes' => []];
             $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader(%3$s);
-            foreach (array_filter($names, class_exists(...)) as $spelled) {
+            array_map(class_exists(...), $names);
+            foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $spelled) {
                 $class = new ReflectionClass($spelled)->getName();
                 $routes = [];
                 if (0 === strncasecmp($class, 'Intakt\\', 7)) {
@@ -31,7 +33,7 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps and a closure for the class whose method it is, since Symfony calls those; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
@@ -44,7 +46,12 @@ final class RegistrationGate implements RunsTheChangesCode
             $served = [];
             foreach (array_filter($ids, $container->has(...)) as $id) {
                 try {
-                    $served[$id] = get_class($container->get($id));
+                    $service = $container->get($id);
+                    if ($service instanceof Symfony\Component\VarExporter\LazyObjectInterface) {
+                        $service = $service->initializeLazyObject();
+                    }
+                    $scope = $service instanceof Closure ? new ReflectionFunction($service)->getClosureScopeClass() : null;
+                    $served[$id] = $scope?->getName() ?? get_class($service);
                 } catch (Throwable $error) {
                     fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage()."\n");
                     exit(1);
@@ -94,10 +101,16 @@ final class RegistrationGate implements RunsTheChangesCode
             return $routes;
         }
 
-        $listed = $console->classOfService();
+        $listings = $console->containerListing();
 
-        if (is_string($listed)) {
-            return $listed;
+        if (is_string($listings)) {
+            return $listings;
+        }
+
+        $listed = RouteNamesFollowUseCases::classOfServiceFrom(...$listings);
+
+        if (null === $listed) {
+            return 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
         }
 
         $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $console);
@@ -107,7 +120,7 @@ final class RegistrationGate implements RunsTheChangesCode
         }
 
         // Because Symfony calls a function before it looks up a service of the same ID, a service is built only for a route that names no function, so a factory Symfony never calls cannot fail the gate.
-        $ids = new RoutesUseTheirAttributes($listed, [], $read['functions'])->servicesToBuildIn($routes);
+        $ids = new RoutesUseTheirAttributes($listed, [], $read['functions'])->servicesToBuildIn($routes, $this->factoryServicesIn($listings));
         $classOfService = $this->servedClassesOf($ids, $listed, $console);
 
         if (is_string($classOfService)) {
@@ -126,6 +139,22 @@ final class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
+     * @param list<array<mixed>> $listings
+     *
+     * @return list<string>
+     */
+    private function factoryServicesIn(array $listings): array
+    {
+        $definitions = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['definitions'] ?? []), $listings));
+        $aliases = array_replace(...array_map(static fn (array $listing): array => (array) ($listing['aliases'] ?? []), $listings));
+        $built = array_filter($definitions, static fn (mixed $definition): bool => is_array($definition) && (isset($definition['factory_method']) || isset($definition['factory_function'])));
+        // Because the compiled container points every alias straight at a definition, an alias is built by a factory where its definition is.
+        $aliased = array_filter($aliases, static fn (mixed $alias): bool => is_array($alias) && is_string($alias['service'] ?? null) && isset($built[$alias['service']]));
+
+        return array_map(strval(...), array_keys($built + $aliased));
+    }
+
+    /**
      * @param list<string> $names
      *
      * @return array{routes: array<mixed>, functions: list<string>}|string
@@ -136,7 +165,7 @@ final class RegistrationGate implements RunsTheChangesCode
             return ['routes' => [], 'functions' => []];
         }
 
-        $answer = $console->answerAtShutdown(self::READ_ATTRIBUTES, $names);
+        $answer = $this->answerTo(self::READ_ATTRIBUTES, $names, $console);
 
         if (is_string($answer)) {
             return $answer;
@@ -150,6 +179,19 @@ final class RegistrationGate implements RunsTheChangesCode
         }
 
         return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
+    }
+
+    /**
+     * @param list<string> $names
+     *
+     * @return array<mixed>|string
+     */
+    private function answerTo(string $hook, array $names, BootedConsole $console): array|string
+    {
+        $answer = $console->answerAtShutdown($hook, $names);
+
+        // Because the console's answer keeps its JSON objects and the rule reads arrays, it is decoded once more.
+        return is_string($answer) ? $answer : (array) json_decode(json_encode($answer, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -170,7 +212,7 @@ final class RegistrationGate implements RunsTheChangesCode
             return 'the service list names no kernel class';
         }
 
-        $answer = $console->answerAtShutdown(self::BUILD_SERVICES, [$kernel, ...$ids]);
+        $answer = $this->answerTo(self::BUILD_SERVICES, [$kernel, ...$ids], $console);
 
         if (is_string($answer)) {
             return $answer;
