@@ -463,6 +463,30 @@ final class ReviewersAgreeTest extends TestCase
         self::assertFalse($this->agree([new Verdict(Decision::Approve, [$finding], [], []), $this->changes($finding)]));
     }
 
+    public function testAReviewerWhoNamesTheSameFindingTwiceAgreesWithOneWhoNamesItOnce(): void
+    {
+        $finding = $this->finding('The `total` loses the discount.');
+
+        self::assertTrue($this->agree([$this->changes($finding, $finding), $this->changes($finding)]));
+    }
+
+    public function testReviewersWhoBlockThemselvesWithTheSameFindingAgree(): void
+    {
+        $blocked = new Verdict(Decision::Blocked, [$this->finding('The `total` loses the discount.')], [], []);
+
+        self::assertTrue($this->agree([$blocked, $blocked]));
+    }
+
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideAFencedBlockHoldingABlankLineAreNotShared(): void
+    {
+        $text = static fn (string $literal): string => "The call is wrong:\n\n```php\ntotal();\n\n{$literal}\n```\n";
+
+        self::assertFalse($this->agree([
+            $this->changes($this->finding($text('"A B"'))),
+            $this->changes($this->finding($text('"A  B"'))),
+        ], "+ total();\n\n\"A B\"\n\"A  B\"\n"));
+    }
+
     public function testTheOnlyVerdictOfARoundAgreesWithItself(): void
     {
         self::assertTrue($this->agree([$this->changes($this->finding('The cart loses its discount.'))]));
