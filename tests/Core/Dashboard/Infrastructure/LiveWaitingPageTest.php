@@ -38,7 +38,6 @@ use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -73,7 +72,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
     private LockFactory $locks;
 
-    private ArrayAdapter $marks;
+    private SteppedMarks $marks;
 
     public function testTheWaitingPageIsPublishedOnItsOwnTopic(): void
     {
@@ -180,12 +179,66 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertCount(1, new Crawler($this->live->events[1]->turboStream)->filter('.wait-item'));
     }
 
+    // The other worker shows the notice while the lock is free, so the holder's own last push no longer says what the open pages show, and the page without the notice must be pushed again.
+    public function testANoticeThatEndsAfterAnotherWorkerShowedItBetweenTwoPassesIsGoneFromTheLastPagePublished(): void
+    {
+        $secondWorker = $this->pageOn($this->live);
+        $live = new PublishingMeanwhile($this->live, function () use ($secondWorker): void {
+            $this->waiting = [$this->noticeOf('main')];
+            $secondWorker->publishTheWaitingPage();
+            $this->marks->afterNextLook = function () use ($secondWorker): void {
+                $secondWorker->publishTheWaitingPage();
+                $this->marks->beforeNextDelete = function () use ($secondWorker): void {
+                    $this->waiting = [];
+                    $secondWorker->publishTheWaitingPage();
+                };
+            };
+        });
+
+        $this->pageOn($live)->publishTheWaitingPage();
+
+        self::assertSame([0, 1, 0], array_map(static fn (LiveEvent $event): int => new Crawler($event->turboStream)->filter('.wait-item')->count(), $this->live->events));
+    }
+
+    public function testAPushTheHubRefusedIsTriedAgainWhenAnotherWorkerMarkedThePageMeanwhile(): void
+    {
+        $secondWorker = $this->pageOn($this->live);
+        $attempts = 0;
+        $refusingOnce = self::createStub(LiveUpdates::class);
+        $refusingOnce->method('publish')->willReturnCallback(static function () use (&$attempts, $secondWorker): bool {
+            if (1 < ++$attempts) {
+                return true;
+            }
+
+            $secondWorker->publishTheWaitingPage();
+
+            return false;
+        });
+
+        $this->pageOn($refusingOnce)->publishTheWaitingPage();
+
+        self::assertSame(2, $attempts);
+    }
+
+    public function testAMarkTheCacheCannotDeleteIsLoggedAndEndsThePublishingAfterOnePass(): void
+    {
+        $this->marks->save($this->marks->getItem('waiting-page-out-of-date')->set(true));
+        $this->marks->deletes = false;
+
+        $this->pageOn($this->live)->publishTheWaitingPage();
+
+        self::assertCount(1, $this->live->events);
+        self::assertLessThan(2, $this->marks->looks);
+        $logs = array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be deleted.']], $logs);
+    }
+
     protected function setUp(): void
     {
         $this->live = new PublishedLiveEvents();
         $this->log = new BufferingLogger();
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->marks = new ArrayAdapter();
+        $this->marks = new SteppedMarks();
     }
 
     private function noticeOf(string $account): OutageNotice

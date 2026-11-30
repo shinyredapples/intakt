@@ -43,6 +43,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\StackMiddleware;
 use Symfony\Component\Messenger\Stamp\DispatchOnFailureStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Throwable;
 
@@ -87,6 +88,20 @@ final class JudgingPublicationTest extends KernelTestCase
         $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
 
         self::assertSame([sprintf('round %s 2/2', $roundId)], $this->fixture->updates->seen);
+    }
+
+    // The failure leaves the round's counts as they were, so the worker that holds the round's progress must see the failure itself to publish the change another worker could not.
+    public function testAJudgingThatFailsForGoodWhileAnotherWorkerPublishesTheRoundPublishesItAgain(): void
+    {
+        $roundId = $this->completedRound();
+        $this->fixture->updates->seen = [];
+        $this->fixture->updates->whilePublishingNextRoundChange = function () use ($roundId): void {
+            $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+        };
+
+        $this->fixture->liveProgress($this->fixture->entities)->publishLatest(Uuid::fromString($roundId));
+
+        self::assertSame([sprintf('round %s 2/2', $roundId), sprintf('round %s 2/2', $roundId)], $this->fixture->updates->seen);
     }
 
     public function testAJudgingThatFailsForGoodIsNotParkedInTheFailureTransport(): void
