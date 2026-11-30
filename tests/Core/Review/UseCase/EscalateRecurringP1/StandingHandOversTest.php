@@ -130,6 +130,24 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
+    public function testANewerHeadOpenedAndHandedOverRightBeforeTheStandingReadStillRefuses(): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+        $record->of($this->fixture->round($this->judgedAt('a', self::KEY)));
+        $record->of($this->fixture->round($this->judgedAt('b', self::KEY)));
+        $this->fixture->startAtHead(self::CHANGE, str_repeat('c', 40));
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($record): void {
+            if (2 === $read) {
+                $record->of($this->fixture->round($this->judgedAt('d', self::KEY)));
+                self::assertContains(LedgerEventKind::RecurringP1HandedOver, $this->fixture->ledgerKinds());
+            }
+        });
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
