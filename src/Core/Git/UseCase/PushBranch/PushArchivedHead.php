@@ -52,10 +52,10 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
 
             $this->refuseUncreated($head, $this->pushOutcome($git, $archive, $this->pushArguments($head, $remote)));
             $pushed = true;
-            // A direct call, no closure: a trace prints a closure's captured variables, and the remote may hold a credential.
+            // A direct call with no closure, because a trace prints a closure's captured variables, and the remote may hold a credential.
             $tip = $git->remoteTip($archive, $remote, $branch);
         } catch (BranchNotPushed $refused) {
-            // Only the read after a push that created the branch fails after it, and only that read's failure knows nothing of the push.
+            // Because only the read after a push that created the branch can fail here once the flag is set, its failure alone is told of the push.
             throw $pushed ? $refused->after(RemoteWrite::Created) : $refused;
         } finally {
             $this->release($lock);
