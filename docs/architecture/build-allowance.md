@@ -82,9 +82,19 @@ Two stop timings are known gaps that touch only the label or the logged status: 
 
 ## The configured limits
 
-The five limits are container parameters with defaults in `config/services.yaml`, named in `BuildServices`: `ALLOWANCE_TOKENS` (`intakt.build.allowance_tokens`, 5000000), `IDLE_SECONDS` (`intakt.build.idle_seconds`, 600), `CEILING_TOKENS` (`intakt.build.ceiling_tokens`, 20000000), `TASK_TOTAL_TOKENS` (`intakt.build.task_total_tokens`, 50000000) and `TASK_TOTAL_SECONDS` (`intakt.build.task_total_seconds`, 9000, three full sessions). No sizing sets them yet, so the defaults are starting points to tune from recorded stops.
+The five limits are container parameters with defaults in `config/services.yaml`, named in `BuildServices`:
 
-`CheckBuildLimitsPass` in `src/Core/Build/Infrastructure/`, registered by `Kernel::addApplicationPasses()`, checks them when the container is built. It reads each parameter raw and refuses any value that is not a PHP `int` with `InvalidArgumentException` naming the parameter. That also refuses an `%env(int:...)%` value or a `%parameter%` reference, which are still strings at that point and would otherwise be known only when a build starts. It then builds a `BuildLimits` from the five, so the domain rules apply unchanged, and catches only their `BuildLimitsRefused`, rethrown as an `InvalidArgumentException` that names the parameter section and keeps the refusal as its cause.
+- `ALLOWANCE_TOKENS` (`intakt.build.allowance_tokens`, 5000000)
+- `IDLE_SECONDS` (`intakt.build.idle_seconds`, 600)
+- `CEILING_TOKENS` (`intakt.build.ceiling_tokens`, 20000000)
+- `TASK_TOTAL_TOKENS` (`intakt.build.task_total_tokens`, 50000000)
+- `TASK_TOTAL_SECONDS` (`intakt.build.task_total_seconds`, 9000, three full sessions)
+
+No sizing sets them yet, so the defaults are starting points to tune from recorded stops.
+
+`CheckBuildLimitsPass` in `src/Core/Build/Infrastructure/`, registered by `Kernel::addApplicationPasses()`, checks them when the container is built. It reads each parameter raw and refuses any value that is not a PHP `int` with `InvalidArgumentException` naming the parameter. That also refuses an `%env(int:...)%` value or a `%parameter%` reference, which are still strings at that point and would otherwise be known only when a build starts.
+
+The pass then builds a `BuildLimits` from the five, so the domain rules apply unchanged, and catches only their `BuildLimitsRefused`, rethrown as an `InvalidArgumentException` that names the parameter section and keeps the refusal as its cause.
 
 `config/services.yaml` defines the `BuildLimits` service from the five parameters, and `RunBuildJob` receives it as the readonly `$limits` and hands it to the watch of each run.
 
@@ -113,13 +123,17 @@ Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` betwe
 
 A build under its allowance and one without a readable usage log are not stopped for no progress. One whose commits keep changing content is not stopped, and one idle for the idle limit after its last content change is stopped.
 
-`RunBuildJobTest` also shows a build that keeps making progress past its token allowance not stopped under every limit, and stopped with `runaway_ceiling` when the clock reaches 3000 seconds, not a second before. A usage log forged to zero, unreadable or removed, with a report of a running command, is still stopped at the ceiling, and with earlier jobs of 7000 seconds, with `per_task_total` at 2000 seconds. Token counts at the ceiling or the per-task total bring each stop forward. `EarlierBuildJobsTest` covers the earlier figures.
+`RunBuildJobTest` also shows a build that keeps making progress past its token allowance not stopped under every limit, and stopped with `runaway_ceiling` when the clock reaches 3000 seconds, not a second before. Token counts at the ceiling or the per-task total bring each stop forward.
+
+A usage log forged to zero, unreadable or removed, with a report of a running command, is still stopped at the ceiling, and with earlier jobs of 7000 seconds, with `per_task_total` at 2000 seconds. `EarlierBuildJobsTest` covers the earlier figures.
 
 In `RunBuildJobTest` a report not in its exact form shows neither content nor a running command. A missing report after one of content is nothing new, so the stop still comes at the idle limit after that content. A stop the engine did not take leaves no cause, also when the log holds the stop line. So does a stop the engine took after the script had taken its result, so the log holds no stop line.
 
 `BuildTaskParksOnSqliteTest` runs the real `build.sh` with a scripted CLI that commits and then idles, under `tests/Core/Build/WatchedBuildScriptRunner.php`. That runner looks at the output as the runner does, moves a `MockClock` 300 seconds per look from the first report that shows the commit and no command running, and sends the script `SIGUSR1`.
 
-The test shows the looks `[false, false, true]`, the stop line in `build.log`, the commit in the bundle and `no_progress` in the `build_job` row on the install's database. With 1000 seconds per look and a CLI that reports zero tokens, it shows `runaway_ceiling` at the third look, and `per_task_total` at the second after earlier rows of 7000 seconds written through a ledger on the test's clock, each with the commit kept. A CLI that breaks git (an invalid line in `.git/config`) once a report shows its commit's fingerprint with its command running, and then ends that command and waits for the stop, gives the same looks and cause: the report that cannot be taken says `idle` with the last fingerprint.
+The test shows the looks `[false, false, true]`, the stop line in `build.log`, the commit in the bundle and `no_progress` in the `build_job` row on the install's database. A CLI that breaks git (an invalid line in `.git/config`) once a report shows its commit's fingerprint with its command running, and then ends that command and waits for the stop, gives the same looks and cause: the report that cannot be taken says `idle` with the last fingerprint.
+
+With 1000 seconds per look and a CLI that reports zero tokens, the same runner shows `runaway_ceiling` at the third look, and `per_task_total` at the second after earlier rows of 7000 seconds written through a ledger on the test's clock, each with the commit kept and the cause in the `build_job` row.
 
 `ContainerJobRunnerTest` shows a watched job looked at every 30 seconds, signalled with `SIGUSR1` and never killed when its watcher asks, ending with the output it wrote. One never asked runs to its deadline unsignalled, and one whose waits keep breaking off is looked at once per interval. One whose running output the runner would refuse is not looked at, and one that ended before the engine took its signal (a 409) is not reported as signalled.
 
