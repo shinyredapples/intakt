@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -40,6 +42,7 @@ final readonly class ReviewWithReviewerHandler
         private GoalpostRule $goalposts,
         private LiveRoundProgress $progress,
         private EscalationsOfChange $escalations,
+        private Connectivity $connectivity,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -103,9 +106,9 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
 
             return;
-            // Boundary: records every failure because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
-        } catch (Throwable $failure) {
-            $this->leases->recordFailure($reviewer, $failure::class);
+            // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
+        } catch (Throwable $ended) {
+            $this->recordEndedWithoutResult($reviewer, $ended);
 
             return;
         }
@@ -142,6 +145,18 @@ final readonly class ReviewWithReviewerHandler
         $this->ids->checkedAgainst($brief, $verdict);
         $this->refuseFindingsOffThePages($verdict);
         $this->refuseRepeatedProposals($verdict, $brief->open);
+    }
+
+    // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure; asked only here, so a returned result is recorded whatever the probes say.
+    private function recordEndedWithoutResult(RoundReviewer $reviewer, Throwable $ended): void
+    {
+        if (Reachability::Offline === $this->connectivity->reachability()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $this->leases->recordFailure($reviewer, $ended::class);
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.
