@@ -35,6 +35,15 @@ final readonly class Judgement
         return clone (new self(array_values(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act), $blocking))), ['fallback' => true]);
     }
 
+    // Every finding is act and the fallback flag stays off, because agreeing reviewers hand plain code only P1 and P2 findings the model would have nothing to sort in.
+    /**
+     * @param list<Finding> $findings
+     */
+    public static function agreed(array $findings): self
+    {
+        return new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act), $findings));
+    }
+
     // True for the fallback for an answer that cannot be read, whatever it marks, because a fallback over P1 and P2 findings alone marks every one of them.
     public function fallback(): bool
     {

@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUp;
+use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\JudgedFinding;
 use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\Judgement;
@@ -417,7 +418,7 @@ final class JudgeRoundTest extends KernelTestCase
         $older = $this->fixture->start(1);
         $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([]));
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->changesForTheModel([$this->finding('A', Severity::P1)])]));
         $judge = new ScriptedJudgement(new Judgement([]));
 
         $this->fixture->judge($judge)($this->judgingOf($older));
@@ -432,9 +433,9 @@ final class JudgeRoundTest extends KernelTestCase
         $older = $this->fixture->start(1);
         $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('B', Severity::P1)], [], [])]));
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->changesForTheModel([$this->finding('A', Severity::P1)])]));
         $later = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[2], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('C', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[2], new VerdictPerRole(['Look at part 1.' => $this->changesForTheModel([$this->finding('C', Severity::P1)])]));
 
         self::assertSame([['F2', 'Text of C.']], $this->askedAbout($later));
         self::assertSame([['R1-F2', 'Text of A.']], $this->askedAbout($older));
@@ -453,10 +454,82 @@ final class JudgeRoundTest extends KernelTestCase
         self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
     }
 
+    public function testWhenEveryReviewerRaisesTheSameBlockingFindingsTheRoundEndsWithoutAModelCall(): void
+    {
+        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3', 'F4'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'],array_values($this->judgeDonePayloads()[0]['votes']));
+        self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
+        self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
+    }
+
+    public function testWhenEveryReviewerApprovesWithoutFindingsTheRoundEndsApprovedWithoutAModelCall(): void
+    {
+        $approve = new Verdict(Decision::Approve, [], [], []);
+        $round = $this->roundOfTwo($approve, $approve);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['approve', 'approve'], array_values($this->judgeDonePayloads()[0]['votes']));
+    }
+
+    public function testWhenOneReviewerApprovesAndTheOtherRequestsChangesTheModelIsAsked(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+    }
+
+    public function testWhenTheBlockingFindingsAreNotSharedTheModelIsAsked(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Changes, [$this->finding('B', Severity::P1)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+    }
+
+    public function testWhenEveryReviewerApprovesWithTheSameP3TheModelIsAskedToMarkIt(): void
+    {
+        $approve = new Verdict(Decision::Approve, [$this->finding('C', Severity::P3)], [], []);
+        $round = $this->roundOfTwo($approve, $approve);
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => ['F1']]], $this->judgeCalls());
+    }
+
+    public function testWhenOneReviewerFailedTheModelIsAskedAboutTheOthersFindings(): void
+    {
+        $round = $this->fixture->start(2);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([], new RuntimeException('The provider is down.')));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($this->fixture->round($round->id()->toRfc4122())));
+
+        self::assertSame(1, $model->calls);
+    }
+
     public function testAFindingALaterRoundReportsAgainStillReachesTheJudgeOfTheRoundThatReportedItFirst(): void
     {
         $first = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->changesForTheModel([$this->finding('A', Severity::P1)])]));
         $this->fixture->start(1);
         $repeat = new Finding('F1', Severity::P1, null, null, null, 'Text of A, again.', FixableBy::Builder, true, null, null);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$repeat], [], [])]));
@@ -852,7 +925,28 @@ final class JudgeRoundTest extends KernelTestCase
     private function roundReporting(array $findings): ReviewRound
     {
         $round = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->changesForTheModel($findings)]));
+
+        return $this->fixture->round($round->id()->toRfc4122());
+    }
+
+    // With a follow-up note, because a lone reviewer agrees with itself and only a finding or note the model may defer still asks it.
+    /**
+     * @param list<Finding> $findings
+     */
+    private function changesForTheModel(array $findings): Verdict
+    {
+        return new Verdict(Decision::Changes, $findings, [], [new FollowUpNote('Split the parser in a later change.')]);
+    }
+
+    private function roundOfTwo(Verdict $first, Verdict $second): ReviewRound
+    {
+        $round = $this->fixture->start(2);
+        $vendor = new VerdictPerRole(['Look at part 1.' => $first, 'Look at part 2.' => $second]);
+
+        foreach ($this->fixture->bus->messages as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
 
         return $this->fixture->round($round->id()->toRfc4122());
     }

@@ -16,6 +16,7 @@ use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
+use Intakt\Core\Review\Domain\ReviewersAgree;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -99,6 +100,11 @@ final readonly class JudgeRoundHandler
             return new Judgement([]);
         }
 
+        // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031).
+        if ($this->reviewersAgree($round)) {
+            return Judgement::agreed($findings);
+        }
+
         try {
             return $this->vendor->judge($round->project(), new JudgeRequest($round->task(), $findings, $round->id(), new Paths(...$this->rounds->filesOf($round))));
         } catch (ProviderRateLimited $limited) {
@@ -109,5 +115,13 @@ final readonly class JudgeRoundHandler
             // No wait, because another account of the vendor is free now.
             throw JudgeLimited::after(0);
         }
+    }
+
+    // Every reviewer of the round must have given a verdict, because one that failed without a verdict is never counted as agreeing.
+    private function reviewersAgree(ReviewRound $round): bool
+    {
+        $verdicts = $this->rounds->verdictsOf($round);
+
+        return count($verdicts) === count($round->reviewers()) && new ReviewersAgree()->agree($verdicts, $this->rounds->changeOf($round));
     }
 }

@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JudgedFindings;
+use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -74,6 +75,14 @@ final readonly class JudgedRounds
     public function findingsOf(ReviewRound $round): array
     {
         return $this->findings->reportedIn($round);
+    }
+
+    /**
+     * @return list<Verdict>
+     */
+    public function verdictsOf(ReviewRound $round): array
+    {
+        return array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
     }
 
     public function changeOf(ReviewRound $round): string
