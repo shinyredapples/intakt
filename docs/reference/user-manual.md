@@ -1615,7 +1615,9 @@ A running build shows progress when a commit changes content (spaces, blank line
 
 The job writes both into a small `progress` report every 10 seconds; a report that is missing or could not be taken counts as no progress. The Developer could change the report, but a forged report can only affect the Developer's own build: it can delay that build's stop, or make it stop early by hiding progress. The stop is recorded only when the session was still running when Intakt stopped it.
 
-The ceiling and the per-task total always hold on Intakt's own clock: one build stops after the session's 3000 seconds, and a task's builds stop once their time together reaches the per-task total. Each earlier build's time comes from the times Intakt wrote to the ledger, and one without them counts as a full session, a build of the same task still running too. A bug parked for missing parts before its build started counts no time. Both time limits still hold when the Developer leaves an output Intakt would refuse.
+The ceiling and the per-task total always hold on Intakt's own clock: one build stops after the session's 3000 seconds, and a task's builds stop once their time together reaches the per-task total. Each earlier build's time comes from the times Intakt wrote to the ledger, and one without them counts as a full session, a build of the same task still running too.
+
+A bug parked for missing parts before its build started counts the few seconds since its clone. Both time limits still hold when the Developer leaves an output Intakt would refuse.
 
 The token counts come from `usage.log`, which the Developer could change, so they can only stop a build sooner ([When a build over its allowance stops](../architecture/build-allowance.md)):
 
