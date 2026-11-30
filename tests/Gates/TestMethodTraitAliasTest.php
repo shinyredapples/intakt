@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Closure;
 use Intakt\Gates\PhpStan\ComposedTraitMethod;
 use Intakt\Gates\PhpStan\PhpUnitTestMethod;
 use Intakt\Gates\PhpStan\SentenceTestName;
@@ -16,6 +17,8 @@ use Intakt\Gates\PhpStan\TraitMethodDeclaration;
 use Intakt\Gates\PhpStan\TraitMethodLineCollector;
 use Override;
 use PhpParser\Node;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Stmt\Trait_;
 use PHPStan\Collectors\Collector;
 use PHPStan\Parser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -45,6 +48,8 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
      * @var list<string>
      */
     private array $parsedFiles = [];
+
+    private int $methodListReads = 0;
 
     public function testAShortAliasOfATraitUnderSourceIsReportedAtTheAliasInTheTestClass(): void
     {
@@ -1183,6 +1188,19 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         yield 'two wrappers per wrapper' => ['ChainRoutes', 'use ChainRoutes%d;', 12];
     }
 
+    public function testTheMethodListOfAWrapperThatIsNotAnalyzedIsReadOnceForAllItsMethods(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/ScanWrapper.php';
+        $helpers = implode("\n", array_map(static fn (int $number): string => "public function helper{$number}(): void {}", range(1, 100)));
+        $sandbox->write($file, "<?php\ntrait ScanLeaf { public function helper(): void {} }\ntrait ScanWrapper { use ScanLeaf; {$helpers} }\n");
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/ScanCase.php', "<?php\nfinal class ScanCase extends \\PHPUnit\\Framework\\TestCase { use ScanWrapper; }\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+        self::assertSame(1, $this->methodListReads);
+    }
+
     #[DataProvider('conditionalWrappers')]
     public function testAWrapperDeclaredTwiceOnOneLineKeepsTheAliasPhpExposes(string $prefix, string $source): void
     {
@@ -1237,10 +1255,37 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         $counting->method('parseFile')->willReturnCallback(function (string $file) use ($parser): array {
             $this->parsedFiles[] = $file;
 
-            return $parser->parseFile($file);
+            return array_map(fn (Node $node): Node => $node instanceof Trait_ && 'ScanWrapper' === $node->name?->toString() ? $this->countingReadsOf($node) : $node, $parser->parseFile($file));
         });
 
         return [new TestMethodCollector(), new TraitAliasCollector($counting), new TraitMethodLineCollector(), new TestProviderCollector(self::createReflectionProvider())];
+    }
+
+    private function countingReadsOf(Trait_ $trait): Trait_
+    {
+        $counting = new class($trait->name, ['stmts' => $trait->stmts], $trait->getAttributes(), function (): void {
+            ++$this->methodListReads;
+        }) extends Trait_ {
+            /**
+             * @param array{stmts: array<Node\Stmt>} $subNodes
+             * @param array<string, mixed>           $attributes
+             */
+            public function __construct(?Identifier $name, array $subNodes, array $attributes, private readonly Closure $read)
+            {
+                parent::__construct($name ?? '', $subNodes, $attributes);
+            }
+
+            #[Override]
+            public function getMethods(): array
+            {
+                ($this->read)();
+
+                return parent::getMethods();
+            }
+        };
+        $counting->namespacedName = $trait->namespacedName;
+
+        return $counting;
     }
 
     private function findingsOfSlotWrapper(string $prefix, string $traits, string $members = ''): string
