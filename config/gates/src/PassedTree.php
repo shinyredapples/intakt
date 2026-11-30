@@ -44,7 +44,7 @@ final readonly class PassedTree
             return false;
         }
 
-        // Because the tree may change between taking the fingerprint and finding its record, the pass stands only for a tree that still gives the same fingerprint once the record is found; because the lookup may cross midnight UTC, only while its day is still today.
+        // Because the tree may change before the record is found, the pass stands only if the fingerprint is still the same then, and only while its UTC day is still today.
         return $this->fingerprint->taken() === $this->taken && self::dayOf($this->clock->now()) === $this->day;
     }
 
@@ -83,7 +83,7 @@ final readonly class PassedTree
         return null === $folder ? null : $folder.'/'.self::RECORD;
     }
 
-    // Because a .git that leads to the checked folder itself or to another folder in it would put the record among the project's files, such a tree has no folder for it; a linked worktree has its own, outside the tree.
+    // Because a .git leading into the checked folder would put the record among the project's files, such a tree has no record folder; a linked worktree has its own.
     private function gitFolder(): ?string
     {
         try {

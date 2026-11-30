@@ -22,7 +22,7 @@ final readonly class TreeFingerprint
     // Because git keeps its own state there, and what the gates judge of it (the commits and the index) is part of the fingerprint by itself.
     private const string GIT_FOLDER = '.git';
 
-    // Because the gates run their tools from the home of bin/check, which may be another tree than the one checked: its vendor, the configuration and the ratchet list phpstan includes, and the folders its autoloader finds classes in.
+    // Because the gates run their tools from the home of bin/check, which may be another tree: its vendor, configuration, ratchet list and autoload folders.
     private const array HOME_INPUTS = ['bin/check', 'config/gates', 'composer.lock', 'vendor', 'ratchet', 'src', 'migrations', 'tests'];
 
     // Because every entry stays in memory until the walk ends and PHP cannot catch running out of it, a walk past this many gives no fingerprint: about four times Intakt with vendor/, within PHP's default 128 MB.
@@ -45,7 +45,7 @@ final readonly class TreeFingerprint
     ) {
     }
 
-    // Because a passed result may stand only for the very same inputs, any input that cannot be read gives no fingerprint, so the check runs; a file changed at or after $settledBefore gives none either, since a change within that second leaves no trace in its times.
+    // Because a pass stands only for the same inputs, an unreadable input gives no fingerprint; so does a file changed at or after $settledBefore, since a change within that second leaves no trace in its times.
     public function taken(?int $settledBefore = null): ?string
     {
         if (!file_exists($this->root.'/.git')) {
@@ -212,7 +212,7 @@ final readonly class TreeFingerprint
      * @throws RepositoryAttributesRefused
      * @throws UnexpectedValueException
      */
-    // Because the gates take their files from this very listing (Scope::repositoryFiles(), asked here only for these names), a path the check writes is left out only while the listing does not name it: a tracked file under var/, or an untracked one the committed .gitignore leaves in, counts like any other file.
+    // Because the gates take their files from this listing (Scope::repositoryFiles()), a path the check writes is left out only while the listing does not name it.
     private function gateInputsAmongWhatTheCheckWrites(): iterable
     {
         $rest = '';
@@ -269,7 +269,7 @@ final readonly class TreeFingerprint
      *
      * @throws UnexpectedValueException
      */
-    // Because the walk skips the folders the check writes, a tracked file under them would not show that its folder was moved away and back while the gates ran; a folder the walk already counts gives the same entry again.
+    // Because the walk skips the folders the check writes, a tracked file there would not show its folder moved away and back; a folder already counted gives the same entry again.
     private function foldersAlone(array $folders, TreeWalk $walk, string $root): iterable
     {
         foreach ($folders as $folder) {

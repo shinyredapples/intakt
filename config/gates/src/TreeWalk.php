@@ -29,7 +29,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because a folder counts with its own times and inode, a file that came and went, or a folder moved away and back while the gates ran, shows even when every file is as it was; $entered names the real folders the walk is inside of.
+    // Because a folder counts with its own times and inode, a file that came and went or a folder moved away and back shows; $entered names the real folders the walk is inside of.
     public function entries(string $path, string $key, array $entered): iterable
     {
         $status = $this->settledStatusOf($path);
