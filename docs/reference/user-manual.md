@@ -1084,7 +1084,7 @@ When the escalation review rejects the finding, Intakt starts the next round of 
 
 That is at most one automatic re-review per commit: when the reviewer holds the finding again in that round, no further round is started for it, and an earlier round of the same commit without a rejection does not count.
 
-The reviewers of every later round are shown the outcome and reasons of each escalated finding that is still open, and are asked to hold a rejected one again only when the reasons are wrong for the code.
+The reviewers of every later round are shown the outcome and reasons of each escalated finding that is still open and in their own brief, and are asked to hold a rejected one again only when the reasons are wrong for the code.
 When the review confirms the finding, no round is started: the next build of the change runs on the strong tier.
 
 A failed escalation records `escalation_failed` with Intakt's reason and keeps no verdict, so a later round of the same P1 is reviewed again.
