@@ -277,7 +277,7 @@ final class PushArchivedHeadTest extends TestCase
         $this->archiveTopicAndDeleteItOnTheForge();
         $calls = $this->root.'/calls';
         $programs = new ProgramOnPath();
-        // Only the calls to the remote end their options with "--".
+        // On "--", because only the calls to the remote end their options with it.
         $programs->runFirstOn('git', '--', sprintf('{ echo "$@"; env; echo "end of the call"; } >> %s', escapeshellarg($calls)));
 
         try {

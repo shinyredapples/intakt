@@ -699,11 +699,13 @@ final class GitHubForgeBranchesTest extends TestCase
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
         $proofs = [];
-        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$answers, &$proofs): MockResponse {
-            $proofs = [...$proofs, ...preg_replace('/^.* /', '', $options['normalized_headers']['authorization'])];
+        // Made here, because the data provider's values are in the frames of the test runner.
+        $token = 'token-'.bin2hex(random_bytes(8));
+        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$answers, &$proofs, $token): MockResponse {
+            $proofs[] = preg_replace('/^.* /', '', self::authorizationIn($options));
             [$body, $status] = array_shift($answers) ?? self::fail('A call was sent after the one that failed: '.$url);
 
-            return new MockResponse($body, 0 === $status ? ['error' => 'unreachable'] : ['http_code' => $status, 'response_headers' => ['Retry-After: 60']]);
+            return new MockResponse(str_replace('token-marker', $token, $body), 0 === $status ? ['error' => 'unreachable'] : ['http_code' => $status, 'response_headers' => ['Retry-After: 60']]);
         });
         $key = AppKey::generate()->private;
         $jwt = new AppJwt('12345', $key, $clock);
@@ -718,7 +720,7 @@ final class GitHubForgeBranchesTest extends TestCase
             new GitHubForgeBranches(new RepositoryAddress('acme', 'widget'), new GitHubBranchCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $push)->restore($this->restore());
             self::fail('A restore whose call failed must not land.');
         } catch (ForgeRateLimited|ForgeWriteFailed $failure) {
-            self::assertNoneInTheTracesOf($failure, substr($key, 40, 40), 'token-marker', ...$proofs);
+            $this->assertNoneInTheTracesOf($failure, substr($key, 40, 40), $token, ...array_filter($proofs, is_string(...)));
         } finally {
             ini_set('zend.exception_ignore_args', (string) $ignored);
         }
@@ -747,15 +749,27 @@ final class GitHubForgeBranchesTest extends TestCase
         }
     }
 
+    /**
+     * @param array<mixed> $options
+     */
+    private static function authorizationIn(array $options): string
+    {
+        $headers = $options['normalized_headers'] ?? null;
+        $sent = is_array($headers) ? $headers['authorization'] ?? null : null;
+
+        return is_array($sent) && is_string($sent[0] ?? null) ? $sent[0] : self::fail('A call was sent without a credential.');
+    }
+
     // Only the frames inside Intakt and the libraries it calls, because the test's own frames hold the answers of the data provider.
-    private static function assertNoneInTheTracesOf(Throwable $failure, string ...$secrets): void
+    private function assertNoneInTheTracesOf(Throwable $failure, string ...$secrets): void
     {
         for ($shown = $failure; $shown instanceof Throwable; $shown = $shown->getPrevious()) {
             $own = array_find_key($shown->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
             self::assertIsInt($own);
             $trace = print_r(array_slice($shown->getTrace(), 0, $own), true);
             foreach ($secrets as $secret) {
-                self::assertStringNotContainsString($secret, $trace);
+                // Not the string assertion, because its failure message would print the whole trace, which is megabytes.
+                self::assertFalse(str_contains($trace, $secret), $shown::class);
             }
         }
     }
