@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Closure;
+use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use NoDiscard;
 
 final readonly class ContainerJobRunner implements JobRunner
@@ -24,7 +27,7 @@ final readonly class ContainerJobRunner implements JobRunner
 
     // The lock is held from before the container exists until it is gone, so a sweep never takes a living job for an orphan.
     #[NoDiscard('the cause and the output are only reported through the result')]
-    public function run(JobSpec $spec): JobResult
+    public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
     {
         $lock = $this->locks->of($spec->id);
 
@@ -33,26 +36,46 @@ final readonly class ContainerJobRunner implements JobRunner
         }
 
         try {
-            return $this->runAlone($spec);
+            return $this->runAlone($spec, $watcher);
         } finally {
             $lock->release();
         }
     }
 
     // Leftovers of a crashed orchestrator are removed before each start, so the next job repairs what the crash left.
-    private function runAlone(JobSpec $spec): JobResult
+    private function runAlone(JobSpec $spec, ?JobWatcher $watcher): JobResult
     {
         $this->orphans->removeAll($spec->id);
         $directory = $this->outputs->prepare($spec->id);
+        $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $directory): void {
+            $this->lookAt($watcher, $directory, $signal);
+        } : null;
 
         try {
-            $ended = $this->containers->runToEnd($spec, $directory);
+            $ended = $this->containers->runToEnd($spec, $directory, $look);
             $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
             return new JobResult($ended->end, $this->outputs->read($directory));
         } finally {
             $this->outputs->remove($spec->id);
+        }
+    }
+
+    // A running job's output that the runner would refuse is no look at all, because the job writes it and the refusal at its end still applies.
+    /**
+     * @param Closure(): bool $signal
+     */
+    private function lookAt(JobWatcher $watcher, string $directory, Closure $signal): void
+    {
+        try {
+            $soFar = $this->outputs->read($directory);
+        } catch (JobOutputRefused) {
+            return;
+        }
+
+        if ($watcher->shouldWindDown($soFar) && $signal()) {
+            $watcher->signalled();
         }
     }
 
