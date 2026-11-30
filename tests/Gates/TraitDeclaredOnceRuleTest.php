@@ -38,6 +38,19 @@ final class TraitDeclaredOnceRuleTest extends PhpStanRuleTestCase
         yield 'two traits of one name in two namespaces' => ["namespace Intakt\\OnceA { trait OnceNamed { } }\nnamespace Intakt\\OnceB { trait OnceNamed { } }\n", ''];
     }
 
+    public function testAWrapperWhoseBranchesBringAnAbstractMethodOrNoMethodFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/AbstractBranch.php', "<?php\ntrait AbstractBranchSlot { abstract protected function testGo(): void; }\ntrait AbstractBranchSource { public function helper(): void {} }\nif (false) { trait AbstractBranchWrapper { use AbstractBranchSlot; } } else { trait AbstractBranchWrapper { use AbstractBranchSource { helper as testGo; } } }\n");
+        $sandbox->write('tests/EmptyBranch.php', "<?php\ntrait EmptyBranchSource { public function testGo(): void {} }\nif (false) { trait EmptyBranchWrapper {} } else { trait EmptyBranchWrapper { use EmptyBranchSource; } }\n");
+
+        self::assertSame(
+            'tests/AbstractBranch.php:4 intakt.traitDeclaredOnce Trait AbstractBranchWrapper is declared more than once in this file: declare it once, or under two names.'."\n"
+            .'tests/EmptyBranch.php:3 intakt.traitDeclaredOnce Trait EmptyBranchWrapper is declared more than once in this file: declare it once, or under two names.',
+            $this->ruleFindingsIn($sandbox),
+        );
+    }
+
     protected function ruleFor(string $root): TraitDeclaredOnceRule
     {
         return new TraitDeclaredOnceRule($root);
