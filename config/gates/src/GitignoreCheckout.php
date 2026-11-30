@@ -36,9 +36,7 @@ final readonly class GitignoreCheckout
 
         // Keyed by the whole assignment and not by the attribute name, because two files can need the two words of one attribute (`text=set` and `text=unset`); a set, because a list would grow with every rule file.
         foreach ($attributes as $values) {
-            foreach ($this->printedLookalikes($values) as $assignment) {
-                $needed[$assignment] = true;
-            }
+            $needed += array_fill_keys($this->printedLookalikes($values), true);
         }
 
         $found = [];
