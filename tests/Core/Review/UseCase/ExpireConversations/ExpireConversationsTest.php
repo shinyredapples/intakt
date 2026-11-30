@@ -343,8 +343,9 @@ final class ExpireConversationsTest extends KernelTestCase
         return $id;
     }
 
+    // Returns the cutoffs the saved CLI sessions were expired by, because the handler passes them on without a result of its own.
     /**
-     * @return list<DateTimeImmutable> the cutoffs the saved CLI sessions were expired by
+     * @return list<DateTimeImmutable>
      */
     private function expire(?int $days): array
     {

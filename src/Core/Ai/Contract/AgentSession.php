@@ -16,11 +16,11 @@ final readonly class AgentSession
     public const string CONTINUE = 'Your previous run of this task was cut off before its final answer. Read the files your answer relies on again through the review tools, then give your final answer.';
 
     /**
-     * @param Closure(string, ?string): void $recorder called with the id and the key of the account that holds the session
+     * @param Closure(string, ?string): void $recorder
      */
     private function __construct(
         public ?string $resumedId,
-        // The account key the session belongs to: on a resume the one that stored it, on a call the one the call went to.
+        // An account key, stored with the id, because only that account's CLI home holds the session.
         public ?string $account,
         private Closure $recorder,
     ) {
@@ -64,5 +64,25 @@ final readonly class AgentSession
         $key = $account->key();
 
         return $this->resumes() && $this->account !== $key ? new self(null, $key, $this->recorder) : new self($this->resumedId, $key, $this->recorder);
+    }
+
+    // The account that holds a resumed session first, because only its CLI home has the session, and a ranking by room alone could send the resume elsewhere, where the review would start over.
+    /**
+     * @param array<string, mixed> $options
+     * @param list<Account>        $accounts
+     *
+     * @return list<Account>
+     */
+    public static function holderFirst(array $options, array $accounts): array
+    {
+        $session = $options[self::OPTION] ?? null;
+
+        if (!$session instanceof self || !$session->resumes()) {
+            return $accounts;
+        }
+
+        $holder = array_filter($accounts, static fn (Account $account): bool => $account->key() === $session->account);
+
+        return [...$holder, ...array_diff_key($accounts, $holder)];
     }
 }

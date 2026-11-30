@@ -159,32 +159,6 @@ final readonly class ReviewerLeases
         return $this->retried(fn (): mixed => $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...)));
     }
 
-    /**
-     * @template T
-     *
-     * @param Closure(): T $once
-     *
-     * @return T
-     */
-    private function retried(Closure $once): mixed
-    {
-        $attempts = 0;
-
-        while (true) {
-            try {
-                return $once();
-            } catch (ReviewEventNotRecorded|RetryableException $refused) {
-                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
-                if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
-                    continue;
-                }
-
-                // Left running rather than handed back, because a retry of a queued reviewer would call the vendor, and pay, again.
-                throw ResultNotStored::after($attempts, $refused);
-            }
-        }
-    }
-
     // Failed rather than recorded, because a result after the ceiling lands on a reviewer a redelivery may already treat as stopped; an outage passes its own move instead, since it stays a wait.
     private function failAtTheCeiling(RoundReviewer $stored): null
     {
@@ -221,6 +195,32 @@ final readonly class ReviewerLeases
     private function isStillHeldBy(RoundReviewer $taken, RoundReviewer $stored): bool
     {
         return ReviewerState::Running === $stored->state() && $stored->isSameAttemptAs($taken);
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $once
+     *
+     * @return T
+     */
+    private function retried(Closure $once): mixed
+    {
+        $attempts = 0;
+
+        while (true) {
+            try {
+                return $once();
+            } catch (ReviewEventNotRecorded|RetryableException $refused) {
+                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
+                if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
+                    continue;
+                }
+
+                // Left running rather than handed back, because a retry of a queued reviewer would call the vendor, and pay, again.
+                throw ResultNotStored::after($attempts, $refused);
+            }
+        }
     }
 
     // Loaded fresh under the lock, because another worker may have changed the row since this worker loaded it; cleared first, since refreshing a loaded row would set its readonly columns again.

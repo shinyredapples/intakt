@@ -20,7 +20,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
-use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
@@ -89,12 +88,12 @@ final class AccountSessionRoutingTest extends TestCase
     private function seeing(string $name): PlatformInterface
     {
         $platform = self::createStub(PlatformInterface::class);
-        $platform->method('invoke')->willReturnCallback(function (string|Model $model, mixed $input, array $options) use ($name): DeferredResult {
+        $platform->method('invoke')->willReturnCallback(function (mixed $model, mixed $input, array $options) use ($name): DeferredResult {
             $session = $options[AgentSession::OPTION] ?? null;
             self::assertInstanceOf(AgentSession::class, $session);
             $this->given[$name] = $session;
 
-            return MockPlatformFactory::createPlatform('answer')->invoke($model, 'Review.');
+            return MockPlatformFactory::createPlatform('answer')->invoke('big', 'Review.');
         });
 
         return $platform;

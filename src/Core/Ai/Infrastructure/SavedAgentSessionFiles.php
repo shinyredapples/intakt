@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 
-// Only the folders each CLI saves sessions in under the homes config/packages/ai.php and CodexLogins give it: Claude Code's projects under its HOME, Codex's sessions under each account's call home. Never a login or a configuration file next to them.
+// Only the folders each CLI saves sessions in, under the homes config/packages/ai.php and CodexLogins give it, because a login or a configuration file next to them must outlive any retention.
 final readonly class SavedAgentSessionFiles implements SavedAgentSessions
 {
     public function __construct(
@@ -39,9 +39,16 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
      */
     private function sessionFolders(): array
     {
-        $claudeCode = glob($this->var.'/claude-code{,-*}/.claude/projects', GLOB_BRACE | GLOB_ONLYDIR) ?: [];
-        $codex = glob($this->var.'/codex/homes/*/sessions', GLOB_ONLYDIR) ?: [];
+        return [...$this->foldersMatching('/claude-code{,-*}/.claude/projects'), ...$this->foldersMatching('/codex/homes/*/sessions')];
+    }
 
-        return [...$claudeCode, ...$codex];
+    /**
+     * @return list<string>
+     */
+    private function foldersMatching(string $pattern): array
+    {
+        $found = glob($this->var.$pattern, GLOB_BRACE | GLOB_ONLYDIR);
+
+        return false === $found ? [] : $found;
     }
 }

@@ -100,9 +100,9 @@ final readonly class AccountPlatform implements PlatformInterface
 
     // Bound here, because only this platform knows the account the call goes to, whose CLI home holds the session (AgentSession::on()).
     /**
-     * @param array<array-key, mixed> $options
+     * @param array<string, mixed> $options
      *
-     * @return array<array-key, mixed>
+     * @return array<string, mixed>
      */
     private function sessionBoundHere(array $options): array
     {

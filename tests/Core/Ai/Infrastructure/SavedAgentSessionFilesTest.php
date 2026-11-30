@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Infrastructure\SavedAgentSessionFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(SavedAgentSessionFiles::class)]
@@ -74,17 +75,22 @@ final class SavedAgentSessionFilesTest extends TestCase
         new Filesystem()->remove($this->var);
     }
 
-    private function expire(): void
-    {
-        new SavedAgentSessionFiles($this->var)->deleteLastChangedBefore(new DateTimeImmutable(self::CUTOFF));
-    }
-
     private function file(string $path, string $fromTheCutoff): string
     {
         $file = $this->var.'/'.$path;
         new Filesystem()->dumpFile($file, '{}');
-        touch($file, new DateTimeImmutable(self::CUTOFF)->modify($fromTheCutoff)->getTimestamp());
+        touch($file, $this->cutoff()->modify($fromTheCutoff)->getTimestamp());
 
         return $file;
+    }
+
+    private function cutoff(): DateTimeImmutable
+    {
+        return new MockClock(self::CUTOFF, 'UTC')->now();
+    }
+
+    private function expire(): void
+    {
+        new SavedAgentSessionFiles($this->var)->deleteLastChangedBefore($this->cutoff());
     }
 }
