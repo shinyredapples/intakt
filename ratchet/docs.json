@@ -696,13 +696,9 @@
       "9823b0af3c63da56": 648
     },
     "docs/architecture/project-memory.md": {
-      "1662dbc608d69960": 111,
-      "28d7c43dbd64eee8": 127,
       "510fd0deeea3d2f4": 249,
       "6ef35f3bea796132": 93,
       "897e7f0009eca771": 107,
-      "936e656c63987955": 338,
-      "95fee8be7add55a3": 234,
       "98bf74b6b7255baa": 127,
       "dee4790d49d18206": 287
     },
@@ -826,9 +822,7 @@
       "73d6abf2392a0c92": 307,
       "a9192779b396f712": 151,
       "bcc9d6947998e1f0": 470,
-      "c7d09f417a4373d5": 425,
       "cd93d23866fb0f43": 107,
-      "e9fcf25f6a45bee8": 227,
       "ee19ec91102274cc": 426
     },
     "docs/architecture/reviewer-repository-tools.md": {
@@ -1285,8 +1279,7 @@
     },
     "docs/design/05-architecture/10-shared-project-memory.md": {
       "04507016a19759f1": 193,
-      "ab794d044563e321": 179,
-      "b1d938206844aaea": 102
+      "ab794d044563e321": 179
     },
     "docs/design/05-architecture/11-setup.md": {
       "1bf094f09b495e6d": 153,
@@ -1420,7 +1413,6 @@
       "bd4e8cc5d019ce6e": 140,
       "be23a18b453886ad": 156,
       "bed272435b9a8c2b": 245,
-      "c350874337924955": 355,
       "c428d0ba566d6a18": 150,
       "c47f844dd75ab271": 153,
       "c4ab08434ecc867c": 347,
@@ -1602,7 +1594,6 @@
       "7c2a4f8d01ab3973": 99
     },
     "docs/guide/project-memory.md": {
-      "8ad87a2e90395fd5": 91,
       "ba239658c20ddc55": 94,
       "c9c17d78e797b87d": 112
     },
@@ -2207,7 +2198,6 @@
       "eee2a3adfe7fece8": 294,
       "ef349e6fc1a84853": 357,
       "efbc124f3d98aa27": 170,
-      "efda262317a5bb73": 290,
       "f258013163f6a396": 305,
       "f2d9204e96df2401": 392,
       "f358c3e785ec6d4b": 376,

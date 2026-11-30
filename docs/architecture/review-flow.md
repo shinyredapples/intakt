@@ -148,6 +148,7 @@ An `EscalationFailed` records `escalation_failed` (`Contract\EscalationReviewFai
 
 An `EscalationReviewed` is kept with `KeptVerdicts::keep()` under the round's lock (`ReviewRounds::withLockedRound()`), with `escalation_reviewed` (`Contract\EscalationVerdictKept`: `round`, `finding`, `key`, `outcome`, `reasons`, redacted) in the same transaction.
 When another round kept a verdict for the key first (`VerdictAlreadyKept`), this round records `escalation_verdict_reused` with that verdict instead, so a key holds one verdict and the answer this round paid for is dropped.
+
 After keeping, when the key's kept verdict is `rejected` and the finding has a recorded file hash (`codeHash` of the message), the handler queues the finding to be settled in project memory with that verdict's reasons (see [Project memory](project-memory.md)).
 
 Every write (`escalation_reviewed`, `escalation_verdict_reused`, `escalation_failed`) runs under the round's lock and reads `recordedFor()` again there first, so a second delivery of the same message that settled the round and key while the key's lock had expired leaves them one outcome.
