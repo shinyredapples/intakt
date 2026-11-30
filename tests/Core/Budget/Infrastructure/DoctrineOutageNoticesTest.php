@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
+use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -98,6 +100,33 @@ final class DoctrineOutageNoticesTest extends KernelTestCase
         }
 
         self::assertSame(0, $heard);
+    }
+
+    // The look for a reading since then runs after the row is stored, so its failure must not keep the stored notice from the listeners: a retry finds the row and stays silent.
+    public function testANoticeStoredBeforeTheLookForAReadingFailsTellsListenersOnce(): void
+    {
+        $heard = 0;
+        $this->events->addListener(OwnerNoticesChanged::class, static function () use (&$heard): void {
+            ++$heard;
+        });
+        $notices = $this->noticesTelling(1);
+        $outage = $this->outageOf($this->claude('main'), $this->lastReading);
+        $connection = $this->entities->getConnection();
+        $table = $this->entities->getClassMetadata(WindowReadingRecord::class)->getTableName();
+        $failed = false;
+        $connection->executeStatement("ALTER TABLE {$table} RENAME TO unread_{$table}");
+        try {
+            $notices->noticeOnce($outage);
+        } catch (TableNotFoundException) {
+            $failed = true;
+        } finally {
+            $connection->executeStatement("ALTER TABLE unread_{$table} RENAME TO {$table}");
+        }
+
+        $notices->noticeOnce($outage);
+
+        self::assertTrue($failed);
+        self::assertSame(1, $heard);
     }
 
     public function testAnOutageIsNoticedToTheOwnerOnce(): void

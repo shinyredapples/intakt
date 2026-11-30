@@ -37,29 +37,34 @@ final readonly class DoctrineOutageNotices
             return;
         }
 
+        $stored = false;
         try {
-            $stored = $this->noticeWhileNoReadingIsCommitting($outage);
+            try {
+                $this->noticeWhileNoReadingIsCommitting($outage, $stored);
+            } finally {
+                $lock->release();
+            }
         } finally {
-            $lock->release();
-        }
-
-        // After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
-        if ($stored) {
-            $this->announceUnlessACallerOwnsTheCommit();
+            // Also after a failure that came once the row was stored, because a retry finds the row and stays silent. After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
+            if ($stored) {
+                $this->announceUnlessACallerOwnsTheCommit();
+            }
         }
     }
 
     // Waiting, because a reading holds the lock only while it commits; the last look then runs either before the reading's update, which ends the notice, or after its commit, which the look sees.
-    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage): bool
+    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage, bool &$stored): void
     {
-        return $this->accountLock->around($outage->account, fn (): bool => $this->noticeUnlessNoticed($outage));
+        $this->accountLock->around($outage->account, function () use ($outage, &$stored): void {
+            $this->noticeUnlessNoticed($outage, $stored);
+        });
     }
 
     // The warning goes before the row, because a warning that failed must be tried again, and a crash between the two costs at most a repeated warning.
-    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage): bool
+    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage, bool &$stored): void
     {
         if ($this->wasNoticed($outage)) {
-            return false;
+            return;
         }
 
         $this->logger->warning('No usage of account {account} has been read since {since}, so only one call at a time runs on it.', [
@@ -69,12 +74,11 @@ final readonly class DoctrineOutageNotices
         $notice = new OutageNoticeRecord($outage->account, $outage->lastReadingAt, $outage->seenAt);
         $this->entities->persist($notice);
         $this->entities->flush();
+        $stored = true;
         $this->endIfReadSince($notice);
-
-        return true;
     }
 
-    // Inside a caller's transaction nothing is committed yet, and its rollback would erase a notice a listener already heard of, so the caller that owns the commit announces.
+    // Inside a caller's transaction nothing is committed yet, and its rollback would erase a notice a listener already heard of; the one such caller, the budget replay, always rolls back.
     private function announceUnlessACallerOwnsTheCommit(): void
     {
         if ($this->entities->getConnection()->isTransactionActive()) {

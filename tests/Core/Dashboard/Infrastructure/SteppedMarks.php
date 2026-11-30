@@ -6,9 +6,10 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Closure;
 use Override;
+use Psr\Cache\CacheItemInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
-// Runs a step at the two moments between which the publisher does not hold its lock, so a test can let another worker publish there, and can refuse to delete a mark.
+// Runs a step at the two moments between which the publisher does not hold its lock, so a test can let another worker publish there, and can refuse to save or delete a mark.
 final class SteppedMarks extends ArrayAdapter
 {
     /** @var (Closure(): void)|null */
@@ -18,6 +19,8 @@ final class SteppedMarks extends ArrayAdapter
     public ?Closure $beforeNextDelete = null;
 
     public bool $deletes = true;
+
+    public bool $saves = true;
 
     public int $looks = 0;
 
@@ -31,6 +34,12 @@ final class SteppedMarks extends ArrayAdapter
         $step?->__invoke();
 
         return $marked;
+    }
+
+    #[Override]
+    public function save(CacheItemInterface $item): bool
+    {
+        return $this->saves && parent::save($item);
     }
 
     #[Override]

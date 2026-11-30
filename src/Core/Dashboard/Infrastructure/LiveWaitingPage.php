@@ -31,6 +31,10 @@ final readonly class LiveWaitingPage
     // Set by a worker that found the lock taken, so the holder publishes once more after it lets go, also when its own render failed.
     private const string OUT_OF_DATE = 'waiting-page-out-of-date';
 
+    // How long a worker that could not save its mark waits for the holder.
+    private const int TRIES = 50;
+    private const float PAUSE_SECONDS = 0.1;
+
     private const string NOT_PUBLISHED = 'The Waiting on you page was not published.';
 
     public function __construct(
@@ -71,17 +75,48 @@ final readonly class LiveWaitingPage
         } while ($cleared && $this->marks->hasItem(self::OUT_OF_DATE));
     }
 
-    // Not waiting, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.
+    // Tried without waiting first, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.
     private function acquiredOrMarked(SharedLockInterface $lock): bool
     {
         if ($lock->acquire(false)) {
             return true;
         }
 
-        $mark = $this->marks->getItem(self::OUT_OF_DATE);
-        $this->marks->save($mark->set(true));
+        return $this->marked() ? $lock->acquire(false) : $this->acquiredOrPublished($lock);
+    }
 
-        return $lock->acquire(false);
+    private function marked(): bool
+    {
+        $exception = null;
+
+        try {
+            if ($this->marks->save($this->marks->getItem(self::OUT_OF_DATE)->set(true))) {
+                return true;
+            }
+            // Boundary: logs a mark that cannot be saved and goes on, because this worker then publishes the page itself.
+        } catch (Throwable $failure) {
+            $exception = $failure;
+        }
+
+        $this->logger->warning('The mark of an out-of-date Waiting on you page could not be saved.', ['exception' => $exception]);
+
+        return false;
+    }
+
+    // With no mark the holder never learns of the change, so this worker waits its turn; past the wait it publishes without the lock, because an update out of turn is better than one lost. Bounded, because the caller may be a start that a slow hub must not hold up for long.
+    private function acquiredOrPublished(SharedLockInterface $lock): bool
+    {
+        for ($try = 0; $try < self::TRIES; ++$try) {
+            if ($lock->acquire(false)) {
+                return true;
+            }
+
+            $this->clock->sleep(self::PAUSE_SECONDS);
+        }
+
+        $this->publishThePage();
+
+        return false;
     }
 
     private function publishedHolding(SharedLockInterface $lock): bool

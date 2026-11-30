@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Closure;
 use DateTimeImmutable;
+use Fiber;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\OutageNotice;
@@ -38,6 +39,7 @@ use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -111,8 +113,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         $this->pageOn($failing)->publishTheWaitingPage();
 
-        $logs = array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
-        self::assertSame([['warning', 'The Waiting on you page was not published.']], $logs);
+        self::assertSame([['warning', 'The Waiting on you page was not published.']], $this->logged());
     }
 
     public function testAWorkerThatFindsThePageLockTakenMarksThePageOutOfDateForItsHolder(): void
@@ -159,8 +160,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         self::assertCount(1, $this->live->events);
         self::assertCount(1, new Crawler($this->live->events[0]->turboStream)->filter('.wait-item'));
-        $logs = array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
-        self::assertSame([['warning', 'The Waiting on you page was not published.']], $logs);
+        self::assertSame([['warning', 'The Waiting on you page was not published.']], $this->logged());
     }
 
     // The second worker finds the lock taken and marks the page out of date, so the holder must read again after it lets go, or the notice opened meanwhile would never reach an open page.
@@ -197,7 +197,7 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         $this->pageOn($live)->publishTheWaitingPage();
 
-        self::assertSame([0, 1, 0], array_map(static fn (LiveEvent $event): int => new Crawler($event->turboStream)->filter('.wait-item')->count(), $this->live->events));
+        self::assertSame([0, 1, 0], $this->waitingItemsOfEachPush());
     }
 
     public function testAPushTheHubRefusedIsTriedAgainWhenAnotherWorkerMarkedThePageMeanwhile(): void
@@ -229,8 +229,49 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         self::assertCount(1, $this->live->events);
         self::assertLessThan(2, $this->marks->looks);
-        $logs = array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
-        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be deleted.']], $logs);
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be deleted.']], $this->logged());
+    }
+
+    public function testAWorkerWhoseMarkCannotBeSavedWaitsForTheHolderAndPublishesAfterIt(): void
+    {
+        $this->marks->saves = false;
+        $holder = new Fiber(function (): void {
+            $this->pageOn(new PublishingMeanwhile($this->live, static function (): void {
+                Fiber::suspend();
+            }))->publishTheWaitingPage();
+        });
+        $holder->start();
+        $this->waiting = [$this->noticeOf('main')];
+        $pauses = 0;
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
+        $clock->method('sleep')->willReturnCallback(static function () use (&$pauses, $holder): void {
+            if (1 === ++$pauses) {
+                $holder->resume();
+            }
+        });
+
+        $this->pageOn($this->live, $clock)->publishTheWaitingPage();
+
+        self::assertTrue($holder->isTerminated());
+        self::assertSame(1, $pauses);
+        self::assertSame([0, 1], $this->waitingItemsOfEachPush());
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+    }
+
+    // The holder cannot go on before this worker does, as with a hub that hangs, so the wait ends and the page goes out all the same.
+    public function testAWorkerWhoseMarkCannotBeSavedPublishesWhenTheHolderNeverLetsGo(): void
+    {
+        $this->marks->saves = false;
+        $secondWorker = $this->pageOn($this->live);
+        $live = new PublishingMeanwhile($this->live, function () use ($secondWorker): void {
+            $this->waiting = [$this->noticeOf('main')];
+            $secondWorker->publishTheWaitingPage();
+        });
+
+        $this->pageOn($live)->publishTheWaitingPage();
+
+        self::assertSame([0, 1], $this->waitingItemsOfEachPush());
     }
 
     protected function setUp(): void
@@ -246,11 +287,22 @@ final class LiveWaitingPageTest extends KernelTestCase
         return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
     }
 
-    private function pageOn(LiveUpdates $live): LiveWaitingPage
+    /** @return list<int> */
+    private function waitingItemsOfEachPush(): array
+    {
+        return array_map(static fn (LiveEvent $event): int => new Crawler($event->turboStream)->filter('.wait-item')->count(), $this->live->events);
+    }
+
+    /** @return list<list<mixed>> */
+    private function logged(): array
+    {
+        return array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
+    }
+
+    private function pageOn(LiveUpdates $live, ClockInterface $clock = new MockClock('2026-11-02 12:00:00 UTC')): LiveWaitingPage
     {
         $twig = self::getContainer()->get(Environment::class);
         self::assertInstanceOf(Environment::class, $twig);
-        $clock = new MockClock('2026-11-02 12:00:00 UTC');
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturnCallback(fn (): OwnerNoticesOfTheDay => new OwnerNoticesOfTheDay($this->waiting, []));
         $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
