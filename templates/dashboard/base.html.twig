@@ -23,6 +23,8 @@
             root.dataset.tour = 'closed';
         }
     })();</script>
+    {# .dockerignore leaves the development folder out of the image, so there the include finds nothing. #}
+    {% include 'dashboard/dev/hot_reload.html.twig' ignore missing %}
     <link rel="icon" type="image/png" href="{{ asset('images/favicon-32.png') }}">
     <link rel="stylesheet" href="{{ asset('styles/fonts.css') }}">
     <link rel="stylesheet" href="{{ asset('styles/tokens.css') }}">
@@ -31,35 +33,38 @@
     <link rel="stylesheet" href="{{ asset('styles/demo.css') }}">
     {# Only a page the hub can reach is told to listen; the plain page shows the ledger's state either way. #}
     {% block importmap %}{% if live|default(false) %}{{ importmap('app') }}{% endif %}{% endblock %}
-    {# Imported by their own address, not through the import map, so a danger button asks first, the search opens, the review page switches panes, a finding id highlights its entry, a collapsed board column, a crowded one and a phone banner open, the asleep octopus of a project the filter shows wakes into view, and the board's hidden side fades, the demo caption pauses and closes, and a command copies, also on a page without one. After the import map, which a browser ignores once a module has started to load. The edges are marked after the fold, so a click that opens a column is measured open. #}
-    <script type="module">import { holdBackDangerButtons } from '{{ asset('arm.js') }}'; import { offerSearch } from '{{ asset('search.js') }}'; import { switchTaskPanes } from '{{ asset('task-panes.js') }}'; import { highlightFindings } from '{{ asset('finding-highlight.js') }}'; import { foldColumns } from '{{ asset('column-fold.js') }}'; import { showMoreCards } from '{{ asset('column-more.js') }}'; import { toggleBanners } from '{{ asset('banner-toggle.js') }}'; import { markBoardEdges } from '{{ asset('board-edge.js') }}'; import { captionTour } from '{{ asset('tour-caption.js') }}'; import { copyCommands } from '{{ asset('copy-command.js') }}'; import { showIdleProjectOctopus } from '{{ asset('board-octopus.js') }}'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document);</script>
+    {# Imported by their own address, not through the import map, so a danger button asks first, the search opens, the review page switches panes, a finding id highlights its entry, a collapsed board column, a crowded one and a phone banner open, the asleep octopus of a project the filter shows wakes into view, and the board's hidden side fades, the demo caption pauses and closes, a command copies, the History ledger narrows to a chip and a text, the weekly share follows its slider, and a glossary term's tip closes on Escape, also on a page without one. After the import map, which a browser ignores once a module has started to load. The edges are marked after the fold, so a click that opens a column is measured open. #}
+    <script type="module">import { holdBackDangerButtons } from '{{ asset('arm.js') }}'; import { offerSearch } from '{{ asset('search.js') }}'; import { switchTaskPanes } from '{{ asset('task-panes.js') }}'; import { highlightFindings } from '{{ asset('finding-highlight.js') }}'; import { foldColumns } from '{{ asset('column-fold.js') }}'; import { showMoreCards } from '{{ asset('column-more.js') }}'; import { toggleBanners } from '{{ asset('banner-toggle.js') }}'; import { markBoardEdges } from '{{ asset('board-edge.js') }}'; import { captionTour } from '{{ asset('tour-caption.js') }}'; import { copyCommands } from '{{ asset('copy-command.js') }}'; import { showIdleProjectOctopus } from '{{ asset('board-octopus.js') }}'; import { filterHistory } from '{{ asset('history-filter.js') }}'; import { followShares } from '{{ asset('share-output.js') }}'; import { dismissTermTips } from '{{ asset('term-dismiss.js') }}'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document); filterHistory(document, matchMedia('(max-width: 760px)')); followShares(document); dismissTermTips(document);</script>
+    {# The board's column map and phone switcher, in a module of their own so a map that fails to load stops nothing above, the danger button's guard least of all. After it, so the map is measured after a fold. #}
+    <script type="module">import { mapBoardColumns } from '{{ asset('board-map.js') }}'; mapBoardColumns(document, window);</script>
 </head>
 <body>
 {# The connection controller runs only on a page that loads the import map, which is also the only kind of page with a live connection. #}
 <div class="shell" data-controller="connection">
-{# Now, You and Trends, the three places of the UX2 frame; Projects and Settings go under More, which a phone shows instead of them. You counts what its page lists; the You page and the board pass the count of the list they show, so one response never reads the notices twice. #}
+{# Now, You and History, the three places of the UX2 frame, with Trends a sub-tab of History; Projects, Team and Settings follow them in the order of DESIGN.md's rail. A phone shows More instead of Projects and Settings, and keeps Team in its bar, as DESIGN.md's phone bar does. You counts what its page lists; the You page and the board pass the count of the list they show, so one response never reads the notices twice. #}
 {{ include('dashboard/_rail.html.twig', {
     rail_items: [
         {key: 'board', label: 'Now', icon: 'home', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), params: {board: 1}},
         {key: 'waiting', label: 'You', icon: 'clock', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_WAITING'), count: waiting_listed ?? waiting_count()},
-        {key: 'trends', label: 'Trends', icon: 'trends', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_TRENDS')},
+        {key: 'history', label: 'History', icon: 'history', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_HISTORY')},
     ],
     more_items: [
         {key: 'projects', label: 'Projects', icon: 'projects', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_PROJECTS')},
+        {key: 'team', label: 'Team', icon: 'team', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_TEAM'), phone_bar: true},
         {key: 'settings', label: 'Settings', icon: 'settings', route: constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_SETTINGS')},
     ],
     current_route: app.current_route,
     current_section: rail_section ?? null,
 }, with_context = false) }}
 <div class="main">
-{# One listener for the shell topic and the page's own. The cookie it sets also carries listener_grants, the same on every page, because every tab shares it. It sits here, not beside the rail, because any child of the shell takes a cell of its two-column grid. #}
-{% if live|default(false) %}{% do mercure(null, {subscribe: listener_grants}) %}{{ turbo_stream_from([constant('Intakt\\Core\\Dashboard\\Contract\\DashboardTopics::SHELL')]|merge(topics|default([])), true) }}{% endif %}
+{# One listener for the shell topic and the page's own. The cookie it sets also carries listener_grants, the same on every page, because every tab shares it. It sits here, not beside the rail, because any child of the shell takes a cell of its two-column grid. A page that resumes after the last event it read (History) names it in last_event_id; turbo_stream_from() takes no cursor, so that page's element is written here, and the cookie above already grants its topics. #}
+{% if live|default(false) %}{% do mercure(null, {subscribe: listener_grants}) %}{% set stream_topics = [constant('Intakt\\Core\\Dashboard\\Contract\\DashboardTopics::SHELL')]|merge(topics|default([])) %}{% if last_event_id is defined %}<turbo-mercure-stream-source src="{{ mercure(stream_topics) }}&amp;last_event_id={{ last_event_id|url_encode }}" private></turbo-mercure-stream-source>{% else %}{{ turbo_stream_from(stream_topics, true) }}{% endif %}{% endif %}
 <header class="topbar">
     <a class="brand-m" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD')) }}" aria-label="Intakt home"><img class="logo-light" src="{{ asset('images/intakt-lockup.svg') }}" alt="Intakt"><img class="logo-dark" src="{{ asset('images/intakt-lockup-dark.svg') }}" alt="Intakt"></a>
     <button class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search" aria-keyshortcuts="Control+K Meta+K">{{ include('dashboard/components/icon.html.twig', {name: 'search'}, with_context = false) }}<span class="ph">Search tasks, pull requests, settings…</span><span class="ph-short">Search</span><kbd>Ctrl K</kbd></button>
     <div class="grow"></div>
-    {# The empty value is All projects, because no project name is empty, while a project may be named "all". A page linked to one project marks it selected, and the script below prefers it to the stored choice. The error page passes project_names, read where a failing ledger cannot take the shell down with it. #}
-    {{ include('dashboard/components/select.html.twig', {id: 'projfilter', name: 'project', aria_label: 'Project', selected: linked_project ?? '', options: [{value: '', label: 'All projects'}]|merge((project_names ?? filter_projects())|map(name => {value: name, label: name}))}, with_context = false) }}
+    {# The empty value is All projects, because no project name is empty, while a project may be named "all". A page linked to one project marks it selected, and the script below prefers it to the stored choice. The error page passes project_names, read where a failing ledger cannot take the shell down with it. A page that offers projects outside the shared list (History) names them in page_projects, compared strictly as the options are. #}
+    {{ include('dashboard/components/select.html.twig', {id: 'projfilter', name: 'project', aria_label: 'Project', selected: linked_project ?? '', options: [{value: '', label: 'All projects'}]|merge((project_names ?? filter_projects())|map(name => {value: name, label: name, page: (page_projects ?? [])|filter(page_name => page_name is same as(name))|length > 0}))}, with_context = false) }}
     <button class="icon-btn theme-toggle" type="button" aria-label="Switch light or dark theme" data-theme-toggle>{{ include('dashboard/components/icon.html.twig', {name: 'moon', extra: 'moon'}, with_context = false) }}{{ include('dashboard/components/icon.html.twig', {name: 'sun', extra: 'sun'}, with_context = false) }}</button>
     {{ include('dashboard/components/offline.html.twig', {live: true}, with_context = false) }}
 </header>
@@ -112,6 +117,81 @@
             return null;
         }
     };
+    // ProjectOrder's order (PHP's strnatcasecmp on the UTF-8 bytes, then the bytes themselves) ported step by step, because a merged list must match the server's and no browser comparison does: localeCompare calls 'zeta-2' and 'zeta-02' equal.
+    const utf8 = new TextEncoder();
+    const isDigit = (byte) => byte >= 48 && byte <= 57;
+    const isSpace = (byte) => byte === 32 || (byte >= 9 && byte <= 13);
+    const upper = (byte) => (byte >= 97 && byte <= 122 ? byte - 32 : byte);
+    const natural = (a, b) => {
+        if (a.length === 0 || b.length === 0) {
+            return Math.sign(a.length - b.length);
+        }
+        let i = 0;
+        let j = 0;
+        let ca = a[0];
+        let cb = b[0];
+        while (ca === 48 && i + 1 < a.length && isDigit(a[i + 1])) {
+            ca = a[++i];
+        }
+        while (cb === 48 && j + 1 < b.length && isDigit(b[j + 1])) {
+            cb = b[++j];
+        }
+        for (;;) {
+            while (isSpace(ca)) {
+                ca = a[++i] ?? 0;
+            }
+            while (isSpace(cb)) {
+                cb = b[++j] ?? 0;
+            }
+            if (isDigit(ca) && isDigit(cb)) {
+                // A run starting with a zero compares left-aligned, digit by digit; any other run is longer or, at equal length, has the first greater digit.
+                const fractional = ca === 48 || cb === 48;
+                let result = 0;
+                for (;; i++, j++) {
+                    const digitA = i < a.length && isDigit(a[i]);
+                    const digitB = j < b.length && isDigit(b[j]);
+                    if (!digitA || !digitB) {
+                        result = digitA === digitB ? result : (digitA ? 1 : -1);
+                        break;
+                    }
+                    if (a[i] !== b[j] && (fractional || result === 0)) {
+                        result = a[i] < b[j] ? -1 : 1;
+                        if (fractional) {
+                            break;
+                        }
+                    }
+                }
+                if (result !== 0) {
+                    return result;
+                }
+                if (i === a.length || j === b.length) {
+                    return Math.sign((i === a.length ? 0 : 1) - (j === b.length ? 0 : 1));
+                }
+                ca = a[i];
+                cb = b[j];
+            }
+            if (upper(ca) !== upper(cb)) {
+                return upper(ca) < upper(cb) ? -1 : 1;
+            }
+            i++;
+            j++;
+            if (i >= a.length || j >= b.length) {
+                return Math.sign((i >= a.length ? 0 : 1) - (j >= b.length ? 0 : 1));
+            }
+            ca = a[i];
+            cb = b[j];
+        }
+    };
+    const byteOrder = (a, b) => {
+        const differing = a.findIndex((byte, i) => byte !== b[i]);
+
+        return differing < 0 || differing >= b.length ? Math.sign(a.length - b.length) : Math.sign(a[differing] - b[differing]);
+    };
+    const nameOrder = (one, other) => {
+        const [a, b] = [utf8.encode(one), utf8.encode(other)];
+
+        return natural(a, b) || byteOrder(a, b);
+    };
     // Looks the select up when called, because a listener bound once calls it after a visit has replaced the body.
     const showProject = () => {
         const shownFilter = document.querySelector('#projfilter');
@@ -127,6 +207,10 @@
         const chosen = phone.matches ? '' : shownFilter.value;
         document.querySelectorAll('[data-project]').forEach((item) => {
             item.hidden = chosen !== '' && item.dataset.project !== chosen;
+        });
+        // A container whose rows the filter hid shows its empty line, so a project without rows there says so instead of leaving a bare heading.
+        document.querySelectorAll('[data-project-empty]').forEach((line) => {
+            line.hidden = [...line.parentElement.querySelectorAll('[data-project]')].some((item) => !item.hidden);
         });
         shownFilter.title = shownFilter.selectedOptions[0].textContent;
         // assets/column-more.js counts a crowded column's page limit over the cards left shown, so it hears of each run.
@@ -174,16 +258,25 @@
         // Turbo appends a stream to the document element, so only the document sees it.
         document.addEventListener('turbo:before-stream-render', (event) => {
             const replaced = document.getElementById(event.target.getAttribute('target') ?? '');
-            if (event.target.getAttribute('action') === 'replace' && replaced?.id === 'working-now') {
+            if (event.target.getAttribute('action') === 'replace' && ['working-now', 'up-next'].includes(replaced?.id)) {
                 const render = event.detail.render;
-                // The pushed Working now carries every project's cards, so the project choice is put back on them; a focused card is found again by its link, because a card the push moved or rebuilt is a new node and the keyboard would fall back to the page start.
+                // The pushed Working now and the Trends Up next carry every project's rows, so the project choice is put back on them; a focused row is found again by its link, because a row the push moved or rebuilt is a new node and the keyboard would fall back to the page start.
                 event.detail.render = (stream) => {
                     const focusedLink = replaced.contains(document.activeElement) ? document.activeElement.closest('a[href]')?.getAttribute('href') ?? null : null;
                     render(stream);
                     showProject();
                     if (focusedLink !== null) {
-                        [...(document.getElementById('working-now')?.querySelectorAll('a[href]') ?? [])].find((link) => link.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
+                        [...(document.getElementById(replaced.id)?.querySelectorAll('a[href]') ?? [])].find((link) => link.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
                     }
+                };
+                return;
+            }
+            if (event.target.getAttribute('action') === 'replace' && replaced?.id === 'project-cards') {
+                const render = event.detail.render;
+                // The pushed cards are every project's, so the project choice is put back on them; the morph keeps the keyboard focus.
+                event.detail.render = (stream) => {
+                    render(stream);
+                    showProject();
                 };
                 return;
             }
@@ -193,21 +286,42 @@
                 event.detail.render = (stream) => {
                     const collapsed = replaced.classList.contains('collapsed');
                     const expanded = replaced.hasAttribute('data-expanded');
+                    const opened = replaced.hasAttribute('data-opened');
                     // A replaced column is new markup, so a card the person had focused is found again by its link, and a glossary term inside it by its place among the card's focusable terms (their ids are random per render); without this the keyboard falls back to the page start at every push.
                     const focused = replaced.contains(document.activeElement) ? document.activeElement : null;
                     const focusedCard = focused?.closest('a[href]') ?? null;
                     const focusedLink = focusedCard?.getAttribute('href') ?? null;
                     const focusedTerm = focusedCard !== null && focused !== focusedCard ? [...focusedCard.querySelectorAll('[tabindex]')].indexOf(focused) : -1;
+                    // A jump from the column map or the phone switcher (assets/board-map.js) leaves the focus on the column itself until the next Tab.
+                    const columnFocused = document.activeElement === replaced;
+                    // Hide on an open column or the strip of a folded one is found again by its class, so Escape still folds a column opened from its strip after a push.
+                    const focusedControl = ['.col-hide', '.col-fold'].find((control) => focused?.matches(control)) ?? null;
                     render(stream);
                     const pushed = document.getElementById(replaced.id);
                     pushed?.classList.toggle('collapsed', collapsed);
                     pushed?.querySelector('.col-fold')?.setAttribute('aria-expanded', String(!collapsed));
                     pushed?.toggleAttribute('data-expanded', expanded);
+                    pushed?.toggleAttribute('data-opened', opened);
                     showProject();
+                    if (columnFocused) {
+                        pushed?.focus({ preventScroll: true });
+                    }
+                    if (focusedControl !== null) {
+                        pushed?.querySelector(focusedControl)?.focus({ preventScroll: true });
+                    }
                     if (focusedLink !== null) {
                         const card = [...(pushed?.querySelectorAll('a[href]') ?? [])].find((link) => link.getAttribute('href') === focusedLink);
                         (focusedTerm < 0 ? card : card?.querySelectorAll('[tabindex]')[focusedTerm])?.focus({ preventScroll: true });
                     }
+                };
+                return;
+            }
+            if (['history-rows', 'history-empty'].includes(event.target.getAttribute('target')) && replaced) {
+                const render = event.detail.render;
+                // A pushed History row comes shown, so the project choice is put back on it; assets/history-filter.js hears of the run and applies the pressed chip and the text too.
+                event.detail.render = (stream) => {
+                    render(stream);
+                    showProject();
                 };
                 return;
             }
@@ -219,7 +333,19 @@
             // The pushed options carry no choice, so this tab's own is put back unless the project is gone; it is never stored, because only the person's own pick is.
             event.detail.render = (stream) => {
                 const chosen = shownFilter.value;
+                // The shared list lacks the projects a page offers for its own rows (History), so those are kept, or the push would take them and their choice away.
+                const pageOptions = [...shownFilter.options].filter((option) => 'pageOption' in option.dataset);
                 render(stream);
+                const lost = pageOptions.filter((kept) => ![...shownFilter.options].some((option) => option.value === kept.value));
+                if (lost.length > 0) {
+                    // The pushed list is already in the server's order, so each kept option goes before the first name that order puts after it, where the server had it.
+                    const [all, ...named] = [...shownFilter.options];
+                    for (const kept of lost) {
+                        const after = named.findIndex((option) => nameOrder(option.value, kept.value) > 0);
+                        named.splice(after < 0 ? named.length : after, 0, kept);
+                    }
+                    shownFilter.replaceChildren(all, ...named);
+                }
                 shownFilter.value = [...shownFilter.options].some((option) => option.value === chosen) ? chosen : '';
                 showProject();
             };

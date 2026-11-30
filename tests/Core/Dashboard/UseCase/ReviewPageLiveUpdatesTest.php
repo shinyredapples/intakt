@@ -23,6 +23,7 @@ use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\MercureRoundUpdates;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -30,6 +31,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ChangesWithoutFindings;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FinishedState;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReadAnswer;
@@ -93,6 +95,7 @@ use Twig\Environment;
 #[UsesClass(RoundToolCalls::class)]
 #[UsesClass(ReviewedRepository::class)]
 #[UsesClass(Finding::class)]
+#[UsesClass(FindingKind::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(ReadFinding::class)]
 #[UsesClass(ReadAnswer::class)]
@@ -431,7 +434,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
             [['F1', 'Fix now'], ['F2', 'Dropped: deferred to a follow-up issue']],
             $updated->filter('#round-'.$id.'-judged li.finding-card')->each(static fn (Crawler $card): array => [$card->filter('.fc-id')->text(), $card->filter('.fc-call')->text()]),
         );
-        self::assertSame(['/reviews/'.$id.'/record#round-'.$id.'-finding-F1'], $updated->filter('#review-to-fix a.fix-row')->each(static fn (Crawler $link): string => (string) $link->attr('href')));
+        self::assertSame(['/reviews/'.$id.'/findings/F1'], $updated->filter('#review-to-fix a.fix-row')->each(static fn (Crawler $link): string => (string) $link->attr('href')));
         self::assertSame('Text of F1.', $updated->filter('#review-to-fix .fix-group.should-fix .fix-title')->text());
         self::assertSame('Outcome: Changes requested, decided by the quorum policy all over all 2 reviewers.', $updated->filter('#round-'.$id.'-outcome')->text());
         self::assertSame('Checked.', $updated->filter('#round-'.$id.'-state')->text());
@@ -1189,7 +1192,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
         self::assertCount(1, $crawler->filter('turbo-mercure-stream-source'));
-        self::assertSame(['dashboard/shell', 'review/rounds/round-1', 'review/rounds/round-2'], $this->subscribedTopics());
+        self::assertSame(['dashboard/shell', 'dashboard/history', 'review/rounds/round-1', 'review/rounds/round-2', 'dashboard/projects'], $this->subscribedTopics());
     }
 
     public function testAReviewerThatStartsAfterThePageLoadedGetsItsPlaceFromItsFirstUpdate(): void
@@ -1276,7 +1279,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     public function testAPageOpenedBeforeTheRoundStartsCountsTheToolCallsByKindInPlainWords(): void
     {
-        [$round, $id, $page] = $this->givenAPageLoadedBeforeTheRoundStartsWithTheSummary(new SessionSummary([new ToolCallCount('read_file', 2), new ToolCallCount('search_files', 1)], Cost::inUsd(0.1), ['src/discount.js'], [], [], [], false));
+        [$round, $id, $page] = $this->givenAPageLoadedBeforeTheRoundStartsWithTheSummary(new SessionSummary([new ToolCallCount('read_file', 2), new ToolCallCount('search_files', 1)], Cost::inUsd(0.1), new Paths('src/discount.js'), [], [], [], false));
 
         $this->publishedUpdates()->summaryChanged($round);
 
@@ -1287,12 +1290,12 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     // One text node in one nowrap button, so neither the markup nor the button's own style can put "F" and "1" on two lines; review-finding-id.browser.mjs measures it in a narrow viewport.
     public function testAFindingIdPushedToAPageOpenedWithAnEmptyLiveSummaryAppearsOnlyAfterThePushInOneNowrapButton(): void
     {
-        $summary = new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false);
+        $summary = new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false);
         [$round, $id, $page] = $this->givenAPageLoadedBeforeTheRoundStartsWithTheSummary(function () use (&$summary): SessionSummary { return $summary; });
         self::assertCount(0, $page->filter('#round-'.$id.'-summary-findings .linkbtn'));
         self::assertStringNotContainsString('F1', $page->filter('#round-'.$id.'-summary-findings')->text());
 
-        $summary = new SessionSummary([], Cost::inUsd(0.1), [], [], [$this->longFinding()], [], false);
+        $summary = new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [$this->longFinding()], [], false);
         $this->publishedUpdates()->summaryChanged($round);
 
         $updated = $this->replaced($page, $this->publishedStreams());
@@ -1307,7 +1310,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     // review-finding-id.browser.mjs applies these files with the pinned Turbo, so they must stay what the page renders and pushes.
     public function testTheBrowserChecksFindingsPartIsTheOneOfAPageWithAnEmptyLiveSummary(): void
     {
-        $summary = new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false);
+        $summary = new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false);
         [, $id, $page] = $this->givenAPageLoadedBeforeTheRoundStartsWithTheSummary(function () use (&$summary): SessionSummary { return $summary; });
 
         self::assertSame($this->findingIdFixture('before.html'), $this->normalized(str_replace($id, 'ROUND', $page->filter('#round-'.$id.'-summary-findings')->outerHtml())));
@@ -1315,9 +1318,9 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     public function testTheBrowserChecksStreamIsTheOnePushedForALongFinding(): void
     {
-        $summary = new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false);
+        $summary = new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false);
         [$round, $id] = $this->givenAPageLoadedBeforeTheRoundStartsWithTheSummary(function () use (&$summary): SessionSummary { return $summary; });
-        $summary = new SessionSummary([], Cost::inUsd(0.1), [], [], [$this->longFinding()], [], false);
+        $summary = new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [$this->longFinding()], [], false);
 
         $this->publishedUpdates()->summaryChanged($round);
 
@@ -1339,6 +1342,31 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame(['Verdict: changes'], $text->filter('.answer-read')->each(static fn (Crawler $line): string => $line->text()));
         self::assertSame(['P1 src/Cart.php:12 Boundary'], $text->filter('.answer-finding')->each(static fn (Crawler $line): string => $line->text()));
         self::assertStringNotContainsString('{"', $text->text());
+    }
+
+    public function testAReadFindingWithATitleAndKindReachesTheLiveLogAsTheKindInWordsAndTheTitle(): void
+    {
+        $this->givenARunningRound();
+        $page = $this->browser->request('GET', '/reviews/round-1/record');
+        $answer = ReadAnswer::of(new Verdict(Decision::Changes, [new Finding(
+            'F1',
+            Severity::P1,
+            'src/Cart.php',
+            12,
+            null,
+            'The last item drops out of the total.',
+            FixableBy::Builder,
+            false,
+            null,
+            null,
+            title: 'Total off by one',
+            kind: FindingKind::Logic,
+        )], [], []));
+
+        $updated = $this->replaced($page, $this->stream('answer_read', ['round' => 'round-1', 'reviewer' => 'round-1-correctness', 'answer' => $answer]));
+
+        $line = $updated->filter('#reviewer-round-1-correctness-text .answer-finding');
+        self::assertSame(['P1 src/Cart.php:12 Logic: Total off by one', 1], [$line->text(), $line->filter('.kind-sym svg')->count()]);
     }
 
     public function testAnUnreadableAnswerReachesTheReviewPageAsOneCouldNotBeReadLineAndNoRawText(): void
@@ -1435,10 +1463,10 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     public function testThePageHoldsEveryPartOfTheSessionSummaryTheStreamReplaces(): void
     {
-        $this->givenARunningRoundWithTheSummary(new SessionSummary([new ToolCallCount('read_file', 1)], Cost::inUsd(0.1), ['src/A.php'], [], [], [], false));
+        $this->givenARunningRoundWithTheSummary(new SessionSummary([new ToolCallCount('read_file', 1)], Cost::inUsd(0.1), new Paths('src/A.php'), [], [], [], false));
         $page = $this->browser->request('GET', '/reviews/round-1/record');
 
-        $streams = $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::none(), [], [], [], [], false)]);
+        $streams = $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::none(), new Paths(), [], [], [], false)]);
 
         $targets = new Crawler($streams)->filter('turbo-stream[action="replace"]')->each(static fn (Crawler $stream): string => (string) $stream->attr('target'));
         self::assertCount(4, $targets);
@@ -1470,11 +1498,11 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     public function testASummaryPushedToThePageLeavesTheReviewWideCostAlone(): void
     {
-        $this->givenARunningRoundWithTheSummary(new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false));
+        $this->givenARunningRoundWithTheSummary(new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false));
         $page = $this->browser->request('GET', '/reviews/round-1/record');
         $before = $page->filter('.ls-cost dd')->eq(1)->text();
 
-        $updated = $this->replaced($page, $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::inUsd(0.9), [], [], [], [], false)]));
+        $updated = $this->replaced($page, $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::inUsd(0.9), new Paths(), [], [], [], false)]));
 
         self::assertStringStartsWith('0.9000 USD,', $updated->filter('.ls-cost dd')->first()->text());
         self::assertSame($before, $updated->filter('.ls-cost dd')->eq(1)->text());
@@ -1482,11 +1510,11 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
     public function testASummaryPushedToThePageRendersFindingIdsAsHighlightButtons(): void
     {
-        $this->givenARunningRoundWithTheSummary(new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false));
+        $this->givenARunningRoundWithTheSummary(new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false));
         $page = $this->browser->request('GET', '/reviews/round-1/record');
         $reported = new Finding('F7', Severity::P2, 'src/A.php', 3, null, 'Name it.', FixableBy::Builder, false, null, null);
 
-        $updated = $this->replaced($page, $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::none(), [], [], [$reported], [], false)]));
+        $updated = $this->replaced($page, $this->stream('summary_changed', ['round' => 'round-1', 'summary' => new SessionSummary([], Cost::none(), new Paths(), [], [$reported], [], false)]));
 
         self::assertSame('F7', $updated->filter('#round-round-1-summary-findings .ls-findings button')->attr('data-highlight-finding'));
     }
@@ -1618,7 +1646,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     {
         $this->browser->disableReboot();
         $summaries = self::createStub(SessionSummaries::class);
-        $summaries->method('ofRound')->willReturn(new SessionSummary([], Cost::inUsd(0.1), [], [], [], [], false));
+        $summaries->method('ofRound')->willReturn(new SessionSummary([], Cost::inUsd(0.1), new Paths(), [], [], [], false));
         self::getContainer()->set(SessionSummaries::class, $summaries);
         $this->givenTheHubRecordsWhatIsPublished();
         $round = Uuid::v7();

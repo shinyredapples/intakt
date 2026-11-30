@@ -5,14 +5,22 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubWorkSource;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
+use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Core\Watcher\Contract\ProjectNamesNoEligibilityLabel;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
+use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
+use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakePlan;
 use Intakt\Plugin\GitHubWorkSource\Domain\IntakeRules;
@@ -30,13 +38,16 @@ use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\GitHubWorkSource\UseCase\ShowQueue\ShowQueueCommand;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -52,6 +63,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(PullRequestsOfTasks::class)]
 #[UsesClass(IntakeStore::class)]
 #[UsesClass(EligibilityLabels::class)]
+#[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(ProjectNamesNoEligibilityLabel::class)]
 #[UsesClass(IntakeRules::class)]
 #[UsesClass(IntakePlan::class)]
@@ -70,12 +82,29 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(WorkQueue::class)]
 #[UsesClass(Task::class)]
 #[UsesClass(HeldTask::class)]
+#[UsesClass(RecordedSplitUmbrellas::class)]
+#[UsesClass(UmbrellaTasks::class)]
+#[UsesClass(UmbrellaClosing::class)]
 final class ShowQueueCommandTest extends KernelTestCase
 {
     private IntakeStore $store;
     private RecordedIssueReads $reads;
     private BufferingLogger $logger;
     private string $eligibilityLabel = 'intakt';
+    private InMemoryLedger $ledger;
+    private RecordedTaskCloses $closes;
+
+    public function testShowingTheQueueNeverClosesAnUmbrellaWhosePartsAreAllClosed(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, '{"project":"alpha","task":"7","run":"r1","parts":[],"labels":[]}', 'split-7'));
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplit, '{"project":"alpha","task":"7","run":"r1","parts":[201,202]}', 'split-7'));
+        $this->reads->lists([Issues::task(7)]);
+
+        $tester = $this->show('alpha');
+
+        self::assertSame("Pick order of project alpha:\n  no task is ready\nHeld tasks of project alpha:\n  #7 Task 7: split into parts, which are built in its place\n", $tester->getDisplay());
+        self::assertSame([], $this->closes->closed);
+    }
 
     public function testThePickOrderPutsTheReworkFirstThenTheUrgentTaskThenPriorityThenDueDate(): void
     {
@@ -194,7 +223,7 @@ final class ShowQueueCommandTest extends KernelTestCase
     public function testATitleThatIsNotUtf8KeepsOnlyItsPrintableAscii(): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::listed([new Task(4, "Fix \xC2 the \u{9B}2J byte", null)], []));
+        $source->method('queue')->willReturn(WorkQueue::listed([new Task(4, "Fix \xC2 the \u{9B}2J byte", null, null)], []));
 
         $display = $this->show('alpha', $source)->getDisplay();
 
@@ -205,7 +234,7 @@ final class ShowQueueCommandTest extends KernelTestCase
     public function testAHeldReasonHasItsControlsBlankedToo(): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::listed([], [new HeldTask(new Task(2, 'Held', null), "waits\rfor\u{85}#1\u{9B}2J")]));
+        $source->method('queue')->willReturn(WorkQueue::listed([], [new HeldTask(new Task(2, 'Held', null, null), "waits\rfor\u{85}#1\u{9B}2J")]));
 
         $display = $this->show('alpha', $source)->getDisplay();
 
@@ -217,8 +246,8 @@ final class ShowQueueCommandTest extends KernelTestCase
         $hostile = "a\u{9B}b\u{85}c\u{202E}d\u{2028}e\u{2029}f\u{1B}g";
         $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::listed(
-            [new Task(1, $hostile, null), new Task(2, $hostile."\xFF", null)],
-            [new HeldTask(new Task(3, 'Held', null), $hostile), new HeldTask(new Task(4, 'Held', null), $hostile."\xFF")],
+            [new Task(1, $hostile, null, null), new Task(2, $hostile."\xFF", null, null)],
+            [new HeldTask(new Task(3, 'Held', null, null), $hostile), new HeldTask(new Task(4, 'Held', null, null), $hostile."\xFF")],
         ));
 
         $display = $this->show('alpha', $source)->getDisplay();
@@ -281,11 +310,12 @@ final class ShowQueueCommandTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->store = new IntakeStore($entities);
         $this->reads = new RecordedIssueReads();
         $this->logger = new BufferingLogger();
+        $this->ledger = new InMemoryLedger();
+        $this->closes = new RecordedTaskCloses();
     }
 
     protected function tearDown(): void
@@ -316,9 +346,15 @@ final class ShowQueueCommandTest extends KernelTestCase
         $accounts = self::createStub(SteeringAccounts::class);
         $accounts->method('steers')->willReturn(true);
         $references = new IssueReferences();
-        $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(['alpha' => ['eligibility_label' => $this->eligibilityLabel]]), $references, $this->logger);
+        $umbrellas = new RecordedSplitUmbrellas($this->ledger);
+        $listing = new CompleteListing($this->reads, $histories, $accounts, $this->store, new EligibilityLabels(new ProjectEligibilityLabel('alpha', $this->eligibilityLabel)), $references, $this->logger, $umbrellas);
+        $parts = self::createStub(TaskParts::class);
+        $parts->method('isFiledPartOf')->willReturn(true);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references), $this->logger);
+        $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
+        $openWork = new OpenWorkOfPlan($histories, $accounts, $references, self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
+
+        return new GitHubWorkSource($listing, $histories, $accounts, $references, $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
     }
 
     /**

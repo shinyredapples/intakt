@@ -23,6 +23,11 @@ final readonly class JudgeDoneFinding
         public ?string $judgeNote = null,
         // False by default, because a judge_done row written before the gate-gap marker was recorded holds none.
         public bool $gateGap = false,
+        // Null by default, because a judge_done row written before titles and kinds were recorded holds neither, and those rows are never back-filled.
+        public ?string $title = null,
+        public ?FindingKind $kind = null,
+        // The hash of a P1's file at the judged head, taken while the round's checkout exists, so a rejecting escalation review of it is settled even after that checkout is gone; null for any other finding, one whose file could not be read, and a judge_done row written before it was recorded.
+        public ?string $codeHash = null,
     ) {
     }
 }

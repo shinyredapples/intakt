@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Domain;
 
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\PanelReviewer;
@@ -26,7 +25,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
-// Stored rows are added out of id order on purpose, because an engine returns rows without an order in whatever order it keeps them, and PostgreSQL moves a row it updates.
+// Stored rows are added out of id order on purpose, because an engine returns rows without an order in whatever order it keeps them, PostgreSQL moves a row it updates, and the panel position, not the id, gives the order.
 #[Group('persistence')]
 #[CoversClass(ReviewRound::class)]
 #[CoversClass(RoundReviewer::class)]
@@ -41,7 +40,7 @@ final class ReviewRoundReviewerOrderTest extends KernelTestCase
 {
     private EntityManagerInterface $entities;
 
-    public function testAStoredRoundListsItsReviewersInTheOrderOfTheirIds(): void
+    public function testAStoredRoundListsItsReviewersInPanelOrderEvenAgainstTheirIds(): void
     {
         $first = new UuidV7('01a1b000-0000-7000-8000-000000000001');
         $second = new UuidV7('01a1b000-0000-7000-8000-000000000002');
@@ -54,7 +53,7 @@ final class ReviewRoundReviewerOrderTest extends KernelTestCase
 
         $stored = $this->entities->find(ReviewRound::class, $round->id()) ?? self::fail('the round was not stored');
 
-        self::assertSame([$first->toRfc4122(), $second->toRfc4122()], array_map(static fn (RoundReviewer $reviewer): string => $reviewer->id()->toRfc4122(), $stored->reviewers()));
+        self::assertSame([$second->toRfc4122(), $first->toRfc4122()], array_map(static fn (RoundReviewer $reviewer): string => $reviewer->id()->toRfc4122(), $stored->reviewers()));
     }
 
     protected function setUp(): void
@@ -64,8 +63,7 @@ final class ReviewRoundReviewerOrderTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $this->entities = $entities;
 
-        EmptyDatabase::in($container);
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn($container);
     }
 
     /**

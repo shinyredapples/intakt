@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use NoDiscard;
 use SensitiveParameter;
+use SensitiveParameterValue;
 use Symfony\Component\Clock\ClockInterface;
 
 // Short-lived on purpose, because it only exists to be exchanged for an installation token.
@@ -16,12 +17,16 @@ final readonly class AppJwt
     private const int LIFETIME_SECONDS = 540;
     private const int DRIFT_SECONDS = 60;
 
+    // No plain string, because a trace prints the objects its frames were called with and everything they hold.
+    private SensitiveParameterValue $privateKey;
+
     public function __construct(
         private string $appId,
         #[SensitiveParameter]
-        private string $privateKey,
+        string $privateKey,
         private ClockInterface $clock,
     ) {
+        $this->privateKey = new SensitiveParameterValue($privateKey);
     }
 
     /**
@@ -34,7 +39,8 @@ final readonly class AppJwt
         $payload = $this->encode(['alg' => 'RS256', 'typ' => 'JWT']).'.'.$this->encode([
             'iat' => $now - self::DRIFT_SECONDS,
             'exp' => $now + self::LIFETIME_SECONDS,
-            'iss' => $this->appId,
+            // Trimmed, because the forge check judges the trimmed ID and GitHub refuses an issuer with a space around it.
+            'iss' => trim($this->appId),
         ]);
 
         return $payload.'.'.$this->base64Url($this->signature($payload));
@@ -50,9 +56,10 @@ final readonly class AppJwt
 
     private function signature(string $payload): string
     {
-        $key = openssl_pkey_get_private($this->privateKey);
+        $key = openssl_pkey_get_private($this->privateKey->getValue());
         $signature = null;
-        if (false === $key || !openssl_sign($payload, $signature, $key, OPENSSL_ALGO_SHA256) || !is_string($signature)) {
+        // RSA only, because another key type signs as well but GitHub refuses its signature under RS256.
+        if (false === $key || OPENSSL_KEYTYPE_RSA !== (openssl_pkey_get_details($key)['type'] ?? null) || !openssl_sign($payload, $signature, $key, OPENSSL_ALGO_SHA256) || !is_string($signature)) {
             throw InstallationTokenNotMinted::becauseTheKeyCannotSign();
         }
 

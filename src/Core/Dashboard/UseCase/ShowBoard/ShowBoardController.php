@@ -9,11 +9,14 @@ use Intakt\Core\Dashboard\Domain\Board;
 use Intakt\Core\Dashboard\Domain\FailingHead;
 use Intakt\Core\Dashboard\Domain\InfrastructureRow;
 use Intakt\Core\Dashboard\Domain\Review;
+use Intakt\Core\Dashboard\Domain\SetupStep;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
+use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
+use Intakt\Core\Dashboard\UseCase\RunSetup\RunSetupController;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
@@ -29,8 +32,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final readonly class ShowBoardController
 {
-    private const string BOARD_FLAG = 'board';
-
     public function __construct(
         private Ledger $ledger,
         private LedgerReviewPages $reviewPages,
@@ -43,6 +44,7 @@ final readonly class ShowBoardController
         private WaitingCount $waiting,
         private ClockInterface $clock,
         private ServerStatus $server,
+        private RememberedForgeVerdict $forge,
     ) {
     }
 
@@ -53,9 +55,9 @@ final readonly class ShowBoardController
         $events = $this->ledger->readInOrder();
         $board = $this->reviewPages->boardOf($events);
 
-        // Only on a demo install, because an install without the sample has nothing on the first-run page to start and keeps the board's own opening.
+        // Only on a demo install, because an install without the sample has nothing on the setup wizard to start and keeps the board's own opening; it lands on the Ready step, which holds the recorded review and the first review's start.
         if ($board->hasNoReview() && $this->sample->hasRepository()) {
-            return $this->variesByDevice($this->redirectTo(DashboardRoutes::FIRST_RUN));
+            return $this->variesByDevice($this->redirectTo(DashboardRoutes::RUN_SETUP, [RunSetupController::STEP => SetupStep::Ready->value]));
         }
 
         if ($this->landsOnWaiting($request)) {
@@ -80,7 +82,7 @@ final readonly class ShowBoardController
     }
 
     /**
-     * @param array<string, string> $parameters
+     * @param array<string, int|string> $parameters
      */
     private function redirectTo(string $route, array $parameters = []): RedirectResponse
     {
@@ -96,7 +98,7 @@ final readonly class ShowBoardController
     // A phone opens on what only the owner can act on, or on its newest review while the install is quiet; the Board flag of the dashboard's own Board links skips it, so a tap on Board still shows the board.
     private function landsOnWaiting(Request $request): bool
     {
-        if ($request->query->has(self::BOARD_FLAG)) {
+        if ($request->query->has(DashboardRoutes::BOARD_FLAG)) {
             return false;
         }
 
@@ -126,8 +128,14 @@ final readonly class ShowBoardController
         return new FailingMain($main->project, $main->main, $main->toolFingerprint, $this->redactor->redact($main->reason));
     }
 
-    // A refused admin API address shows on the row instead of failing the whole board, because the board is where the owner looks first.
+    // The forge figure comes from the check the doctor runs, so the board and the doctor cannot judge the forge apart (decision D1 of #3826).
     private function infrastructureRow(): InfrastructureRow
+    {
+        return $this->serverRow()->withForge($this->forge->latest());
+    }
+
+    // A refused admin API address shows on the row instead of failing the whole board, because the board is where the owner looks first.
+    private function serverRow(): InfrastructureRow
     {
         try {
             $reading = $this->server->read();

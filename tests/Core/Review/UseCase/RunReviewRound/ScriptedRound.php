@@ -45,6 +45,8 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Ai\Infrastructure\FailingWhenRead;
 use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -104,13 +106,13 @@ final class ScriptedRound
             $this->consume($vendor);
 
             foreach ($this->fixture->judgings() as $judging) {
-                $this->fixture->judge(new ScriptedVendor())($judging);
+                $this->fixture->judge(new VerdictPerRole())($judging);
             }
         };
         $request = new ChangeReviewRequest('alpha', __DIR__, RoundFixture::TASK, RoundFixture::DIFF, new RequestedRound(RoundFixture::CHANGE), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
 
         // Asked of the scripted judge's vendor, because the real stack here maps only the reviewers' tier and the judge is scripted.
-        return $this->reviewChange($work, new ScriptedVendor())->review($request);
+        return $this->reviewChange($work, new VerdictPerRole())->review($request);
     }
 
     // Each recoverable failure queues its message again at once, as Messenger's retry does once the delay has passed; the cooldowns run on real time, so an account a provider limited stays out for the whole run.
@@ -258,7 +260,7 @@ final class ScriptedRound
 
     private function accountOf(Provider $provider, PlatformInterface $platform): PlatformInterface
     {
-        return new AccountFailoverPlatform($provider, [Account::DEFAULT => $platform], $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns());
+        return new AccountFailoverPlatform($provider, [Account::DEFAULT => $platform], $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
     }
 
     private function reviewer(): ReviewerAgent

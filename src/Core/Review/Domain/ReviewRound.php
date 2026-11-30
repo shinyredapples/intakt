@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Domain;
 
+use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Intakt\Core\Review\Contract\FinishedState;
 use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
@@ -56,6 +58,10 @@ final class ReviewRound implements HasPlace
     #[ORM\Column(options: ['default' => false])]
     private bool $replay = false;
 
+    // Null until the forge took the verdict, because a judged round whose publication was skipped, refused or is still queued is still in review for the people on the pull request.
+    #[ORM\Column(name: 'published_at', nullable: true)]
+    private ?DateTimeImmutable $publishedAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -89,9 +95,29 @@ final class ReviewRound implements HasPlace
         $this->verdictsStale = true;
     }
 
+    // Never for a round stored before identities were recorded, because its head is not known.
+    public function sharesHeadWith(self $other): bool
+    {
+        try {
+            return $this->identity()->commits->head->hash === $other->identity()->commits->head->hash;
+        } catch (RecordedIdentityMalformed) {
+            return false;
+        }
+    }
+
     public function hasStaleVerdicts(): bool
     {
         return $this->verdictsStale;
+    }
+
+    public function recordPublication(DateTimeImmutable $at): void
+    {
+        $this->publishedAt = $at;
+    }
+
+    public function publishedAt(): ?DateTimeImmutable
+    {
+        return $this->publishedAt;
     }
 
     public function markAsReplay(): void
@@ -112,7 +138,7 @@ final class ReviewRound implements HasPlace
 
     public function addReviewer(UuidV7 $id, PanelReviewer $member): void
     {
-        $this->reviewers->add(new RoundReviewer($id, $this, $member));
+        $this->reviewers->add(new RoundReviewer($id, $this, $member, $this->reviewers->count()));
     }
 
     public function id(): Uuid
@@ -185,12 +211,16 @@ final class ReviewRound implements HasPlace
         $this->resolvedFindingIds = $json;
     }
 
+    // In panel order, because PostgreSQL returns the stored rows in storage order, which an update changes.
     /**
      * @return list<RoundReviewer>
      */
     public function reviewers(): array
     {
-        return array_values($this->reviewers->toArray());
+        $reviewers = array_values($this->reviewers->toArray());
+        usort($reviewers, static fn (RoundReviewer $one, RoundReviewer $other): int => $one->panelOrder($other));
+
+        return $reviewers;
     }
 
     public function everyReviewerFinished(): bool

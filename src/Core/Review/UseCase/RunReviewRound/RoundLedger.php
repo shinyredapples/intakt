@@ -14,7 +14,6 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpOwed;
-use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
@@ -26,8 +25,10 @@ use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\JudgingFailed;
+use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
 use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
@@ -41,6 +42,7 @@ use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
@@ -57,12 +59,15 @@ final readonly class RoundLedger
         private TierResolver $tiers,
         private Redactor $redactor,
         private FindingKeys $keys,
+        private SettledCode $code,
     ) {
     }
 
-    // The repository, base, task and quorum go with the start, because the dashboard starts the change's next round and shows its outcome from the ledger alone, and ledger rows are never back-filled.
-    public function reviewStarted(ReviewRound $round, QuorumPolicy $quorum, ?ChangeSource $source): void
+    // The repository, base, task, quorum and labels go with the start, because the dashboard starts the change's next round and shows its outcome from the ledger alone, and ledger rows are never back-filled.
+    public function reviewStarted(ReviewRound $round, QuorumPolicy $quorum, RequestedRound $requested): void
     {
+        $labels = [...$requested->labels];
+
         $this->append(LedgerEventKind::ReviewStarted, new ReviewStarted(
             $round->id()->toRfc4122(),
             $round->project(),
@@ -70,9 +75,10 @@ final readonly class RoundLedger
             $round->change(),
             $round->number(),
             $round->task(),
-            $source?->repository,
-            $source?->base,
+            $requested->source?->repository,
+            $requested->source?->base,
             $quorum,
+            [] === $labels ? null : $labels,
         ));
     }
 
@@ -100,8 +106,8 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::ReviewerFindingsRecorded, new ReviewerFindingsRecorded(
             $reported->reviewer->round()->id()->toRfc4122(),
             $reported->reviewer->id()->toRfc4122(),
-            $reported->findings,
-            $reported->severities,
+            new FindingIds(...$reported->findings),
+            array_map(Severity::from(...), $reported->severities),
         ));
     }
 
@@ -149,7 +155,7 @@ final readonly class RoundLedger
             $round->id()->toRfc4122(),
             new FindingIds(...$act),
             new FindingIds(...array_map(static fn (FollowUp $followUp): string => $followUp->finding->id, $judged->followUps)),
-            $this->recordedFindings($judged, $act),
+            $this->recordedFindings($round, $judged, $act),
             $judged->dropped,
             $judged->sameCause,
             $votes,
@@ -184,7 +190,7 @@ final readonly class RoundLedger
      *
      * @return list<JudgeDoneFinding>
      */
-    private function recordedFindings(JudgedFindings $judged, array $act): array
+    private function recordedFindings(ReviewRound $round, JudgedFindings $judged, array $act): array
     {
         $findings = $judged->findings;
         $entries = [];
@@ -194,20 +200,35 @@ final readonly class RoundLedger
 
         $shown = array_map(static fn (Finding $finding): Finding => $entries[$finding->id] ?? $finding, $findings);
 
-        return array_map(fn (Finding $finding): JudgeDoneFinding => new JudgeDoneFinding($finding->id, $finding->severity, $finding->text, $finding->merged, $finding->file, $finding->line, $this->storedNote($judged->notes->noteOf($finding->id)), $finding->gate_gap), $shown);
+        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged, $round), $shown);
+    }
+
+    // The title and kind are the reviewer's own, and a merged act entry carries its survivor's, because OnePerPlace builds the entry on the surviving finding.
+    private function recorded(Finding $finding, JudgedFindings $judged, ReviewRound $round): JudgeDoneFinding
+    {
+        return new JudgeDoneFinding(
+            $finding->id,
+            $finding->severity,
+            $finding->text,
+            $finding->merged,
+            $finding->file,
+            $finding->line,
+            $this->storedNote($judged->notes->noteOf($finding->id)),
+            $finding->gate_gap,
+            $finding->title,
+            $finding->kind,
+            $this->codeHashOf($finding, $round),
+        );
     }
 
     // Keyed at the head the round judged, because only the reviewed checkout holds the files a P1 named as the reviewers saw them.
-    /**
-     * @return array<string, ?string>
-     */
-    private function p1KeysOf(ReviewRound $round, JudgedFindings $judged): array
+    private function p1KeysOf(ReviewRound $round, JudgedFindings $judged): P1Keys
     {
-        $keys = [];
+        $keys = new P1Keys();
 
         foreach ($judged->findings as $finding) {
             if (Severity::P1 === $finding->severity) {
-                $keys[$finding->id] = $this->keys->of($finding, $round->checkoutRoot())?->value;
+                $keys = $keys->with($finding->id, $this->keys->of($finding, $round->checkoutRoot())?->value);
             }
         }
 
@@ -224,6 +245,16 @@ final readonly class RoundLedger
         $stored = trim($this->redactor->redact($note));
 
         return '' === $stored ? null : $stored;
+    }
+
+    // Only a P1's, because only a P1 recurs and goes to the escalation review, whose rejection is settled with this hash after the checkout is gone.
+    private function codeHashOf(Finding $finding, ReviewRound $round): ?string
+    {
+        if (Severity::P1 !== $finding->severity || null === $finding->file) {
+            return null;
+        }
+
+        return $this->code->inRoot($round->checkoutRoot(), $finding->file)?->hash;
     }
 
     // The first substitute on that provider, because the vendor tries the tier's substitutes in order and an outage takes a whole provider out.

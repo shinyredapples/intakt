@@ -32,6 +32,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
 use Intakt\Core\Dashboard\Infrastructure\RefuseForeignHost;
+use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
@@ -49,6 +50,8 @@ use Intakt\Core\Server\Infrastructure\AdminApiServerStatus;
 use Intakt\Core\Server\Infrastructure\PrometheusSamples;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
+use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
+use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -92,6 +95,8 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(WorkerThreads::class)]
 #[UsesClass(ServerMetrics::class)]
 #[UsesClass(EndpointDown::class)]
+#[UsesClass(ForgeConnectionVerdict::class)]
+#[UsesClass(RememberedForgeVerdict::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
     /**
@@ -103,6 +108,8 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
      * @var list<list<OutageNotice>|RuntimeException>
      */
     private array $readings = [];
+
+    private ?ForgeConnectionVerdict $forge = null;
 
     public function testTheRootAddressShowsTheBoard(): void
     {
@@ -265,13 +272,13 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertCount(1, $page->filter('#projfilter option[value="build-only"]'));
     }
 
-    public function testADemoInstallWithoutAReviewOpensOnTheFirstRunPage(): void
+    public function testADemoInstallWithoutAReviewOpensOnTheSetupWizardsReadyStep(): void
     {
         $this->onADemoInstall();
 
         $this->browser->request('GET', '/');
 
-        self::assertResponseRedirects('/setup', Response::HTTP_SEE_OTHER);
+        self::assertResponseRedirects('/setup?step=5', Response::HTTP_SEE_OTHER);
     }
 
     public function testADemoInstallWithAReviewOpensOnTheBoard(): void
@@ -1019,6 +1026,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('See the failed pull requests', $link->text());
     }
 
+    public function testAFailedPullRequestsBannerAlsoLinksToHealth(): void
+    {
+        $this->ledger->failHead('alpha', '7', 1);
+
+        $links = $this->browser->request('GET', '/')->filter('.banner > a.btn');
+
+        self::assertSame(['/reviews#failing-heads', '/projects/health'], $links->each(static fn (Crawler $link): ?string => $link->attr('href')));
+    }
+
+    public function testAMainThatFailsToBootLinksItsBannerToHealth(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'No status.');
+
+        $link = $this->browser->request('GET', '/')->filter('.page-head ~ .banner.broken > a.btn');
+
+        self::assertSame(['/projects/health', 'Open health'], [$link->attr('href'), $link->text()]);
+    }
+
     public function testACredentialInTheCauseIsRedactedOnTheBanner(): void
     {
         $token = 'ghp_'.str_repeat('a1', 18);
@@ -1115,7 +1140,24 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
             ['Queue depth', '0'],
             ['Worker restarts', '2'],
             ['Hub', 'healthy'],
+            ['Forge', 'connected'],
         ], $this->infrastructureIn($page));
+    }
+
+    public function testTheBoardShowsTheForgeDownWithTheProblemTheForgeCheckGives(): void
+    {
+        $this->forge = ForgeConnectionVerdict::failed('GITHUB_APP_ID is not a number', 'set GITHUB_APP_ID');
+
+        $forge = $this->browser->request('GET', '/')->filter('#infrastructure .infra-figure.down');
+
+        self::assertSame(['Forge', 'down (GITHUB_APP_ID is not a number)'], [$forge->filter('dt')->text(), $forge->filter('dd')->text()]);
+    }
+
+    public function testTheBoardShowsTheForgeAsNotConfiguredOnAnInstallWithoutAnApp(): void
+    {
+        $this->forge = ForgeConnectionVerdict::withoutAnApp();
+
+        self::assertContains(['Forge', 'not configured'], $this->infrastructureIn($this->browser->request('GET', '/')));
     }
 
     public function testTheBoardShowsTheInfrastructureRowAsDownWhenTheAdminApiIsUnreachable(): void
@@ -1183,6 +1225,10 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
             return $reading instanceof RuntimeException ? throw $reading : $reading;
         });
         self::getContainer()->set(OwnerNotices::class, $stub);
+        // Stubbed, because the board runs the forge check when it has no verdict of the last minute and no test may reach GitHub.
+        $forge = self::createStub(ForgeConnection::class);
+        $forge->method('run')->willReturnCallback(fn (): ForgeConnectionVerdict => $this->forge ?? ForgeConnectionVerdict::passed());
+        self::getContainer()->set(ForgeConnection::class, $forge);
     }
 
     private function column(Crawler $page, string $name): Crawler

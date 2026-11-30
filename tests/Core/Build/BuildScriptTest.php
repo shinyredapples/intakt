@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Build\Domain\SessionLog;
+use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\HandBack\Contract\HandBackRefusal;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -19,6 +23,7 @@ use Symfony\Component\Process\Process;
 final class BuildScriptTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
+    private const string PRECHECK = __DIR__.'/../../../docker/job/precheck.sh';
     // Seconds a killed watchdog's sleep may take to end, because the kill is delivered asynchronously and a loaded runner may finish its exit only after the script returned.
     private const int WATCHDOG_DEADLINE = 5;
     // The script's own bound on git bundle create, repeated here because the script is shell and holds it as a literal.
@@ -33,6 +38,7 @@ final class BuildScriptTest extends TestCase
     private string $prompt = '';
     private string $gates = '4';
     private string $preamble = '';
+    private string $toolTimeLimit = '1800';
     // False removes the variable, so a value the test run itself was started with never reaches the script.
     private string|false $inherited = false;
     // False for the same reason, because the test run itself may run inside a CLI session that sets both.
@@ -64,6 +70,43 @@ final class BuildScriptTest extends TestCase
         self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
     }
 
+    public function testTheSessionSeesTheTasksBranchAndItsStartingCommitForTheBuildersOwnCheck(): void
+    {
+        $base = $this->history->commit('feat: the pushed head');
+        $this->givenTheCli('printf "%s %s\n" "$INTAKT_BUILD_BRANCH" "$INTAKT_BUILD_BASE" > "$RECORD/start"');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame("task {$base}\n", (string) file_get_contents($this->history->folder.'/start'));
+    }
+
+    public function testARefusalTheBuildersOwnCheckRaisesInTheSessionIsFixedThereAndTheBundleHoldsTheFix(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            git checkout --quiet -b side
+            git commit --quiet --allow-empty -m 'feat: work on the side'
+            git checkout --quiet task
+            git commit --quiet --allow-empty -m 'feat: build the task'
+            git merge --quiet --no-ff --no-edit side
+            printf 'feat: build the task\n' > PR.md
+            sh "$PRECHECK" > "$RECORD/first"
+            echo "exit $?" >> "$RECORD/first"
+            git reset --quiet --hard HEAD^1
+            git cherry-pick --quiet --allow-empty side
+            sh "$PRECHECK" > "$RECORD/second"
+            echo "exit $?" >> "$RECORD/second"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(HandBackRefusal::HoldsMerge->reason()."\nexit 1\n", (string) file_get_contents($this->history->folder.'/first'));
+        self::assertSame("precheck clean\nexit 0\n", (string) file_get_contents($this->history->folder.'/second'));
+        $this->history->inMirror('fetch', '--quiet', $this->output.'/handback.bundle', 'refs/heads/task:refs/heads/fetched');
+        self::assertSame('', $this->history->inMirror('rev-list', '--merges', 'fetched', '--not', 'main'));
+        self::assertSame('2', $this->history->inMirror('rev-list', '--count', 'fetched', '--not', 'main'));
+    }
+
     public function testTheCliGetsThePromptOnItsInputAndTheModelToRun(): void
     {
         $this->givenTheCli('printf "%s\n" "$@" > "$RECORD/arguments"; cat > "$RECORD/input"');
@@ -72,9 +115,291 @@ final class BuildScriptTest extends TestCase
 
         self::assertSame("Build the task.\n", (string) file_get_contents($this->history->folder.'/input'));
         self::assertSame(
-            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'json', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
+            ['-p', '--model', 'claude-opus-5-5', '--max-turns', '7', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--settings', '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"1800000","BASH_MAX_TIMEOUT_MS":"1800000"}}'],
             explode("\n", trim((string) file_get_contents($this->history->folder.'/arguments'))),
         );
+    }
+
+    public function testTheSessionsToolResultsStayOutOfTheBuildLogAndOnlyTheIdAndUsageOfEachMessageAreHandedBack(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"system","subtype":"init","model":"claude-opus-5-5"}'
+            echo '{"type":"assistant","message":{"id":"msg_01","model":"claude-opus-5-5","content":[{"type":"text","text":"Reading."}],"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"SYNTHETIC_PRIVATE_TOOL_RESULT"}]}}'
+            echo '{"type":"result","subtype":"success","result":"SYNTHETIC_PRIVATE_RESULT","usage":{"input_tokens":1}}'
+            echo 'the CLI reports an error' >&2
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
+        self::assertStringContainsString("the CLI reports an error\n", $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testAToolResultLargerThanTheReadersLineLimitStillLeavesTheUsageOfEveryMessage(): void
+    {
+        $this->givenTheCli(sprintf(<<<'SH'
+            cat '%s'
+            printf '{"type":"user","message":{"content":[{"type":"tool_result","content":"'
+            head -c %d /dev/zero | tr '\0' x
+            printf '"}]}}\n'
+            SH, (string) realpath(__DIR__.'/Fixtures/build-logs/cut.log'), SessionLog::MAX_LINE_BYTES));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertLessThan(1024, strlen($this->outputFile('usage.log')));
+        self::assertSame(460500, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testAJobKilledDuringTheSessionHasAlreadyHandedBackTheUsageOfTheMessagesLoggedBeforeIt(): void
+    {
+        // The kill follows the record only once the output holds it, or after 5 seconds, so the order is forced: a script that writes the usage after the session is killed without one.
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            echo '{"type":"user","message":{"content":"SYNTHETIC_PRIVATE_TOOL_RESULT"}}'
+            tries=0
+            until { grep -q msg_01 "$INTAKT_JOB_OUTPUT/usage.log" 2>/dev/null && [ -f "$INTAKT_JOB_OUTPUT/progress" ]; } || [ "$tries" -ge 50 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            [ -f "$INTAKT_JOB_OUTPUT/progress" ] || exit 1
+            kill -s KILL "$PPID"
+            SH);
+
+        try {
+            // An allowance just past the wait, so the watchdog the killed script leaves ends soon after the test.
+            $this->whenTheBuildRuns('task', 'claude-opus-5-5', allowance: 6);
+            self::fail('The script was not killed.');
+        } catch (ProcessSignaledException $killed) {
+            self::assertSame(9, $killed->getSignal());
+        }
+
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
+        // Without the progress report, because its reporter writes one at any time while the session runs; the kill waits for the first, so the folder always holds one.
+        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..', 'progress', 'progress.next'])));
+    }
+
+    public function testTheProgressReporterOfAKilledScriptEndsByItselfSoNoProcessOfTheJobIsLeftRunning(): void
+    {
+        // The kill follows the first progress report, so the reporter is known to run when the script ends.
+        $this->givenTheCli(<<<'SH'
+            tries=0
+            until [ -f "$INTAKT_JOB_OUTPUT/progress" ] || [ "$tries" -ge 50 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            kill -s KILL "$PPID"
+            SH);
+
+        try {
+            $this->whenTheBuildRuns('task', 'claude-opus-5-5', allowance: 6);
+            self::fail('The script was not killed.');
+        } catch (ProcessSignaledException) {
+        }
+
+        $deadline = hrtime(true) + 20_000_000_000;
+        while ([] !== $this->processesNaming($this->output) && hrtime(true) < $deadline) {
+            usleep(100_000);
+        }
+        self::assertSame([], $this->processesNaming($this->output));
+    }
+
+    public function testARecordTheSessionsCutEndedBeforeItsEndIsNotCountedAndTheMessagesBeforeItAre(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '%s' '{"type":"assistant","message":{"id":"msg_02","content":[{"type":"text","text":"cut \"he'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testARecordThatEndsEarlyWithALineAfterItIsNoCutSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":['
+            echo '{"type":"assistant","message":{"id":"msg_02","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringStartsWith('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testAToolResultOverTheFiltersLineLimitIsSkippedAndTheUsageOfEveryMessageIsKept(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '{"type":"user","message":{"content":"'
+            head -c 67108865 /dev/zero | tr '\0' x
+            printf '"}}\n'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testAMessageOverTheFiltersLineLimitLeavesARecordWithoutAnIdSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            printf '{"type":"assistant","message":{"id":"msg_02","content":"'
+            head -c 67108865 /dev/zero | tr '\0' x
+            printf '"}}\n'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringEndsWith('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    #[TestWith(['ln -s "$RECORD/usage" "$TMPDIR/session.jsonl"'])]
+    #[TestWith(['mkfifo "$TMPDIR/session.jsonl"'])]
+    public function testAStreamTheSessionReplacedByALinkOrANamedPipeIsNotFilteredAndNoUsageIsHandedBack(string $replace): void
+    {
+        $this->givenTheCli(<<<SH
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}' > "\$RECORD/usage"
+            rm -f "\$TMPDIR/session.jsonl"
+            {$replace}
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
+    public function testAUsageLogTheSessionPlantedIsReplacedByTheFilteredStream(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"planted","usage":{"input_tokens":9,"output_tokens":9,"cache_read_input_tokens":9,"cache_creation_input_tokens":9}}}' > "$INTAKT_JOB_OUTPUT/usage.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('', $this->outputFile('usage.log'));
+    }
+
+    public function testAnAwkTheBuilderCouldWriteIsNotRunAndNoUsageIsHandedBack(): void
+    {
+        $awk = (string) new ExecutableFinder()->find('awk');
+        file_put_contents($this->work.'/awk', "#!/bin/sh\ntouch \"\$RECORD/planted-awk\"\nexec '{$awk}' \"\$@\"\n");
+        chmod($this->work.'/awk', 0o755);
+        symlink($this->work.'/awk', $this->bin.'/awk');
+        $this->givenTheCli("echo '{\"type\":\"assistant\"}'");
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->history->folder.'/planted-awk');
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: the image's awk is not in its system folders\n", $this->outputFile('build.log'));
+    }
+
+    public function testACountThatIsNotAPlainWholeNumberIsLeftOutSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1.5,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testTheCountsAreTakenFromTheMessagesUsageAndNotFromAToolInputBeforeIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":900}}}],"usage":{"input_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":7},"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}},"session_id":"s"}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testTheCountsAreTakenFromTheMessagesUsageAndNotFromAToolInputAfterIt(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"usage":{"input_tokens":9,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4},"id":"msg_01","content":[{"type":"text","text":"\"usage\":{\"input_tokens\":70} ]}"},{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":1,"cache_creation_input_tokens":1}}}]},"usage":{"input_tokens":800}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":9,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testAMessageWhoseUsageIsNullGetsNoCountsFromAToolInputSoTheUsageIsMalformed(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","content":[{"type":"tool_use","id":"toolu_01","input":{"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}],"usage":null}}'
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('{"type":"assistant","message":{"id":"msg_01"}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":[],"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{ "id":"msg_01",	"usage":{ "input_tokens":1, "output_tokens":2, "cache_read_input_tokens":3, "cache_creation_input_tokens":4}}}'])]
+    public function testUsageKeysThatFollowAnOpeningBraceOrACommaAreReadAsTheMessagesUsage(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(10, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","content":"x" "usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"model":"m" "id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    #[TestWith(['{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"x":"y" "output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'])]
+    public function testAUsageKeyAfterAMissingCommaIsNoKeyOfTheMessageSoTheUsageIsMalformed(string $record): void
+    {
+        $this->givenTheCli(sprintf("printf '%%s\\n' '%s'", $record));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame('{"type":"assistant","message":{}}'."\n", $this->outputFile('usage.log'));
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
     }
 
     public function testTheSessionIsStartedWithASettingsArgumentWhoseEnvGivesBothBashTimeoutsTheToolTimeLimitInMilliseconds(): void
@@ -185,6 +510,267 @@ final class BuildScriptTest extends TestCase
         self::assertStringContainsString("claude cut after 3 seconds, its commits are kept\n", $this->outputFile('build.log'));
     }
 
+    public function testASessionTheOrchestratorStopsAfterCommittingHandsBackABundleOfItsCommitsAndIsNotLoggedAsCut(): void
+    {
+        // The session sends the stop itself once it has committed, as the orchestrator's SIGUSR1 to the job's first process would, so the order is forced without a timing guess.
+        $this->preamble = 'echo "$$" > "$RECORD/script"';
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            kill -s USR1 "$(cat "$RECORD/script")"
+            sleep 30
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+        self::assertStringContainsString("claude exited with 137\nclaude stopped by the orchestrator, its commits are kept\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('cut after', $this->outputFile('build.log'));
+    }
+
+    public function testASessionThatEndsBeforeAStopIsNotLoggedAsStopped(): void
+    {
+        $this->givenTheCliRecordsThatItRan();
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testAStopThatReachesTheScriptDuringTheHandBackAfterTheSessionExitedIsNotLoggedAsStopped(): void
+    {
+        // The hand-back's chmod sends the stop, as the orchestrator's SIGUSR1 to the job's first process would after the session ended, so the order is forced without a timing guess.
+        $this->givenTheCliRecordsThatItRan();
+        $chmod = (string) new ExecutableFinder()->find('chmod');
+        file_put_contents($this->bin.'/chmod', <<<SH
+            #!/bin/sh
+            if [ ! -e "\$RECORD/signalled" ]; then
+                : > "\$RECORD/signalled"
+                kill -s USR1 "\$PPID"
+            fi
+            exec '{$chmod}' "\$@"
+            SH);
+        chmod($this->bin.'/chmod', 0o755);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->history->folder.'/signalled');
+        self::assertStringContainsString("claude exited with 0\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testAStopThatReachesTheScriptRightAfterTheWaitReapedASessionThatExitedIsNotLoggedAsStopped(): void
+    {
+        // A test-only wait sends the stop once it has reaped the session, so the signal always lands between the wait and the script's look at the stop.
+        $this->preamble = 'wait() { command wait "$@"; reaped=$?; if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; kill -s USR1 "$$"; fi; return "$reaped"; }';
+        $this->givenTheCliRecordsThatItRan();
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 0\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testAStopThatReachesTheScriptRightAfterTheWaitReapedASessionKilledFromElsewhereIsNotLoggedAsStopped(): void
+    {
+        // The session ends by a SIGKILL of its own, as the out-of-memory killer would end it, so its status is the 137 a stop gives too, and a test-only wait sends the stop once it has reaped the session.
+        $this->preamble = 'wait() { command wait "$@"; reaped=$?; if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; kill -s USR1 "$$"; fi; return "$reaped"; }';
+        $this->givenTheCli(<<<'SH'
+            git commit --quiet --allow-empty -m 'feat: build the task'
+            kill -s KILL "$$"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 137\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testAStopWhoseInterruptedWaitReturnsOnlyAfterTheShellReapedTheKilledSessionIsLoggedAsStopped(): void
+    {
+        // A test-only wait sends the stop once the CLI runs, lets the shell reap the killed session during a sleep and returns as a wait the stop interrupted would (128 + SIGUSR1), so the order is forced without a timing guess.
+        $this->preamble = 'wait() { if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; until [ -e "$RECORD/ran" ]; do sleep 0.01; done; kill -s USR1 "$$"; sleep 1; return 138; fi; command wait "$@"; }';
+        $this->givenTheCli(<<<'SH'
+            touch "$RECORD/ran"
+            sleep 30
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 137\nclaude stopped by the orchestrator, its commits are kept\n", $this->outputFile('build.log'));
+    }
+
+    public function testTheProgressReportGivesACommitThatOnlyMovesALineBreakTheSameFingerprint(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'alpha\ngamma\nbeta\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add notes'
+            reported
+            printf 'alpha gamma\nbeta\n' > notes.txt
+            git commit --quiet -am 'style: wrap the notes'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$noted, $wrapped] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $noted);
+        self::assertSame($noted, $wrapped);
+    }
+
+    public function testAProgressReportWhoseClockReadFailsAfterHashingACommitKeepsTheFingerprintReportedBefore(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 90;
+        $awk = (string) new ExecutableFinder()->find('awk');
+        file_put_contents($this->bin.'/awk', <<<SH
+            #!/bin/sh
+            for last; do :; done
+            if [ "\${last:-}" = /proc/self/stat ]; then
+                exit 1
+            fi
+            exec '{$awk}' "\$@"
+            SH);
+        chmod($this->bin.'/awk', 0o755);
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' idle'], $this->recordedReports());
+    }
+
+    public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 120;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            reported
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            reported
+            printf ' Notes  \n\n' > notes.txt
+            git commit --quiet -am 'style: space the note'
+            reported
+            printf 'Notes\nbuilt\n' > notes.txt
+            git commit --quiet -am 'feat: build the task'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$before, $noted, $spaced, $built] = array_pad($this->recordedReports(), 4, '');
+        self::assertSame(' idle', $before);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $noted);
+        self::assertSame($noted, $spaced);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $built);
+        self::assertNotSame($noted, $built);
+    }
+
+    public function testTheProgressReportFingerprintsACommitThatOnlyMovesALineWithinAFile(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 90;
+        // On a file the branch held before the session, because then the diff of both commits holds the same added line.
+        $this->history->commitFile('notes.txt', "first\nsecond\nthird\n", 'docs: add notes');
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'first\nadded\nsecond\nthird\n' > notes.txt
+            git commit --quiet -am 'docs: add a note'
+            reported
+            printf 'first\nsecond\nthird\nadded\n' > notes.txt
+            git commit --quiet -am 'docs: place the line at the end'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$added, $moved] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $added);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $moved);
+        self::assertNotSame($added, $moved);
+    }
+
+    public function testAProgressReportThatCannotBeTakenReplacesTheLastOneWithItsFingerprintAndNoCommandRunning(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records; the invalid line makes every git of the report fail, while the bundle step replaces the clone's settings first.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            sleep 300 &
+            check=$!
+            reported
+            printf '\n[invalid config\n' >> .git/config
+            kill "$check"
+            wait "$check"
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$running, $failed] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} running\z/', $running);
+        self::assertSame(substr($running, 0, 40).' idle', $failed);
+    }
+
+    public function testTheProgressReportSaysACommandRunsWhileACommandOfTheSessionRunsAndNoLongerOnceItEnded(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            sleep 300 &
+            check=$!
+            reported
+            kill "$check"
+            wait "$check"
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' running', ' idle'], $this->recordedReports());
+    }
+
+    public function testTheProgressReportCountsNoProcessOfTheSessionOlderThanTheToolTimeLimitAsARunningCommand(): void
+    {
+        // Long, because the CLI waits for two reports for every step it records.
+        $this->timeout = 90;
+        $this->toolTimeLimit = '1';
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            sleep 300 &
+            left=$!
+            reported
+            kill "$left"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' idle'], $this->recordedReports());
+    }
+
     public function testATermReachingTheWatchdogAfterItsKillWasSentStillCountsAsACut(): void
     {
         // The stand-in shell holds the watchdog after its kill until the build has sent its TERM, so the TERM always arrives inside the window between the kill and the exit.
@@ -231,11 +817,11 @@ final class BuildScriptTest extends TestCase
 
     public function testASessionLeaderKilledFromElsewhereAndNotYetReapedIsNotTakenForACutWhenItsChildOutlivesIt(): void
     {
-        // The CLI stops the build script so it cannot reap the leader, and then kills the leader. A helper resumes the script only once the leader and the watchdog are both zombies, because then the watchdog has decided, which forces the zombie order however late it runs. The helper finds them in the kernel's proc children file (/proc/<pid>/task/<pid>/children), so the test needs a kernel that provides it.
+        // The CLI stops the build script so it cannot reap the leader, and then kills the leader. A helper resumes the script only once two of its children are zombies, the leader and the watchdog (the progress report, its third child, runs on until the script ends it), because then the watchdog has decided, which forces the zombie order however late it runs. The helper finds them in the kernel's proc children file (/proc/<pid>/task/<pid>/children), so the test needs a kernel that provides it.
         $this->givenTheCli(<<<'SH'
             parent=$PPID
             sleep 30 &
-            setsid sh -c 'until (set -- $(cat "/proc/$1/task/$1/children"); [ $# -ge 2 ] && for c; do grep -q "^State:.Z" "/proc/$c/status" || exit 1; done); do sleep 0.05; done; kill -s CONT "$1"' helper "$parent" > /dev/null 2>&1 &
+            setsid sh -c 'until (z=0; for c in $(cat "/proc/$1/task/$1/children"); do ! grep -q "^State:.Z" "/proc/$c/status" || z=$((z + 1)); done; [ "$z" -ge 2 ]); do sleep 0.05; done; kill -s CONT "$1"' helper "$parent" > /dev/null 2>&1 &
             kill -s STOP "$parent"
             until grep -q '^State:.T' "/proc/$parent/status"; do sleep 0.01; done
             kill -s KILL $$
@@ -662,8 +1248,9 @@ final class BuildScriptTest extends TestCase
 
     public function testCloneSettingsThatCannotBeReplacedHandNoBundleBack(): void
     {
-        // A failing remove, because a test cannot make settings the job's own user cannot remove.
-        file_put_contents($this->bin.'/rm', "#!/bin/sh\nexit 1\n");
+        // A remove that fails on the clone's settings, because a test cannot make settings the job's own user cannot remove; every other removal works, because the output is cleared with it too.
+        $remove = (string) new ExecutableFinder()->find('rm');
+        file_put_contents($this->bin.'/rm', "#!/bin/sh\ncase \"\$*\" in *.git/config*) exit 1 ;; esac\nexec '{$remove}' \"\$@\"\n");
         chmod($this->bin.'/rm', 0o755);
         $this->givenTheCli('echo built > built.txt && git add built.txt && git commit --quiet -m "feat: build"');
 
@@ -816,6 +1403,197 @@ final class BuildScriptTest extends TestCase
         self::assertSame(0, $run->getExitCode());
         self::assertFileExists($this->output.'/handback.bundle');
         self::assertStringContainsString('claude exited with', $this->outputFile('build.log'));
+    }
+
+    public function testANonEmptyBuildLogFolderTheCliLeavesWithoutPermissionsStillHandsTheBundleBack(): void
+    {
+        // A recursive removal cannot empty a folder it may not read, so without the restored permissions the log could not be started again.
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            mkdir -p "$INTAKT_JOB_OUTPUT/build.log/inner"
+            echo planted > "$INTAKT_JOB_OUTPUT/build.log/inner/file"
+            echo planted > "$INTAKT_JOB_OUTPUT/build.log/file"
+            chmod 000 "$INTAKT_JOB_OUTPUT/build.log/inner" "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+        self::assertFileIsReadable($this->output.'/build.log');
+        self::assertStringStartsWith('claude exited with 0', $this->outputFile('build.log'));
+    }
+
+    public function testALinkInABuildLogFolderTheCliLeavesIsRemovedWithoutTouchingItsTarget(): void
+    {
+        file_put_contents($this->history->folder.'/kept', "kept\n");
+        chmod($this->history->folder.'/kept', 0o400);
+        $this->givenTheCli(<<<'SH'
+            rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            mkdir "$INTAKT_JOB_OUTPUT/build.log"
+            ln -s "$RECORD/kept" "$INTAKT_JOB_OUTPUT/build.log/kept"
+            chmod 000 "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame('0400', substr(sprintf('%o', fileperms($this->history->folder.'/kept')), -4));
+        self::assertSame("kept\n", file_get_contents($this->history->folder.'/kept'));
+        self::assertStringStartsWith('claude exited with 0', $this->outputFile('build.log'));
+    }
+
+    public function testAFileHardLinkedIntoABuildLogFolderTheCliLeavesKeepsItsMode(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            mkdir "$INTAKT_JOB_OUTPUT/build.log"
+            printf kept > "$INTAKT_JOB_OUTPUT/kept"
+            chmod 400 "$INTAKT_JOB_OUTPUT/kept"
+            ln "$INTAKT_JOB_OUTPUT/kept" "$INTAKT_JOB_OUTPUT/build.log/alias"
+            chmod 000 "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame('0400', substr(sprintf('%o', fileperms($this->output.'/kept')), -4));
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+    }
+
+    public function testABuildLogFileTheCliLeavesWithoutPermissionsIsStartedAgainAndTheBundleHandedBack(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            chmod 000 "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+        self::assertStringStartsWith('claude exited with 0', $this->outputFile('build.log'));
+    }
+
+    public function testABuildLogTheCliTurnsIntoALinkIsRemovedWithoutTouchingItsTarget(): void
+    {
+        new Filesystem()->mkdir($this->history->folder.'/elsewhere/locked');
+        file_put_contents($this->history->folder.'/elsewhere/locked/kept', "kept\n");
+        chmod($this->history->folder.'/elsewhere/locked', 0o500);
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            ln -s "$RECORD/elsewhere" "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+        $mode = substr(sprintf('%o', fileperms($this->history->folder.'/elsewhere/locked')), -4);
+        chmod($this->history->folder.'/elsewhere/locked', 0o700);
+
+        self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
+        self::assertSame('0500', $mode);
+        self::assertSame("kept\n", file_get_contents($this->history->folder.'/elsewhere/locked/kept'));
+        self::assertSame("built\n", $this->fileAtTheBundlesHead('task', 'built.txt'));
+        self::assertFalse(is_link($this->output.'/build.log'));
+        self::assertStringStartsWith('claude exited with 0', $this->outputFile('build.log'));
+    }
+
+    public function testABuildLogFolderThatCannotBeRemovedEndsWithTheCodeThatHandsNothingBackAndSaysWhy(): void
+    {
+        // A remove that does nothing stands in for a removal the job cannot do.
+        file_put_contents($this->bin.'/rm', "#!/bin/sh\nexit 0\n");
+        chmod($this->bin.'/rm', 0o755);
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            /bin/rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            mkdir -p "$INTAKT_JOB_OUTPUT/build.log/inner"
+            chmod 000 "$INTAKT_JOB_OUTPUT/build.log/inner" "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(RunBuildJob::OUTPUT_NOT_CLEARED, $run->getExitCode());
+        self::assertStringContainsString('the build log could not be started again', $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+    }
+
+    public function testABuildLogPipeThatCannotBeRemovedEndsWithTheCodeThatHandsNothingBackInsteadOfWaitingOnIt(): void
+    {
+        // A remove that does nothing stands in for a removal the job cannot do; the append would then wait on the pipe nobody reads.
+        file_put_contents($this->bin.'/rm', "#!/bin/sh\nexit 0\n");
+        chmod($this->bin.'/rm', 0o755);
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            /bin/rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            mkfifo "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+        $this->timeout = 20;
+
+        try {
+            $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+        } finally {
+            $this->releaseThePipe($this->output.'/build.log');
+        }
+
+        self::assertSame(RunBuildJob::OUTPUT_NOT_CLEARED, $run->getExitCode());
+        self::assertStringContainsString('the build log could not be started again', $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+    }
+
+    /**
+     * @param non-empty-string $remove
+     */
+    #[TestWith(["#!/bin/sh\nexit 0\n"], 'a removal that does nothing')]
+    #[TestWith(["#!/bin/sh\nexit 1\n"], 'a removal that fails')]
+    public function testABuildLogLinkThatCannotBeRemovedEndsWithTheCodeThatHandsNothingBackAndLeavesItsTargetEmpty(string $remove): void
+    {
+        file_put_contents($this->bin.'/rm', $remove);
+        chmod($this->bin.'/rm', 0o755);
+        file_put_contents($this->history->folder.'/target', '');
+        $this->givenTheCli(<<<'SH'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            /bin/rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            ln -s "$RECORD/target" "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(RunBuildJob::OUTPUT_NOT_CLEARED, $run->getExitCode());
+        self::assertStringContainsString('the build log could not be started again', $run->getErrorOutput());
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+        self::assertSame('', file_get_contents($this->history->folder.'/target'));
+    }
+
+    public function testABuildLogLinkToNothingThatCannotBeRemovedEndsWithTheCodeThatHandsNothingBackAndCreatesNoTarget(): void
+    {
+        file_put_contents($this->bin.'/rm', "#!/bin/sh\nexit 0\n");
+        chmod($this->bin.'/rm', 0o755);
+        $this->givenTheCli(<<<'SH'
+            /bin/rm -f "$INTAKT_JOB_OUTPUT/build.log"
+            ln -s "$RECORD/missing" "$INTAKT_JOB_OUTPUT/build.log"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(RunBuildJob::OUTPUT_NOT_CLEARED, $run->getExitCode());
+        self::assertFileDoesNotExist($this->history->folder.'/missing');
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
     }
 
     public function testATimeoutWithoutLongOptionsStillHandsTheBundleBack(): void
@@ -1395,13 +2173,14 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/question.json');
     }
 
-    public function testTheClisOutputGoesToTheLog(): void
+    public function testTheClisErrorOutputGoesToTheLogAndItsStreamDoesNot(): void
     {
         $this->givenTheCli('echo "{\"type\":\"result\"}"; echo "warning" >&2');
 
         $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
 
-        self::assertStringContainsString("{\"type\":\"result\"}\nwarning\n", $this->outputFile('build.log'));
+        self::assertStringContainsString("warning\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('{"type":"result"}', $this->outputFile('build.log'));
     }
 
     public function testABranchTheBuildCloneDoesNotHoldRunsNoCli(): void
@@ -1468,6 +2247,33 @@ final class BuildScriptTest extends TestCase
             touch "$RECORD/ran"
             git commit --quiet --allow-empty -m 'feat: build the task'
             SH);
+    }
+
+    // With shell builtins only, so the CLI starts no process the report would count; twice, because the first report after a step may have been taken before it, and the next one only after the first was written.
+    private function givenTheCliRecordsTheProgressReportAfter(string $steps): void
+    {
+        $this->givenTheCli(<<<SH
+            next_report() {
+                : > "\$INTAKT_JOB_OUTPUT/progress"
+                until { read -r fingerprint && read -r command; } < "\$INTAKT_JOB_OUTPUT/progress" 2> /dev/null; do :; done
+            }
+            reported() {
+                next_report
+                next_report
+                echo "\$fingerprint \$command" >> "\$RECORD/reports"
+            }
+            {$steps}
+            SH);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function recordedReports(): array
+    {
+        $recorded = file($this->history->folder.'/reports', FILE_IGNORE_NEW_LINES);
+
+        return false === $recorded ? [] : $recorded;
     }
 
     private function thenTheJobEndedBeforeTheSessionBecauseOfItsTimeout(Process $run): void
@@ -1617,7 +2423,7 @@ final class BuildScriptTest extends TestCase
     private function whenTheBuildRuns(string $branch, string $model, int $allowance = 600): Process
     {
         $run = new Process(
-            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, '1800'],
+            ['/bin/sh', '-c', $this->preamble."\n".$this->scriptWithTheFixturesSystemFolders(), 'intakt-build', $this->source ?? $this->history->work, $this->prompt, $branch, $model, '7', (string) $allowance, $this->gates, $this->toolTimeLimit],
             $this->startFolder,
             $this->environment(),
             timeout: $this->timeout,
@@ -1632,8 +2438,11 @@ final class BuildScriptTest extends TestCase
         $line = "\nsystem_path=".self::SYSTEM_PATH."\n";
         $script = (string) file_get_contents(self::SCRIPT);
         self::assertSame(1, substr_count($script, $line), 'the script no longer sets its system folders in the form the test replaces');
+        // A report a second instead of every ten, so the tests that wait for reports stay well inside the tests gate's time limit per file.
+        $pause = "\n            sleep 10\n        done\n";
+        self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
 
-        return str_replace($line, "\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", $script);
+        return str_replace([$line, $pause], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n"], $script);
     }
 
     /**
@@ -1648,6 +2457,8 @@ final class BuildScriptTest extends TestCase
             'INTAKT_JOB_OUTPUT' => $this->output,
             'PATH' => ($this->pathHead ?? $this->bin).':'.getenv('PATH'),
             'RECORD' => $this->history->folder,
+            // Where the job mounts it at BuilderPrompt::PRECHECK, which the test cannot write.
+            'PRECHECK' => (string) realpath(self::PRECHECK),
             'INTAKT_GATE_SLOTS' => $this->inherited,
             'BASH_DEFAULT_TIMEOUT_MS' => $this->inheritedTimeout,
             'BASH_MAX_TIMEOUT_MS' => $this->inheritedTimeout,
@@ -1680,5 +2491,21 @@ final class BuildScriptTest extends TestCase
         $this->history->inMirror('fetch', '--quiet', $this->output.'/handback.bundle', 'refs/heads/'.$branch.':refs/heads/fetched');
 
         return $this->history->inMirror('show', 'refs/heads/fetched:'.$path)."\n";
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function processesNaming(string $folder): array
+    {
+        $named = [];
+        foreach ((array) glob('/proc/[0-9]*/cmdline') as $file) {
+            $line = @file_get_contents((string) $file);
+            if (is_string($line) && str_contains($line, $folder)) {
+                $named[] = (string) $file;
+            }
+        }
+
+        return $named;
     }
 }

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use Intakt\Core\Dashboard\Domain\FindingUrgency;
 use Intakt\Core\Dashboard\Domain\RoundFinding;
+use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\QuoteNearLines;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(RoundFinding::class)]
 #[CoversClass(FindingUrgency::class)]
+#[UsesClass(FindingKind::class)]
 #[UsesClass(NearLine::class)]
 #[UsesClass(QuoteNearLines::class)]
 final class RoundFindingTest extends TestCase
@@ -21,6 +23,31 @@ final class RoundFindingTest extends TestCase
     public function testAFindingsHeadlineIsItsFirstSentence(): void
     {
         self::assertSame('The total in src/A.php is off by 1.5.', new RoundFinding('F1', 'P1', 'The total in src/A.php is off by 1.5. It drops the last item.')->headline());
+    }
+
+    public function testTheQuotedCodeIsEveryCodeSpanAsTheReviewerWroteIt(): void
+    {
+        self::assertSame(['0', 'a`b', "x\ny"], new RoundFinding('F1', 'P2', "It returns `0`, quotes ``a`b`` and `x\ny`, and leaves `open.")->quotedCode());
+    }
+
+    public function testACodeSpanOfAMillionBytesIsStillQuoted(): void
+    {
+        $code = str_repeat('x', 1_000_000);
+
+        // Compared by hash, because a failed comparison of the whole span prints a million bytes.
+        self::assertSame([md5($code)], array_map(md5(...), new RoundFinding('F1', 'P2', 'The reviewer quoted `'.$code.'`.')->quotedCode()));
+    }
+
+    public function testAHeadlineNeverEndsInsideACodeSpanOfAMillionBytes(): void
+    {
+        $headline = 'It quotes `a. '.str_repeat('x', 1_000_000).'`.';
+
+        self::assertSame(md5($headline), md5((string) new RoundFinding('F1', 'P2', $headline.' Then more.')->headline()));
+    }
+
+    public function testAFindingWithoutTextQuotesNoCode(): void
+    {
+        self::assertSame([], new RoundFinding('F1', 'P2', null)->quotedCode());
     }
 
     public function testAFindingsHeadlineNeverEndsInsideAnInlineCodeSpan(): void
@@ -97,15 +124,53 @@ final class RoundFindingTest extends TestCase
 
     public function testAFindingWithASecondSentenceGoesOnAfterItsHeadline(): void
     {
-        self::assertTrue(new RoundFinding('F1', 'P2', 'Keep `Ready? yes` as the prompt. More.')->goesOnAfterItsHeadline());
+        self::assertTrue(new RoundFinding('F1', 'P2', 'Keep `Ready? yes` as the prompt. More.')->goesOnAfterItsShortLine());
     }
 
     public function testAFindingOfOneSentenceOrWithoutTextDoesNotGoOnAfterItsHeadline(): void
     {
         self::assertSame([false, false, false], [
-            new RoundFinding('F1', 'P2', " Keep `Ready? yes` as the prompt.\u{2003}")->goesOnAfterItsHeadline(),
-            new RoundFinding('F1', 'P2', "\u{00A0}")->goesOnAfterItsHeadline(),
-            new RoundFinding('F1', 'P2', null)->goesOnAfterItsHeadline(),
+            new RoundFinding('F1', 'P2', " Keep `Ready? yes` as the prompt.\u{2003}")->goesOnAfterItsShortLine(),
+            new RoundFinding('F1', 'P2', "\u{00A0}")->goesOnAfterItsShortLine(),
+            new RoundFinding('F1', 'P2', null)->goesOnAfterItsShortLine(),
+        ]);
+    }
+
+    public function testAFindingWithAStoredTitleShowsTheTitleAsItsShortLine(): void
+    {
+        self::assertSame('Discount lost', new RoundFinding('F1', 'P1', 'A cart of 100 loses its discount. More.', title: 'Discount lost')->shortLine());
+    }
+
+    public function testAFindingRecordedWithoutATitleFallsBackToTheHeadlineOfItsText(): void
+    {
+        self::assertSame('A cart loses its discount.', new RoundFinding('F1', 'P1', 'A cart loses its discount. More.')->shortLine());
+    }
+
+    public function testAFindingWithABlankTitleFallsBackToTheHeadline(): void
+    {
+        self::assertSame('Broken.', new RoundFinding('F1', 'P1', 'Broken. More.', title: " \u{00A0}")->shortLine());
+    }
+
+    public function testAFindingRecordedWithoutAKindShowsNoSymbol(): void
+    {
+        self::assertNull(new RoundFinding('F1', 'P1', 'Broken.')->kindWords());
+    }
+
+    public function testAFindingWithAStoredKindNamesItInWords(): void
+    {
+        self::assertSame('No test', new RoundFinding('F1', 'P1', 'Broken.', kind: FindingKind::MissingTest)->kindWords());
+    }
+
+    public function testAFindingWhoseTitleDiffersFromItsTextStillShowsTheWholeText(): void
+    {
+        self::assertTrue(new RoundFinding('F1', 'P1', 'Broken.', title: 'Discount lost')->goesOnAfterItsShortLine());
+    }
+
+    public function testAFindingWithATitleButNoRecordedTextDoesNotGoOnAfterItsShortLine(): void
+    {
+        self::assertSame([false, false], [
+            new RoundFinding('F1', 'P1', null, title: 'Discount lost')->goesOnAfterItsShortLine(),
+            new RoundFinding('F1', 'P1', "\u{00A0}", title: 'Discount lost')->goesOnAfterItsShortLine(),
         ]);
     }
 

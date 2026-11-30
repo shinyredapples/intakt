@@ -106,6 +106,47 @@ test('choosing all projects shows every row again', () => {
     assert.deepEqual(page.shownRows(), ['beta', 'alpha', 'beta']);
 });
 
+test('choosing a project with no rows shows the empty line', () => {
+    const page = new Browser('light', { projects: ['alpha', 'beta', 'gamma'] }).open();
+
+    page.chooseProject('gamma');
+
+    assert.deepEqual(page.shownRows(), []);
+    assert.equal(page.emptyLineShown(), true);
+});
+
+test('choosing a project with rows keeps the empty line hidden', () => {
+    const page = new Browser('light', { projects: ['alpha', 'beta', 'gamma'] }).open();
+
+    page.chooseProject('alpha');
+
+    assert.equal(page.emptyLineShown(), false);
+});
+
+test('choosing all projects hides the empty line again', () => {
+    const page = new Browser('light', { projects: ['alpha', 'beta', 'gamma'] }).open();
+    page.chooseProject('gamma');
+
+    page.chooseProject('');
+
+    assert.equal(page.emptyLineShown(), false);
+});
+
+test('a phone shows no empty line, because it shows every project', () => {
+    const page = new Browser('light', { projects: ['alpha', 'beta', 'gamma'], phone: true }).open();
+
+    page.chooseProject('gamma');
+
+    assert.equal(page.emptyLineShown(), false);
+});
+
+test('a stored project with no rows shows the empty line after a reload', () => {
+    const browser = new Browser('light', { projects: ['alpha', 'beta', 'gamma'] });
+    browser.open().chooseProject('gamma');
+
+    assert.equal(browser.open().emptyLineShown(), true);
+});
+
 test('the chosen project stays chosen after a reload', () => {
     const browser = new Browser('light');
     browser.open().chooseProject('alpha');
@@ -340,6 +381,60 @@ test('after several visits a pushed project list keeps the project the current p
     assert.equal(page.projectFilter.title, 'beta');
 });
 
+test('the history page keeps a project only its rows name, and its choice, when a pushed list lacks it', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'Beta10', 'beta2'], rows: ['beta2', 'alpha', 'Beta10'], pageProjects: ['beta2'] }).open();
+    page.chooseProject('beta2');
+
+    page.pushStream('projfilter', ['alpha', 'Beta10', 'gamma']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'alpha', 'beta2', 'Beta10', 'gamma']);
+    assert.equal(page.projectFilter.value, 'beta2');
+    assert.deepEqual(page.shownRows(), ['beta2']);
+});
+
+test('a kept page project stays marked as the page own, so a second push keeps it too', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'zeta'], rows: ['zeta'], pageProjects: ['zeta'] }).open();
+    page.chooseProject('zeta');
+
+    page.pushStream('projfilter', ['alpha']);
+    page.pushStream('projfilter', ['alpha', 'beta']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'alpha', 'beta', 'zeta']);
+    assert.equal(page.projectFilter.value, 'zeta');
+});
+
+test('a kept page project goes back where the server put it, also before a shared name a loose comparison calls equal', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['alpha', 'zeta-02', 'zeta-2'], rows: ['zeta-02'], pageProjects: ['zeta-02'] }).open();
+
+    page.pushStream('projfilter', ['alpha', 'zeta-2']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'alpha', 'zeta-02', 'zeta-2']);
+});
+
+test('a kept page project that differs from shared ones only in case goes back between them in byte order', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['ZETA', 'Zeta', 'zeta'], rows: ['Zeta'], pageProjects: ['Zeta'] }).open();
+
+    page.pushStream('projfilter', ['ZETA', 'zeta']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'ZETA', 'Zeta', 'zeta']);
+});
+
+test('a kept page project that differs from a shared one only in case goes before it when its bytes do, as on the server', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['Alpha', 'alpha'], rows: ['Alpha'], pageProjects: ['Alpha'] }).open();
+
+    page.pushStream('projfilter', ['alpha']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'Alpha', 'alpha']);
+});
+
+test('a kept page project that differs from a shared one only in case goes after it when its bytes do, as on the server', () => {
+    const page = new Browser('light', { address: 'http://localhost/history', projects: ['Zeta', 'zeta'], rows: ['zeta'], pageProjects: ['zeta'] }).open();
+
+    page.pushStream('projfilter', ['Zeta']);
+
+    assert.deepEqual(page.projectFilter.options.map((option) => option.value), ['', 'Zeta', 'zeta']);
+});
+
 test('after several visits a pushed list without the chosen project falls back to all projects', () => {
     const page = new Browser('light').open().visit().visit();
     page.chooseProject('beta');
@@ -535,6 +630,24 @@ test('a pushed column keeps the cards this tab showed with show more', () => {
     assert.equal(page.column('col-in-review').hasAttribute('data-expanded'), true);
 });
 
+// assets/column-fold.js folds a column on Escape only when the reader opened it from its strip, and a push must not forget that.
+test('a pushed column keeps the mark that this tab opened it from its strip', () => {
+    const page = new Browser('light').open();
+    page.column('col-in-review').setAttribute('data-opened', '');
+
+    page.pushColumn('col-in-review');
+
+    assert.equal(page.column('col-in-review').hasAttribute('data-opened'), true);
+});
+
+test('a pushed column this tab never opened carries no such mark', () => {
+    const page = new Browser('light').open();
+
+    page.pushColumn('col-in-review');
+
+    assert.equal(page.column('col-in-review').hasAttribute('data-opened'), false);
+});
+
 test('a pushed column this tab never expanded stays limited to its first page', () => {
     const page = new Browser('light').open();
 
@@ -560,6 +673,39 @@ test('a term focused inside a card keeps focus when the column is pushed', () =>
     page.pushColumn('col-in-review');
 
     assert.equal(page.focused(), page.column('col-in-review').terms[1]);
+});
+
+// assets/board-map.js focuses the column a jump lands on, so a push before the next Tab must not drop the keyboard back at the page start.
+test('a column focused by a jump keeps focus when it is pushed', () => {
+    const page = new Browser('light').open();
+    page.column('col-in-review').focus();
+
+    page.pushColumn('col-in-review');
+
+    assert.equal(page.focused(), page.column('col-in-review'));
+});
+
+// Escape folds a column opened from its strip only while the focus is inside that column (assets/column-fold.js), so a push must hand the focus to the pushed column's Hide.
+test('Hide focused on an opened Done keeps focus on the pushed Done\'s Hide, which keeps the opened mark', () => {
+    const page = new Browser('light').open();
+    page.column('col-done').classList.toggle('collapsed', false);
+    page.column('col-done').setAttribute('data-opened', '');
+    page.column('col-done').querySelector('.col-hide').focus();
+
+    page.pushColumn('col-done');
+
+    assert.equal(page.focused(), page.column('col-done').querySelector('.col-hide'));
+    assert.equal(page.column('col-done').hasAttribute('data-opened'), true);
+    assert.equal(page.column('col-done').classList.contains('collapsed'), false);
+});
+
+test('the strip focused on a folded column keeps focus on the pushed column\'s strip', () => {
+    const page = new Browser('light').open();
+    page.column('col-done').querySelector('.col-fold').focus();
+
+    page.pushColumn('col-done');
+
+    assert.equal(page.focused(), page.column('col-done').querySelector('.col-fold'));
 });
 
 test('a pushed column leaves focus alone when it was outside the column', () => {
@@ -617,6 +763,46 @@ test('a pushed Working now hides the cards of the projects the filter hides', ()
     assert.deepEqual(page.shownWorkingNow(), ['alpha']);
 });
 
+test('pushed project cards hide the cards of the projects the filter hides', () => {
+    const page = new Browser('light').open();
+    page.chooseProject('alpha');
+
+    page.pushProjectCards(['alpha', 'beta', 'gamma']);
+
+    assert.deepEqual(page.shownProjectCards(), ['alpha']);
+});
+
+test('a History row pushed while one project is chosen is hidden when it is of another project', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.chooseProject('alpha');
+
+    page.pushHistoryRow('beta');
+
+    assert.deepEqual(page.shownRows(), ['alpha']);
+});
+
+test('the table that fills an empty History page is hidden when its row is of another project than the chosen one', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.chooseProject('alpha');
+    const seen = page.listenForShownProjects();
+
+    page.pushHistoryRow('beta', 'replace', 'history-empty');
+
+    assert.deepEqual(page.shownRows(), ['alpha']);
+    assert.equal(seen.length, 1);
+});
+
+test('a History row pushed while one project is chosen shows when it is of that project', () => {
+    const page = new Browser('light', { address: 'http://localhost/history' }).open();
+    page.chooseProject('alpha');
+    const seen = page.listenForShownProjects();
+
+    page.pushHistoryRow('alpha');
+
+    assert.deepEqual(page.shownRows(), ['alpha', 'alpha']);
+    assert.deepEqual(seen, [['alpha', 'alpha']]);
+});
+
 test('a card focused in Working now keeps focus when Working now is pushed', () => {
     const page = new Browser('light').open();
     page.workingNow().cards[1].focus();
@@ -625,6 +811,26 @@ test('a card focused in Working now keeps focus when Working now is pushed', () 
 
     assert.equal(page.focusedLink(), '/reviews/round-2');
     assert.equal(page.workingNow().cards.includes(page.focused()), true);
+});
+
+test('a pushed Up next shows only the chosen project', () => {
+    const page = new Browser('light').open();
+    page.chooseProject('alpha');
+
+    page.pushUpNext(['alpha', 'beta', 'beta']);
+
+    assert.deepEqual(page.shownUpNext(), ['alpha']);
+});
+
+test('a row focused in Up next keeps focus when Up next is pushed', () => {
+    const page = new Browser('light').open();
+    page.pushUpNext();
+    page.upNext().cards[1].focus();
+
+    page.pushUpNext();
+
+    assert.equal(page.focusedLink(), '/reviews/round-2');
+    assert.equal(page.upNext().cards.includes(page.focused()), true);
 });
 
 test('a pushed Working now leaves focus alone when it was outside the section', () => {

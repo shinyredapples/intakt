@@ -9,7 +9,9 @@ use Intakt\Core\Dashboard\Domain\Review;
 use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\UseCase\ShowReview\ShowReviewController;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingKind;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\SessionSummaries;
 use Intakt\Core\Review\Contract\SessionSummary;
@@ -25,6 +27,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(ReviewedRound::class)]
 #[UsesClass(Cost::class)]
 #[UsesClass(Finding::class)]
+#[UsesClass(FindingKind::class)]
 #[UsesClass(SessionSummary::class)]
 #[UsesClass(ToolCallCount::class)]
 final class SessionSummaryPageTest extends DashboardPageTestCase
@@ -81,6 +84,49 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
         ], $this->linesOf($crawler->filter('.log-summary .ls-findings li')));
     }
 
+    public function testAFindingWithATitleAndKindIsListedByTheKindInWordsAndItsTitle(): void
+    {
+        $titled = new Finding(
+            'F1',
+            Severity::P1,
+            'src/PushGate.php',
+            12,
+            null,
+            'Read the status per push. It is cached.',
+            FixableBy::Builder,
+            false,
+            null,
+            null,
+            title: 'Status read once only',
+            kind: FindingKind::Logic,
+        );
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [$titled], [$titled->withId('F4')], [], false));
+
+        $crawler = $this->browser->request('GET', '/reviews/round-2/record');
+
+        self::assertSame(['F1 P1 Logic: Status read once only Open', 'F4 P1 Logic: Status read once only Reported'], $this->linesOf($crawler->filter('.log-summary .ls-findings li')));
+        self::assertCount(2, $crawler->filter('.log-summary .ls-findings .kind-sym svg'));
+    }
+
+    public function testAFindingWhoseTitleIsOnlyANoBreakSpaceKeepsItsWholeText(): void
+    {
+        $blank = new Finding('F1', Severity::P1, null, null, null, 'Take the lock first.', FixableBy::Builder, false, null, null, title: "\u{00A0}");
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [$blank], [], [], false));
+
+        $crawler = $this->browser->request('GET', '/reviews/round-2/record');
+
+        self::assertSame(['F1 P1 Take the lock first. Open'], $this->linesOf($crawler->filter('.log-summary .ls-findings li')));
+    }
+
+    public function testAFindingRecordedWithoutATitleOrKindKeepsItsWholeTextAndNoSymbol(): void
+    {
+        $this->givenTheRunningRoundRecorded($this->summary());
+
+        $crawler = $this->browser->request('GET', '/reviews/round-2/record');
+
+        self::assertCount(0, $crawler->filter('.log-summary .ls-findings .kind-sym'));
+    }
+
     public function testEachFindingIdIsAButtonNamingTheFindingToHighlight(): void
     {
         $this->givenTheRunningRoundRecorded($this->summary());
@@ -111,7 +157,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     public function testASummaryWithNothingRecordedYetSaysSoInEachPart(): void
     {
-        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), [], [], [], [], false));
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [], [], [], false));
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
@@ -120,7 +166,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     public function testASummaryWithoutToolCallsShowsNoToolList(): void
     {
-        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), [], [], [], [], false));
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [], [], [], false));
 
         $crawler = $this->browser->request('GET', '/reviews/round-2');
 
@@ -149,7 +195,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     public function testAFindingTextAndAFileNameWithMarkupAreEscaped(): void
     {
-        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), ['<b>x</b>.php'], [$this->finding('F1', Severity::P2, '<script>alert(1)</script>')], [], [], false));
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths('<b>x</b>.php'), [$this->finding('F1', Severity::P2, '<script>alert(1)</script>')], [], [], false));
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
@@ -160,7 +206,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
 
     public function testABacktickSpanInAFindingOfTheSummaryShowsAsCode(): void
     {
-        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), [], [$this->finding('F1', Severity::P2, 'Call `Lock::acquire()` first.')], [], [], false));
+        $this->givenTheRunningRoundRecorded(new SessionSummary([], Cost::none(), new Paths(), [$this->finding('F1', Severity::P2, 'Call `Lock::acquire()` first.')], [], [], false));
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
@@ -174,7 +220,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
         $this->ledger->judgeOneEntryOf('round-1', 'F1', 'F2');
         $this->ledger->startRoundOf('feat/thing', 'round-2', 2);
         $summaries = self::createStub(SessionSummaries::class);
-        $summaries->method('ofRound')->willReturn(new SessionSummary([], Cost::none(), [], [$this->finding('F2', Severity::P2, 'Broken.')], [], [], false));
+        $summaries->method('ofRound')->willReturn(new SessionSummary([], Cost::none(), new Paths(), [$this->finding('F2', Severity::P2, 'Broken.')], [], [], false));
         self::getContainer()->set(SessionSummaries::class, $summaries);
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
@@ -210,7 +256,7 @@ final class SessionSummaryPageTest extends DashboardPageTestCase
         return new SessionSummary(
             [new ToolCallCount('list_directory', 1), new ToolCallCount('read_file', 4)],
             Cost::inUsd(0.61),
-            ['src/PushGate.php', 'tests/PushGateTest.php'],
+            new Paths('src/PushGate.php', 'tests/PushGateTest.php'),
             [$checked, $open],
             $reported ?? [$this->finding('F4', Severity::P2, 'Order the queue by hold time.')],
             [$checked],

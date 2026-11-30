@@ -14,6 +14,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 // Every call with the installation's token passes here, so none skips the installation's pause or leaves its budget unrecorded.
 final readonly class GitHubCalls
 {
+    private const string GRAPHQL_PATH = '/graphql';
+
     public function __construct(
         #[Target('github.client')]
         private HttpClientInterface $http,
@@ -30,7 +32,7 @@ final readonly class GitHubCalls
      */
     public function asInstallation(string $method, string $url, #[SensitiveParameter] array $options): ResponseInterface
     {
-        return $this->inPool(RateLimitReadings::CORE, fn (): ResponseInterface => $this->http->request($method, $url, $options));
+        return $this->counted($method, $url, $options);
     }
 
     // Apart from the REST calls, because GitHub counts GraphQL queries in their own pool.
@@ -42,7 +44,7 @@ final readonly class GitHubCalls
      */
     public function query(#[SensitiveParameter] array $options): ResponseInterface
     {
-        return $this->inPool(RateLimitReadings::GRAPHQL, fn (): ResponseInterface => $this->http->request('POST', '/graphql', $options));
+        return $this->counted('POST', self::GRAPHQL_PATH, $options);
     }
 
     // Outside the installation's pause, because a call with the App's own proof spends the App's budget, not the installation's.
@@ -56,18 +58,20 @@ final readonly class GitHubCalls
         return $this->http->request('GET', $url, $options);
     }
 
+    // Sends the call itself and takes no closure, because a trace prints a closure's captured variables, and the options hold the token.
     /**
-     * @param callable(): ResponseInterface $request
+     * @param array<string, mixed> $options
      *
      * @throws ForgeRateLimited
      * @throws ExceptionInterface
      */
-    private function inPool(string $pool, callable $request): ResponseInterface
+    private function counted(string $method, string $url, #[SensitiveParameter] array $options): ResponseInterface
     {
+        $pool = self::GRAPHQL_PATH === $url ? RateLimitReadings::GRAPHQL : RateLimitReadings::CORE;
         $installationId = $this->tokens->installationId;
         $this->readings->refuseWhileLimited($installationId, $pool);
 
-        $response = $request();
+        $response = $this->http->request($method, $url, $options);
         // The request's pool only where GitHub names none, because the pool GitHub names is the one that counted the call.
         $this->readings->observe($installationId, $response->getStatusCode(), $response->getHeaders(false) + ['x-ratelimit-resource' => [$pool]]);
 

@@ -26,7 +26,8 @@ final readonly class SearchIndex
         DashboardRoutes::LIST_PROJECTS => ['Projects', 'All projects, every project that has started a review'],
         DashboardRoutes::SHOW_TRENDS => ['Trends', 'All projects, how the reviews went'],
         DashboardRoutes::SHOW_SETTINGS => ['Settings', 'All projects, every setting in force and where it comes from'],
-        DashboardRoutes::SHOW_COMPONENTS =>['Components', "All projects, the dashboard's building blocks"],
+        DashboardRoutes::SHOW_TEAM => ['Team', 'All projects, every account and the roles it serves'],
+        DashboardRoutes::SHOW_COMPONENTS => ['Components', "All projects, the dashboard's building blocks"],
     ];
 
     public function __construct(
@@ -66,7 +67,11 @@ final readonly class SearchIndex
      */
     private function actions(): array
     {
-        return array_map(static fn (SearchAction $action): SearchResult => $action->result(), self::ACTIONS);
+        return [
+            // A link and no script action, because the flow is a page of its own (DESIGN.md, Information architecture).
+            new SearchResult(SearchGroup::Actions, 'Add a project', 'All projects', $this->urls->generate(DashboardRoutes::ADD_PROJECT)),
+            ...array_map(static fn (SearchAction $action): SearchResult => $action->result(), self::ACTIONS),
+        ];
     }
 
     /**

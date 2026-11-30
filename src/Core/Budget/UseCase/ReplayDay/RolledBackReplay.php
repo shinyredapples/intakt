@@ -6,11 +6,14 @@ namespace Intakt\Core\Budget\UseCase\ReplayDay;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Domain\BudgetGuard;
 use Intakt\Core\Budget\Domain\CeilingStartGuard;
+use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\OutageWatch;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
+use Intakt\Core\Budget\Infrastructure\AccountReadingLock;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\DoctrineMeasuredUse;
 use Intakt\Core\Budget\Infrastructure\DoctrineOutageNotices;
@@ -20,6 +23,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // Rolled back, so a replay shows what the guard would decide without leaving a reading, a hold or a notice on the install.
 final readonly class RolledBackReplay
@@ -33,6 +37,8 @@ final readonly class RolledBackReplay
         #[Autowire(param: BudgetServices::CEILINGS)]
         private array $ceilings,
         private Halts $halts,
+        // Never written to, because DayReplay only ranks and never records, so a replay leaves no pick on the install.
+        private AccountPicks $picks,
     ) {
     }
 
@@ -63,12 +69,15 @@ final readonly class RolledBackReplay
     private function dayReplayOn(MockClock $clock, LoggerInterface $logger): DayReplay
     {
         $events = new EventDispatcher();
-        $measured = new DoctrineMeasuredUse($this->entities, $clock, $events);
+        // Its own store, because the replay holds the database's write lock until it rolls back and must not wait on another worker's account lock, which that worker's reading would in turn wait on; nothing a replay writes is shared.
+        $accountLock = new AccountReadingLock(new LockFactory(new InMemoryStore()));
+        $measured = new DoctrineMeasuredUse($this->entities, $clock, $events, $accountLock);
         $holds = new DoctrineHolds($this->entities, $clock);
-        $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger)->noticeOnce(...));
-        $guard = new BudgetGuard($holds, new CeilingStartGuard($measured, $clock, $this->ceilings), new OutageWatch($measured, $clock, $events), $this->halts);
+        $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock)->noticeOnce(...));
+        $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
+        $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts);
 
-        return new DayReplay($measured, $holds, $guard);
+        return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));
     }
 
     // The clock never steps back, so a reading's age and every reset are what the day would have shown.

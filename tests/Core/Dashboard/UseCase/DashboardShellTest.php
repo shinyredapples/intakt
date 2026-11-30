@@ -52,13 +52,13 @@ final class DashboardShellTest extends DashboardPageTestCase
         self::assertSame('', $marker->attr('hidden'));
     }
 
-    public function testTheRailHoldsNowYouAndTrendsWithProjectsAndSettingsUnderMore(): void
+    public function testTheRailHoldsNowYouAndHistoryThenProjectsTeamAndSettings(): void
     {
         $rail = $this->browser->request('GET', '/reviews')->filter('.rail a.nav');
 
-        self::assertSame(['Now', 'You', 'Trends', 'Projects', 'Settings'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
-        self::assertSame(['/?board=1', '/waiting', '/trends', '/projects', '/settings'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
-        self::assertSame(['nav', 'nav', 'nav', 'nav in-more', 'nav in-more'],$rail->each(static fn (Crawler $item): string => (string) $item->attr('class')));
+        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team', 'Settings'], $rail->each(static fn (Crawler $item): string => trim($item->text())));
+        self::assertSame(['/?board=1', '/waiting', '/history', '/projects', '/team', '/settings'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('href')));
+        self::assertSame(['nav', 'nav', 'nav', 'nav in-more', 'nav', 'nav in-more'], $rail->each(static fn (Crawler $item): string => (string) $item->attr('class')));
         self::assertCount(0, $rail->filter('.count'));
     }
 
@@ -333,7 +333,7 @@ final class DashboardShellTest extends DashboardPageTestCase
         $this->ledger->startRound('round-1', 'alpha');
         $this->ledger->startRound('round-2', 'beta');
 
-        $rows = $this->browser->request('GET', '/projects')->filter('main.content .list > [data-project]');
+        $rows = $this->browser->request('GET', '/projects')->filter('main.content #project-cards > [data-project]');
 
         self::assertEqualsCanonicalizing(['alpha', 'beta'], $rows->each(static fn (Crawler $row): string => (string) $row->attr('data-project')));
     }

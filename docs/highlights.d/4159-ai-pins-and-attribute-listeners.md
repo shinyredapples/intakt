@@ -1,0 +1,5 @@
+## Symfony AI Platform
+| Structured output into typed objects (`asObject()`, Validator subscriber) | verdicts and judge results as PHP objects with enums and nested lists | in progress | T1 (#5), `src/Core/Review/Contract/VerdictParser.php`, `src/Core/Review/Contract/Verdict.php`, `src/Core/Review/Infrastructure/StrictVerdictListener.php`, `src/Plugin/SymfonyAiVendor/Infrastructure/SymfonyAiVendor.php`; T5 (#10, part #98), T12 (#17, part #445), `src/Core/Review/Contract/Judgement.php`, `src/Core/Review/Infrastructure/JudgeAgent.php`; T48 (#4062), `src/Core/Build/Contract/SizingVerdict.php`, `src/Core/Build/Infrastructure/SizingAgent.php` |
+
+## Tooling
+| EventDispatcher `#[AsEventListener]` as the only way to listen | the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface` and an interface in `src/` that extends it; the strict verdict listener declares its `ResultEvent` listener at priority 10 with the attribute | done | #4159, `config/gates/src/Architecture/Rules/ListenersUseAttributes.php`, `src/Core/Review/Infrastructure/StrictVerdictListener.php` |

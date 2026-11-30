@@ -12,7 +12,13 @@ use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Build\Contract\UmbrellaTasks;
+use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
+use Intakt\Core\Build\UseCase\SizeTask\SizingRecords;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
+use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Core\Watcher\Contract\ProjectNamesNoEligibilityLabel;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
@@ -46,6 +52,7 @@ use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\GitHubWorkSource\RecordedIssueReads;
 use Intakt\Tests\Plugin\GitHubWorkSource\ScriptedHistories;
 use Intakt\Tests\Plugin\GitHubWorkSource\WriterBetweenWriteAndCommit;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -58,6 +65,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(StoredIssue::class)]
 #[CoversClass(IntakeStore::class)]
 #[UsesClass(EligibilityLabels::class)]
+#[UsesClass(ProjectEligibilityLabel::class)]
 #[UsesClass(ProjectNamesNoEligibilityLabel::class)]
 #[UsesClass(GitHubIssueReads::class)]
 #[UsesClass(IssueFields::class)]
@@ -75,6 +83,9 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(QueuedIssue::class)]
 #[UsesClass(SyncState::class)]
 #[UsesClass(Vouching::class)]
+#[UsesClass(RecordedSplitUmbrellas::class)]
+#[UsesClass(UmbrellaTasks::class)]
+#[UsesClass(SizingRecords::class)]
 final class CompleteListingTest extends KernelTestCase
 {
     private const string VALIDATOR = 'W/"issues-1"';
@@ -84,6 +95,7 @@ final class CompleteListingTest extends KernelTestCase
     private RecordedIssueReads $reads;
     private ScriptedHistories $histories;
     private BufferingLogger $logger;
+    private InMemoryLedger $ledger;
 
     public function testAWaitOnSeveralIssuesIsAnsweredFromTheListingWithoutAReadPerReference(): void
     {
@@ -97,6 +109,30 @@ final class CompleteListingTest extends KernelTestCase
         self::assertSame(['waits for #3, #4'], $this->reasonsOf($plan));
         self::assertSame(2, $this->reads->listings);
         self::assertSame([3, 4, 10], $this->histories->read);
+    }
+
+    public function testATaskWhoseSplitPlanTheLedgerRecordsIsHeldAndItsPartsAreReady(): void
+    {
+        $this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, json_encode(['project' => 'alpha', 'task' => '7', 'run' => 'r1', 'parts' => [], 'labels' => []], JSON_THROW_ON_ERROR), SizingRecords::keyOf('alpha', 7)));
+        $this->reads->lists([Issues::task(7), Issues::task(100), Issues::task(101)]);
+
+        $plan = $this->planOf();
+
+        self::assertSame([100, 101], array_map(static fn (QueuedIssue $task): int => $task->number(), $plan->ready));
+        self::assertSame(['split into parts, which are built in its place'], $this->reasonsOf($plan));
+    }
+
+    public function testASplitPlanRecordedWhileTheListingIsReadStillHoldsItsOriginal(): void
+    {
+        $this->reads->lists([Issues::task(7), Issues::task(100)]);
+        $this->reads->during = function (): void {
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::TaskSplitPlanned, json_encode(['project' => 'alpha', 'task' => '7', 'run' => 'r1', 'parts' => [], 'labels' => []], JSON_THROW_ON_ERROR), SizingRecords::keyOf('alpha', 7)))->succeeded());
+        };
+
+        $plan = $this->planOf();
+
+        self::assertSame([100], array_map(static fn (QueuedIssue $task): int => $task->number(), $plan->ready));
+        self::assertSame(['split into parts, which are built in its place'], $this->reasonsOf($plan));
     }
 
     public function testAnUnchangedListingKeepsTheStoredStateOfEveryWaitedForIssue(): void
@@ -325,7 +361,7 @@ final class CompleteListingTest extends KernelTestCase
     {
         $this->reads->lists([Issues::task(7, ['ready']), Issues::task(8, ['intakt'])]);
 
-        $plan = $this->listingWatching(['alpha' => ['eligibility_label' => 'intakt']])->planOf('alpha');
+        $plan = $this->listingWatching(new EligibilityLabels(new ProjectEligibilityLabel('alpha', 'intakt')))->planOf('alpha');
 
         self::assertInstanceOf(IntakePlan::class, $plan);
         self::assertSame([8], $this->numbersOf($plan->ready));
@@ -335,7 +371,7 @@ final class CompleteListingTest extends KernelTestCase
 
     public function testEachProjectPlansOnlyTheTasksCarryingTheLabelItsWatchNames(): void
     {
-        $watches = ['alpha' => ['eligibility_label' => 'intakt'], 'beta' => ['eligibility_label' => 'ready']];
+        $watches = new EligibilityLabels(new ProjectEligibilityLabel('alpha', 'intakt'), new ProjectEligibilityLabel('beta', 'ready'));
         $issues = [Issues::task(7, ['ready']), Issues::task(8, ['intakt'])];
         $this->reads->lists($issues);
         $alpha = $this->listingWatching($watches)->planOf('alpha');
@@ -352,7 +388,7 @@ final class CompleteListingTest extends KernelTestCase
     {
         $this->reads->lists([Issues::task(8, ['intakt'])]);
 
-        $plan = $this->listingWatching(['beta' => ['eligibility_label' => 'intakt']])->planOf('alpha');
+        $plan = $this->listingWatching(new EligibilityLabels(new ProjectEligibilityLabel('beta', 'intakt')))->planOf('alpha');
 
         self::assertNull($plan);
         self::assertSame(0, $this->reads->listings);
@@ -535,12 +571,12 @@ final class CompleteListingTest extends KernelTestCase
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->store = new IntakeStore($entities);
         $this->reads = new RecordedIssueReads();
         $this->histories = new ScriptedHistories($this->reads);
         $this->logger = new BufferingLogger();
+        $this->ledger = new InMemoryLedger();
     }
 
     // A reader keeps its shared lock open, so the writer's commit is refused and leaves its pending lock, which refuses every new read of the file until it commits.
@@ -698,17 +734,14 @@ final class CompleteListingTest extends KernelTestCase
 
     private function listingOver(IssueReads $reads, IssueHistories $histories, string $label = 'intakt'): CompleteListing
     {
-        return $this->listingWatching(['alpha' => ['eligibility_label' => $label]], $reads, $histories);
+        return $this->listingWatching(new EligibilityLabels(new ProjectEligibilityLabel('alpha', $label)), $reads, $histories);
     }
 
-    /**
-     * @param array<string, array{eligibility_label?: string}> $watches
-     */
-    private function listingWatching(array $watches, ?IssueReads $reads = null, ?IssueHistories $histories = null): CompleteListing
+    private function listingWatching(EligibilityLabels $labels, ?IssueReads $reads = null, ?IssueHistories $histories = null): CompleteListing
     {
         $accounts = self::createStub(SteeringAccounts::class);
         $accounts->method('steers')->willReturnCallback(static fn (string $project, string $account): bool => 'ana' === $account);
 
-        return new CompleteListing($reads ?? $this->reads, $histories ?? $this->histories, $accounts, $this->store, new EligibilityLabels($watches), new IssueReferences(), $this->logger);
+        return new CompleteListing($reads ?? $this->reads, $histories ?? $this->histories, $accounts, $this->store, $labels, new IssueReferences(), $this->logger, new RecordedSplitUmbrellas($this->ledger));
     }
 }

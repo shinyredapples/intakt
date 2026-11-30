@@ -61,6 +61,14 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 {
     use DownloadedScriptStandIns;
 
+    public function testTheTrendsPageLinksToHistoryAsASubTabAndMarksTrendsAsCurrent(): void
+    {
+        $crawler = $this->browser->request('GET', '/trends');
+
+        self::assertSame('Trends', $crawler->filter('.subtabs a[aria-current="page"]')->text());
+        self::assertSame('/history', $crawler->filter('.subtabs a:not([aria-current])')->attr('href'));
+    }
+
     public function testAFreshInstallShowsTheWaitingOctopusAndNoTiles(): void
     {
         $page = $this->browser->request('GET', '/trends');
@@ -195,7 +203,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
         $action = $this->browser->request('GET', '/trends')->filter('main .empty .btn');
 
         self::assertSame(['Start the first review'], $action->each(static fn (Crawler $button): string => $button->text()));
-        self::assertSame('/setup#step-first-review', $action->attr('href'));
+        self::assertSame('/setup?step=5#step-first-review', $action->attr('href'));
     }
 
     public function testWithTheSampleChangeTheOneActionStartsTheFirstReviewAsTheSetupPageDoes(): void
@@ -358,12 +366,12 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
         self::assertSelectorNotExists('.page-head .actions');
     }
 
-    public function testTheRailListsTrendsAfterYouAndMarksItCurrentOnTheTrendsPage(): void
+    public function testTheRailMarksHistoryCurrentOnTheTrendsPageBecauseTrendsIsItsSubTab(): void
     {
         $page = $this->browser->request('GET', '/trends');
 
-        self::assertSame(['Now', 'You', 'Trends', 'Projects'], $page->filter('.rail a.nav')->each(static fn (Crawler $item): string => trim($item->text())));
-        self::assertSame(['trends'], $page->filter('.rail [aria-current="page"]')->each(static fn (Crawler $item): string => (string) $item->attr('data-k')));
+        self::assertSame(['Now', 'You', 'History', 'Projects', 'Team'], $page->filter('.rail a.nav')->each(static fn (Crawler $item): string => trim($item->text())));
+        self::assertSame(['history'], $page->filter('.rail [aria-current="page"]')->each(static fn (Crawler $item): string => (string) $item->attr('data-k')));
     }
 
     public function testTheTwoChartsShowTheirTitlesAndTakeawaysReadFromTheLedger(): void
@@ -430,7 +438,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/trends');
 
-        self::assertSame(array_fill(0, 2, 'keydown.esc@window->chart#dismiss'), $page->filter('[data-controller="chart"]')->each(static fn (Crawler $chart): string => (string) $chart->attr('data-action')));
+        self::assertSame(array_fill(0, 2, 'keydown.esc@window->chart#dismiss turbo:morph-element->chart#restore'), $page->filter('[data-controller="chart"]')->each(static fn (Crawler $chart): string => (string) $chart->attr('data-action')));
         self::assertSame([], array_filter($page->filter('#chart-catches .c-hit, #chart-judge .c-hit')->each(static fn (Crawler $mark): string => (string) $mark->attr('data-action')), static fn (string $action): bool => str_contains($action, 'keydown')));
     }
 

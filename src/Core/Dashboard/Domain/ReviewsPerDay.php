@@ -102,7 +102,7 @@ final readonly class ReviewsPerDay
     public function roundBars(): array
     {
         return array_map(
-            fn (string $day, array $rounds): ChartBar => new ChartBar($this->name($day), count($rounds), $this->roundsReading(count($rounds)), $this->name($day)),
+            fn (string $day, array $rounds): ChartBar => new ChartBar($this->name($day), count($rounds), $this->roundsReading(count($rounds)), $this->name($day), key: $day),
             array_keys($this->days),
             array_values($this->days),
         );
@@ -117,8 +117,8 @@ final readonly class ReviewsPerDay
 
         foreach ($this->costs() as $day => $cost) {
             $bars[] = null === $cost
-                ? new ChartBar($this->name($day), null, 'No data', $this->name($day).', no cost estimate', null, 'No data')
-                : new ChartBar($this->name($day), $this->units($cost), $cost->reading().', estimated', $this->name($day), null, str_replace(' USD', '', $cost->reading()));
+                ? new ChartBar($this->name($day), null, 'No data', $this->name($day).', no cost estimate', null, 'No data', $day)
+                : new ChartBar($this->name($day), $this->units($cost), $cost->reading().', estimated', $this->name($day), null, str_replace(' USD', '', $cost->reading()), $day);
         }
 
         return $bars;

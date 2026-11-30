@@ -96,6 +96,7 @@ Board columns size to the space (`flex: 1 1 0`, min 184 px, Waiting on you 224 p
 - Bottom bar, 68 px: Waiting (first, amber count), Board, Projects, Team, More. More opens a sheet with History and Settings and is shown as current on those pages. The top bar holds the logo, a Search button and the theme toggle.
 - Waiting on you is the phone's home: each item is one card with the role, the lead line, meta, the consequence, then one full-width tap with a line saying what happens next (UX2, #3327). No Copy and no Why.
 - Board: banners are single lines that expand; Who is working is superseded by the status line, which links to the Status page instead of expanding (#3325); the Working now cards stack one per row (#3326). One column at a time. A sticky segmented switcher lists every column with its count (Waiting on you first); swiping the board snaps column by column and updates the switcher. Backlog and Done are not collapsed on phones.
+- Board, short window: up to 320 px high the switcher scrolls with the page.
 - Task: Stop and Continue side by side, Send back full width, then a sticky Timeline / Live log tab switch.
 - Search: a full-screen sheet with a Cancel button and 52 px rows.
 - Setup: progress bars plus "Step 3 of 5: AI account"; the step's buttons stay at the bottom.
@@ -143,7 +144,7 @@ Rail: Board, Waiting on you, Projects, Team, History, Settings. New pages live u
 
 | Page | Lives under | How you get there |
 |---|---|---|
-| `trends.html` | History | Sub-tab "Trends" beside "Ledger"; until History is built, the dashboard lists Trends as a rail item after Projects (decided in #2858) |
+| `trends.html` | History | Sub-tab "Trends" beside "Ledger" (built in #3743; until then the dashboard listed Trends as a rail item after Projects, decided in #2858) |
 | `project.html` | Projects | Click a project name; breadcrumb back |
 | `add-project.html` | Projects | "Add a project"; search action |
 | `health.html` | Projects | Sub-tab "Health" (shows the broken count); board's CI banner |
