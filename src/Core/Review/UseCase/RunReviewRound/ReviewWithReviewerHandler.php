@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -22,11 +24,13 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Throwable;
 
 #[AsCommandHandler]
@@ -38,6 +42,8 @@ final readonly class ReviewWithReviewerHandler
         private ReviewRounds $rounds,
         private GoalpostRule $goalposts,
         private LiveRoundProgress $progress,
+        private EscalationsOfChange $escalations,
+        private Connectivity $connectivity,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -72,10 +78,15 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
+        $request = $this->requestOrFailure($reviewer, $lane);
+
+        if (!$request instanceof ReviewRequest) {
+            return;
+        }
+
+        $brief = $request->brief;
 
         try {
-            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $this->openFor($lane, $round), $round->number());
-            $request = new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
         } catch (ProviderRateLimited $limited) {
@@ -98,22 +109,38 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
 
             return;
-            // Boundary: records every failure because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
-        } catch (Throwable $failure) {
-            $this->leases->recordFailure($reviewer, $failure::class);
+            // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
+        } catch (Throwable $ended) {
+            $this->recordEndedWithoutResult($reviewer, $ended::class);
 
             return;
         }
 
-        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
-        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
-            $this->progress->publishStopOf($reviewer);
+        $this->recordAnswer($reviewer, $brief, $review);
+    }
+
+    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
+    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    {
+        try {
+            return $this->requestFor($reviewer, $lane);
+            // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
+        } catch (Throwable $unbuilt) {
+            $this->leases->recordFailure($reviewer, $unbuilt::class);
+
+            return null;
         }
     }
 
-    private function diffFor(ReviewLane $lane, string $diff): string
+    private function requestFor(RoundReviewer $reviewer, ReviewLane $lane): ReviewRequest
     {
-        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
+        $round = $reviewer->round();
+        $open = $this->openFor($lane, $round);
+        // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
+        $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
+
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -127,6 +154,11 @@ final readonly class ReviewWithReviewerHandler
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
     }
 
+    private function diffFor(ReviewLane $lane, string $diff): string
+    {
+        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
+    }
+
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
     private function refuseWhatTheWriterMayNotSay(ReviewLane $lane, ReviewBrief $brief, Verdict $verdict): void
     {
@@ -137,6 +169,40 @@ final readonly class ReviewWithReviewerHandler
         $this->ids->checkedAgainst($brief, $verdict);
         $this->refuseFindingsOffThePages($verdict);
         $this->refuseRepeatedProposals($verdict, $brief->open);
+    }
+
+    // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure.
+    private function recordEndedWithoutResult(RoundReviewer $reviewer, string $failure): void
+    {
+        if ($this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $this->leases->recordFailure($reviewer, $failure);
+    }
+
+    // Asked only once an agent ended without a result, so a returned result is recorded whatever the probes say.
+    private function isOffline(): bool
+    {
+        return Reachability::Offline === $this->connectivity->reachability();
+    }
+
+    // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
+    private function recordAnswer(RoundReviewer $reviewer, ReviewBrief $brief, VendorReview $review): void
+    {
+        if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $lane = ReviewLane::ofRole($reviewer->roleName());
+        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
+            $this->progress->publishStopOf($reviewer);
+        }
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

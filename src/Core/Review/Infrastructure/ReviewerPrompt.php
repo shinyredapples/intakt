@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PromptAssembly;
@@ -19,12 +21,14 @@ use Symfony\AI\Agent\Execution\ExecutionInterface;
 use Symfony\AI\Agent\Toolbox\ToolboxInterface;
 use Symfony\AI\Platform\Exception\UnexpectedResultTypeException;
 use Symfony\AI\Platform\Message\MessageBag;
-use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\AI\Platform\Result\MultiPartResult;
 use Symfony\AI\Platform\Result\ObjectResult;
 
 final readonly class ReviewerPrompt
 {
+    // Both lanes, because a reviewer that runs in a job with a shell could run the whole check, which the head's own check already ran.
+    public const string CHECKS = 'Never run the whole check or the whole test runner. When Intakt builds the head, its check job checks it before the push and CI runs the whole check on the pushed head; a local change is checked by its author. To prove a finding you may run a probe you wrote or a single test file, when your tools can run commands. When a check names a report file, read that file; never pipe a check through tail, head or grep, and never run a check again only because of a commit.';
+
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
         You review one change to a code base. You answer with a verdict: approve or changes. A problem that must stop the change is a finding with severity P1, never a verdict of its own.
@@ -36,7 +40,7 @@ final readonly class ReviewerPrompt
         A text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; read what you need with your tools. Intakt refuses an approval of a review in which a text was cut, so report every finding you have.
 
         Read the code before you judge it. You have read-only tools at the exact head under review to read a file, list a directory and search the files. Paths are relative to the repository root; a path outside it is refused. Cite only what you read.
-
+        TEXT."\n\n".self::CHECKS."\n\n".<<<'TEXT'
         Check the change against the rules of how code reads. Report a finding for each rule it breaks, and put the name of the rule in the finding's requirement field:
         - Storytelling: an entry method reads as a short story of named steps in domain words, the public method first, then its helpers in the order they are called.
         - SOLID, pragmatically: one reason to change per class; depend on a module's Contract; an interface exists only at a module boundary or when a second implementation exists today, never for a single implementation inside a module; no factories, strategies, abstract base classes or generic frameworks before a second real case needs them.
@@ -60,7 +64,7 @@ final readonly class ReviewerPrompt
         A text that is too long is cut. A note from Intakt after the fence says how many bytes were left out; read what you need with your tools. Intakt refuses an approval of a review in which a text was cut, so report every finding you have.
 
         You have read-only tools at the exact head under review to read a file, list a directory and search the files, so you can read a whole page and see where it sits. Paths are relative to the repository root; a path outside it is refused. Cite only what you read. You change no file.
-
+        TEXT."\n\n".self::CHECKS."\n\n".<<<'TEXT'
         Check whether a reader can follow each changed page, and report a finding for each rule it breaks, with the name of the rule in the finding's requirement field:
         - Story first: a chapter of the user guide (docs/user/) opens with a short scene, then numbered steps.
         - Plain words: no jargon a newcomer would need explained, in the user guide and the plain-words guides (docs/guide/) above all.
@@ -78,6 +82,8 @@ final readonly class ReviewerPrompt
 
     public const string NAME_FINDINGS_OR_APPROVE = 'An earlier answer to this review gave no approval but its "findings" list was empty. A changes verdict must put every problem that must change into "findings", one object per problem with its file, line and rule, for example: '.self::EXAMPLE_FINDING.'. If nothing must change, answer approve.';
 
+    public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
+
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -89,7 +95,8 @@ final readonly class ReviewerPrompt
     ) {
     }
 
-    public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief): MessageBag
+    // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
+    public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief, Checkout $checkout): MessageBag
     {
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [
@@ -98,16 +105,19 @@ final readonly class ReviewerPrompt
             $this->assembly->user($docs ? 'The docs part of the diff of the change:' : 'The diff of the change:', $this->cut->fenced(UntrustedSource::Diff, $brief->change->diff)),
         ];
 
-        // A user message of its own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
-        $briefing = $docs ? null : $this->memory?->briefingOn($brief);
-
-        if ($briefing instanceof UserMessage) {
+        // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
+        foreach ($docs ? [] : ($this->memory?->briefingOn($brief, $checkout) ?? []) as $briefing) {
             $messages[] = $briefing;
         }
 
         // After the task and the diff, so the cached prefix of the first round stays the same.
         if ([] !== $brief->open) {
             $messages[] = $this->assembly->user('The open findings of earlier rounds:', $this->fence->wrap(UntrustedSource::EarlierFindings, $this->listOf($brief->open)));
+        }
+
+        // Fenced, because the reasons are the escalation model's text; a rejected finding is held again only against them.
+        if ([] !== $brief->escalations) {
+            $messages[] = $this->assembly->user(self::ESCALATIONS_INTRO, $this->fence->wrap(UntrustedSource::EscalationVerdicts, $this->escalationsOf($brief->escalations)));
         }
 
         // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
@@ -147,6 +157,19 @@ final readonly class ReviewerPrompt
     private function listOf(array $open): string
     {
         return implode("\n\n", array_map(static fn (Finding $finding): string => $finding->listEntry(), $open));
+    }
+
+    // Reasons are indented, because a line of them must never read as another finding's entry.
+    /**
+     * @param array<string, EscalationVerdict> $escalations
+     */
+    private function escalationsOf(array $escalations): string
+    {
+        return implode("\n\n", array_map(
+            static fn (string $id, EscalationVerdict $verdict): string => sprintf("%s %s\n  %s", $id, $verdict->outcome->value, preg_replace('/\R/u', "\n  ", $verdict->reasons)),
+            array_keys($escalations),
+            $escalations,
+        ));
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.

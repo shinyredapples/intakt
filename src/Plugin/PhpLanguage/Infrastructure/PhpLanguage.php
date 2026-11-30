@@ -6,6 +6,7 @@ namespace Intakt\Plugin\PhpLanguage\Infrastructure;
 
 use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
+use Intakt\Plugin\Language\Contract\DependencyPath;
 use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
@@ -35,7 +36,7 @@ final readonly class PhpLanguage implements Language
 
     public function dependencyFiles(): array
     {
-        return [ComposerState::MANIFEST, ComposerState::LOCK];
+        return [new DependencyPath(ComposerState::MANIFEST), new DependencyPath(ComposerState::LOCK)];
     }
 
     #[NoDiscard]

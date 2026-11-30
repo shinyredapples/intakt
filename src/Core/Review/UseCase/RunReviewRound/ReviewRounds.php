@@ -174,13 +174,21 @@ final readonly class ReviewRounds
      */
     public function ofChange(ReviewRound $round): array
     {
-        /** @var list<ReviewRound> $rounds */
-        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
-            ->setParameter('project', $round->project())
-            ->setParameter('change', $round->change())
-            ->getResult();
+        return $this->storedAs($round->project(), $round->change());
+    }
 
-        return $rounds;
+    // Every later round of the change on the round's head, because a re-review of a rejected escalation is a round no watcher started, and its approval must fall with the head's. A round left under an old spelling by migration Version20261122100000 also counts every round of the canonical sequence on its head, because new rounds, re-reviews included, are stored canonically and come after it.
+    /**
+     * @return list<Uuid>
+     */
+    public function laterOnItsHead(ReviewRound $round): array
+    {
+        $later = [
+            ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
+            ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
+        ];
+
+        return array_values(array_unique(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later)));
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
@@ -214,19 +222,49 @@ final readonly class ReviewRounds
         return $this->findings->openFor($round);
     }
 
-    // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it.
-    private function canonicalRoundJudgedAt(ReviewRound $round, string $head): bool
+    /**
+     * @return list<ReviewRound>
+     */
+    private function storedAs(string $project, string $change): array
+    {
+        /** @var list<ReviewRound> $rounds */
+        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
+            ->setParameter('project', $project)
+            ->setParameter('change', $change)
+            ->getResult();
+
+        return $rounds;
+    }
+
+    // Empty for a round whose sequence is the canonical one, because ofChange() already lists it and its numbers order it.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function canonicalSequenceAfterAnOldSpelling(ReviewRound $round): array
     {
         $canonical = ChangeAddress::canonical($round->change());
 
         if ($canonical === $round->change()) {
+            return [];
+        }
+
+        $sequence = $this->storedAs($round->project(), $canonical);
+
+        // Because a database that compares addresses without letter case keeps both spellings in one sequence, the canonical list then holds the round itself.
+        return array_any($sequence, static fn (ReviewRound $other): bool => $other->id()->equals($round->id())) ? [] : $sequence;
+    }
+
+    // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it. The judged ones are read again from the database, because a worker keeps its entity manager and may hold a round from before another worker judged it.
+    private function canonicalRoundJudgedAt(ReviewRound $round, string $head): bool
+    {
+        if ([] === $this->canonicalSequenceAfterAnOldSpelling($round)) {
             return false;
         }
 
         /** @var list<ReviewRound> $rounds */
         $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change AND r.state = :judged', ReviewRound::class))
             ->setParameter('project', $round->project())
-            ->setParameter('change', $canonical)
+            ->setParameter('change', ChangeAddress::canonical($round->change()))
             ->setParameter('judged', RoundState::Judged->value)
             ->getResult();
 

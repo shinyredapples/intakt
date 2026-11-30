@@ -16,29 +16,28 @@ final class SymfonyMinorTest extends TestCase
 
     private const string MINOR = '8.2';
 
-    // Owner decision of #1900 (D2): the lock takes this beta, so no component may stay below it.
-    private const string TAKEN_RELEASE = 'v8.2.0-BETA2';
+    // Because the security fixes of 2026-11-25 came with it (#4248), no component that has fixes may stay below it.
+    private const string TAKEN_RELEASE = 'v8.2.0-RC1';
 
     private const string FIRST_RELEASE = 'v8.2.0-BETA1';
 
-    // Kept on BETA1 because Symfony tagged 8.2.0-BETA2 only for the components that changed: these have no BETA2 on Packagist (checked 2026-11-14).
+    // Kept on the beta because the cooldown withheld their RC1 on 2026-11-29, and Packagist's advisories of that release name none of them.
     private const array WITHOUT_TAKEN_RELEASE = [
-        'symfony/asset',
+        'symfony/browser-kit',
         'symfony/clock',
         'symfony/css-selector',
+        'symfony/doctrine-messenger',
         'symfony/dom-crawler',
         'symfony/dotenv',
         'symfony/error-handler',
         'symfony/event-dispatcher',
-        'symfony/filesystem',
         'symfony/options-resolver',
         'symfony/password-hasher',
-        'symfony/process',
-        'symfony/psr-http-message-bridge',
+        'symfony/runtime',
         'symfony/security-csrf',
-        'symfony/stopwatch',
-        'symfony/string',
+        'symfony/semaphore',
         'symfony/uid',
+        'symfony/var-dumper',
         'symfony/var-exporter',
         'symfony/web-link',
     ];
@@ -56,7 +55,7 @@ final class SymfonyMinorTest extends TestCase
 
     public function testAComponentWithoutATakenBetaTagMayStayOnTheFirstBeta(): void
     {
-        self::assertSame([], $this->behind(['symfony/asset' => 'v8.2.0-BETA1', 'symfony/process' => 'v8.2.0']));
+        self::assertSame([], $this->behind(['symfony/clock' => 'v8.2.0-BETA1', 'symfony/process' => 'v8.2.0']));
     }
 
     public function testAComponentWithoutATakenBetaTagIsBehindOnAnEarlierMinor(): void

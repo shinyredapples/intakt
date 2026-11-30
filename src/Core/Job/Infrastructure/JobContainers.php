@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\ImageVolumes;
@@ -21,6 +22,12 @@ final readonly class JobContainers
     // One second, so a connection that breaks at once is not called again in a busy loop until the run time ends.
     private const int RECONNECT_PAUSE_SECONDS = 1;
 
+    // Thirty seconds, because a watcher's idle limit is counted in minutes and each look reads the job's whole output.
+    private const int LOOK_SECONDS = 30;
+
+    // A signal the job's command must trap, never SIGKILL or SIGTERM, because winding down is the command's to do: the kill at the deadline keeps no output.
+    private const string WIND_DOWN_SIGNAL = 'SIGUSR1';
+
     public function __construct(
         private DockerEngine $engine,
         private JobContainerDefinition $definition,
@@ -29,13 +36,16 @@ final readonly class JobContainers
     ) {
     }
 
-    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses.
-    public function runToEnd(JobSpec $spec, string $outputDirectory): ContainerEnd
+    // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look decides at each look whether to signal the running job to wind down, because only the caller can tell.
+    /**
+     * @param (Closure(Closure(): bool): void)|null $look
+     */
+    public function runToEnd(JobSpec $spec, string $outputDirectory, ?Closure $look = null): ContainerEnd
     {
         $this->refuseImageVolumes($spec);
 
         try {
-            $end = $this->runInContainer($spec, $outputDirectory, $this->egress->open($spec));
+            $end = $this->runInContainer($spec, $this->definition->of($spec, $outputDirectory, $this->egress->open($spec)), $look);
             $this->egress->recordRefusals($spec);
 
             return $end;
@@ -55,14 +65,16 @@ final readonly class JobContainers
     }
 
     // The log is read before the container is removed, because the engine keeps it only as long as the container.
-    private function runInContainer(JobSpec $spec, string $outputDirectory, EgressRoute $route): ContainerEnd
+    /**
+     * @param (Closure(Closure(): bool): void)|null $look
+     */
+    private function runInContainer(JobSpec $spec, JobContainerRequest $request, ?Closure $look): ContainerEnd
     {
-        $request = $this->definition->of($spec, $outputDirectory, $route);
         $container = $this->engine->create('intakt-job-'.$spec->id->value, $request->definition);
 
         try {
             $this->engine->start($container);
-            $end = $this->awaitEnd($container, $this->clock->now()->modify(sprintf('+%d seconds', $spec->limits->seconds)));
+            $end = $this->awaitEnd($container, $this->clock->now()->modify(sprintf('+%d seconds', $spec->limits->seconds)), $look);
 
             return new ContainerEnd($end, $this->engine->standardErrorHead($container, StartCheckLog::MAX_BYTES), $request->mark);
         } finally {
@@ -71,15 +83,25 @@ final readonly class JobContainers
     }
 
     // The state decides, never the wait's answer, because the engine answers a wait that failed on its side with 200 while the job still runs.
-    private function awaitEnd(string $container, DateTimeImmutable $deadline): JobEnd
+    /**
+     * @param (Closure(Closure(): bool): void)|null $look
+     */
+    private function awaitEnd(string $container, DateTimeImmutable $deadline, ?Closure $look): JobEnd
     {
+        $nextLook = $look instanceof Closure ? $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS)) : $deadline;
+
         // Never called with zero seconds left, because the HTTP client reads a zero duration as no limit.
         while (($seconds = $this->secondsUntil($deadline)) > 0.0) {
-            $this->engine->waitForExit($container, $seconds);
+            $this->engine->waitForExit($container, min($seconds, max($this->secondsUntil($nextLook), self::RECONNECT_PAUSE_SECONDS)));
             $state = $this->engine->state($container);
 
             if (!$state->running) {
                 return $this->endOf($state);
+            }
+
+            if ($look instanceof Closure && 0.0 === $this->secondsUntil($nextLook)) {
+                $this->lookAt($container, $look);
+                $nextLook = $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_SECONDS));
             }
 
             $this->clock->sleep(min(self::RECONNECT_PAUSE_SECONDS, $this->secondsUntil($deadline)));
@@ -96,6 +118,15 @@ final readonly class JobContainers
     private function endOf(ContainerState $state): JobEnd
     {
         return new JobEnd($state->memoryKilled ? JobCause::MemoryKilled : JobCause::Exited, $state->exitCode);
+    }
+
+    // Signalled again at every look that asks for it, because a signal that reached the job before its command could act on it would otherwise be lost; the look gets the signal to send, so it learns whether the engine took it.
+    /**
+     * @param Closure(Closure(): bool): void $look
+     */
+    private function lookAt(string $container, Closure $look): void
+    {
+        $look(fn (): bool => $this->engine->signal($container, self::WIND_DOWN_SIGNAL));
     }
 
     // Classified from the state after the kill, because memory can kill the job in the last pause, and an exit code of a container still running was never confirmed.

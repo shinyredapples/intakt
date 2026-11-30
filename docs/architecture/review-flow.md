@@ -8,13 +8,20 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - A finding that quotes code is dropped before judging when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept.
+- `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
+- `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
+- `JudgeRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `Judgement::agreed()` marks every finding `act` in plain code, with no model call, and the round records the same `judge_done` as a judged one, with `path` set to `plain_code`.
+- Otherwise the shared blocking findings are `act` in plain code. One model call gets only the other findings the quote check kept (P3 findings and unshared ones); with none left, no call runs. Both sets of marks form one `Judgement`, which keeps the fallback flag of the model's answer and records `path` `model`, because a model call ended the step; with no call, it records `plain_code`. A row without `path` reads as `model`.
+- Plain code links shared findings of one hunk: `ReviewersAgree::sameCauses()` gives each later one the nearest earlier one with its severity, file and words as `same_cause_as` (a tie goes to panel order); `CausesInOneHunk` and `OnePerPlace` keep links at most five lines apart.
+- A mark the model returns for a finding it was not asked about is ignored, and so is its link to one.
+- A reviewer's follow-up item is never sent to the model.
 - Every kept P1 and P2 reaches the act list, whatever the judge marked it, a gate gap too.
 - A gate-gap P3 never reaches the act list: marked `act` or `defer` it is a follow-up, marked `reject` it is rejected. An owner's proposal (a P3 the owner fixes, requirement starting with `Proposal:`) is routed the same way ([Technical writer lane](technical-writer.md)).
 - A P1 that recurs on another head gets an escalation review, and its verdict is kept and reused.
 
 The rest of this page is the detailed reference.
 
-One review from a door to the act list. The pages [Review rounds](review-rounds.md), [Judge](vendor.md#judge) and [Quorum policies](quorum-policies.md) hold the details; this page only shows how they connect. The round's states (collecting, complete, judged) are the `review_round` state machine, declared by the Workflow attributes on `src/Core/Review/Infrastructure/ReviewRoundStateMachine.php`; each reviewer's states (queued, running, verdict, failed, blocked) are the `reviewer` state machine, declared the same way on `src/Core/Review/Infrastructure/ReviewerStateMachine.php` ([Review rounds](review-rounds.md)).
+One review from a door to the act list. The pages [Review rounds](review-rounds.md), [Judge](vendor.md#judge) and [Quorum policies](quorum-policies.md) hold the details; this page only shows how they connect. The round's states (collecting, complete, judged) are the `review_round` state machine, declared by the Workflow attributes on `src/Core/Review/Infrastructure/ReviewRoundStateMachine.php`; each reviewer's states (queued, running, interrupted, verdict, failed, blocked) are the `reviewer` state machine, declared the same way on `src/Core/Review/Infrastructure/ReviewerStateMachine.php` ([Review rounds](review-rounds.md)).
 
 ```mermaid
 flowchart TD
@@ -31,7 +38,7 @@ flowchart TD
     verdicts --> complete{"Every reviewer in?"}
     complete -->|no| wait["The round stays collecting"]
     complete -->|yes| collected["Round complete: findings join the change's finding list"]
-    collected --> judge["JudgeRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change, the judge marks the rest act, defer or reject (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the judge's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
+    collected --> judge["JudgeRound: the quote check drops findings with a checkable quote when none of their quoted fragments is in the change; plain code marks act every P1 and P2 finding all reviewers raised under one decision, and the judge marks the rest act, defer or reject, with no model call when none is left (a P3 that is a local edit in a touched file is act); every P1 and P2 it was given reaches the act list whatever its mark; a P1 or P2 marked defer or reject keeps the judge's note, if it gave one; an act list entry that merged findings keeps its own note, or else the first note of a finding it merged"]
     judge --> act["Act list (every kept P1 and P2, and the P3s marked act that are no gate gap), follow-ups (the P3s marked defer, and a gate-gap P3 marked act), the quote check's dropped findings, of any severity, with their reasons and the changed lines nearest to each quote, each reviewer's counted vote and a key for each P1 in judge_done"]
     act --> recurring["recurring_p1_found for each round on another head than the first that flagged the same P1 key"]
     recurring --> ledger
@@ -66,6 +73,16 @@ Each call a reviewer makes goes out with the output limit of the reviewer's tier
 
 An `approve` from a reviewer that does not read the checkout (`claude_code`, `codex`) counts only when its own call shows a read through the round's review server (for a call a limit moved to another account of the provider, only the read of the account that answered counts, `Ai\Infrastructure\AnsweringRawResult`); otherwise `SymfonyAiVendor::readOrRefused()` turns it into `Verdict::unreadApproval()`, a `blocked` verdict. For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
 
+## Checks a reviewer runs
+
+A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
+
+A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
+
+They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+
+The reviewer's brief does not carry that check's result (its passed gates, test count and duration) yet: no record links a review round to the check of its head today.
+
 ## The review size limit
 
 A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
@@ -88,7 +105,7 @@ Part 2 of the escalation of a recurring P1 (issue #1767). `Domain\KeptVerdict` i
 
 `UseCase\JudgeRound\RecordRecurringP1s::of()` is the one place that records the recurrences of a round, for `JudgedRounds::record()` and for `RecordFailedJudgingHandler`, under the locks both already hold. For each `RecurringP1Found` it appends the `recurring_p1_found` event, then looks the key up with `KeptVerdicts::ofKey()` and, when a verdict is kept, appends `escalation_verdict_reused` in the same transaction (`Contract\EscalationVerdictReused`: `round`, `finding`, `key`, `outcome`, `verdict_round`, the round that gave the verdict). The round itself is judged as usual; the kept verdict is the separate escalation verdict of that finding, and its reuse stands in for asking for an escalation review again. It asks no model. The match is on the exact key, which holds the finding's text and the content of every file it names, so an edit of a named file gives another key and the old verdict is not reused; a finding that names no regular file gets no key, never reaches the lookup and is judged again. Tests: `RecurringP1sTest` (reuse with its outcome and verdict round, the event after `recurring_p1_found` in `intakt:ledger:events`, no kept verdict, another key after an edit, a recurrence under the new key that reuses nothing, no key, the recurrence released by a recorded failed judging), `KeptVerdictsTest` (group `persistence`: found by key, unknown key, UTC time also read back from the database in another default zone, a second verdict for a key refused, a second insert refused as `VerdictAlreadyKept` with the entity manager open, a verdict kept and read in a transaction that rolled back no longer found) and `RoundLedgerPayloadsTest` (the payload as written).
 
-When no verdict is kept for the key, `RecordRecurringP1s` dispatches `EscalateRecurringP1` (`round`, `finding`, `key`) in the same transaction instead (see [The escalation review](#the-escalation-review)).
+When no verdict is kept for the key, `RecordRecurringP1s` dispatches `EscalateRecurringP1` (`round`, `finding`, `key`, and `codeHash`, the hash a rejection is settled with, see [Project memory](project-memory.md)) in the same transaction instead (see [The escalation review](#the-escalation-review)).
 
 ## The escalation prompt
 
@@ -131,24 +148,65 @@ Tests: `tests/Core/Review/Infrastructure/EscalationAgentTest.php` (a confirmed a
 
 Issue #3302. `UseCase\EscalateRecurringP1\EscalateRecurringP1Handler` (`#[AsCommandHandler]`) handles `EscalateRecurringP1`, which `config/packages/messenger.yaml` routes to the `async` transport.
 `RecordRecurringP1s` queues it in the judging's transaction, so it commits with the recurrence and the strong-tier call holds none of the judging's locks.
+
 The handler takes a Symfony Lock per key (`review-escalation-` and the key's SHA-256) without waiting; when it is held, it throws `EscalationBusy`, a `RecoverableMessageHandlingException`, so Messenger brings the message back later.
+
 The lock has Symfony Lock's default time to live of 300 seconds, so a longer call can overlap a second delivery of the key; the round's lock then decides (see below).
-It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, changes nothing.
+
+It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, skips the model call and a second ledger write; after a rejection it can still start the re-review (see below).
 When a verdict is kept for the key, it records `escalation_verdict_reused` and asks no model.
+
+That `escalation_verdict_reused` also carries `settled_queued` `true` (it settled a queued escalation); the judging's reuse in `RecordRecurringP1s` leaves the field out, so a record without it counts as a judging-time reuse and uses up no re-review. Queued reuses recorded before the field existed lack it too.
+
 Otherwise `EscalationRequests::of()` builds the `EscalationRequest` from the one finding the round reported under that id and the round's diff; an id the round did not report records `escalation_failed` with `EscalationRequests::FINDING_GONE`, and no model is asked.
 It calls `EscalationReviewer::review()` (the `EscalationAgent`).
 An `EscalationFailed` records `escalation_failed` (`Contract\EscalationReviewFailed`: `round`, `finding`, `key`, `reason`, Intakt's own reason) and keeps nothing.
+
 An `EscalationReviewed` is kept with `KeptVerdicts::keep()` under the round's lock (`ReviewRounds::withLockedRound()`), with `escalation_reviewed` (`Contract\EscalationVerdictKept`: `round`, `finding`, `key`, `outcome`, `reasons`, redacted) in the same transaction.
 When another round kept a verdict for the key first (`VerdictAlreadyKept`), this round records `escalation_verdict_reused` with that verdict instead, so a key holds one verdict and the answer this round paid for is dropped.
+
+After keeping, when the key's kept verdict is `rejected` and the finding has a recorded file hash (`codeHash` of the message), the handler queues the finding to be settled in project memory with that verdict's reasons (see [Project memory](project-memory.md)).
+
 Every write (`escalation_reviewed`, `escalation_verdict_reused`, `escalation_failed`) runs under the round's lock and reads `recordedFor()` again there first, so a second delivery of the same message that settled the round and key while the key's lock had expired leaves them one outcome.
+
 Any other exception from the call is thrown on as `EscalationCallFailed`: its message holds the key, Intakt's words for the failure (`FailureInWords`) and the failure's class, never the provider's message or its chain, so the worker's log and a failed message hold no provider text.
-The queue retries it like any other failure (the `async` transport's `max_retries`, two). The handler starts no re-review.
+The queue retries it like any other failure (the `async` transport's `max_retries`, two).
+
 `ProviderRateLimited` and `VendorAccountBusy` become `EscalationLimited::untilFree()`, a `RecoverableMessageHandlingException` with `forceRetry` on: the rate limit's reset is the delay, a busy account names none, so the transport's `max_delay` caps the wait; they are never parked.
 `ProviderFailedTransiently` becomes `EscalationLimited::bounded()`, with `forceRetry` off.
+
 `BoundTransientEscalationFailures`, a middleware of `command.bus` (`#[AsMessageMiddleware]`), counts those failures in its own stamp, `TransientEscalationFailures`, because the `RedeliveryStamp` also counts the forced retries.
+
 It asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
+
 `RecordRecurringP1s` queues each `EscalateRecurringP1` with a `DispatchOnFailureStamp` (Messenger 8.2) carrying `RecordFailedEscalation` (`round`, `finding`, `key`), routed to `async`.
+
 When the escalation is parked after its retries, for any error, `RecordFailedEscalationHandler` takes the key's lock (`EscalateRecurringP1Handler::lockNameOf()`; held, it throws `EscalationBusy` and comes back), then the round's lock, and records `escalation_failed` with `RecordFailedEscalationHandler::PARKED` only while `recordedFor()` holds nothing for the round and key, then logs an error.
+
+Once the key's lock is free again, the handler reads `EscalationsOfChange::outcomeFor(round, key)`; on `rejected` it calls `HolderReReviews::startAfterRejectionIn(round)` (issue #1759), so a redelivery whose first delivery stopped before the start still starts it.
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
+
+It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
+It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
+
+Such a rejection is an `escalation_reviewed` with outcome rejected, or an `escalation_verdict_reused` with outcome rejected and `settled_queued`. An ordinary earlier round and a rejection the judging reused do not count.
+Any other failure of the start reaches the queue, which tries the message again.
+
+The started round gets the labels that steered the rejected round's panel (`RequestedRound::$labels`, recorded as `labels` in `review_started` and left out when there are none), so its panel is not weaker.
+
+A round whose verdicts were withdrawn starts none; when the round is found withdrawn after the start, also on a redelivery, `MarkVerdictsStale` is sent again. `MarkVerdictsStaleHandler` marks the round first, under its lock, and then every later round of the change on the same head (`ReviewRounds::laterOnItsHead()`), so the re-review's approval falls with the head's.
+
+With that order, a re-review opened before the mark is in the list, and one opened after it finds the round marked and sends `MarkVerdictsStale` again.
+A verdict reused at the judging queues no message and starts no round of its own.
+
+A confirmation starts no round: the next build runs on the strong tier, and the finding stays open for the reviewer that raised it.
+`EscalationsOfChange::ofOpenFindings(round)` gives the kept verdict of each open finding that an earlier round of the change escalated.
+
+It reads the verdict by the key of the finding's newest recurrence (highest round number), so a verdict on old code is not shown once the finding recurs under a new key.
+`ReviewWithReviewerHandler` puts the verdicts of the lane's own open findings into `ReviewBrief::$escalations`, and `ReviewerPrompt` shows them (see [Reviewer agent](reviewer-agent.md)).
+
+Tests for the re-review, in the same file: the started command, no start after a confirmation or a failure, a redelivery starting it once, a redelivery after a failed start, a round without a repository, a reused rejection on a newer head, a head reviewed before, and the next round's brief; `EscalationRecordTest` records three rounds with one confirmed and one rejected finding.
+
 Tests for the limits and failures, in the same file: a busy account and a rate limit retried with `forceRetry` on, a transient failure after forced retries still retried, a busy account after the transient retries ran out still retried, a vendor that keeps failing transiently or rejects the key ending in one `escalation_failed`, and a record that finds the round and key settled or the key's lock held.
 
 `EscalationsOfChange` implements `Contract\ChangeEscalations::outcomeAtLatestHead(project, change)` for the build routing (issue #3287, see [Model choice](model-choice.md)).
@@ -174,6 +232,8 @@ Rounds stored before the change keep working through a migration, chosen over a 
 ## A judging that failed for good
 
 `ReviewChange::review()` waits on the stored round. `QueueJudgingOfCompletedRound` dispatches `JudgeRound` as an `Envelope` with a `DispatchOnFailureStamp` (Messenger 8.2) carrying `RecordFailedJudging(roundId)`. When that message fails after the `async` transport's retries, Messenger dispatches the stamp's message instead of parking the judging in the failure transport (it parks the judging there only when the stamp's message cannot be dispatched). A `JudgeRound` queued before the stamp existed gets it when a worker receives it: `StampFailureOfEarlierJudging`, a middleware of `command.bus` (`#[AsMessageMiddleware]`, Messenger 8.2) placed ahead of the handler, adds the same stamp to a `JudgeRound` envelope that has none, so the envelope Messenger reports failed carries it. `RecordFailedJudgingHandler` runs under the round's lock and then the change's `ChangeFindings` row lock (`StoredFindings::lockChangeOf()`, taken in the order a judging takes them): if the round is still `complete` and no failure is recorded in the ledger (`FailedJudgings::isRecorded()`; a parked copy of the judging does not count, since it says nothing about the publication), it appends the ledger event `judging_failed` (`JudgingFailed`, the minimal record the status read must keep, part 2 of #1848 builds on it), appends the `recurring_p1_found` events the failed round held back, and the reuse of a kept verdict or the queued escalation review for each (`RecordRecurringP1s::of()`, see [A recurring P1](#a-recurring-p1)) and dispatches `PublishVerdict` in the same transaction (so the publication is queued once, also when a restarted worker gives the judging up again); it logs the failure at error level after that transaction commits, so a log that cannot be written takes nothing back (the error can still fail the `RecordFailedJudging` message after the commit, leaving a parked judging whose retry finds the failure recorded and does no work). The round stays unjudged: `JudgedRounds` asks the model nothing for a round whose failure is recorded and checks the record again under the round's lock before it marks the round judged, so a judging that comes back after a worker restart and succeeds queues no second publication; `JudgeRoundHandler` dispatches `RoundJudged` only when that check let the round be marked judged, so a round left unjudged keeps its kept snapshot. The success path is unchanged: the `judge` transition queues `PublishVerdict` (`QueuePublicationOfJudgedRound`); `ChainStamp` was not used: it dispatches the next message once the handler has returned, outside the judging's transaction, so a worker stopping in between would lose the publication, while the `judge` transition queues it with the judge record. On its next poll `review()` finds the failure through `Review/UseCase/JudgeRound/FailedJudgings` (the ledger event, or a parked judging among the at most `FailedJudgings::PARKED_MESSAGES_READ` (500) messages it lists from the failure transport with `all(500)`, which the Doctrine transport reads in no set order; the messages are read in a bound rather than filtered by class because `PhpSerializer` stores no message type a query could select on, so a parked judging past the bound leaves its round to the upper wait, which ends it as `no outcome in time`; only this poll of one round, `FailedJudgings::hasFailed()`, is bounded, while `failedRounds()` for [A recurring P1](#a-recurring-p1) lists the whole transport, because that wait has no upper end) and ends at once as `blocked` with the reason `the judging failed` and an empty act list, so `intakt:review` exits with 11 instead of waiting for its upper wait (see [No outcome in time](#no-outcome-in-time) and the review command in [Forge contract](forge-contract.md)). Tests: `tests/Core/Review/UseCase/JudgeRound/JudgingPublicationTest.php` (a judging that fails for good records and queues the publication once and is not parked, one still retried does nothing, a restart gives it up again, a restart after the record where the judge then answers, a parked copy of the judging, a log that cannot be written, a judging queued without the stamp, another worker judged meanwhile, a successful judging queues one publication, also after a restart), `ReviewChangeTest` (a parked judging of the round ends the wait after one poll; one of another round leaves it to the upper wait) and `tests/Core/Review/UseCase/JudgeRound/FailedJudgingsTest.php` (group `persistence`, on the Doctrine transports: a parked judging of the round, of another round, another parked message, a judging still queued on `async`, a read that leaves the message in place, a transport that cannot be listed, a poll of one round bounded by `PARKED_MESSAGES_READ`, which on a backlog of 501 parked messages lists 500 and leaves all 501 parked, a parked judging behind 500 parked publications that `failedRounds()` still finds, a parked row that cannot be decoded, which neither breaks the read nor is deleted).
+
+After that transaction commits, `RecordFailedJudgingHandler` publishes the round's latest progress (`LiveRoundProgress::publishLatest()`), also when the log write fails.
 
 ## No outcome in time
 

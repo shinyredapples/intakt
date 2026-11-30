@@ -176,7 +176,8 @@ final readonly class HighlightFragments
 
         foreach ($this->latestSettersOf($rowsByFragment, $order) as [$section, $key, $names]) {
             if (count($names) > 1) {
-                $findings[] = $this->listOf($names).' set row "'.$key.'" of section "'.$section.'" at one place in the first-parent history (one commit or merge added them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+                usort($names, strnatcmp(...));
+                $findings[] = $this->listOf($names).' set row "'.$key.'" of section "'.$section.'", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
             }
         }
 
@@ -194,10 +195,9 @@ final readonly class HighlightFragments
 
         foreach ($rowsByFragment as $name => $rows) {
             foreach ($this->rowKeysOf($rows) as [$section, $key]) {
-                $latest = $setBy[$section][$key][2] ?? [];
-
                 // A fragment at a later place sets the row's final value, so a tie before it does not matter.
-                $setBy[$section][$key] = [$section, $key, [] !== $latest && !$order->knowsWhichCameFirst($latest[0], $name) ? [...$latest, $name] : [$name]];
+                $latest = array_filter($setBy[$section][$key][2] ?? [], static fn (string $earlier): bool => !$order->knowsToComeBefore($earlier, $name));
+                $setBy[$section][$key] = [$section, $key, [...array_values($latest), $name]];
             }
         }
 

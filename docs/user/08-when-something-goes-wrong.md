@@ -44,11 +44,17 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
+## A reviewer waits for the network
+
+- **What you see:** after a network drop, a reviewer shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **Why:** its AI stopped without an answer while offline: a wait, not a failure, not resumed yet.
+- **What to do:** click **Stop** (a round hides the start button), then start another round once online.
+
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
 - **Why:** the round did not end within its upper wait. Most often no background worker was running to do the work.
-  Rarely, its judging failed and was parked among more than 500 parked messages, so Intakt did not see it among the ones it reads and waited for the upper wait instead of reporting "the judging failed".
+  Rarely, its judging failed and was parked behind more than 500 other messages, so Intakt waited instead of reporting "the judging failed".
 - **What to do:** the container runs its workers for you. Outside it, start one with `php bin/console messenger:consume async`, then review again.
 
 ## The cost reads "unknown"
@@ -145,7 +151,7 @@ More cases, and the exact wording of every reason, are in the [complete referenc
 
 ## Trying the install the way a stranger does
 
-`bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (pointed at the repository you name). Then it plays the demo run in a browser, checks every dashboard page and walks the journeys when the clone has `bin/journey-check`. A `cd` in one README line carries to the next. It never uses your own checkout, and the README's commands never see your keys or a GitHub token.
+`bin/install-check` runs, in a temporary folder, every command of the README's install block as written, including its `git clone` (of the repository you name). Then it plays the demo run in a browser and checks every dashboard page. When the clone has `bin/journey-check`, it removes the played run and, if that worked, walks the journeys. A `cd` carries to the next README line. Its commands never see your checkout, your keys or a GitHub token.
 
 When you have set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, it also runs one review with that key: it writes the key to the clone's `.env.local` and starts the container again, as the README's key path does.
 
@@ -157,6 +163,10 @@ bin/install-check .                   # the repository you are in, for trying a 
 It prints one line per step (`passed`, `failed` or `skipped`) and, under a failed step, the last lines of its log, with keys, the MCP owner token, and any user, password, query or fragment in an address shown as `[redacted]` (from an address's `?` or `#` the rest of that line is hidden with it). It exits 0 when every step passed, 1 when a step failed (also a step that ran longer than 30 minutes, which is stopped with everything it started, or containers that would not stop) and 2 when it could not run (no `docker compose`, a clone that fails, a README without the install block) or could not report. It needs Docker, Node.js 22, Playwright and `setsid` (part of util-linux on Linux), and port 7781 free. The logs, the screenshots and `report.json` are kept in `var/install-check/<date>-<time>-<6 hex digits>/`. The containers are stopped and the clone is removed at the end, also when a step failed. Each run has its own Docker Compose project, so it never stops or removes another install's containers.
 A check that could not run still exits 2 and writes `report.json`, with one failed step `could not run`, so a reporting run files a task for it too. A later run that gets as far as the install commands closes that task, even when one of them fails.
 
-When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again. An install command is known by its place in the README block, so fixing a broken command closes its task. After adding or removing a command, a task for a step the run no longer has is closed by the next run in which every install command passes. The check only updates or closes tasks that the account behind the token opened, so an issue someone else wrote with a copy of its marker is left alone. A token GitHub will not tell its own account name (a workflow's or a GitHub App's token) also needs `INSTALL_CHECK_ALARM_ACCOUNT` set to the account the issues are filed as, for example `github-actions[bot]`; without it the check files nothing and exits 2. Without `GITHUB_REPOSITORY` it only prints. A daily scheduled run is added by a later change.
+When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while the step keeps failing and closed when it passes again. An install command is known by its place in the README block; after adding or removing one, the next run in which every install command passes closes the tasks of steps it no longer has.
+
+The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as (for example `github-actions[bot]`); without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
+
+The `install-check` workflow also runs it daily and by hand.
 
 Next: [Running it for a team](09-running-it-for-a-team.md)

@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Symfony\Contracts\Service\ResetInterface;
 
-// Only tests call record() in this part, because the watch of a running build (#3965) is its production caller; RunBuildJob reads the cause once the job ended.
+// Shared between the watch of a running build, which records its stop, and RunBuildJob, which reads the cause once the job ended, because the runner hands back only the job's end and output.
 final class RecordedBuildStops implements ResetInterface
 {
     /** @var array<string, BuildStopCause> */

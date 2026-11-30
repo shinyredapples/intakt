@@ -11,6 +11,7 @@ use Doctrine\DBAL\Types\ConversionException;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Symfony\Component\Uid\Uuid;
@@ -43,7 +44,7 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
             [ParameterType::STRING],
         );
 
-        return array_map(static fn (mixed $task): int => is_int($task) || is_string($task) ? (int) $task : 0, $tasks);
+        return array_map(static fn (mixed $task): ParkedTask => new ParkedTask(is_int($task) || is_string($task) ? (int) $task : 0), $tasks);
     }
 
     /**
