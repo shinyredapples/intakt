@@ -25,9 +25,8 @@ final readonly class ReviewStarted
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?QuorumPolicy $quorum = null,
         // Left out when null, because a start without labels has nothing that steered its panel.
-        /** @var ?list<string> */
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
-        public ?array $labels = null,
+        public ?Labels $labels = null,
     ) {
     }
 }
