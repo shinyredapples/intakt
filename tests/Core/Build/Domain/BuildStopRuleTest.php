@@ -460,6 +460,11 @@ final class BuildStopRuleTest extends TestCase
         $this->rule = new BuildStopRule($this->clock);
     }
 
+    private function progress(int $tokens, string $content = 'a', ?int $taskTokens = null): BuildProgress
+    {
+        return new BuildProgress($tokens, $taskTokens ?? $tokens, $content, [], false);
+    }
+
     private function startWatching(BuildProgress $progress, TaskSoFar $earlier = new TaskSoFar(0, 0)): BuildWatch
     {
         return $this->rule->startWatching($this->limits(), $progress, $earlier);
@@ -468,11 +473,6 @@ final class BuildStopRuleTest extends TestCase
     private function limits(): BuildLimits
     {
         return new BuildLimits(self::ALLOWANCE, self::IDLE_SECONDS, self::CEILING, self::TASK_TOTAL, self::TASK_TOTAL_SECONDS);
-    }
-
-    private function progress(int $tokens, string $content = 'a', ?int $taskTokens = null): BuildProgress
-    {
-        return new BuildProgress($tokens, $taskTokens ?? $tokens, $content, [], false);
     }
 
     /**
