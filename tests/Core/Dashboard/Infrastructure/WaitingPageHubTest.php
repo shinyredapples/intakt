@@ -94,6 +94,7 @@ final class WaitingPageHubTest extends KernelTestCase
         $received = $this->receivedWithin($stream, 'target="waiting-side"', self::SECONDS_TO_WAIT);
         self::assertStringContainsString('data: <turbo-stream action="replace" method="morph" target="waiting-head">', $received);
         self::assertStringContainsString('target="waiting-list"', $received);
+        self::assertStringContainsString('target="waiting-side"', $received);
         self::assertSame([], $this->logger->cleanLogs());
     }
 

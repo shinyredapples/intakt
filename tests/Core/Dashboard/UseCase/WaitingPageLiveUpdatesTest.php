@@ -31,6 +31,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageRoundUpdates;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
+use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPageHandler;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Override;
@@ -52,6 +53,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[CoversClass(LiveWaitingPage::class)]
 #[CoversClass(WaitingPageRoundUpdates::class)]
 #[CoversClass(PublishWaitingPage::class)]
+#[CoversClass(PublishWaitingPageHandler::class)]
 #[UsesClass(LivePageRendering::class)]
 #[UsesClass(MercureLiveUpdates::class)]
 #[UsesClass(LiveEvent::class)]

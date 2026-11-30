@@ -11,7 +11,6 @@ use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
-use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -57,7 +56,6 @@ final readonly class LiveWaitingPage
 
     // Heard only after the Budget module committed the change, so the page read here already holds it.
     #[AsEventListener(event: OwnerNoticesChanged::class)]
-    #[AsCommandHandler(handles: PublishWaitingPage::class)]
     public function publishTheWaitingPage(): void
     {
         try {
