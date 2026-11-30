@@ -101,11 +101,19 @@ final readonly class TraitAliasCollector implements Collector
             'declarer' => [(string) $declarer->getFileName(), $declarer->getName()],
             // with the file position, because two `use` statements on one line are two statements PHP applies one after the other
             'statement' => $node->getStartFilePos().':'.$node->getStartLine().':'.implode(',', array_map(static fn (Name $trait): string => $trait->toString(), $node->traits)),
-            'own' => array_map(static fn (ReflectionMethod $method): string => strtolower($method->getName()), $this->ownMethods($declarer)),
+            'own' => $this->ownNames($declarer),
             'traits' => array_values(array_filter(array_map(static fn (ClassReflection $trait): ?array => $known[$trait->getName()] ?? null, $declarer->getTraits()))),
             'aliases' => $this->aliases($node),
             'exclusions' => $this->exclusions($node),
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function ownNames(ClassReflection $owner): array
+    {
+        return array_map(static fn (ReflectionMethod $method): string => strtolower($method->getName()), $this->ownMethods($owner));
     }
 
     // because a method a class or trait takes from a trait still names that trait as its declaring class, while one it declares itself names the class or trait
@@ -162,11 +170,32 @@ final readonly class TraitAliasCollector implements Collector
 
         return array_map(
             static fn (ComposedTraitMethod $method): array => ['fact' => $method->fact, 'source' => $method->source, 'named' => $method->namedAt, 'aliased' => $method->aliasedAt],
-            array_values(new TraitComposition($blocks)->methodsOf($wrapper->getName())),
+            array_values(new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper)),
         );
     }
 
-    // because several traits may start on one line, the declaration is matched by its name too; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
+    // because a name PHP gives the wrapper must not be lost when its declaration is not found as written, the methods reflection shows are kept beside the composed ones
+    /**
+     * @return array<string, ComposedTraitMethod>
+     */
+    private function reflected(ClassReflection $wrapper): array
+    {
+        $own = $this->ownNames($wrapper);
+        $methods = [];
+
+        foreach ($wrapper->getNativeReflection()->getMethods() as $method) {
+            $name = strtolower($method->getName());
+            $declarer = $method->getBetterReflection()->getDeclaringClass();
+
+            if (!in_array($name, $own, true)) {
+                $methods[$name] = new ComposedTraitMethod($this->fact($wrapper, $method), [(string) $declarer->getFileName(), (int) $method->getStartLine(), $declarer->getName()]);
+            }
+        }
+
+        return $methods;
+    }
+
+    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
     /**
      * @return non-empty-list<TraitUse>
      */
@@ -174,11 +203,11 @@ final readonly class TraitAliasCollector implements Collector
     {
         $file = $wrapper->getFileName();
         $line = $wrapper->getNativeReflection()->getStartLine();
-        $declaration = null === $file ? null : new NodeFinder()->findFirst(
+        $declarations = null === $file ? [] : new NodeFinder()->find(
             $this->parser->parseFile($file),
             static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && 0 === strcasecmp((string) $node->namespacedName?->toString(), $wrapper->getName()),
         );
-        $uses = $declaration instanceof Trait_ ? $declaration->getTraitUses() : [];
+        $uses = array_merge([], ...array_map(static fn (Node $declaration): array => $declaration instanceof Trait_ ? $declaration->getTraitUses() : [], array_values($declarations)));
 
         return [] === $uses ? [new TraitUse([])] : $uses;
     }

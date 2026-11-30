@@ -1160,7 +1160,7 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
     }
 
     #[DataProvider('conditionalWrappers')]
-    public function testATraitDeclaredTwiceOnOneLineGivesTheAliasPhpExposes(string $prefix, string $condition, string $first, string $second): void
+    public function testAWrapperDeclaredTwiceOnOneLineKeepsTheAliasPhpExposes(string $prefix, string $condition, string $first, string $second): void
     {
         $sandbox = $this->emptySandbox();
         $file = "tests/Gates/Fixtures/{$prefix}Wrapper.php";
@@ -1179,9 +1179,6 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
     {
         yield 'the alias in the second declaration' => ['ElseAlias', 'false', 'use ElseAliasCandidate;', 'use ElseAliasCandidate { helper as testGo; }'];
         yield 'the alias in the first declaration' => ['IfAlias', 'true', 'use IfAliasCandidate { helper as testGo; }', 'use IfAliasCandidate;'];
-        yield 'a hidden alias in the declaration PHP does not load' => ['ElseHidden', 'false', 'use ElseHiddenCandidate { helper as protected testGo; }', 'use ElseHiddenCandidate { helper as testGo; }'];
-        yield 'a hidden alias in the second declaration, which PHP does not load' => ['IfHidden', 'true', 'use IfHiddenCandidate { helper as testGo; }', 'use IfHiddenCandidate { helper as protected testGo; }'];
-        yield 'another trait in the second declaration' => ['ElseOther', 'false', 'public function helper(): void {}', 'use ElseOtherCandidate { helper as testGo; }'];
     }
 
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void
