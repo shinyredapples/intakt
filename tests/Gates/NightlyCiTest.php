@@ -103,7 +103,7 @@ final class NightlyCiTest extends SandboxTestCase
         $job = $this->workflow()['jobs']['nightly-failed'];
 
         self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
-        self::assertSame("\${{ !cancelled() && failure() && github.event_name == 'schedule' }}", $job['if'] ?? null);
+        self::assertSame("\${{ !cancelled() && failure() && github.event_name == 'schedule' && needs.ref.outputs.main != 'false' }}", $job['if'] ?? null);
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
     }
 
@@ -121,7 +121,11 @@ final class NightlyCiTest extends SandboxTestCase
     public function testWithoutARefOutputOnlyTheNightlyRunReports(string $event, bool $reports): void
     {
         $condition = $this->workflow()['jobs']['nightly-failed']['if'] ?? '';
-        $atoms = ['cancelled()' => 'false', "github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false'];
+        $atoms = [
+            'cancelled()' => 'false',
+            "github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false',
+            "needs.ref.outputs.main != 'false'" => 'true',
+        ];
 
         self::assertSame($reports, $this->holds($condition, ['failure()' => 'true'] + $atoms));
         self::assertFalse($this->holds($condition, ['failure()' => 'false'] + $atoms));
@@ -131,10 +135,34 @@ final class NightlyCiTest extends SandboxTestCase
     public function testACancelledNightlyRunDoesNotReportAFailureFromBeforeTheCancel(): void
     {
         $condition = $this->workflow()['jobs']['nightly-failed']['if'] ?? '';
-        $atoms = ['failure()' => 'true', "github.event_name == 'schedule'" => 'true'];
+        $atoms = [
+            'failure()' => 'true',
+            "github.event_name == 'schedule'" => 'true',
+            "needs.ref.outputs.main != 'false'" => 'true',
+        ];
 
         self::assertFalse($this->holds($condition, ['cancelled()' => 'true'] + $atoms));
         self::assertTrue($this->holds($condition, ['cancelled()' => 'false'] + $atoms));
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function nightlyRefOutputs(): iterable
+    {
+        yield 'main' => ['main=true', true];
+        yield 'a ref job that failed before its output' => ['', true];
+        yield 'a default branch that is not main' => ['main=false', false];
+    }
+
+    // Judged by the ref output because a copy whose default branch is not main fails its ref job every night, and no check ran on a main that could have failed.
+    #[DataProvider('nightlyRefOutputs')]
+    public function testANightlyRunThatTheRefJobRejectedReportsNothing(string $output, bool $reports): void
+    {
+        self::assertSame($reports, $this->holds($this->workflow()['jobs']['nightly-failed']['if'] ?? '', [
+            'cancelled()' => 'false',
+            'failure()' => 'true',
+            "github.event_name == 'schedule'" => 'true',
+            "needs.ref.outputs.main != 'false'" => 'main=false' === $output ? 'false' : 'true',
+        ]));
     }
 
     // A re-run of a nightly run can overlap a newer one, so without one fixed reporter group that never cancels both could open an issue.
@@ -190,6 +218,7 @@ final class NightlyCiTest extends SandboxTestCase
             "github.ref == 'refs/heads/main'" => 0 === strcasecmp('refs/heads/main', $ref) ? 'true' : 'false',
             // False outside the nightly and manual runs because pull requests and pushes skip the ref job, so its output is empty.
             "needs.ref.outputs.main == 'true'" => $scheduled && ['main=true', 0] === $this->refResult($ref) ? 'true' : 'false',
+            "needs.ref.outputs.main != 'false'" => $scheduled && ['main=false', 1] === $this->refResult($ref) ? 'false' : 'true',
         ];
         $jobs = $this->workflow()['jobs'];
 

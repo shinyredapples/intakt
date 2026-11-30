@@ -74,9 +74,9 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   The guard does not depend on branch protection, so on a push to main a copy that does not protect its default branch still lets all five jobs run, unless the `main` job skips them because the pushed commit already passed as a pull request's head (see the `main` bullet).
 
-  `nightly-failed` needs `ref` as well and has the condition `!cancelled() && failure() && github.event_name == 'schedule'`.
+  `nightly-failed` needs `ref` as well and has the condition `!cancelled() && failure() && github.event_name == 'schedule' && needs.ref.outputs.main != 'false'`.
 
-  A scheduled run is always on the default branch, so it reports also when the `ref` job fails before it writes its output. A manual run never reports, whatever its ref; the person who started it sees the result in Actions.
+  A scheduled run is always on the default branch, so it reports also when the `ref` job fails before it writes its output. Where that branch is not exactly `main`, the job answers `main=false`, no check ran, and nothing is reported. A manual run never reports, whatever its ref; the person who started it sees the result in Actions.
 
   The job conditions wrap the fork guard: `check`, `journeys`, `changes` and `image` in `!cancelled() && needs.main.outputs.full != 'false' && (<fork guard>)` (see the `main` bullet), and `persistence` in `!cancelled() && !failure() && needs.changes.result == 'success' && (<fork guard>)`. The status functions matter: without them a job's implicit `success()` covers every job it needs, so the `main` job skipped on a pull request would skip them all, and a skipped required check reads as green.
 
@@ -165,7 +165,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   When any of those jobs or the `ref` job fails in a nightly run, the `nightly-failed` job (GitHub's runner, which has `gh`; permissions `contents: read` and `issues: write`, the only job that may write issues) runs `.github/ci/nightly-failed-issue.sh <run link>`: it opens the issue "Nightly CI failed on main" with the run link, or comments the link on the open one, matched on the whole title over every page of open issues.
 
-  A cancelled run reports nothing, also when a job failed before the cancel: `failure()` stays true then, so the condition asks for `!cancelled()` too.
+  A cancel skips the reporter, or stops it while it runs, also when a job failed before the cancel: `failure()` stays true then, so the condition asks for `!cancelled()` too. An issue or comment posted before the cancel stays.
 
   The job has a concurrency group of its own, `nightly-failed-issue`, fixed and without cancelling (`cancel-in-progress: false`), so the reporters of a re-run and of a newer nightly run take turns, and the second finds the issue the first opened instead of opening another.
 
@@ -173,7 +173,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   `tests/Gates/NightlyCiTest.php` pins the triggers, the permissions, the `ref` job's runner, the `nightly-failed` job's condition and its concurrency group, and compares the concurrency groups in lower case.
 
-  It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the five full-run jobs start on main only, a push to main runs all five; only a nightly run that was not cancelled reports, with or without a `ref` output).
+  It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the five full-run jobs start on main only, a push to main runs all five; only a nightly run that was not cancelled reports, without a `ref` output too, but not with `main=false`).
 
   It runs the three decision steps for `schedule`, `workflow_dispatch` and `push`, and the script with a fake `gh`: none open (create), one open (comment), a pull request or another title with the same words (ignored), a failing call and a missing link.
 - **Composer's cache in the `check` job:** a hosted runner starts every job on a fresh VM, and without a cache Composer downloads every dist from GitHub unauthenticated, where a slow or refused download failed the job. The job restores Composer's cache from GitHub's Actions cache (`actions/cache/restore`, pinned by commit) into a directory under the runner's temporary folder, keyed `composer-<runner OS>-<hash of composer.lock>`, falling back to the newest `composer-<runner OS>-` entry, and mounts it as `COMPOSER_CACHE_DIR=/composer-cache`. On a pull request the directory is readable by the container's uid 1000 and mounted read-only with `COMPOSER_CACHE_READ_ONLY=1` (without that setting Composer ignores a cache it cannot write), and nothing is saved. Only a push to main mounts it writable and, when the lock's key was not an exact hit, saves it afterwards (`actions/cache/save`), so a pull request cannot plant an archive that a later main run reads; GitHub also keeps a pull request's own cache entries out of main's scope. A self-hosted runner uses the same Actions cache. The cache adds no secret and no token to the container.

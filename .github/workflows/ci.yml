@@ -550,8 +550,9 @@ jobs:
   # failure() stays true on a cancel after a failed job, so !cancelled() keeps a cancelled run from reporting.
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
-    # A scheduled run is always on the default branch, so it reports even when the ref job failed before its output.
-    if: ${{ !cancelled() && failure() && github.event_name == 'schedule' }}
+    # A scheduled run is on the default branch. Where that is not exactly main, the ref job answers main=false and no check
+    # ran, so it reports nothing. A ref job that failed before it wrote an output still reports.
+    if: ${{ !cancelled() && failure() && github.event_name == 'schedule' && needs.ref.outputs.main != 'false' }}
     # A re-run of a nightly run and a newer nightly run could both find no open issue and both open one; one fixed group
     # without cancelling runs them one after the other.
     concurrency:
