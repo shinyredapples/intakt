@@ -246,7 +246,6 @@
     },
     "docs/architecture/dashboard.md": {
       "0931542312a50d07": 1415,
-      "0c34f0d03af822dc": 432,
       "0f7d99488988f160": 224,
       "141443e4e5be47b9": 502,
       "186c46067baa3282": 142,
@@ -1513,7 +1512,6 @@
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
       "383f7c5f9b249745": 435,
-      "39b508f94205e257": 987,
       "3ec424d005f938b9": 232,
       "4014d3344d1b0e1b": 116,
       "41ab34a3ac54b39f": 136,
@@ -2302,7 +2300,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14814,
+    "docs/guide/a-tour-of-the-dashboard.md": 14809,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2253,

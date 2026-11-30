@@ -32,7 +32,7 @@ Each chart carries a chip that says whether its figures are counted or estimated
 
 ## Leave the demo out
 
-When you have played the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; press it again to bring the demo back.
+When you have played the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; again to bring the demo back.
 
 ## Up next: the rounds going on now
 
@@ -41,7 +41,7 @@ At the bottom of Trends, **Up next** lists the review rounds the board shows und
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".
 
-Click a round to open its review page. A queued pull request has no link until its round starts, because its review page does not exist before that. When nothing is going on, Up next says "Nothing running or queued.". The list shows the moment you opened the page: reload it to see newer rounds.
+Click a round to open its review page. A queued pull request has no link until its round starts. With nothing going on, Up next says "Nothing running or queued.". Reload the page to see newer rounds.
 
 ## History: what changed and who changed it
 
