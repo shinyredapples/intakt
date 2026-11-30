@@ -13,7 +13,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
 // Only on the stored serializer, because review_started rows keep the labels as a JSON list of strings, as they were written before the labels were one value.
 #[AutoconfigureTag('serializer.normalizer', ['serializer' => 'stored'])]
-final class StoredLabelsNormalizer implements NormalizerInterface, DenormalizerInterface
+final readonly class StoredLabelsNormalizer implements NormalizerInterface, DenormalizerInterface
 {
     /**
      * @param array<string, mixed> $context
@@ -37,7 +37,7 @@ final class StoredLabelsNormalizer implements NormalizerInterface, DenormalizerI
         return $data instanceof Labels;
     }
 
-    // A stored row is read back as data, so anything but a list of strings fails instead of reading as no labels.
+    // A stored row is read back as data, so a value that does not decode to a list of strings fails instead of reading as no labels. A JSON object is an array before this check, so it is judged as that array.
     /**
      * @param array<string, mixed> $context
      */
