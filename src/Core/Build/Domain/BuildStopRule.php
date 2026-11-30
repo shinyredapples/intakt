@@ -33,25 +33,27 @@ final readonly class BuildStopRule
     #[NoDiscard]
     public function stopCause(BuildWatch $watch): ?BuildStopCause
     {
+        $now = $this->clock->now();
+
         return match (true) {
-            $this->reachedTheTaskTotal($watch) => BuildStopCause::PerTaskTotal,
-            $this->reachedTheCeiling($watch) => BuildStopCause::RunawayCeiling,
+            $this->reachedTheTaskTotal($watch, $now) => BuildStopCause::PerTaskTotal,
+            $this->reachedTheCeiling($watch, $now) => BuildStopCause::RunawayCeiling,
             $this->isUnderItsAllowance($watch), $watch->latest->checkRunning => null,
-            $this->isIdlePastTheLimit($watch) => BuildStopCause::NoProgress,
+            $this->isIdlePastTheLimit($watch, $now) => BuildStopCause::NoProgress,
             default => null,
         };
     }
 
     // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; a token count may only bring the stop forward.
-    private function reachedTheTaskTotal(BuildWatch $watch): bool
+    private function reachedTheTaskTotal(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $watch->earlier->seconds + $this->secondsSince($watch->startedAt) >= $watch->limits->taskTotalSeconds
+        return $watch->earlier->seconds + $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->taskTotalSeconds
             || $watch->earlier->tokens + $watch->latest->tokensUsed >= $watch->limits->taskTotalTokens;
     }
 
-    private function reachedTheCeiling(BuildWatch $watch): bool
+    private function reachedTheCeiling(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $this->secondsSince($watch->startedAt) >= $watch->limits->ceilingSeconds
+        return $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->ceilingSeconds
             || $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
     }
 
@@ -60,14 +62,14 @@ final readonly class BuildStopRule
         return $watch->latest->tokensUsed < $watch->limits->allowanceTokens;
     }
 
-    private function isIdlePastTheLimit(BuildWatch $watch): bool
+    private function isIdlePastTheLimit(BuildWatch $watch, DateTimeImmutable $now): bool
     {
-        return $this->secondsSince($watch->lastProgressAt) >= $watch->limits->idleSeconds;
+        return $this->secondsBetween($watch->lastProgressAt, $now) >= $watch->limits->idleSeconds;
     }
 
     // From Unix timestamps with their microseconds, because adding seconds in a zone's local time can gain an hour when daylight saving time ends, and a limit of PHP_INT_MAX seconds is past any date.
-    private function secondsSince(DateTimeImmutable $then): float
+    private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): float
     {
-        return (float) $this->clock->now()->format('U.u') - (float) $then->format('U.u');
+        return (float) $now->format('U.u') - (float) $then->format('U.u');
     }
 }

@@ -212,6 +212,33 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
     }
 
+    public function testADecisionStraddlingBothTimeLimitsReadsTheClockOnceAndPrefersTheTaskTotal(): void
+    {
+        $clock = new class implements ClockInterface {
+            public DateTimeImmutable $instant;
+
+            public bool $advance = false;
+
+            public function now(): DateTimeImmutable
+            {
+                $now = $this->instant;
+                if ($this->advance) {
+                    $this->instant = $now->modify('+1 microsecond');
+                }
+
+                return $now;
+            }
+        };
+        $clock->instant = new DateTimeImmutable('2026-11-30 00:00:00.000000 UTC');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(1, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), new TaskSoFar(6000, 0));
+        $clock->instant = $clock->instant->modify('+2999 seconds +999999 microseconds');
+        $clock->advance = true;
+
+        self::assertNull($rule->stopCause($watch));
+        self::assertSame(BuildStopCause::PerTaskTotal, $rule->stopCause($watch));
+    }
+
     public function testOneElapsedSecondAtTheEndOfDaylightSavingTimeCountsAsOneSecond(): void
     {
         $zone = new DateTimeZone('America/New_York');
