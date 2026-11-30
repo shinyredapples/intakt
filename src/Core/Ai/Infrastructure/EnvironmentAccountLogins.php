@@ -24,24 +24,33 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class EnvironmentAccountLogins implements AccountLogins
 {
+    /** @var array<string, AccountLogin> */
+    private array $logins;
+
     /**
      * @param array<string, string> $tokens
      */
     public function __construct(
         #[Autowire(param: AiServices::CLAUDE_CODE_TOKENS)]
         #[SensitiveParameter]
-        private array $tokens,
+        array $tokens,
         private AccountCooldowns $cooldowns,
         private PinnedProviderCooldowns $pinnedCooldowns,
         private AccountRanking $ranking,
         private ClockInterface $clock,
     ) {
+        $logins = [];
+        // No plain tokens, because a trace prints the objects its frames were called with and everything they hold.
+        foreach ($tokens as $name => $token) {
+            $logins[$name] = new AccountLogin(new Account(Provider::ClaudeCode, $name), $token);
+        }
+        $this->logins = $logins;
     }
 
     #[Override]
     public function claudeCode(): AccountLogin
     {
-        $read = new ModelWaits(Provider::ClaudeCode, array_keys($this->tokens), $this->cooldowns, $this->pinnedCooldowns, $this->clock)->withEnds(null);
+        $read = new ModelWaits(Provider::ClaudeCode, array_keys($this->logins), $this->cooldowns, $this->pinnedCooldowns, $this->clock)->withEnds(null);
         $free = array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), array_keys($read->waits, 0, true));
         $cooling = new CoolingAccounts(Provider::ClaudeCode, $this->ranking);
         $decision = $cooling->pickOf($cooling->rankedWith($this->ranking->rank($free), $read->waits), $read);
@@ -54,7 +63,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $this->ranking->record($decision);
         $account = array_first($decision->inOrder) ?? throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsUntilStartable($decision));
 
-        return new AccountLogin($account, $this->tokens[$account->name]);
+        return $this->logins[$account->name];
     }
 
     // Until the first left-out account can start again, because a shorter wait would only be refused again; at least a second, and at most the longest window, which also stands for an unknown end.
