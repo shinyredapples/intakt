@@ -9,6 +9,7 @@ use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildWatch;
+use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -32,10 +33,11 @@ final class RunningBuildWatch implements JobWatcher
         private readonly IsolatedSessionLog $sessionLog,
         private readonly BuildJobObserver $observer,
     ) {
-        // Started with the job, so a build that never shows progress is idle from its start; the ceiling and the per-task total are out of reach, because they may rest only on counts the builder cannot forge, and a build past either must still meet the idle limit.
+        // Started with the job, so a build that never shows progress is idle from its start; the ceiling and the per-task total are out of reach until the watch reads the earlier jobs from the ledger (#4122), so a build past either must still meet the idle limit.
         $this->watch = $rule->startWatching(
-            new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX),
-            new BuildProgress(0, 0, '', [], false),
+            new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX, PHP_INT_MAX, PHP_INT_MAX),
+            new BuildProgress(0, '', [], false),
+            new TaskSoFar(0, 0),
         );
     }
 
@@ -65,6 +67,6 @@ final class RunningBuildWatch implements JobWatcher
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');
         $tokens = $usage->usage?->total() ?? 0;
 
-        return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $tokens);
+        return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens);
     }
 }

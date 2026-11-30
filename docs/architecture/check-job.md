@@ -61,7 +61,11 @@ flowchart TD
    - the limits 4 GiB of memory, 2 CPUs and 1800 seconds, and the job id `check-<first 40 characters of the head>`, so a second check of the same head while one runs is refused as already running.
 4. The verdict is read from the job's output directory only (`JobResult::$output`), never from the container's exit code or log: `check-result` must be exactly `passed`, `not-applied`, `conflicts-with-main`, `not-merged` or `failed <1 to 3 digits, not starting with 0>`, followed by one line break; anything else, or no file, is `NoResult`. A job the engine stopped for memory or time is `MemoryKilled` or `TimedOut` whatever its output says. An output the runner refuses (`JobOutputRefused`: a link, too many files, too many bytes) is `NoResult`. `check.log` becomes the outcome's log.
 
-`CheckJobOutcome` holds the `CheckVerdict` (a backed enum whose `reason()` is fixed text), the exit code of a failed step, the lost files and the log; `passed()` is true for `Passed` only. The code under test runs in the same job and can write its output directory, so a result it rewrites is believed; a result channel the code under test cannot rewrite is plan task T78 ([the plan](../plan.md)).
+`CheckJobOutcome` holds the `CheckVerdict` (a backed enum whose `reason()` is fixed text), the exit code of a failed step, the lost files, the log and `jobSeconds`. `passed()` is true for `Passed` only.
+
+`jobSeconds` is the time between Symfony's `MonotonicClock` before and after `JobRunner::run()`, rounded down to whole seconds once, also when the runner refused the job's output; it is null when no job ran (lost content). When the ledger does not record an event written after the container ended (`job_ended`, `job_start_check_failed` or `job_egress_refused`), `RunCheckJob` throws `CheckJobNotRecorded` with the original message and those seconds instead (see [Full check runs per task](check-runs.md)). As a `ReportableFailure`, `intakt:check:run` prints its message as it did for `JobEventNotRecorded`.
+
+The code under test runs in the same job and can write its output directory, so a result it rewrites is believed; a result channel the code under test cannot rewrite is plan task T78 ([the plan](../plan.md)).
 
 ## In the container
 

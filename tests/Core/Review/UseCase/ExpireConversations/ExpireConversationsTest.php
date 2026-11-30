@@ -10,6 +10,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use DoctrineMigrations\Version20261029120000;
+use Intakt\Core\Ai\Contract\SavedAgentSessions;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
@@ -200,6 +201,18 @@ final class ExpireConversationsTest extends KernelTestCase
         self::assertCount(0, $this->entities()->getUnitOfWork()->getIdentityMap()[ReviewRound::class] ?? []);
     }
 
+    public function testTheSavedSessionsOfTheCommandLineAgentsExpireByTheSameCutoff(): void
+    {
+        $cutoffs = $this->expire(30);
+
+        self::assertEquals([$this->fixture->clock->now()->modify('-30 days')], $cutoffs);
+    }
+
+    public function testKeepingForeverExpiresNoSavedSession(): void
+    {
+        self::assertSame([], $this->expire(null));
+    }
+
     public function testKeepingForeverDeletesNothing(): void
     {
         $ancient = $this->conversation($this->idStartedDaysAgo(5000), 5000);
@@ -330,11 +343,22 @@ final class ExpireConversationsTest extends KernelTestCase
         return $id;
     }
 
-    private function expire(?int $days): void
+    // Returns the cutoffs the saved CLI sessions were expired by, because the handler passes them on without a result of its own.
+    /**
+     * @return list<DateTimeImmutable>
+     */
+    private function expire(?int $days): array
     {
         $stored = new StoredConversations($this->connection, $this->entities(), $this->fixture->noFailedJudgings(), $this->fixture->clock, new UpperWait());
+        $cutoffs = [];
+        $sessions = self::createStub(SavedAgentSessions::class);
+        $sessions->method('deleteLastChangedBefore')->willReturnCallback(static function (DateTimeImmutable $cutoff) use (&$cutoffs): void {
+            $cutoffs[] = $cutoff;
+        });
 
-        new ExpireConversationsHandler($stored, $this->fixture->clock, $days)();
+        new ExpireConversationsHandler($stored, $sessions, $this->fixture->clock, $days)();
+
+        return $cutoffs;
     }
 
     private function entities(): EntityManagerInterface
