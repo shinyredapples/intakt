@@ -250,7 +250,7 @@ final class ConsumerProcess
         return $entry instanceof ProcessEntry && $entry->start === $level->started && 'T' === $entry->state;
     }
 
-    // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, which is harmless here, since by default SIGCONT only resumes a stopped process and is ignored by a running one.
+    // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, so a replacement process that is itself stopped would be resumed by it.
     /**
      * @param list<RecordedProcess> $stopped
      */
