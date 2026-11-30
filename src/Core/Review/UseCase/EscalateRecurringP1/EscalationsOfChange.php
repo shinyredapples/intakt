@@ -121,16 +121,6 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return array_map(static fn (KeptVerdict $verdict): EscalationVerdict => new EscalationVerdict($verdict->outcome, $verdict->reasons), array_filter($kept));
     }
 
-    /**
-     * @param list<ReviewRound> $rounds
-     *
-     * @return list<string>
-     */
-    private function idsOf(array $rounds): array
-    {
-        return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), $rounds);
-    }
-
     // Every round of the change on the latest round's head, in every spelling, because a rejection's re-review is a newer round on the same head and must not hide a confirmation of the round before it.
     /**
      * @param list<ReviewRound> $ofChange
@@ -181,6 +171,16 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         }
 
         return $events;
+    }
+
+    /**
+     * @param list<ReviewRound> $rounds
+     *
+     * @return list<string>
+     */
+    private function idsOf(array $rounds): array
+    {
+        return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), $rounds);
     }
 
     /**
