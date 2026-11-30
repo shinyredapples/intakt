@@ -398,6 +398,8 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     #[TestWith(['use Result, Guarded { Guarded::read insteadof Result; }', []], 'insteadof of the public one')]
     #[TestWith(['use Result, Guarded { Result::read insteadof Guarded; }', ['read']], 'insteadof of the protected one')]
     #[TestWith(['use WantedStatic, GuardedStatic;', []], 'static methods')]
+    #[TestWith(['use Held, Wanted;', []], 'two abstract methods, the protected one first')]
+    #[TestWith(['use Wanted, Held;', ['read']], 'two abstract methods, the public one first')]
     public function testOnlyTheTraitMethodNamesThatEndPublicAreJudged(string $use, array $judged): void
     {
         self::assertSame($judged, $this->namesJudgedOfAReader($use));

@@ -51,13 +51,18 @@ final class TraitMethodVisibility
         foreach ($class->getTraits() as $trait) {
             foreach (self::visibilitiesOf($trait) as $name => $visibility) {
                 foreach (self::namesOf($name, $visibility, self::about($adaptations, strtolower($trait->getName()), $name)) as $as => $found) {
-                    // The smaller counts, because the abstract bit is above every visibility and PHP lets a concrete method win over an abstract one of the same name, whatever the visibilities.
-                    $brought[$as] = min($found, $brought[$as] ?? $found);
+                    // PHP lets a concrete method win over an abstract one of the same name, whatever the visibilities, and otherwise keeps the first declaration.
+                    $brought[$as] = self::composed($brought[$as] ?? null, $found);
                 }
             }
         }
 
         return $names + $brought;
+    }
+
+    private static function composed(?int $first, int $next): int
+    {
+        return null === $first || (0 !== ($first & Modifiers::ABSTRACT) && 0 === ($next & Modifiers::ABSTRACT)) ? $next : $first;
     }
 
     private static function declarationOf(ReflectionClass $class): ?ClassLike
