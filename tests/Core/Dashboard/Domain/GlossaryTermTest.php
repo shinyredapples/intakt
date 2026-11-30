@@ -55,7 +55,7 @@ final class GlossaryTermTest extends TestCase
 
     public function testTheReviewPassTermIntroducesTheVerdictStepAsFormerlyTheJudge(): void
     {
-        self::assertStringContainsString("by the Code reviewers and then their verdict step (formerly the judge)", GlossaryTerm::ReviewPass->explanation());
+        self::assertStringContainsString('by the Code reviewers and then their verdict step (formerly the judge)', GlossaryTerm::ReviewPass->explanation());
     }
 
     public function testEveryExplanationUsesTheTeamNamesAndNamesARemovedOneOnlyAsFormerly(): void
