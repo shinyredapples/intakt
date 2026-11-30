@@ -151,8 +151,8 @@ final class BuilderPromptTest extends TestCase
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
             $prompt = $this->promptFor($brief);
 
-            self::assertStringContainsString('While you work, run only the checks your change affects', $prompt);
-            self::assertStringContainsString('"bin/check --fast"', $prompt);
+            self::assertStringContainsString('While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects', $prompt);
+            self::assertStringContainsString('not both', $prompt);
             self::assertStringContainsString('Run the whole check once, at the end, before you hand the head over', $prompt);
         }
     }
@@ -172,7 +172,7 @@ final class BuilderPromptTest extends TestCase
     {
         $prompt = $this->promptFor($this->rework());
 
-        $checks = (int) strpos($prompt, 'While you work, run only the checks');
+        $checks = (int) strpos($prompt, 'While you work, run either');
         self::assertLessThan(strpos($prompt, 'Before you end with PR.md'), $checks);
         self::assertGreaterThan(strpos($prompt, 'This build is a rework'), $checks);
     }
