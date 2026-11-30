@@ -574,6 +574,37 @@ final class BuildScriptTest extends TestCase
         self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
     }
 
+    public function testAStopThatReachesTheScriptRightAfterTheWaitReapedASessionKilledFromElsewhereIsNotLoggedAsStopped(): void
+    {
+        // The session ends by a SIGKILL of its own, as the out-of-memory killer would end it, so its status is the 137 a stop gives too, and a test-only wait sends the stop once it has reaped the session.
+        $this->preamble = 'wait() { command wait "$@"; reaped=$?; if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; kill -s USR1 "$$"; fi; return "$reaped"; }';
+        $this->givenTheCli(<<<'SH'
+            git commit --quiet --allow-empty -m 'feat: build the task'
+            kill -s KILL "$$"
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 137\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testAStopWhoseInterruptedWaitReturnsOnlyAfterTheShellReapedTheKilledSessionIsLoggedAsStopped(): void
+    {
+        // A test-only wait sends the stop once the CLI runs, lets the shell reap the killed session during a sleep and returns as a wait the stop interrupted would (128 + SIGUSR1), so the order is forced without a timing guess.
+        $this->preamble = 'wait() { if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; until [ -e "$RECORD/ran" ]; do sleep 0.01; done; kill -s USR1 "$$"; sleep 1; return 138; fi; command wait "$@"; }';
+        $this->givenTheCli(<<<'SH'
+            touch "$RECORD/ran"
+            sleep 30
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 137\nclaude stopped by the orchestrator, its commits are kept\n", $this->outputFile('build.log'));
+    }
+
     public function testTheProgressReportGivesACommitThatOnlyMovesALineBreakTheSameFingerprint(): void
     {
         // Long, because the CLI waits for two reports of 10 seconds each for every step it records.

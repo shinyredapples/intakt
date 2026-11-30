@@ -11,9 +11,22 @@ set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
 # The orchestrator sends it again at each of its looks, so a signal that came before the session's group existed is not the last one.
+# A stop counts only when its own kill ended a session whose leader was alive and not a zombie, read as the watchdog below reads it, because a leader that ended by itself (also by a SIGKILL from elsewhere, with the same status 137) was stopped by nothing.
+# woke tells the wait for the session below that a stop came during it, so the session is waited for again.
 session=''
 stopped=0
-trap 'stopped=1; [ -z "$session" ] || kill -s KILL -- "-$session" 2>/dev/null' USR1
+killed=0
+woke=0
+live_leader() {
+    while read -r leader_key leader_value; do
+        case "$leader_key" in
+            State:) case "$leader_value" in Z*) ;; *) return 0;; esac;;
+            Threads:) [ "$leader_value" != 1 ]; return;;
+        esac
+    done 2> /dev/null < "/proc/$1/status"
+    return 0
+}
+trap 'stopped=1; woke=1; [ -z "$session" ] || ! kill -0 "$session" 2>/dev/null || ! live_leader "$session" || ! kill -s KILL -- "-$session" 2>/dev/null || killed=1' USR1
 
 source="$1"
 prompt="$2"
@@ -300,8 +313,8 @@ exec 8>&-
 setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
 session=$!
 # A stop that arrived before the session's id was known ends it now.
-if [ "$stopped" -eq 1 ]; then
-    kill -s KILL -- "-$session" 2>/dev/null
+if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
+    killed=1
 fi
 exec 5>&-
 # A report of the session's progress for the orchestrator's watch, written into the output at once and then every 10 seconds while the session runs, because the bundle exists only once the session ended.
@@ -383,17 +396,21 @@ fi
 # A leader thread that ended while another thread of its process still runs shows state Z too, so the leader counts as a zombie only when its Threads line, which follows State, also says 1.
 setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 7<&- &
 watchdog=$!
+woke=0
 wait "$session"
 status=$?
-# A trapped stop ends the wait before the session has ended, so the session is waited for again for its own status; kill -0 fails once a wait has reaped it.
-while [ "$stopped" -eq 1 ] && kill -0 "$session" 2>/dev/null; do
+# A trapped stop ends the wait before the session has ended, so the session is waited for again for its own status, also when the shell has reaped it in between, since a wait then still returns the status the shell kept;
+# a wait for a session an earlier wait already returned gives 127, and the earlier status is the session's own (the stop then came after the session ended).
+while [ "$woke" -eq 1 ]; do
+    woke=0
     wait "$session"
-    status=$?
+    again=$?
+    [ "$again" -ne 127 ] || break
+    status=$again
 done
-# A stop that arrives after the session ended stopped nothing, and the wait that reaped the session can return just before such a stop runs its trap,
-# so a stop counts only when the session also ended by the trap's SIGKILL (status 137); a session that ended by itself has another status.
+# A stop counts only when its kill ended the session, so also with the SIGKILL's status 137.
 session_stopped=0
-if [ "$stopped" -eq 1 ] && [ "$status" -eq 137 ]; then
+if [ "$killed" -eq 1 ] && [ "$status" -eq 137 ]; then
     session_stopped=1
 fi
 # The report ends with the session; before setsid has run the reporter has no group yet, and killing its process then ends it before it reported.
