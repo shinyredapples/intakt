@@ -17,6 +17,7 @@ use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Override;
 use SensitiveParameter;
@@ -111,7 +112,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
     }
 
-    // Zero for an account that can start, the ranked ones first, then one whose hold ended while the ranking ran. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
+    // Zero for an account that can start, the ranked ones first, then one whose cooldown ended while the ranking ran. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
     /**
      * @return array<string, int>
      */
@@ -123,10 +124,16 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
 
         foreach ($decision->leftOut as $left) {
-            $seconds[$left->account->name] = max($waits->ofAccount($left->account, null), $this->secondsUntilReset($left));
+            $seconds[$left->account->name] = max($waits->ofAccount($left->account, null), $this->secondsLeftOut($left));
         }
 
         return $seconds;
+    }
+
+    // At least a second at a ceiling, because only a ranking can say it is free again; none once a cooldown has ended, because its end is all that held the account, a Budget hold's end too, which the cooldown read does not know.
+    private function secondsLeftOut(LeftOutAccount $left): int
+    {
+        return LeftOutCause::CoolingDown === $left->cause ? $this->secondsUntilReset($left) : max(1, $this->secondsUntilReset($left));
     }
 
     // An unknown end stands for the longest cooldown. Rounded up, because a wait that ends a fraction of a second before the reset is refused once more.

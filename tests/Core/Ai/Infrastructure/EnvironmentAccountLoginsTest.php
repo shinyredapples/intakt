@@ -62,6 +62,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     private AccountWindowsOnAClock $cooldowns;
     private ReadingsInMemory $readings;
     private PicksInMemory $picks;
+    private HoldsInMemory $holds;
     private bool $isRejected = false;
 
     public function testTheFirstFreeAccountInTheOwnersOrderIsTaken(): void
@@ -260,13 +261,20 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame('claude_code.default', $this->logins(ranking: $ranking)->claudeCode()->account->key());
     }
 
-    public function testACeilingThatEndsWhileItIsRankedAgainGivesTheLogin(): void
+    public function testACeilingThatEndsWhileItIsRankedAgainIsASecondsWait(): void
     {
         $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
         $this->atItsWeeklyCeilingUntil('team', '+2 days');
         $ranking = $this->rankingThat(rankAgain: fn () => $this->clock->sleep(5));
 
-        self::assertSame('claude_code.default', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+        self::assertSame(1, $this->waitOf($this->logins(ranking: $ranking)));
+    }
+
+    public function testAnAccountABudgetHoldLeavesOutIsWaitedForThoughNoCooldownRuns(): void
+    {
+        $this->holds->coolDown(new Account(Provider::ClaudeCode, 'default'), $this->clock->now()->modify('+300 seconds'));
+
+        self::assertSame(300, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first'])));
     }
 
     public function testAKeyRejectedBetweenItsLastTwoReadsIsPassedOver(): void
@@ -346,6 +354,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $this->cooldowns = new AccountWindowsOnAClock($this->clock, ['claude_code' => ['default', 'team']]);
         $this->readings = new ReadingsInMemory($this->clock);
         $this->picks = new PicksInMemory();
+        $this->holds = new HoldsInMemory($this->clock);
     }
 
     private function login(?AccountCooldowns $cooldowns = null): AccountLogin
@@ -427,7 +436,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
     private function measuredRanking(): AccountRanking
     {
-        return new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
+        return new MeasuredRoomRanking($this->holds, new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
     }
 
     private function atItsWeeklyCeilingUntil(string $name, string $reset): void
