@@ -11,4 +11,12 @@ final class DashboardTopics
 
     // Apart from the shell topic, because only the History page resumes from a cursor, and every page that listened to stored events would replay them on its next load.
     public const string HISTORY = 'dashboard/history';
+
+    // One topic per project page, because a page listening to every project's update would be sent streams that name elements it does not show.
+    public const string PROJECT_PATTERN = 'dashboard/projects/:project';
+
+    public static function projectPage(string $elementId): string
+    {
+        return str_replace(':project', $elementId, self::PROJECT_PATTERN);
+    }
 }

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\PhpLanguage\Infrastructure;
 
 use Intakt\Plugin\Language\Contract\DependencyDecision;
+use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
 use Intakt\Plugin\PhpLanguage\Domain\GitHubCommit;
@@ -34,8 +36,10 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(SettingChanges::class)]
 #[UsesClass(TrustedPackages::class)]
 #[UsesClass(DependencyDecision::class)]
+#[UsesClass(DependencyFile::class)]
 #[UsesClass(DependencyFiles::class)]
 #[UsesClass(DependencyFinding::class)]
+#[UsesClass(NewPackage::class)]
 final class PhpLanguageTest extends TestCase
 {
     public function testTheDependencyPolicyReadsComposersManifestAndLockFile(): void

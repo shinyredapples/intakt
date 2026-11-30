@@ -34,7 +34,7 @@ final readonly class PullRequestsOfTasks
     /**
      * @param list<QueuedIssue> $tasks
      *
-     * @return array<int, int>
+     * @return array<int, BranchPullRequest>
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -46,17 +46,40 @@ final readonly class PullRequestsOfTasks
         $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
         $reworks = [];
         foreach ($tasks as $task) {
-            $found = array_find($this->candidatesOf($task->number(), $plan, $open), function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
-                $history = $historyOf($pull);
-
-                return $history instanceof IssueHistory && ($this->closesNow($task->number(), $pull, $history) || $this->notTheTasks($task->number(), $pull, $plan));
-            });
+            $found = array_find($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
             if ($found instanceof BranchPullRequest) {
-                $reworks[$task->number()] = $found->number;
+                $reworks[$task->number()] = $found;
             }
         }
 
         return $reworks;
+    }
+
+    // Every open pull request of each task by the same rule as its rework, lowest number first, because a wait on any of them waits on the task, as the queue holds it; with the tasks each of those closes by keyword in the history just read, because only those make a wait on it the waiting task's own, as the queue rules it.
+    /**
+     * @param list<QueuedIssue> $tasks
+     *
+     * @return array{of: array<int, list<int>>, closedBy: array<int, list<int>>}
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws TrustNotChecked
+     */
+    public function allOf(string $project, IntakePlan $plan, array $tasks): array
+    {
+        $open = $this->allOpenOf($project, $plan);
+        $historyOf = $this->trustedHistoryReadOncePerPullRequest($project);
+        $pullRequests = [];
+        $closedBy = [];
+        foreach ($tasks as $task) {
+            $found = array_filter($this->candidatesOf($task->number(), $plan, $open), $this->countsFor($task->number(), $plan, $historyOf));
+            foreach ($found as $pull) {
+                $pullRequests[$task->number()][] = $pull->number;
+                $closedBy[$pull->number] ??= $this->references->closedBy($historyOf($pull)->body ?? '');
+            }
+        }
+
+        return ['of' => $pullRequests, 'closedBy' => $closedBy];
     }
 
     // Checked against the tick's complete listing, because pages that shift while they are read can skip a pull request, and a skipped one would let its task be built afresh.
@@ -108,6 +131,20 @@ final readonly class PullRequestsOfTasks
         usort($candidates, static fn (BranchPullRequest $a, BranchPullRequest $b): int => $a->number <=> $b->number);
 
         return $candidates;
+    }
+
+    /**
+     * @param Closure(BranchPullRequest): ?IssueHistory $historyOf
+     *
+     * @return Closure(BranchPullRequest): bool
+     */
+    private function countsFor(int $task, IntakePlan $plan, Closure $historyOf): Closure
+    {
+        return function (BranchPullRequest $pull) use ($historyOf, $plan, $task): bool {
+            $history = $historyOf($pull);
+
+            return $history instanceof IssueHistory && ($this->closesNow($task, $pull, $history) || $this->notTheTasks($task, $pull, $plan));
+        };
     }
 
     // The author is asked first, because the history of one whose author has no write access need not be read; its history is the one the branch listing showed, so an edit since fails the read instead of passing unchecked.
