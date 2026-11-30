@@ -40,7 +40,7 @@ A path under those names is left out only while the gates' own file listing (the
 
 A `.gitignore` in a folder above a listed path counts too, even one that git ignores or whose listed file is gone, because the `ignored` gate reads its rules.
 
-A tree that does not ignore `var/check` keeps no record: the report each run writes there is a gate input, so the fingerprint has changed when `recordPass()` takes it again before it writes, and it writes nothing.
+A tree whose gates' listing names the report a run writes under `var/check` keeps no record: that report is a gate input, so the fingerprint has changed when `recordPass()` takes it again before it writes, and it writes nothing.
 
 #### No fingerprint
 
