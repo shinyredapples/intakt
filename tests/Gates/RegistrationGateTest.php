@@ -348,6 +348,47 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "vendor_function" (path /vendor) names Fixture\endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
     }
 
+    /**
+     * @param list<string> $findings
+     */
+    #[DataProvider('routesNamingALazyService')]
+    public function testALazyServiceTheBootingKernelFetchedIsInitializedOnlyForARouteThatNamesNoFunction(string $name, string $routes, array $findings): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->addService($sandbox, 'set('.var_export($name, true).", Endpoint::class)->lazy()->factory([self::class, 'makeController'])", "throw new \\RuntimeException('initialized');");
+        $this->replaceIn($kernel, 'final class Kernel', "interface Endpoint\n{\n    public function __invoke(): void;\n}\n\nfinal class Kernel");
+        $this->replaceIn($kernel, 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get(".var_export($name, true).");\n    }\n\n    protected function configureContainer");
+        file_put_contents($kernel, "\nfunction endpoint(): void\n{\n}\n", FILE_APPEND);
+        $sandbox->write('config/routes/probe.yaml', $routes."probe_show_probe:\n    path: /config-only\n    controller: probe.show\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+
+        foreach ($findings as $finding) {
+            self::assertStringContainsString($finding, $run->findingsOf('registration'));
+        }
+
+        self::assertSame([] === $findings, str_contains($run->findingsOf('registration'), 'cannot be built'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, list<string>}>
+     */
+    public static function routesNamingALazyService(): iterable
+    {
+        $judged = 'Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config';
+        $function = "probe_function:\n    path: /function\n    controller: 'Fixture\\endpoint'\n";
+        $ambiguous = 'Route "probe_function" (path /function) names Fixture\endpoint, which is both a function and a service or class';
+
+        yield 'a route that names a function' => ['Fixture\endpoint', $function, [$ambiguous, $judged]];
+        yield 'a route that names a function with a leading backslash' => ['Fixture\endpoint', str_replace("'Fix", "'\\Fix", $function), [str_replace('names Fix', 'names \Fix', $ambiguous), $judged]];
+        // Because the second route is served by the service, whatever the function is, a factory that throws fails closed for it.
+        yield 'a method of the service beside the function' => ['Fixture\endpoint', $function."probe_method:\n    path: /method\n    controller: 'Fixture\\endpoint::__invoke'\n", []];
+        yield 'a route that names no function' => ['probe.lazy', "probe_lazy:\n    path: /lazy\n    controller: probe.lazy\n", []];
+    }
+
     #[DataProvider('functionsThatShareAName')]
     public function testAConfigRouteNamingAFunctionOnlyTheConsoleDeclaresFailsTheGateWhereItSharesAName(string $function, string $controller): void
     {
