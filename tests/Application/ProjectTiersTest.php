@@ -24,6 +24,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -118,6 +119,39 @@ final class ProjectTiersTest extends KernelTestCase
 
         self::assertSame(['alpha-one' => ['repository' => 'repos/alpha', 'base' => 'main', 'task' => 'Review the pull request.', 'eligibility_label' => 'intakt']], $container->getParameter(WatcherServices::PROJECTS));
         self::assertInstanceOf(TierResolver::class, $container->get(TierResolver::class));
+    }
+
+    // The share key sits beside the tiers, so the boot also shows that the AI module's projects tree, which refuses unknown keys, never reads it.
+    public function testEachWatchedProjectGetsItsWeeklyShareOrTheDefaultAndAProjectNotWatchedGetsNone(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                alpha-one:
+                    weekly_share: 60
+                    tiers:
+                        strong: { provider: anthropic, model: big }
+                    watch: { repository: repos/alpha, base: main, task: Build the task. }
+                beta:
+                    tiers:
+                        strong: { provider: openai, model: other }
+                    watch: { repository: repos/beta, base: main, task: Build the task. }
+                gamma:
+                    weekly_share: 30
+                    tiers:
+                        strong: { provider: openai, model: other }
+            YAML);
+
+        self::assertSame(['alpha-one' => 60, 'beta' => 20], $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES));
+    }
+
+    public function testAWeeklyShareAboveOneHundredStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        weekly_share: 101\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/intakt\.projects\.beta\.weekly_share/');
+
+        $this->bootedContainer();
     }
 
     public function testAShadowModeStopsTheBootAsAnUnknownMode(): void

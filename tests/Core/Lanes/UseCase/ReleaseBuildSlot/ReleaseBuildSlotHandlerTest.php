@@ -33,6 +33,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -78,7 +80,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
         $this->release(1, 7, 'The project image does not build.');
         $this->fillWhatWasQueued();
 
-        self::assertEquals([new FillBuildSlot(1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1, 'demo')], $this->queued);
         self::assertEquals([1 => 8], $this->heldBySlots());
         self::assertSame('building', $this->placeOf(8));
     }
@@ -184,7 +186,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->connection(), new MockClock()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 20])(new FillBuildSlot($slot));
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->connection(), new MockClock()), $this->manager(), new LockFactory(new InMemoryStore()), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 20])(new FillBuildSlot($slot));
     }
 
     private function release(int $slot, int $task, string $reason): void

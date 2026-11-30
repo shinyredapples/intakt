@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -27,6 +28,21 @@ final class BuildStartsTest extends KernelTestCase
         $this->startsOn($clock)->record('beta');
 
         self::assertSame(['alpha' => 1, 'beta' => 2], $this->startsOn($clock)->thisWeek());
+    }
+
+    // On SQLite the column is made case-insensitive here, as MySQL's default collation makes it, so a count the engine grouped would merge the two projects.
+    public function testTwoProjectsWhoseNamesDifferOnlyInCaseAreCountedApartUnderACaseInsensitiveCollation(): void
+    {
+        $connection = $this->manager()->getConnection();
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('DROP TABLE build_start');
+            $connection->executeStatement('CREATE TABLE build_start (id BLOB NOT NULL PRIMARY KEY, project VARCHAR(255) NOT NULL COLLATE NOCASE, started_at DATETIME NOT NULL)');
+        }
+        $clock = new MockClock('2026-11-25 12:00:00', 'UTC');
+        $this->startsOn($clock)->record('alpha');
+        $this->startsOn($clock)->record('ALPHA');
+
+        self::assertSame(['ALPHA' => 1, 'alpha' => 1], $this->startsOn($clock)->thisWeek());
     }
 
     public function testAStartOnSundayJustBeforeMidnightCountsForNothingOnMonday(): void

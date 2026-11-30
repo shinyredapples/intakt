@@ -37,6 +37,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
@@ -125,7 +127,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
         self::assertSame([], $this->heldBySlots());
         self::assertSame('parked', $this->placeOf(7));
-        self::assertEquals([new FillBuildSlot(1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1, 'demo')], $this->queued);
     }
 
     public function testAConsumerKilledWhileQueuingTheFillLeavesTheTaskBuildingInItsSlot(): void
@@ -146,7 +148,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         $this->releaseOn($this->manager(), $this->workflow(), $this->recordingBus());
 
         self::assertSame([], $this->heldBySlots());
-        self::assertEquals([new FillBuildSlot(1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1, 'demo')], $this->queued);
         self::assertSame(self::REASON, $this->connection()->fetchOne('SELECT waits_because FROM lane_task WHERE task = 7'));
     }
 
@@ -168,7 +170,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         $this->releaseOn($this->manager(), $this->workflow(), $this->sendingToTheQueueOf($this->connection(), static function (): void {}));
 
         self::assertSame([], $this->heldBySlots());
-        self::assertEquals([new FillBuildSlot(1)], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
+        self::assertEquals([new FillBuildSlot(1, 'demo')], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
     }
 
     protected function setUp(): void
@@ -268,7 +270,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager->getConnection(), new MockClock()), $manager, $workflow, 2, ['demo' => 20]);
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager->getConnection(), new MockClock()), $manager, new LockFactory(new InMemoryStore()), $workflow, 2, ['demo' => 20]);
     }
 
     /**

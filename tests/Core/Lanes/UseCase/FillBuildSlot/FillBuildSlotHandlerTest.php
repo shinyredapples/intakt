@@ -8,6 +8,7 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
 use Intakt\Core\Lanes\Domain\BuildStart;
@@ -21,6 +22,7 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\AdmissionBusy;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\AdmissionOrderOutdated;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
@@ -36,6 +38,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Workflow\WorkflowInterface;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
@@ -48,6 +53,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(ProjectAdmission::class)]
 #[UsesClass(Candidate::class)]
 #[UsesClass(AdmissionOrderOutdated::class)]
+#[UsesClass(AdmissionBusy::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(LaneTask::class)]
 #[UsesClass(LaneTaskState::class)]
@@ -57,6 +63,8 @@ use Symfony\Component\Clock\MockClock;
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private MockClock $clock;
+
+    private LockFactory $locks;
 
     /** @var list<string> */
     private array $asked = [];
@@ -246,6 +254,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->tasks(),
             $this->starts(),
             $this->manager(),
+            $this->locks,
             self::getContainer()->get('state_machine.lane_task'),
             32768,
             ['demo' => 20],
@@ -296,6 +305,36 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fillFrom(1, $this->sourceOf($tasksOf, $slotTwoFirst), ['alpha' => 50, 'beta' => 50]);
 
         self::assertSame(['beta#9', 'alpha#7'], $this->projectsAndTasksInSlots());
+    }
+
+    // Forced order: slot 2 fills after slot 1 counted the starts again and before slot 1 recorded its start, as two slots' row locks allow on PostgreSQL and MySQL. Slot 2 finds the admission busy; delivered again after slot 1 committed, it counts alpha's start and takes beta's task.
+    public function testASlotThatFillsWhileAnotherSlotClaimsIsRefusedAndThenGivesTheSlotToTheOtherProject(): void
+    {
+        $tasksOf = ['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(9)];
+        $refused = false;
+        $slotTwoFills = function () use ($tasksOf, &$refused): void {
+            try {
+                $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+            } catch (AdmissionBusy) {
+                $refused = true;
+            }
+        };
+
+        $this->fillFrom(1, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50], $slotTwoFills);
+        $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertSame(['alpha#7', 'beta#9'], $this->projectsAndTasksInSlots());
+        self::assertTrue($refused);
+    }
+
+    public function testASlotThatFillsAfterAnotherSlotsClaimEndedTakesTheAdmission(): void
+    {
+        $tasksOf = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(9)];
+
+        $this->fillFrom(1, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+        $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertTrue($this->locks->createLock(LanesServices::ADMISSION_LOCK)->acquire());
     }
 
     public function testAProjectWithNothingToBuildLeavesTheFreeSlotToTheOtherProject(): void
@@ -350,6 +389,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-25 12:00:00', 'UTC');
+        $this->locks = new LockFactory(new InMemoryStore());
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
@@ -394,18 +434,23 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     /**
      * @param array<string, int> $shares
      */
-    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 20]): void
+    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 20], ?Closure $beforeTheStartIsChecked = null): void
     {
-        $handler = new FillBuildSlotHandler(
-            $source,
-            $this->slots(),
-            $this->tasks(),
-            $this->starts(),
-            $this->manager(),
-            self::getContainer()->get('state_machine.lane_task'),
-            2,
-            $shares,
-        );
+        $workflow = self::getContainer()->get('state_machine.lane_task');
+        self::assertInstanceOf(WorkflowInterface::class, $workflow);
+        $interleaved = self::createStub(WorkflowInterface::class);
+        $interleaved->method('can')->willReturnCallback(static function (object $task, string $transition) use ($workflow, &$beforeTheStartIsChecked): bool {
+            if ($beforeTheStartIsChecked instanceof Closure) {
+                $hook = $beforeTheStartIsChecked;
+                $beforeTheStartIsChecked = null;
+                $hook();
+            }
+
+            return $workflow->can($task, $transition);
+        });
+        $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
+
+        $handler = new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), $this->starts(), $this->manager(), $this->locks, $interleaved, 2, $shares);
         $handler(new FillBuildSlot($slot));
     }
 
@@ -439,11 +484,15 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<string>
      */
     private function projectsAndTasksInSlots(): array
     {
-        return $this->connection()->fetchFirstColumn("SELECT b.project || '#' || l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number");
+        // Joined here, because the engines disagree on what || means.
+        return array_map(
+            static fn (array $row): string => implode('#', $row),
+            $this->connection()->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
+        );
     }
 
     private function starts(): BuildStarts

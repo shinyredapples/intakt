@@ -33,19 +33,20 @@ final readonly class BuildStarts
         );
     }
 
-    // Sorted by project, so two readings of the same starts compare equal whatever order the engine groups them in.
+    // Counted here, not grouped by the engine, because a case-insensitive collation would merge two projects whose names differ only in case. Sorted by project, so two readings of the same starts compare equal.
     /**
      * @return array<string, int>
      */
     public function thisWeek(): array
     {
         $starts = [];
-        foreach ($this->connection->fetchAllKeyValue(
-            'SELECT project, COUNT(*) FROM build_start WHERE started_at >= ? GROUP BY project',
+        foreach ($this->connection->fetchFirstColumn(
+            'SELECT project FROM build_start WHERE started_at >= ?',
             [$this->mondayOfThisWeek()],
             [self::MOMENT],
-        ) as $project => $count) {
-            $starts[(string) $project] = is_numeric($count) ? (int) $count : throw new UnexpectedValueException('A count of build starts is not a number.');
+        ) as $project) {
+            $name = is_string($project) ? $project : throw new UnexpectedValueException('A build start names no project.');
+            $starts[$name] = ($starts[$name] ?? 0) + 1;
         }
         ksort($starts, SORT_STRING);
 

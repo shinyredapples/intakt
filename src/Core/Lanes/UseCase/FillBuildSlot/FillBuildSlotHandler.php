@@ -22,6 +22,7 @@ use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 #[AsCommandHandler(handles: FillBuildSlot::class)]
@@ -38,6 +39,7 @@ final readonly class FillBuildSlotHandler
         private LaneTasks $tasks,
         private BuildStarts $starts,
         private EntityManagerInterface $manager,
+        private LockFactory $locks,
         #[Autowire(service: 'state_machine.lane_task')]
         private WorkflowInterface $laneTask,
         #[Autowire(param: BuildServices::SLOTS)]
@@ -58,7 +60,7 @@ final readonly class FillBuildSlotHandler
         $this->fillAgainWhenRefused($command->slot);
     }
 
-    // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot starts again with a fresh read and gets the same pick, a bounded number of times before Messenger retries the message.
+    // A lock wait, a deadlock or a busy admission says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot starts again with a fresh read, a bounded number of times before Messenger retries the message.
     private function fillAgainWhenRefused(int $slot): void
     {
         for ($refusals = 1;; ++$refusals) {
@@ -66,7 +68,7 @@ final readonly class FillBuildSlotHandler
                 $this->fill($slot);
 
                 return;
-            } catch (RetryableException $refused) {
+            } catch (RetryableException|AdmissionBusy $refused) {
                 if (self::CLAIMS_REFUSED_AT_MOST === $refusals) {
                     throw $refused;
                 }
@@ -127,15 +129,22 @@ final readonly class FillBuildSlotHandler
     private function claimed(int $slot, Candidate $candidate, array $startsSeen): bool
     {
         $this->tasks->record($candidate->project, $candidate->task->number);
+        $admission = $this->locks->createLock(LanesServices::ADMISSION_LOCK);
+        // Not waited for, because the lock is held only for one short transaction: a busy admission starts the fill again with a fresh read.
+        if (!$admission->acquire()) {
+            throw AdmissionBusy::byAnotherSlot();
+        }
 
         try {
             return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($slot, $candidate, $startsSeen));
         } catch (UniqueConstraintViolationException) {
             return false;
+        } finally {
+            $admission->release();
         }
     }
 
-    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. The same lock keeps the starts read under it current, so a start another slot committed since the order was read sends this slot back to order the projects again. A task that cannot start answers false, which rolls the slot's claim back.
+    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. The starts are read again under the admission lock, which every slot's claim takes until its commit, because the row locks of PostgreSQL and MySQL on two different slots let both claims pass the same count; a start another slot committed since the order was read sends this slot back to order the projects again. A task that cannot start answers false, which rolls the slot's claim back.
     /**
      * @param array<string, int> $startsSeen
      */

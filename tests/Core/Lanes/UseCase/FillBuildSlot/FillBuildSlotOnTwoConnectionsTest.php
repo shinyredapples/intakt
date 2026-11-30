@@ -48,6 +48,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use SensitiveParameter;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 
@@ -361,11 +363,15 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return list<string>
      */
     private function projectsAndTasksInSlots(): array
     {
-        return $this->first->fetchFirstColumn("SELECT b.project || '#' || l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number");
+        // Joined here, because the engines disagree on what || means.
+        return array_map(
+            static fn (array $row): string => implode('#', $row),
+            $this->first->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
+        );
     }
 
     private function alwaysPicking(Task $task): WorkSource
@@ -391,7 +397,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($connection, new MockClock()), $manager, $interleaved, 2, $this->shares);
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($connection, new MockClock()), $manager, new LockFactory(new InMemoryStore()), $interleaved, 2, $this->shares);
     }
 
     /**
