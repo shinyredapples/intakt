@@ -14,6 +14,9 @@ final readonly class Judgement
     // Private and set only by the fallback, so the answer schema (public properties) and the deserializer leave it out and a model can never claim it.
     private bool $fallback;
 
+    // Private for the same reason: only plain code may claim the plain code path.
+    private VerdictPath $path;
+
     /**
      * @param list<JudgedFinding> $marks
      */
@@ -22,6 +25,7 @@ final readonly class Judgement
         public array $marks,
     ) {
         $this->fallback = false;
+        $this->path = VerdictPath::Model;
     }
 
     // Every blocking finding is act, because a judge that cannot be read must never drop one; a P3 gets no mark and so never reaches the builder.
@@ -42,13 +46,18 @@ final readonly class Judgement
      */
     public static function agreed(array $findings, array $sameCauses): self
     {
-        return new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses[$finding->id] ?? null), $findings));
+        return clone (new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses[$finding->id] ?? null), $findings)), ['path' => VerdictPath::PlainCode]);
     }
 
     // True for the fallback for an answer that cannot be read, whatever it marks, because a fallback over P1 and P2 findings alone marks every one of them.
     public function fallback(): bool
     {
         return $this->fallback;
+    }
+
+    public function path(): VerdictPath
+    {
+        return $this->path;
     }
 
     // Keeps whether this is the fallback, because a check that rewrites the marks must not turn the fallback into the judge's answer.

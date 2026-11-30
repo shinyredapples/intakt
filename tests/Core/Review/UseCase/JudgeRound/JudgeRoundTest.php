@@ -518,6 +518,35 @@ final class JudgeRoundTest extends KernelTestCase
         self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
     }
 
+    public function testAnAgreeingRoundRecordsThePlainCodePathOnJudgeDone(): void
+    {
+        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testADisagreeingRoundThatAsksTheModelRecordsTheModelPath(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+
+        self::assertSame('model', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testARoundWhoseSharedFindingsLeaveNothingToMarkRecordsThePlainCodePath(): void
+    {
+        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []);
+        $round = $this->roundOfTwo($shared, new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []));
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
     public function testWhenAP3NeedsAMarkTheSharedBlockingFindingIsActWithoutReachingTheModel(): void
     {
         $round = $this->roundOfTwo(
@@ -1028,7 +1057,7 @@ final class JudgeRoundTest extends KernelTestCase
      */
     private function judgeCalls(): array
     {
-        return array_map(static fn (array $payload): array => array_diff_key($payload, ['findings' => true, 'dropped' => true, 'same_cause' => true, 'votes' => true, 'p1_keys' => true, 'fallback' => true]), $this->judgeDonePayloads());
+        return array_map(static fn (array $payload): array => array_diff_key($payload, ['findings' => true, 'dropped' => true, 'same_cause' => true, 'votes' => true, 'p1_keys' => true, 'fallback' => true, 'path' => true]), $this->judgeDonePayloads());
     }
 
     /**
