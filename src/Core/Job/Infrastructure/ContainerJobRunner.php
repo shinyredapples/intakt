@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
-use Closure;
-use Intakt\Core\Job\Contract\JobOutputRefused;
 use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -47,36 +45,16 @@ final readonly class ContainerJobRunner implements JobRunner
     {
         $this->orphans->removeAll($spec->id);
         $directory = $this->outputs->prepare($spec->id);
-        $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $directory): void {
-            $this->lookAt($watcher, $directory, $signal);
-        } : null;
-        $lookAgainBy = $watcher instanceof JobWatcher ? $watcher->lookAgainBy(...) : null;
+        $look = $watcher instanceof JobWatcher ? new ContainerLook($watcher, $this->outputs, $directory) : null;
 
         try {
-            $ended = $this->containers->runToEnd($spec, $directory, $look, $lookAgainBy);
+            $ended = $this->containers->runToEnd($spec, $directory, $look);
             $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
             return new JobResult($ended->end, $this->outputs->read($directory));
         } finally {
             $this->outputs->remove($spec->id);
-        }
-    }
-
-    // A running job's output that the runner would refuse reaches the watcher as none, because the job writes it and the refusal at its end still applies, while a limit the watcher holds on its own figures must still be able to stop the job.
-    /**
-     * @param Closure(): bool $signal
-     */
-    private function lookAt(JobWatcher $watcher, string $directory, Closure $signal): void
-    {
-        try {
-            $soFar = $this->outputs->read($directory);
-        } catch (JobOutputRefused) {
-            $soFar = null;
-        }
-
-        if ($watcher->shouldWindDown($soFar) && $signal()) {
-            $watcher->signalled();
         }
     }
 

@@ -28,6 +28,7 @@ use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Infrastructure\ContainerEnd;
 use Intakt\Core\Job\Infrastructure\ContainerHealth;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
+use Intakt\Core\Job\Infrastructure\ContainerLook;
 use Intakt\Core\Job\Infrastructure\ContainerState;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EgressLog;
@@ -60,6 +61,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(ContainerJobRunner::class)]
 #[CoversClass(JobContainers::class)]
+#[CoversClass(ContainerLook::class)]
 #[CoversClass(JobContainerDefinition::class)]
 #[UsesClass(JobKeptFolder::class)]
 #[CoversClass(JobOutputDirectories::class)]
@@ -111,7 +113,7 @@ final class ContainerJobRunnerTest extends TestCase
     private FakeDockerEngine $engine;
     private InMemoryLedger $ledger;
     private InMemoryStore $locks;
-    /** @var list<array{int, list<string>}> */
+    /** @var list<array{int, list<string>|null}> */
     private array $looks = [];
 
     public function testAJobRunsWithAReadOnlyRootAndAWorkAreaOnTmpfs(): void
@@ -1108,6 +1110,10 @@ final class ContainerJobRunnerTest extends TestCase
         return $this->watcherDueAt(null, ...$answers);
     }
 
+    // A due time asks the runner to look then, because a watcher's own limit falls due between two intervals.
+    /**
+     * @return JobWatcher&object{signalledTimes: int}
+     */
     private function watcherDueAt(?DateTimeImmutable $due, bool ...$answers): JobWatcher
     {
         $started = $this->engine->clock->now()->getTimestamp();

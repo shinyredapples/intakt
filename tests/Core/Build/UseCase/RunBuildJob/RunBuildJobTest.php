@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -1122,8 +1123,7 @@ final class RunBuildJobTest extends TestCase
         return [...$this->usageOf($outputTokens), RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
     }
 
-    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
-    // A look without files is one at an output the runner refused; after each look the time the watch asks to be looked at again by is kept in $lookAgainBy.
+    // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead. A look without files passes no output, as the runner does for one it would refuse.
     /**
      * @param list<array{int, array<string, string>|null}> $looks
      *
@@ -1138,13 +1138,8 @@ final class RunBuildJobTest extends TestCase
             $stopped = false;
             $this->lookAgainBy = [$watcher->lookAgainBy()];
             foreach ($looks as [$seconds, $files]) {
-                $this->clock->sleep($seconds);
-                $answers[] = $windDown = $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
-                $this->lookAgainBy[] = $watcher->lookAgainBy();
-                if ($windDown && $signalTaken) {
-                    $watcher->signalled();
-                    $stopped = true;
-                }
+                $answers[] = $windDown = $this->lookAfter($seconds, $watcher, $files);
+                $stopped = ($windDown && $signalTaken && $this->signalled($watcher)) || $stopped;
             }
             $log ??= "claude exited with 137\n".($stopped ? self::SESSION_STOPPED : '');
 
@@ -1154,6 +1149,25 @@ final class RunBuildJobTest extends TestCase
         $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->job());
 
         return [$outcome, $answers];
+    }
+
+    /**
+     * @param array<string, string>|null $files
+     */
+    private function lookAfter(int $seconds, JobWatcher $watcher, ?array $files): bool
+    {
+        $this->clock->sleep($seconds);
+        $windDown = $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
+        $this->lookAgainBy[] = $watcher->lookAgainBy();
+
+        return $windDown;
+    }
+
+    private function signalled(JobWatcher $watcher): bool
+    {
+        $watcher->signalled();
+
+        return true;
     }
 
     private function jobEndFailure(string $kind): DockerEngineFailed|JobEventNotRecorded
