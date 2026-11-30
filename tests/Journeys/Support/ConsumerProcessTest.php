@@ -261,90 +261,62 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $sent);
     }
 
-    // The shell's stop was verified, then it is killed from outside, reaped by the consumer and its PID given to a later process while the worker stops: the order in which a kill by bare PID would hit the replacement.
+    // Reads scripted in the order the kill makes them (two walks, the read after the stop, the read before the kill), because the shell's PID goes to a later process only after its stop was verified: killed from outside and reaped by the consumer while the worker stops.
     public function testAShellWhosePidWasReusedAfterItsStopWasVerifiedIsNeitherKilledNorResumed(): void
     {
-        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START + 2, 'S')];
+        $shell = new ProcessEntry(self::CONSUMER, self::START, 'S');
+        $worker = new ProcessEntry(150, self::START, 'S');
+        $replacement = new ProcessEntry(1, self::START + 3, 'S');
         $sent = [];
-        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
-            $sent[] = [$pid, $signal];
+        $consumer = $this->running($this->readingInOrder([
+            150 => [$shell, $shell, $this->as('T', $shell), $replacement, $replacement],
+            200 => [$worker, $worker, $this->as('T', $worker), $this->as('T', $worker)],
+        ]));
 
-            if (SIGSTOP === $signal) {
-                $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, 'T');
-            }
-
-            if ([200, SIGSTOP] === [$pid, $signal]) {
-                $table[150] = new ProcessEntry(1, self::START + 3, 'S');
-            }
-
-            return true;
-        };
-
-        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
-            return $table[$pid] ?? null;
-        })->killWorker(200, self::START + 2, $send));
+        self::assertFalse($consumer->killWorker(200, self::START, $this->recordingIn($sent)));
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL]], $sent);
     }
 
     public function testAWorkerThatIsGoneAfterItsStopWasVerifiedIsNotKilledAndItsShellIsResumed(): void
     {
-        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $shell = new ProcessEntry(self::CONSUMER, self::START, 'S');
+        $worker = new ProcessEntry(150, self::START, 'S');
         $sent = [];
-        $stoppedReads = 0;
-        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
-            $sent[] = [$pid, $signal];
-            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+        $consumer = $this->running($this->readingInOrder([
+            150 => [$shell, $shell, $this->as('T', $shell), $this->as('T', $shell)],
+            200 => [$worker, $worker, $this->as('T', $worker), null, null],
+        ]));
 
-            return true;
-        };
-
-        self::assertFalse($this->running(static function (int $pid) use (&$table, &$stoppedReads): ?ProcessEntry {
-            // Gone from its second read as stopped on: the first one verifies the stop, the second is the read before the kill.
-            return 200 === $pid && 'T' === $table[200]->state && 2 <= ++$stoppedReads ? null : $table[$pid] ?? null;
-        })->killWorker(200, self::START, $send));
+        self::assertFalse($consumer->killWorker(200, self::START, $this->recordingIn($sent)));
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT]], $sent);
     }
 
-    public function testAProcessResumedFromOutsideAfterItsStopWasVerifiedIsNotKilled(): void
+    public function testAShellResumedFromOutsideAfterItsStopWasVerifiedIsNotKilled(): void
     {
-        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $shell = new ProcessEntry(self::CONSUMER, self::START, 'S');
+        $worker = new ProcessEntry(150, self::START, 'S');
         $sent = [];
-        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
-            $sent[] = [$pid, $signal];
-            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+        $consumer = $this->running($this->readingInOrder([
+            150 => [$shell, $shell, $this->as('T', $shell), $shell, $shell],
+            200 => [$worker, $worker, $this->as('T', $worker), $this->as('T', $worker)],
+        ]));
 
-            if ([200, SIGKILL] === [$pid, $signal]) {
-                $table[150] = new ProcessEntry(self::CONSUMER, self::START, 'S');
-            }
-
-            return true;
-        };
-
-        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
-            return $table[$pid] ?? null;
-        })->killWorker(200, self::START, $send));
+        self::assertFalse($consumer->killWorker(200, self::START, $this->recordingIn($sent)));
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT]], $sent);
     }
 
-    // A zombie still holds its PID until the consumer reaps it, so the kill cannot reach another process.
+    // Still killed, because a zombie holds its PID until the consumer reaps it, so the kill cannot reach another process.
     public function testAShellThatBecameAZombieAfterItsStopWasVerifiedIsStillKilled(): void
     {
-        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $shell = new ProcessEntry(self::CONSUMER, self::START, 'S');
+        $worker = new ProcessEntry(150, self::START, 'S');
         $sent = [];
-        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
-            $sent[] = [$pid, $signal];
-            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+        $consumer = $this->running($this->readingInOrder([
+            150 => [$shell, $shell, $this->as('T', $shell), $this->as('Z', $shell)],
+            200 => [$worker, $worker, $this->as('T', $worker), $this->as('T', $worker)],
+        ]));
 
-            if ([200, SIGSTOP] === [$pid, $signal]) {
-                $table[150] = new ProcessEntry(self::CONSUMER, self::START, 'Z');
-            }
-
-            return true;
-        };
-
-        self::assertTrue($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
-            return $table[$pid] ?? null;
-        })->killWorker(200, self::START, $send));
+        self::assertTrue($consumer->killWorker(200, self::START, $this->recordingIn($sent)));
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $sent);
     }
 
@@ -439,6 +411,37 @@ final class ConsumerProcessTest extends TestCase
         $process->method('getPid')->willReturn($pid);
 
         return $process;
+    }
+
+    private function as(string $state, ProcessEntry $entry): ProcessEntry
+    {
+        return new ProcessEntry($entry->parent, $entry->start, $state);
+    }
+
+    /**
+     * @param array<int, list<?ProcessEntry>> $reads
+     *
+     * @return Closure(int): ?ProcessEntry
+     */
+    private function readingInOrder(array $reads): Closure
+    {
+        return static function (int $pid) use (&$reads): ?ProcessEntry {
+            return array_shift($reads[$pid]);
+        };
+    }
+
+    /**
+     * @param list<array{int, int}> $sent
+     *
+     * @return Closure(int, int): bool
+     */
+    private function recordingIn(array &$sent): Closure
+    {
+        return static function (int $pid, int $signal) use (&$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            return true;
+        };
     }
 
     /**

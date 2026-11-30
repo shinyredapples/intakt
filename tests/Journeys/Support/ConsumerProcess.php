@@ -20,7 +20,7 @@ final class ConsumerProcess
     // A second, because a stop lands within milliseconds even on a busy machine while a journey step must stay far below its limit.
     private const float STOP_WAIT_SECONDS = 1.0;
 
-    // The state letters of a stopped process and of a zombie: neither can exit and free its PID before the consumer reaps it.
+    // Stopped or a zombie, because neither can exit and free its PID before the consumer reaps it, so a kill sent in that state reaches no other process.
     private const array HOLDS_ITS_PID = ['T', 'Z'];
 
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.

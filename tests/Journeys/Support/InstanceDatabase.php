@@ -90,7 +90,7 @@ final readonly class InstanceDatabase
         return (int) $statement->fetchColumn();
     }
 
-    // One entry per queued message of exactly the class (a subclass or a message that names the class in its content is another message): whether it was redelivered.
+    // Whether each queued message of the class was redelivered. Exactly the class, because a subclass or a message that names the class in its content is another message.
     /**
      * @return list<bool>
      */
@@ -100,8 +100,8 @@ final readonly class InstanceDatabase
         $statement->execute([self::DEFAULT_QUEUE]);
         $redeliveries = [];
 
-        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$body, $headers]) {
-            [$class, $redelivered] = $this->classAndRedelivery($body, $headers);
+        while (is_array($row = $statement->fetch(PDO::FETCH_NUM))) {
+            [$class, $redelivered] = $this->classAndRedelivery($row[0] ?? null, $row[1] ?? null);
 
             if ($class === $messageClass) {
                 $redeliveries[] = $redelivered;
@@ -123,12 +123,12 @@ final readonly class InstanceDatabase
             throw new RuntimeException('The headers of a queued message are not JSON.');
         }
 
-        // A serializer that writes headers names the class in type and each stamp under a header key of its own.
+        // Read from the headers when they name the class, because a serializer that writes headers puts the class in type and each stamp under a header key of its own.
         if (is_string($headers['type'] ?? null)) {
             return [$headers['type'], array_key_exists(self::REDELIVERY_HEADER, $headers)];
         }
 
-        // PhpSerializer, which the instance uses because messenger.yaml names no serializer, writes no headers and the whole envelope in body.
+        // PhpSerializer otherwise, because messenger.yaml names no serializer, so the instance's transport writes no headers and the whole envelope in body.
         $envelope = new PhpSerializer()->decode(['body' => is_string($body) ? $body : '']);
 
         if ($envelope->getMessage() instanceof MessageDecodingFailedException || $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface) {

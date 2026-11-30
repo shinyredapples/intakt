@@ -88,7 +88,7 @@ final class InstanceDatabaseTest extends TestCase
         }
     }
 
-    // The row a serializer that writes headers stores: the class in the type header and each stamp under its own header key.
+    // Rows inserted by hand, because the instance's PhpSerializer writes no headers, while a serializer that does puts the class in the type header and each stamp under its own header key.
     public function testAMessageIsCountedByItsTypeHeaderAndRetriedByItsRedeliveryStampHeader(): void
     {
         $this->insert('{}', json_encode(['type' => stdClass::class, 'X-Message-Stamp-'.RedeliveryStamp::class => '[{"retryCount":1}]'], JSON_THROW_ON_ERROR));
