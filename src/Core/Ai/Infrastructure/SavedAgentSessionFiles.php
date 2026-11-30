@@ -30,7 +30,7 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
             return;
         }
 
-        $expired = Finder::create()->files()->ignoreDotFiles(false)->in($folders)->filter(static fn (SplFileInfo $file): bool => $file->getMTime() < $cutoff->getTimestamp());
+        $expired = Finder::create()->files()->ignoreDotFiles(false)->ignoreUnreadableDirs()->in($folders)->filter(static fn (SplFileInfo $file): bool => $file->getMTime() < $cutoff->getTimestamp());
 
         foreach ($expired as $file) {
             $this->removeIfStillInside($file, $folders);
@@ -53,7 +53,7 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
 
         return array_values(array_filter(
             [...array_map(static fn (string $home): string => $home.'/.claude/projects', $claudeHomes), ...array_map(static fn (string $home): string => $home.'/sessions', $codexHomes)],
-            fn (string $folder): bool => is_dir($folder) && $this->hasNoLinkOnTheWay($folder),
+            fn (string $folder): bool => $this->canBeListed($folder) && $this->hasNoLinkOnTheWay($folder),
         ));
     }
 
@@ -65,7 +65,11 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
      */
     private function entriesOf(string $folder, callable $nameMatches): array
     {
-        $names = is_dir($folder) ? scandir($folder) : false;
+        if (!$this->canBeListed($folder)) {
+            return [];
+        }
+
+        $names = scandir($folder);
 
         if (false === $names) {
             return [];
@@ -76,7 +80,13 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
         return array_values(array_map(static fn (string $name): string => $folder.'/'.$name, $matching));
     }
 
-    // The CLI that writes these folders runs an agent, so any part of the path may have become a link to a folder outside the store since the listing.
+    // Checked before listing, because the warning of a folder that cannot be read becomes an exception under the application's error handler and would stop the expiry of the other stores.
+    private function canBeListed(string $folder): bool
+    {
+        return is_dir($folder) && is_readable($folder);
+    }
+
+    // The real path is checked right before each delete as a guard against a link left in the store, since the CLI that writes these folders runs an agent.
     /**
      * @param list<string> $folders
      */

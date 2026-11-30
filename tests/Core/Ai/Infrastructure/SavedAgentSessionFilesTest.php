@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use DateTimeImmutable;
+use ErrorException;
 use Intakt\Core\Ai\Infrastructure\SavedAgentSessionFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -19,6 +20,9 @@ final class SavedAgentSessionFilesTest extends TestCase
     private string $var;
 
     private string $outside;
+
+    /** @var list<string> */
+    private array $locked = [];
 
     public function testASessionFileOfEitherCliLastChangedBeforeTheCutoffIsDeleted(): void
     {
@@ -136,6 +140,37 @@ final class SavedAgentSessionFilesTest extends TestCase
         self::assertSame([true, false], [is_file($outside), is_link($link)]);
     }
 
+    public function testAHomesFolderThatCannotBeListedIsSkippedAndTheOtherSessionsStillExpire(): void
+    {
+        $old = $this->file('claude-code/.claude/projects/-work/0b9c.jsonl', '-1 day');
+        $this->lock('codex/homes', 0o111);
+
+        $this->expireWithWarningsAsErrors();
+
+        self::assertFileDoesNotExist($old);
+    }
+
+    public function testASessionFolderThatCannotBeListedIsSkippedAndTheOtherSessionsStillExpire(): void
+    {
+        $old = $this->file('claude-code/.claude/projects/-work/0b9c.jsonl', '-1 day');
+        $this->lock('codex/homes/team/sessions', 0o111);
+
+        $this->expireWithWarningsAsErrors();
+
+        self::assertFileDoesNotExist($old);
+    }
+
+    public function testAFolderInsideTheSessionsThatCannotBeEnteredIsSkippedAndTheOtherSessionsStillExpire(): void
+    {
+        $old = $this->file('codex/homes/team/sessions/2026/10/31/rollout-0b9e.jsonl', '-1 day');
+        $this->file('claude-code/.claude/projects/-locked/0b9c.jsonl', '-1 day');
+        $this->lock('claude-code/.claude/projects/-locked', 0o000);
+
+        $this->expireWithWarningsAsErrors();
+
+        self::assertFileDoesNotExist($old);
+    }
+
     protected function setUp(): void
     {
         $name = sys_get_temp_dir().'/intakt-saved-sessions-'.bin2hex(random_bytes(6));
@@ -146,7 +181,23 @@ final class SavedAgentSessionFilesTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->locked as $folder) {
+            chmod($folder, 0o700);
+        }
+
         new Filesystem()->remove(dirname($this->var));
+    }
+
+    private function lock(string $path, int $mode): void
+    {
+        $folder = $this->var.'/'.$path;
+        new Filesystem()->mkdir($folder);
+        chmod($folder, $mode);
+        $this->locked[] = $folder;
+
+        if (is_readable($folder)) {
+            self::markTestSkipped('This user can list a folder without read permission, so the case cannot be set up.');
+        }
     }
 
     private function outsideFile(string $path): string
@@ -184,5 +235,19 @@ final class SavedAgentSessionFilesTest extends TestCase
     private function expire(): void
     {
         new SavedAgentSessionFiles($this->var)->deleteLastChangedBefore($this->cutoff());
+    }
+
+    // The application's error handler turns a warning into an exception, which would stop the expiry of the other stores.
+    private function expireWithWarningsAsErrors(): void
+    {
+        set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
+            throw new ErrorException($message, 0, $severity, $file, $line);
+        });
+
+        try {
+            $this->expire();
+        } finally {
+            restore_error_handler();
+        }
     }
 }
