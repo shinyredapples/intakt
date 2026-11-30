@@ -66,6 +66,7 @@ final class TrendsLiveUpdatesTest extends DashboardPageTestCase
         $this->roundUpdates()->roundChanged(Uuid::fromString(self::ROUND), new RoundProgress(2, 2, true));
 
         $pushed = new Crawler($this->lastShellUpdate())->filter('turbo-stream[target="trends-with-demo"] template');
+        self::assertCount(1, $pushed);
         self::assertSame($this->browser->request('GET', '/trends')->filter('#trends-with-demo')->outerHtml(), trim($pushed->html()));
     }
 

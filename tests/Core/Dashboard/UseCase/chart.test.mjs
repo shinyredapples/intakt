@@ -189,9 +189,12 @@ test('a pushed morph keeps a tip dismissed with Escape hidden', () => {
 test('a pushed morph keeps the tip on the focused mark while the pointer rests on another, until that mark is gone', () => {
     const chart = chartOf(600);
     const focused = markOf(500, OTHER.reading, OTHER.detail);
+    chart.focusIn({ currentTarget: focused, params: OTHER });
+    morphed(chart);
+    assert.equal(chart.tipTarget.querySelector('strong').textContent, '1 P2 finding');
+
     chart.pointerEnter({ currentTarget: markOf(300, READING.reading, READING.detail), params: READING });
     chart.focusIn({ currentTarget: focused, params: OTHER });
-
     morphed(chart);
     assert.equal(chart.tipTarget.querySelector('strong').textContent, '1 P2 finding');
 
