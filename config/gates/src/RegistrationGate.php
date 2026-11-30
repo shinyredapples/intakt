@@ -13,10 +13,12 @@ final class RegistrationGate implements RunsTheChangesCode
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
+        use Symfony\Component\Routing\Loader\AttributeRouteControllerLoader;
+
         register_shutdown_function(static function (): void {
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $read = ['functions' => array_values(array_filter($names, function_exists(...))), 'routes' => []];
-            $loader = new Symfony\Component\Routing\Loader\AttributeRouteControllerLoader(%3$s);
+            $loader = new AttributeRouteControllerLoader(%3$s);
             array_map(class_exists(...), $names);
             foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $spelled) {
                 $class = new ReflectionClass($spelled)->getName();
@@ -37,6 +39,8 @@ final class RegistrationGate implements RunsTheChangesCode
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
+        use Symfony\Component\VarExporter\LazyObjectInterface;
+
         register_shutdown_function(static function (): void {
             $ids = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernelClass = array_shift($ids);
@@ -47,7 +51,7 @@ final class RegistrationGate implements RunsTheChangesCode
             foreach (array_filter($ids, $container->has(...)) as $id) {
                 try {
                     $service = $container->get($id);
-                    if ($service instanceof Symfony\Component\VarExporter\LazyObjectInterface) {
+                    if ($service instanceof LazyObjectInterface) {
                         $service = $service->initializeLazyObject();
                     }
                     $scope = $service instanceof Closure ? new ReflectionFunction($service)->getClosureScopeClass() : null;
