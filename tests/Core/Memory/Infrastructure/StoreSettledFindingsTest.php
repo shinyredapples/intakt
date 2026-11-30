@@ -37,7 +37,7 @@ final class StoreSettledFindingsTest extends TestCase
 {
     private StoreMemoryIndex $index;
     private StoreSettledFindings $settled;
-    private bool $embeddingsDown;
+    private bool $embeddingsDown = false;
 
     public function testEverySettledFindingOfTheProjectIsListedSortedByFile(): void
     {
@@ -87,7 +87,6 @@ final class StoreSettledFindingsTest extends TestCase
     protected function setUp(): void
     {
         $store = new Store();
-        $this->embeddingsDown = false;
         $vectorizer = new Vectorizer(MockPlatformFactory::createPlatform(
             fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
                 ? throw new TransportException('The embedding provider is down.') : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),

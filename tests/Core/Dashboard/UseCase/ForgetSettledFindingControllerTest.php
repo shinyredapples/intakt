@@ -54,7 +54,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
 {
     private SettledFinding $finding;
-    private bool $embeddingsDown;
+    private bool $embeddingsDown = false;
 
     public function testADeletedSettledFindingIsNotGivenToReviewers(): void
     {
@@ -118,7 +118,6 @@ final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
         }
 
         // The test has no embedding account, so the scripted platform stands in for the one the install would call.
-        $this->embeddingsDown = false;
         self::getContainer()->set(EmbeddingsNotConfigured::class, MockPlatformFactory::createPlatform(
             fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
                 ? throw new TransportException('The embedding provider is down.') : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
