@@ -60,16 +60,15 @@ final readonly class LiveWaitingPage
     private function publishedInTurn(): void
     {
         $lock = $this->locks->createLock(self::LOCK);
-        $published = null;
 
         do {
             if (!$this->acquiredOrMarked($lock)) {
                 return;
             }
 
-            $published = $this->publishedHolding($lock, $published);
-            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here.
-        } while ($this->marks->hasItem(self::OUT_OF_DATE));
+            $cleared = $this->publishedHolding($lock);
+            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here; never after a mark that could not be deleted, because that mark would keep this worker publishing for good.
+        } while ($cleared && $this->marks->hasItem(self::OUT_OF_DATE));
     }
 
     // Not waiting, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.
@@ -85,38 +84,45 @@ final readonly class LiveWaitingPage
         return $lock->acquire(false);
     }
 
-    private function publishedHolding(SharedLockInterface $lock, ?string $published): ?string
+    private function publishedHolding(SharedLockInterface $lock): bool
     {
-        try {
-            $this->marks->deleteItem(self::OUT_OF_DATE);
+        $cleared = false;
 
-            return $this->publishedOnce($published);
+        try {
+            $cleared = $this->markCleared();
+            $this->publishThePage();
             // Boundary: logs a failed page and goes on, because a mark made meanwhile asks this holder for another try, and it alone may make it.
         } catch (Throwable $failure) {
             $this->logger->warning(self::NOT_PUBLISHED, ['exception' => $failure]);
-
-            return $published;
         } finally {
             $lock->release();
         }
+
+        return $cleared;
     }
 
-    private function publishedOnce(?string $published): string
+    private function markCleared(): bool
     {
-        $page = $this->reading->read();
-        $signature = $this->signatureOf($page);
+        $exception = null;
 
-        if ($signature !== $published) {
-            $this->updates->publish(new LiveEvent(DashboardTopics::WAITING, $this->streamOf($page)));
+        try {
+            if ($this->marks->deleteItem(self::OUT_OF_DATE)) {
+                return true;
+            }
+            // Boundary: logs a mark that cannot be deleted and goes on, because the push itself matters more than the mark.
+        } catch (Throwable $failure) {
+            $exception = $failure;
         }
 
-        return $signature;
+        $this->logger->warning('The mark of an out-of-date Waiting on you page could not be deleted.', ['exception' => $exception]);
+
+        return false;
     }
 
-    // The pages are compared, not the rendered streams, because a stream carries the times waited and run, which move with the clock while the page stays the same.
-    private function signatureOf(WaitingPage $page): string
+    // Pushed on every pass and never compared with an earlier push, because another worker may have pushed a newer page while the lock was free, or the hub may have refused the last one; a repeat is cheaper than a page left stale.
+    private function publishThePage(): void
     {
-        return serialize($page);
+        $this->updates->publish(new LiveEvent(DashboardTopics::WAITING, $this->streamOf($this->reading->read())));
     }
 
     private function streamOf(WaitingPage $page): string
