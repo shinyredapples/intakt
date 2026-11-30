@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\ArchivedHeadPush;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\RemoteCredential;
+use Intakt\Core\Git\Contract\RemoteWrite;
 use Intakt\Plugin\Forge\Contract\BranchChange;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchRestore;
@@ -97,7 +98,14 @@ final readonly class GitHubForgeBranches implements ForgeBranches
             $this->refuseExisting($restore->name);
             $this->archivedHeads->push(new ArchivedHead($restore->project, new BranchHead($restore->name, $restore->head->hash)), $this->repository->pushRemote(), new RemoteCredential('x-access-token', $this->calls->pushToken()));
         } catch (ForgeReadFailed|BranchNotPushed $failed) {
-            throw new ForgeWriteFailed(sprintf('The branch "%s" was not restored: %s', $restore->name, $failed->getMessage()), $failed->getCode(), $failed);
+            // Said here, because a failed push can leave the branch behind, and a restore never removes one.
+            $left = match ($failed instanceof BranchNotPushed ? $failed->write : RemoteWrite::None) {
+                RemoteWrite::None => '',
+                RemoteWrite::Unknown => '. The push may have created the branch; nothing was removed.',
+                RemoteWrite::Created => '. The push created the branch; nothing was removed.',
+            };
+
+            throw new ForgeWriteFailed(sprintf('The branch "%s" was not restored: %s%s', $restore->name, $failed->getMessage(), $left), $failed->getCode(), $failed);
         }
     }
 

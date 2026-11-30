@@ -157,11 +157,11 @@ That holds for git's status output too, which names the remote, and for a failed
 
   Then it lists every ref of every namespace (`git for-each-ref --format='%(refname) %(objectname) %(symref)' refs/`), because a push through a symbolic branch can write a ref anywhere, a tag included; a listing that fails is refused before anything is pushed. After the push the sequence is:
   1. A push that was refused before `git push` ran (`RemoteWrite::None`) wrote nothing: the restore is refused with the push's reason, and no ref is read or named.
-  2. In every other case, landed or failed, it lists `refs/` again (a listing that fails is refused: `git for-each-ref failed after the push, so a ref the push wrote may be left: <git's error>`).
+  2. In every other case, landed or failed, it lists `refs/` again (a listing that fails, is killed or times out is refused: `git for-each-ref failed after the push, so a ref the push wrote may be left: <git's error>`, or `did not run to its end` in place of `failed`; after a failed push the push's own reason follows).
   3. The branch is restored only when the push landed (so `git push --porcelain` reported `[new branch]` for `refs/heads/<name>` and the read after it found the archived head), `refs/heads/<name>` was not in the first listing, it is now a ref that is not symbolic at the archived head, and it is the only such ref.
 
-     That means it is the only ref missing from the first listing that now holds the archived head, plain or symbolic (owner decision 15 of 2026-11-28), because any other such ref shows a push that went through a ref another writer made symbolic.
-  4. Everything else is refused, with the push's own reason after a failed push. After a landed one the reason is `refs/heads/<name> is no plain branch at the archived head after the push, so another writer changed it during the restore`, or `refs/heads/<name> is not the only ref new since the push began that holds the archived head, so the push went through a ref another writer changed during the restore`.
+     That means it is the only ref missing from the first listing that now holds the archived head, plain or symbolic (owner decision 15 of 2026-11-28), because any other such ref may come from a push that went through a ref another writer made symbolic.
+  4. Everything else is refused, with the push's own reason after a failed push. After a landed one the reason is `refs/heads/<name> is no plain branch at the archived head after the push, so another writer changed it during the restore`, or `refs/heads/<name> is not the only ref not listed before the push that now holds the archived head, so the restore cannot tell which writer made them`.
 
      The refusal names every plain ref that was not in the first listing and now holds the archived head, so the operator can check them and remove a left-over one by hand.
 
@@ -169,6 +169,8 @@ That holds for git's status output too, which names the remote, and for a failed
 
      The wording is `The symbolic refs that now resolve to the archived head and were not listed before the push are <refs>; each may have existed before the push with a missing target.` Nothing is deleted.
 - `GitHubForgeBranches` first reads `GET /repos/<owner>/<repo>/branches/<name>`: `200` is a branch that exists (also a renamed branch GitHub redirects to its new name) and is refused (`it exists, and a restore never overwrites a branch.`) before any push, `404` a missing one, and any other status a refusal. It pushes to `https://github.com/<owner>/<repo>.git` with the credential `x-access-token` and the App's installation token. A rate-limited read throws `ForgeRateLimited`.
+
+  A push that failed after `git push` ran also says whether the branch was or may have been created, from the push's `write`.
 
 **Limits.** On the local forge, another process that makes `refs/heads/<name>` symbolic between the check and the push is out of scope to prevent, because `git push` follows the symbolic ref (owner decision 8 of 2026-11-25). The restore can then write the ref the symbolic branch names; it refuses, names that ref, and removes nothing, also when the branch is made a plain ref at the archived head again after the push.
 
@@ -196,6 +198,6 @@ The restore on the forges is tested in `LocalForgeBranchesTest` (a real archive,
 - it is made symbolic to a missing branch before the push and a plain branch at the archived head after it;
 - a symbolic tag existed before the push with a missing target.
 
-It also covers a restore through a linked worktree that lands in the common ref store, a refusal before the push that deletes nothing, failed pushes whose new refs are named and not removed, and a listing that fails before and after the push.
+It also covers a restore through a linked worktree that lands in the common ref store, a refusal before the push that deletes nothing, failed pushes whose new refs are named and not removed, and a listing that fails or is killed before and after the push.
 
 The tests are in `tests/Plugin/GitHubForge/GitHubForgeBranchesTest.php` (against recorded GitHub answers), `tests/Plugin/LocalGitForge/Infrastructure/LocalForgeBranchesTest.php` (against a temporary repository), `tests/Plugin/LocalGitForge/Infrastructure/WorktreeLocksTest.php`, `tests/Plugin/Forge/Contract/ForgeBranchTest.php`, and for the rules `tests/Core/BranchCleanup/Domain/BranchRulesTest.php`, `BranchWarningTest.php`, `tests/Core/BranchCleanup/Infrastructure/BranchCleanupConfigurationTest.php` and `CleanupPoliciesTest.php`, and for the project-file wiring `tests/Application/ProjectTiersTest.php`.

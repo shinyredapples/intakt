@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RemoteCredential;
+use Intakt\Core\Git\Contract\RemoteWrite;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
@@ -38,6 +39,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -732,6 +734,18 @@ final class GitHubForgeBranchesTest extends TestCase
         $push->method('push')->willThrowException(BranchNotPushed::because('the remote refused the restore of intakt/7-old (git push exited with 1)'));
 
         $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: The branch was not pushed: the remote refused the restore of intakt/7-old (git push exited with 1)'));
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    #[TestWith([RemoteWrite::Unknown, '. The push may have created the branch; nothing was removed.'])]
+    #[TestWith([RemoteWrite::Created, '. The push created the branch; nothing was removed.'])]
+    public function testARestoreThatFailsAfterItsPushRanSaysThatTheBranchMayBeLeft(RemoteWrite $write, string $left): void
+    {
+        $push = self::createStub(ArchivedHeadPush::class);
+        $push->method('push')->willThrowException(BranchNotPushed::because('git ls-remote timed out', write: $write));
+
+        $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: The branch was not pushed: git ls-remote timed out'.$left));
 
         $this->forge($push)->restore($this->restore());
     }

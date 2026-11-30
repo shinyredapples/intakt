@@ -176,6 +176,24 @@ final class PushArchivedHeadTest extends TestCase
         }
     }
 
+    public function testAPushThatCouldNotBePreparedSaysThatNothingWasWritten(): void
+    {
+        $this->archiveTopicAndDeleteItOnTheForge();
+        $programs = new ProgramOnPath();
+        // After the last call before the push, so only the push finds the attributes.
+        $programs->runFirstOn('git', 'ls-remote', 'touch '.escapeshellarg($this->archivePath().'/info/attributes'));
+
+        try {
+            $this->restorer()->push($this->head('topic', $this->topicHead), $this->forge->path);
+            self::fail('A push that was never started must not count as a restore.');
+        } catch (BranchNotPushed $refused) {
+            self::assertSame(RemoteWrite::None, $refused->write);
+            self::assertSame('', $this->git($this->forge->path, 'for-each-ref', 'refs/heads/topic'));
+        } finally {
+            $programs->remove();
+        }
+    }
+
     public function testAPushWhoseBranchCannotBeReadAfterwardsSaysThatTheBranchWasCreated(): void
     {
         $this->archiveTopicAndDeleteItOnTheForge();

@@ -39,7 +39,7 @@ final readonly class LocalBranchRestore
         $this->refuseExisting($name, $common);
         $before = $this->refs($name, $common, 'before the push');
         $failed = $this->failureOfPush($restore, $common);
-        $this->settle($restore, $this->unlisted($restore, $common, $before), $failed);
+        $this->settle($restore, $this->unlisted($restore, $this->refsAfter($name, $common, $failed), $before), $failed);
     }
 
     // Only the newline git ends its answer with, because a directory's own name may end in one, and a name without it can be another repository.
@@ -69,7 +69,11 @@ final readonly class LocalBranchRestore
      */
     private function refs(string $name, string $common, string $moment): array
     {
-        $process = $this->git($name, ['for-each-ref', '--format=%(refname) %(objectname) %(symref)', 'refs/'], $common);
+        try {
+            $process = $this->run(['for-each-ref', '--format=%(refname) %(objectname) %(symref)', 'refs/'], $common);
+        } catch (RepositoryAttributesRefused|ExceptionInterface $stopped) {
+            throw $this->notRestored($name, sprintf('git for-each-ref did not run to its end %s: %s', $moment, $stopped->getMessage()), $stopped);
+        }
 
         if (!$process->isSuccessful()) {
             throw $this->notRestored($name, sprintf('git for-each-ref failed %s: %s', $moment, trim($process->getErrorOutput())));
@@ -98,21 +102,34 @@ final readonly class LocalBranchRestore
         return null;
     }
 
+    // Every failure of this listing says that a ref may be left, and keeps the push's own failure, because the operator finds a left-over ref only through the refusal.
+    /**
+     * @return array<string, array{string, string}>
+     */
+    private function refsAfter(string $name, string $common, ?BranchNotPushed $failed): array
+    {
+        try {
+            return $this->refs($name, $common, 'after the push, so a ref the push wrote may be left');
+        } catch (ForgeWriteFailed $unread) {
+            throw $failed instanceof BranchNotPushed ? new ForgeWriteFailed(sprintf('%s. The push had failed too: %s', $unread->getMessage(), $failed->getMessage()), (int) $failed->getCode(), $failed) : $unread;
+        }
+    }
+
     // Plain and symbolic alike, because a push through a ref another writer made symbolic can leave either, and the refusal must name both.
     /**
+     * @param array<string, array{string, string}> $after
      * @param array<string, array{string, string}> $before
      *
      * @return array<string, array{string, string}>
      */
-    private function unlisted(BranchRestore $restore, string $common, array $before): array
+    private function unlisted(BranchRestore $restore, array $after, array $before): array
     {
         $head = $restore->head->hash;
-        $after = $this->refs($restore->name, $common, 'after the push, so a ref the push wrote may be left');
 
         return array_filter($after, static fn (array $state, string $made): bool => $head === $state[0] && !array_key_exists($made, $before), ARRAY_FILTER_USE_BOTH);
     }
 
-    // A restore only when git push reported the new branch (no failure), the branch is then a plain ref at the archived head that was missing before, and it is the only ref missing from the first listing that now holds the archived head, plain or symbolic, because any other such ref shows a push that went through a ref another writer made symbolic; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost. The new refs alone tell whether the branch is a plain ref at the archived head that was missing before, because a ref listed before the push is never among them.
+    // A restore only when git push reported the new branch (no failure), the branch is then a plain ref at the archived head that was missing before, and it is the only ref missing from the first listing that now holds the archived head, plain or symbolic, because any other such ref may come from a push that went through a ref another writer made symbolic; everything else is refused, naming the plain refs new since the push began apart from the symbolic ones. Nothing is ever deleted or moved, because no listing proves which writer made a ref, and a left-over ref can be removed by hand while a deleted branch of someone else is lost. The new refs alone tell whether the branch is a plain ref at the archived head that was missing before, because a ref listed before the push is never among them.
     /**
      * @param array<string, array{string, string}> $unlisted
      */
@@ -127,7 +144,7 @@ final readonly class LocalBranchRestore
         }
 
         $reason = $failed?->getMessage() ?? ($plain
-            ? sprintf('%s is not the only ref new since the push began that holds the archived head, so the push went through a ref another writer changed during the restore', $ref)
+            ? sprintf('%s is not the only ref not listed before the push that now holds the archived head, so the restore cannot tell which writer made them', $ref)
             : sprintf('%s is no plain branch at the archived head after the push, so another writer changed it during the restore', $ref));
         // A symbolic ref whose target was missing is left out of the first listing, so its absence there does not prove it is new.
         $symbolic = array_keys(array_filter($unlisted, static fn (array $state): bool => '' !== $state[1]));
@@ -152,14 +169,25 @@ final readonly class LocalBranchRestore
         }
 
         try {
-            $call = null === $common
-                ? $this->hardened->call($this->repository->path, ...$arguments)
-                : $this->hardened->callInBareRepository($common, ...$arguments);
-            $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
-            $process->run();
+            return $this->run($arguments, $common);
         } catch (RepositoryAttributesRefused|ExceptionInterface $failure) {
             throw $this->notRestored($name, sprintf('git %s did not run: %s', $arguments[0], $failure->getMessage()), $failure);
         }
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @throws RepositoryAttributesRefused
+     * @throws ExceptionInterface
+     */
+    private function run(array $arguments, ?string $common): Process
+    {
+        $call = null === $common
+            ? $this->hardened->call($this->repository->path, ...$arguments)
+            : $this->hardened->callInBareRepository($common, ...$arguments);
+        $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
+        $process->run();
 
         return $process;
     }

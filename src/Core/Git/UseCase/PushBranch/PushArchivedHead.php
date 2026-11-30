@@ -50,7 +50,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
                 throw BranchNotPushed::because(sprintf('the branch %s exists on the remote, and a restore never overwrites a branch', $branch));
             }
 
-            $this->refuseUncreated($head, $this->pushOutcome($git, $archive, $this->pushArguments($head, $remote)));
+            $this->refuseUncreated($head, $git->outcomeAtRemote($archive, $this->pushArguments($head, $remote)));
             $pushed = true;
             // A direct call with no closure, because a trace prints a closure's captured variables, and the remote may hold a credential.
             $tip = $git->remoteTip($archive, $remote, $branch);
@@ -124,22 +124,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         return ['push', '--porcelain', '--no-follow-tags', '--no-signed', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref];
     }
 
-    // Every failure from here on says whether the remote may hold a new ref, because a remote can follow a symbolic branch and write another ref than the one pushed to, which only the forge can find and name.
-    /**
-     * @param list<string> $arguments
-     *
-     * @return array{int, string}
-     */
-    private function pushOutcome(BranchGit $git, string $archive, #[SensitiveParameter] array $arguments): array
-    {
-        try {
-            return $git->outcomeAtRemote($archive, $arguments);
-        } catch (BranchNotPushed $stopped) {
-            throw $stopped->after(RemoteWrite::Unknown);
-        }
-    }
-
-    // The outcome is kept out of traces, because git's status output names the remote, which may hold a credential.
+    // Every failure here says that the remote may hold a new ref, because a remote can follow a symbolic branch and write another ref than the one pushed to, which only the forge can find and name. The outcome is kept out of traces, because git's status output names the remote, which may hold a credential.
     /**
      * @param array{int, string} $outcome
      */

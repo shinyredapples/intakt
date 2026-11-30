@@ -7,6 +7,7 @@ namespace Intakt\Core\Git\UseCase\PushBranch;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RemoteCredential;
+use Intakt\Core\Git\Contract\RemoteWrite;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use SensitiveParameter;
 use Symfony\Component\Process\Exception\RuntimeException;
@@ -88,7 +89,14 @@ final readonly class BranchGit
      */
     public function outcomeAtRemote(string $repository, #[SensitiveParameter] array $arguments): array
     {
-        $process = $this->finished($this->atRemote($repository, $arguments), $arguments);
+        $process = $this->atRemote($repository, $arguments);
+
+        try {
+            $this->finished($process, $arguments);
+        } catch (BranchNotPushed $stopped) {
+            // Unknown only once git was started, because a process that never started wrote nothing.
+            throw $process->isStarted() ? $stopped->after(RemoteWrite::Unknown) : $stopped;
+        }
 
         return [$process->getExitCode() ?? -1, $process->getOutput()];
     }

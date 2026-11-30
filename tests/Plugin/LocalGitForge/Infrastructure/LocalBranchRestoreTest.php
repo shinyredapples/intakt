@@ -139,7 +139,7 @@ final class LocalBranchRestoreTest extends TestCase
         $archived = $this->anArchivedHeadThatABranchOfTheForgeKeeps();
         $this->programs->runFirstOn('git', 'push', sprintf('%s; %s "$@"; status=$?; %s; exit $status', $this->inTheForge(self::LINK.'other'), $this->realGit(), $this->inTheForge('update-ref --no-deref refs/heads/intakt/feature '.$archived)));
 
-        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is not the only ref new since the push began that holds the archived head, so the push went through a ref another writer changed during the restore. '.self::LEFT.'refs/heads/intakt/feature, refs/heads/intakt/other.', $this->refusalOf($this->theRealPush(), $archived));
+        self::assertSame('The branch "intakt/feature" was not restored: refs/heads/intakt/feature is not the only ref not listed before the push that now holds the archived head, so the restore cannot tell which writer made them. '.self::LEFT.'refs/heads/intakt/feature, refs/heads/intakt/other.', $this->refusalOf($this->theRealPush(), $archived));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/keep'));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/other'));
         self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/feature'));
@@ -221,6 +221,24 @@ final class LocalBranchRestoreTest extends TestCase
         }
     }
 
+    public function testAListingKilledAfterThePushSaysThatTheWrittenBranchMayBeLeft(): void
+    {
+        $archived = $this->anArchivedHeadThatABranchOfTheForgeKeeps();
+
+        self::assertStringContainsString('did not run to its end after the push, so a ref the push wrote may be left: ', $this->refusalWithTheSecondListingKilled($this->theRealPush(), $archived)->getMessage());
+        self::assertSame($archived, $this->forge->objectAt('refs/heads/intakt/feature'));
+    }
+
+    public function testAListingKilledAfterAFailedPushKeepsThePushsOwnReason(): void
+    {
+        $failed = BranchNotPushed::because('git push timed out', write: RemoteWrite::Unknown);
+        $refused = $this->refusalWithTheSecondListingKilled($this->aPushThat(['branch', 'intakt/other', $this->head], $failed), $this->head);
+
+        self::assertStringContainsString('so a ref the push wrote may be left: ', $refused->getMessage());
+        self::assertStringEndsWith('. The push had failed too: The branch was not pushed: git push timed out', $refused->getMessage());
+        self::assertSame($failed, $refused->getPrevious());
+    }
+
     protected function setUp(): void
     {
         $this->forge = new TemporaryRepository();
@@ -249,6 +267,22 @@ final class LocalBranchRestoreTest extends TestCase
         });
 
         return $push;
+    }
+
+    private function refusalWithTheSecondListingKilled(ArchivedHeadPush $push, string $head): ForgeWriteFailed
+    {
+        $mark = escapeshellarg($this->archives().'-listed');
+        $this->programs->runFirstOn('git', 'for-each-ref', sprintf('test ! -e %s || kill -KILL $$; touch %s', $mark, $mark));
+
+        try {
+            new LocalBranchRestore(new LocalRepository($this->forge->path, 'main'), $push, new HardenedGit())->restore(new BranchRestore('alpha', 'intakt/feature', new CommitId($head)));
+        } catch (ForgeWriteFailed $refused) {
+            return $refused;
+        } finally {
+            new Filesystem()->remove($this->archives().'-listed');
+        }
+
+        self::fail('The restore was not refused.');
     }
 
     private function refusalOf(ArchivedHeadPush $push, ?string $head = null): string
