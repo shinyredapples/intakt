@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Build\Domain\BugPart;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
@@ -80,6 +81,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(OpenWork::class)]
 #[UsesClass(OpenTask::class)]
 #[UsesClass(Milestone::class)]
+#[UsesClass(ParkedTask::class)]
 #[UsesClass(StoredParkedQuestions::class)]
 #[UsesClass(RecordedSplitUmbrellas::class)]
 #[UsesClass(CompleteListing::class)]
@@ -355,7 +357,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $source = self::createStub(WorkSource::class);
         $source->method('openWork')->willReturn(new OpenWork([new OpenTask(7, "Fix \e[2J\u{9B}x\u{202E}y", TaskPriority::Normal, [])], []));
         $parked = self::createStub(ParkedQuestions::class);
-        $parked->method('tasksOf')->willReturn([7]);
+        $parked->method('tasksOf')->willReturn([new ParkedTask(7)]);
 
         $display = $this->show($source, self::THIRD, $parked)->getDisplay();
 

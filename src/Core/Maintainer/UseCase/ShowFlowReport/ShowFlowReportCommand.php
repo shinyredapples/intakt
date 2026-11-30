@@ -6,6 +6,7 @@ namespace Intakt\Core\Maintainer\UseCase\ShowFlowReport;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Maintainer\Contract\HandOver;
 use Intakt\Core\Maintainer\Contract\Holder;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
@@ -71,7 +72,7 @@ final readonly class ShowFlowReportCommand
      */
     private function holdersOf(string $project, OpenWork $work): array
     {
-        $holders = array_fill_keys($this->parked->tasksOf($project), Holder::Session);
+        $holders = array_fill_keys(array_map(static fn (ParkedTask $task): int => $task->number, $this->parked->tasksOf($project)), Holder::Session);
         foreach ($work->tasks as $task) {
             if ($this->waitsOnAPerson($project, $task)) {
                 $holders[$task->number] = Holder::Person;
