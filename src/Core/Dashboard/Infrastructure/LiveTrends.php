@@ -107,7 +107,7 @@ final readonly class LiveTrends
         return $stream;
     }
 
-    // Compared as rendered, because the Trends partials carry no random id, so two renders of one ledger are the same text.
+    // Compared as rendered, because the Trends partials carry no random id and read no clock, so two renders of one ledger are the same text.
     private function stream(): string
     {
         $reading = $this->trends->read();

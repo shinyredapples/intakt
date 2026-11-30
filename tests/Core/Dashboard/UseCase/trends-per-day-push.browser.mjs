@@ -1,6 +1,6 @@
 // A focused per-day bar of Trends keeps the keyboard focus and the tip of its date when a push adds or drops an earlier day:
 // walked by keyboard in a headless browser with the Turbo and Stimulus versions importmap.php pins, because only the real morph shows it.
-// TrendsPerDayIdentityTest keeps the two files in trends-per-day-push/ equal to the chart the Trends part renders.
+// TrendsPerDayIdentityTest keeps the two files in trends-per-day-push/ equal to the whole figures part, which trends.stream.html.twig morphs into this target.
 // Usage: node --test tests/Core/Dashboard/UseCase/*.browser.mjs, after bin/console importmap:install.
 // Needs Node.js 22 and Playwright (NODE_PATH names where it is installed); CHROME_PATH names a system Chrome or Chromium.
 import assert from 'node:assert/strict';
@@ -42,7 +42,7 @@ async function trendsOf(days) {
 }
 
 async function pushed(page, days) {
-    await page.evaluate((html) => window.Turbo.renderStreamMessage(`<turbo-stream action="replace" method="morph" target="chart-per-day"><template>${html}</template></turbo-stream>`), days);
+    await page.evaluate((html) => window.Turbo.renderStreamMessage(`<turbo-stream action="replace" method="morph" target="trends-with-demo"><template>${html}</template></turbo-stream>`), days);
     await page.waitForFunction(() => 0 === document.querySelectorAll('turbo-stream').length);
 }
 
