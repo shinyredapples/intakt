@@ -111,7 +111,7 @@ final readonly class LocalBranchRestore
         try {
             return $this->refs($name, $common, 'after the push, so a ref the push wrote may be left');
         } catch (ForgeWriteFailed $unread) {
-            throw $failed instanceof BranchNotPushed ? new ForgeWriteFailed(sprintf('%s. The push had failed too: %s', $unread->getMessage(), $failed->getMessage()), (int) $failed->getCode(), $failed) : $unread;
+            throw $failed instanceof BranchNotPushed ? new ForgeWriteFailed(sprintf('%s. The push had failed too: %s', $unread->getMessage(), $failed->getMessage()), $failed->getCode(), $failed) : $unread;
         }
     }
 
