@@ -156,7 +156,7 @@ final readonly class GitHubIssueComments implements IssueCommentReads
     private function readBearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeReadFailed('No GitHub read of the comments: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }
@@ -195,7 +195,7 @@ final readonly class GitHubIssueComments implements IssueCommentReads
     private function writeBearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeWriteFailed('No GitHub write of a comment: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }

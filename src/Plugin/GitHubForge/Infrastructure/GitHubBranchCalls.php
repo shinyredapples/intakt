@@ -166,7 +166,7 @@ final readonly class GitHubBranchCalls
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted $notMinted) {
             throw new ForgeReadFailed('No GitHub installation token for a branch call.', $notMinted->getCode(), previous: $notMinted);
         } catch (InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {

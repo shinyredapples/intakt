@@ -46,7 +46,7 @@ final class CheckedInstallationTokensTest extends TestCase
 
     public function testAMatchingInstallationHandsOutTheToken(): void
     {
-        self::assertSame('minted-value', $this->tokens(self::MATCHING)->current()->value);
+        self::assertSame('minted-value', $this->tokens(self::MATCHING)->current()->value());
     }
 
     public function testAMismatchHandsOutNoToken(): void
@@ -92,7 +92,7 @@ final class CheckedInstallationTokensTest extends TestCase
     {
         $this->clock->modify('2999-11-25 10:00:00 UTC');
 
-        self::assertSame('minted-value', $this->tokens(self::MATCHING)->current()->value);
+        self::assertSame('minted-value', $this->tokens(self::MATCHING)->current()->value());
     }
 
     protected function setUp(): void
@@ -120,7 +120,7 @@ final class CheckedInstallationTokensTest extends TestCase
     private function handsOut(CheckedInstallationTokens $tokens): bool
     {
         try {
-            return '' !== $tokens->current()->value;
+            return '' !== $tokens->current()->value();
         } catch (InstallationDoesNotMatchConfiguration) {
             return false;
         }

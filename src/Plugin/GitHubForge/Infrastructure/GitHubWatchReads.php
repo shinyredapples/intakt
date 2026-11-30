@@ -198,7 +198,7 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted $notMinted) {
             throw new ForgeReadFailed('No GitHub installation token for a read.', $notMinted->getCode(), previous: $notMinted);
         } catch (InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {

@@ -69,7 +69,7 @@ final readonly class GitHubLabelWrites
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeWriteFailed('No GitHub write of a label: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }

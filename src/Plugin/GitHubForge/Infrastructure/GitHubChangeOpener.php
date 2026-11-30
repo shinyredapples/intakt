@@ -239,7 +239,7 @@ final readonly class GitHubChangeOpener implements ChangeOpening
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted $notMinted) {
             throw new ForgeWriteFailed('No GitHub installation token for a write.', $notMinted->getCode(), previous: $notMinted);
         } catch (InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {

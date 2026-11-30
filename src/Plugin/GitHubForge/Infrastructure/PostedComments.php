@@ -108,7 +108,7 @@ final readonly class PostedComments
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value;
+            return $this->tokens->current()->value();
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeWriteFailed('No GitHub read of the comments before a post: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }

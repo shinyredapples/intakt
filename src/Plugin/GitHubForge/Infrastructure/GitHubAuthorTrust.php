@@ -37,7 +37,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
 
     private function trustOfAuthor(PullRequestAddress $pull): bool
     {
-        $answer = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value);
+        $answer = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value());
         $login = $this->authorOf($answer);
         $fromTheBaseRepository = $this->isFromTheBaseRepository($answer, $pull);
 
