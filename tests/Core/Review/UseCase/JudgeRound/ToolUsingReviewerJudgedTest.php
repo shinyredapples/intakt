@@ -92,7 +92,7 @@ final class ToolUsingReviewerJudgedTest extends KernelTestCase
 
         $asked = $judge->asked;
         self::assertInstanceOf(JudgeRequest::class, $asked);
-        self::assertSame([['F1', 'P3', self::FINDING], ['F2', 'P3', self::SECOND_FINDING]],array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity->value, $finding->text], $asked->findings));
+        self::assertSame([['F1', 'P3', self::FINDING], ['F2', 'P3', self::SECOND_FINDING]], array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity->value, $finding->text], $asked->findings));
         self::assertSame([Decision::Changes], $this->recordedDecisions());
     }
 
