@@ -57,6 +57,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -575,6 +576,34 @@ final class JudgeRoundTest extends KernelTestCase
         self::assertSame(['F1' => [], 'F2' => []], $this->mergedOf($payload));
     }
 
+    public function testMatchingP1sAtLinesOneAndSevenAndAnotherReviewersAtLineNineMergeTheNearbyPairWithoutAModelCall(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 1), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 9)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F3' => 'F2'], $payload['same_cause']);
+        self::assertSame(['F1' => [], 'F2' => ['F3'], 'F3' => []], $this->mergedOf($payload));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3'], 'follow_ups' => []]], $this->judgeCalls());
+    }
+
+    public function testAChainOfMatchingP1sAtLinesThreeSevenAndElevenMergesOnlyAsFarAsOnePerPlaceAllows(): void
+    {
+        $diff = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1,20 +1,20 @@\n-old\n+new\n";
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 11)], [], []), $diff);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], $payload['same_cause']);
+        self::assertSame(['F1' => ['F2'], 'F2' => [], 'F3' => []], $this->mergedOf($payload));
+    }
+
     public function testAModelsMarkForASharedBlockingFindingItWasNotAskedAboutIsIgnored(): void
     {
         $round = $this->roundOfTwo(
@@ -1082,16 +1111,16 @@ final class JudgeRoundTest extends KernelTestCase
         return new Verdict(Decision::Changes, [$this->finding($id, Severity::P3)], [], []);
     }
 
-    private function roundOfTwo(Verdict $first, Verdict $second): ReviewRound
+    private function roundOfTwo(Verdict $first, Verdict $second, string $diff = RoundFixture::DIFF): ReviewRound
     {
-        $round = $this->fixture->start(2);
+        $round = $this->fixture->startWithDiffAtHead(RoundFixture::CHANGE, SampleIdentity::HEAD, $diff);
         $vendor = new VerdictPerRole(['Look at part 1.' => $first, 'Look at part 2.' => $second]);
 
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
 
-        return $this->fixture->round($round->id()->toRfc4122());
+        return $this->fixture->round($round);
     }
 
     // In panel order without the reviewer ids, because the ids are generated anew in every run.

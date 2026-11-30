@@ -55,7 +55,7 @@ final readonly class ReviewersAgree
         ));
     }
 
-    // Each later finding's id with the id of the first that has its severity, file and words, in the order given, so plain code records one act entry for a defect the reviewers cite at neighboring lines, as a model's same_cause_as does; CausesInOneHunk and OnePerPlace still bound every link.
+    // Each later finding's id with the id of the nearest earlier one that has its severity, file and words, so plain code records one act entry for a defect the reviewers cite at neighboring lines, as a model's same_cause_as does; a distant first citation must not keep a nearby pair apart. CausesInOneHunk and OnePerPlace still bound every link.
     /**
      * @param list<Finding> $findings
      *
@@ -63,15 +63,18 @@ final readonly class ReviewersAgree
      */
     public function sameCauses(array $findings): array
     {
-        $first = [];
+        $earlier = [];
         $causes = [];
 
         foreach ($findings as $finding) {
-            $first[$this->keyOf($finding)] ??= $finding->id;
+            $key = $this->keyOf($finding);
+            $nearest = $this->nearest($finding, $earlier[$key] ?? []);
 
-            if ($first[$this->keyOf($finding)] !== $finding->id) {
-                $causes[$finding->id] = $first[$this->keyOf($finding)];
+            if (null !== $nearest) {
+                $causes[$finding->id] = $nearest->id;
             }
+
+            $earlier[$key][] = $finding;
         }
 
         return $causes;
@@ -162,5 +165,26 @@ final readonly class ReviewersAgree
     private function collapsed(string $text): string
     {
         return preg_replace(self::WHITE_SPACE, ' ', $text) ?? $text;
+    }
+
+    // A tie goes to the citation first in panel order, so the link is the same on every run; a finding without a line is as far as can be.
+    /**
+     * @param list<Finding> $earlier
+     */
+    private function nearest(Finding $finding, array $earlier): ?Finding
+    {
+        $nearest = null;
+        $distance = PHP_INT_MAX;
+
+        foreach ($earlier as $candidate) {
+            $apart = null === $finding->line || null === $candidate->line ? PHP_INT_MAX : abs($finding->line - $candidate->line);
+
+            if ($candidate->id !== $finding->id && (null === $nearest || $apart < $distance)) {
+                $nearest = $candidate;
+                $distance = $apart;
+            }
+        }
+
+        return $nearest;
     }
 }

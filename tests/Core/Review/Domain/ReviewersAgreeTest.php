@@ -579,11 +579,25 @@ final class ReviewersAgreeTest extends TestCase
         self::assertSame([], new ReviewersAgree()->sharedBlocking([], [$this->finding('The total skips the discount.')]));
     }
 
-    public function testALaterFindingWithTheWordsOfAnEarlierOneIsLinkedToTheFirst(): void
+    public function testALaterFindingWithTheWordsOfEarlierOnesIsLinkedToTheNearest(): void
     {
         $findings = [$this->findingAt('F1', 3, 'The total skips the discount.'), $this->findingAt('F2', 5, 'The rounding is wrong.'), $this->findingAt('F3', 5, "The total  skips\nthe discount."), $this->findingAt('F4', 7, 'The total skips the discount.')];
 
-        self::assertSame(['F3' => 'F1', 'F4' => 'F1'], new ReviewersAgree()->sameCauses($findings));
+        self::assertSame(['F3' => 'F1', 'F4' => 'F3'], new ReviewersAgree()->sameCauses($findings));
+    }
+
+    public function testADistantFirstCitationDoesNotKeepANearbyPairApart(): void
+    {
+        $text = 'The total skips the discount.';
+
+        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 1, $text), $this->findingAt('F2', 7, $text), $this->findingAt('F3', 9, $text)]));
+    }
+
+    public function testEquallyNearEarlierCitationsLinkToTheOneFirstInPanelOrder(): void
+    {
+        $text = 'The total skips the discount.';
+
+        self::assertSame(['F2' => 'F1', 'F3' => 'F1'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 7, $text), $this->findingAt('F2', 3, $text), $this->findingAt('F3', 5, $text)]));
     }
 
     public function testFindingsThatDifferInSeverityOrFileAreNotLinked(): void
