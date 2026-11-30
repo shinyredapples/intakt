@@ -12,7 +12,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * @phpstan-type Step array{id?: string, run?: string, env?: array<string, string>}
  * @phpstan-type Job array{'runs-on'?: string, permissions?: array<string, string>, needs?: string|list<string>, if?: string, concurrency?: array{group?: string, 'cancel-in-progress'?: bool}, steps?: list<Step>}
- * @phpstan-type WorkflowFile array{on: array<string, mixed>, concurrency: array{group: string}, permissions: array<string, string>, jobs: array<string, Job>}
+ * @phpstan-type WorkflowFile array{on: array<string, mixed>, concurrency: array{group: string, 'cancel-in-progress': bool|string}, permissions: array<string, string>, jobs: array<string, Job>}
  */
 // The nightly and on-demand full run of ci.yml on main and the nightly run's failure issue; the steps run from the workflow file itself, so a test cannot pass on a copy that drifted.
 #[CoversNothing]
@@ -68,6 +68,25 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertNotSame($nightly, $this->group('workflow_dispatch', 'refs/heads/main', '8'));
         self::assertNotSame($nightly, $this->group('workflow_dispatch', 'refs/heads/Main', '8'));
         self::assertNotSame($this->group('workflow_dispatch', 'refs/heads/main', '8'), $this->group('workflow_dispatch', 'refs/heads/MAIN', '9'));
+    }
+
+    /** @return iterable<string, array{string, bool}> */
+    public static function eventsThatCancelTheRunTheyReplace(): iterable
+    {
+        yield 'a nightly run' => ['schedule', false];
+        yield 'a run on demand' => ['workflow_dispatch', true];
+        yield 'a push' => ['push', true];
+        yield 'a pull request' => ['pull_request', true];
+    }
+
+    // A re-run of an older nightly run that cancelled the current one after a failed check would keep its failure from being reported.
+    #[DataProvider('eventsThatCancelTheRunTheyReplace')]
+    public function testOnlyANightlyRunLetsTheRunningOneOfItsGroupFinish(string $event, bool $cancels): void
+    {
+        $setting = $this->workflow()['concurrency']['cancel-in-progress'];
+
+        self::assertSame($cancels, $this->holds(is_bool($setting) ? var_export($setting, true) : $setting, ["github.event_name != 'schedule'" => 'schedule' === $event ? 'false' : 'true']));
+        self::assertSame("\${{ github.event_name != 'schedule' }}", $setting);
     }
 
     public function testTheRefJobComparesTheRefExactlyAndFailsOffMainWithoutATokenOrACheckout(): void
