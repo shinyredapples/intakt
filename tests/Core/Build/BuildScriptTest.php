@@ -561,6 +561,68 @@ final class BuildScriptTest extends TestCase
         self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
     }
 
+    public function testAStopThatReachesTheScriptRightAfterTheWaitReapedASessionThatExitedIsNotLoggedAsStopped(): void
+    {
+        // A test-only wait sends the stop once it has reaped the session, so the signal always lands between the wait and the script's look at the stop.
+        $this->preamble = 'wait() { command wait "$@"; reaped=$?; if [ "$1" = "${session:-}" ] && [ -z "${signalled:-}" ]; then signalled=1; kill -s USR1 "$$"; fi; return "$reaped"; }';
+        $this->givenTheCliRecordsThatItRan();
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertStringContainsString("claude exited with 0\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
+    public function testTheProgressReportGivesACommitThatOnlyMovesALineBreakTheSameFingerprint(): void
+    {
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'alpha\ngamma\nbeta\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add notes'
+            reported
+            printf 'alpha gamma\nbeta\n' > notes.txt
+            git commit --quiet -am 'style: wrap the notes'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$noted, $wrapped] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $noted);
+        self::assertSame($noted, $wrapped);
+    }
+
+    public function testAProgressReportWhoseClockReadFailsAfterHashingACommitKeepsTheFingerprintReportedBefore(): void
+    {
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        $this->timeout = 90;
+        $awk = (string) new ExecutableFinder()->find('awk');
+        file_put_contents($this->bin.'/awk', <<<SH
+            #!/bin/sh
+            for last; do :; done
+            if [ "\${last:-}" = /proc/self/stat ]; then
+                exit 1
+            fi
+            exec '{$awk}' "\$@"
+            SH);
+        chmod($this->bin.'/awk', 0o755);
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([' idle'], $this->recordedReports());
+    }
+
     public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
     {
         // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
