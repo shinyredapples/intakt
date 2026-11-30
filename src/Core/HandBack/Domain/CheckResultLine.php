@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\Domain;
 
+use stdClass;
+
 // Read from the check's log, which the code under test can write, so a line is read only when every part has the shape bin/check prints.
 final readonly class CheckResultLine
 {
@@ -18,43 +20,49 @@ final readonly class CheckResultLine
     ) {
     }
 
-    // The last result line with the gate lines printed since the one before it, because a log holds the output of every step and only bin/check's own run ends in a result line.
+    // The last result line with the unbroken run of gate lines right before it, because a log holds the output of every step and bin/check prints its gate lines and then its result line with nothing between them.
     public static function in(string $log): ?self
     {
         $gates = [];
         $read = null;
 
         foreach (explode("\n", $log) as $line) {
-            $decoded = self::objectOf($line);
+            $fields = self::fieldsOf($line);
 
-            if (array_key_exists('gate', $decoded)) {
-                $gates[] = $decoded;
+            if (is_array($fields) && array_key_exists('gate', $fields)) {
+                $gates[] = $fields;
 
                 continue;
             }
 
-            if (array_key_exists('result', $decoded)) {
-                $read = self::read($decoded, $gates);
-                $gates = [];
+            // A JSON line cut short may be the last run's result line, so it leaves no earlier run's result standing.
+            if (false === $fields) {
+                $read = null;
             }
+
+            if (is_array($fields) && array_key_exists('result', $fields)) {
+                $read = self::read($fields, $gates);
+            }
+
+            $gates = [];
         }
 
         return $read;
     }
 
-    // Empty for a line that is no JSON object, because such a line is the output of another step.
+    // Null for a line that is no JSON at all, the output of another step; false for one that starts as JSON but is no whole object. Objects inside stay objects, so an empty object never passes for an empty list.
     /**
-     * @return array<mixed>
+     * @return array<string, mixed>|false|null
      */
-    private static function objectOf(string $line): array
+    private static function fieldsOf(string $line): array|false|null
     {
         if (!str_starts_with($line, '{')) {
-            return [];
+            return null;
         }
 
-        $decoded = json_decode($line, true);
+        $decoded = json_decode($line);
 
-        return is_array($decoded) && !array_is_list($decoded) ? $decoded : [];
+        return $decoded instanceof stdClass ? get_object_vars($decoded) : false;
     }
 
     /**

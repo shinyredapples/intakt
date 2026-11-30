@@ -125,9 +125,9 @@ The tests run the real `docker/job/check.sh` with `sh -c` on a temporary mirror 
 
 Once a check job returns, `RunCheckJob` stores its result under the accepted head's commit (#4309): the verdict and the job's duration in milliseconds, measured with `hrtime()`. A refused hand-back and lost content start no job and store nothing. A second check of the same head replaces the row.
 
-`Domain/CheckResultLine` reads the log. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the gate lines printed before it since the previous result line. The passed gates are those whose line says `"ok":true` and which `failed` does not name; an optional `tests` count on the result line is kept too. `bin/check` prints no such count today, so it stays empty.
+`Domain/CheckResultLine` reads the log. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it, since `bin/check` prints nothing between them; a gate line that another step printed earlier, before other output, does not count. The passed gates are those whose line says `"ok":true` and which `failed` does not name; an optional `tests` count on the result line is kept too. `bin/check` prints no such count today, so it stays empty.
 
-A log without such a line, or with any part of another shape (a reused pass, a `result` that contradicts `failed`, a name that is no gate name), keeps only the verdict and the duration.
+A log without such a line, with a JSON line cut short after it, or with any part of another shape (a reused pass, a `result` that contradicts `failed`, a `failed` that is an object instead of a list, a name that is no gate name), keeps only the verdict and the duration.
 
 `Infrastructure/StoredCheckResults` writes the row with DBAL to `handback_check_result` (`Domain/CheckResultRecord`, mapping `HandBack`, migration `Version20261130100000`). It implements `Contract/CheckResults::ofHead()`, which returns a `HeadCheckResult` for that exact head and none for any other. A write or read the database refuses is logged as a warning: the check's outcome stays as it was, and the read returns none, so a missing result never holds up a review. Tests: `CheckResultLineTest`, `StoredCheckResultsTest`, `RunCheckJobResultsTest`.
 
