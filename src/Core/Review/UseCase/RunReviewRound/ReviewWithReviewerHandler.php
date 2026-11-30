@@ -116,11 +116,6 @@ final readonly class ReviewWithReviewerHandler
         }
     }
 
-    private function diffFor(ReviewLane $lane, string $diff): string
-    {
-        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
-    }
-
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
     /**
      * @return list<Finding>
@@ -130,6 +125,11 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->rounds->openFindingsOf($round);
 
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
+    }
+
+    private function diffFor(ReviewLane $lane, string $diff): string
+    {
+        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.

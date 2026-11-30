@@ -86,7 +86,7 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         self::assertEquals([new PublishVerdict($first), new PublishVerdict($again)], $commands->messages);
     }
 
-    // Moved to another spelling as migration Version20261122100000 left an older install's round, while every later round is stored canonically.
+    // Moved to another spelling in the database, because migration Version20261122100000 left an older install's round like that, while every later round is stored canonically.
     public function testALaterCanonicalRoundOnTheHeadIsWithdrawnWithARoundLeftUnderAnOldSpelling(): void
     {
         if ($this->fixture->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {

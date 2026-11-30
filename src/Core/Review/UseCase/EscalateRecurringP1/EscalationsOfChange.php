@@ -218,15 +218,12 @@ final readonly class EscalationsOfChange implements ChangeEscalations
      */
     private function earlierRoundsOf(ReviewRound $round): array
     {
-        $numbers = [];
+        $earlier = array_values(array_filter($this->rounds->ofChange($round), static fn (ReviewRound $other): bool => $other->number() < $round->number()));
 
-        foreach ($this->rounds->ofChange($round) as $other) {
-            if ($other->number() < $round->number()) {
-                $numbers[$other->id()->toRfc4122()] = $other->number();
-            }
-        }
-
-        return $numbers;
+        return array_combine(
+            array_map(static fn (ReviewRound $other): string => $other->id()->toRfc4122(), $earlier),
+            array_map(static fn (ReviewRound $other): int => $other->number(), $earlier),
+        );
     }
 
     // The finding's latest recurrence decides, because a finding whose files changed recurs under a new key, and a verdict on the old code must not stand for the new one while its own escalation is queued or failed. Latest by round number, because a judging of an older round can finish and append after a newer one.
@@ -238,16 +235,9 @@ final readonly class EscalationsOfChange implements ChangeEscalations
      */
     private function keysOf(array $rounds, array $open): array
     {
-        $keys = [];
-        $numbers = [];
+        $recurrences = array_filter($this->eventsOf($rounds), static fn (object $event): bool => $event instanceof RecurringP1Found && in_array($event->finding, $open, true));
+        usort($recurrences, static fn (RecurringP1Found $one, RecurringP1Found $other): int => $rounds[$one->round] <=> $rounds[$other->round]);
 
-        foreach ($this->eventsOf($rounds) as $event) {
-            if ($event instanceof RecurringP1Found && in_array($event->finding, $open, true) && $rounds[$event->round] >= ($numbers[$event->finding] ?? PHP_INT_MIN)) {
-                $keys[$event->finding] = $event->key;
-                $numbers[$event->finding] = $rounds[$event->round];
-            }
-        }
-
-        return $keys;
+        return array_column($recurrences, 'key', 'finding');
     }
 }

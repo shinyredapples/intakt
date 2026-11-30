@@ -158,9 +158,9 @@ final readonly class RoundFixture
     }
 
     // On a panel the test hands in, so a round can run the reviewers a real configuration names.
-    public function startOnPanel(Panel $panel): ReviewRound
+    public function startOnPanel(Panel $panel, string $change = self::CHANGE): ReviewRound
     {
-        $command = new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel)), $panel, new RequestedRound(self::CHANGE));
+        $command = new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel)), $panel, new RequestedRound($change));
 
         return $this->round($this->startWith($command, $this->bus));
     }

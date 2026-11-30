@@ -131,35 +131,61 @@ Tests: `tests/Core/Review/Infrastructure/EscalationAgentTest.php` (a confirmed a
 
 Issue #3302. `UseCase\EscalateRecurringP1\EscalateRecurringP1Handler` (`#[AsCommandHandler]`) handles `EscalateRecurringP1`, which `config/packages/messenger.yaml` routes to the `async` transport.
 `RecordRecurringP1s` queues it in the judging's transaction, so it commits with the recurrence and the strong-tier call holds none of the judging's locks.
+
 The handler takes a Symfony Lock per key (`review-escalation-` and the key's SHA-256) without waiting; when it is held, it throws `EscalationBusy`, a `RecoverableMessageHandlingException`, so Messenger brings the message back later.
+
 The lock has Symfony Lock's default time to live of 300 seconds, so a longer call can overlap a second delivery of the key; the round's lock then decides (see below).
+
 It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, changes nothing.
 When a verdict is kept for the key, it records `escalation_verdict_reused` and asks no model.
+
 That `escalation_verdict_reused` also carries `settled_queued` `true` (it settled a queued escalation); the judging's reuse in `RecordRecurringP1s` leaves the field out, so a record without it is a judging-time reuse.
+
 Otherwise `EscalationRequests::of()` builds the `EscalationRequest` from the one finding the round reported under that id and the round's diff; an id the round did not report records `escalation_failed` with `EscalationRequests::FINDING_GONE`, and no model is asked.
 It calls `EscalationReviewer::review()` (the `EscalationAgent`).
 An `EscalationFailed` records `escalation_failed` (`Contract\EscalationReviewFailed`: `round`, `finding`, `key`, `reason`, Intakt's own reason) and keeps nothing.
+
 An `EscalationReviewed` is kept with `KeptVerdicts::keep()` under the round's lock (`ReviewRounds::withLockedRound()`), with `escalation_reviewed` (`Contract\EscalationVerdictKept`: `round`, `finding`, `key`, `outcome`, `reasons`, redacted) in the same transaction.
 When another round kept a verdict for the key first (`VerdictAlreadyKept`), this round records `escalation_verdict_reused` with that verdict instead, so a key holds one verdict and the answer this round paid for is dropped.
+
 Every write (`escalation_reviewed`, `escalation_verdict_reused`, `escalation_failed`) runs under the round's lock and reads `recordedFor()` again there first, so a second delivery of the same message that settled the round and key while the key's lock had expired leaves them one outcome.
+
 Any other exception from the call is thrown on as `EscalationCallFailed`: its message holds the key, Intakt's words for the failure (`FailureInWords`) and the failure's class, never the provider's message or its chain, so the worker's log and a failed message hold no provider text.
 The queue retries it like any other failure (the `async` transport's `max_retries`, two).
+
 `ProviderRateLimited` and `VendorAccountBusy` become `EscalationLimited::untilFree()`, a `RecoverableMessageHandlingException` with `forceRetry` on: the rate limit's reset is the delay, a busy account names none, so the transport's `max_delay` caps the wait; they are never parked.
 `ProviderFailedTransiently` becomes `EscalationLimited::bounded()`, with `forceRetry` off.
+
 `BoundTransientEscalationFailures`, a middleware of `command.bus` (`#[AsMessageMiddleware]`), counts those failures in its own stamp, `TransientEscalationFailures`, because the `RedeliveryStamp` also counts the forced retries.
+
 It asks the `async` transport's retry strategy (injected as `messenger.retry.multiplier_retry_strategy.async`) as if that count were the only retries: below the bound the failure becomes `EscalationLimited::retriedIn()`, forced, with the strategy's delay (about 1 and 2 seconds); at the bound it becomes an `UnrecoverableMessageHandlingException`, so the message is parked.
+
 `RecordRecurringP1s` queues each `EscalateRecurringP1` with a `DispatchOnFailureStamp` (Messenger 8.2) carrying `RecordFailedEscalation` (`round`, `finding`, `key`), routed to `async`.
+
 When the escalation is parked after its retries, for any error, `RecordFailedEscalationHandler` takes the key's lock (`EscalateRecurringP1Handler::lockNameOf()`; held, it throws `EscalationBusy` and comes back), then the round's lock, and records `escalation_failed` with `RecordFailedEscalationHandler::PARKED` only while `recordedFor()` holds nothing for the round and key, then logs an error.
+
 Once the key's lock is free again, the handler reads `EscalationsOfChange::outcomeFor(round, key)`; on `rejected` it calls `HolderReReviews::startAfterRejectionIn(round)` (issue #1759), so a redelivery whose first delivery stopped before the start still starts it.
 `HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
-It starts nothing for a round without a source or a readable head, nothing when an earlier round of the change on the same head already had a rejection this handler settled (an `escalation_reviewed` with outcome rejected, or an `escalation_verdict_reused` with outcome rejected and `settled_queued`: that rejection started the head's re-review; an ordinary earlier round and a rejection the judging reused do not count), and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
+
+It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
+It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review.
+
+Such a rejection is an `escalation_reviewed` with outcome rejected, or an `escalation_verdict_reused` with outcome rejected and `settled_queued`. An ordinary earlier round and a rejection the judging reused do not count.
 Any other failure of the start reaches the queue, which tries the message again.
+
 The started round gets the labels that steered the rejected round's panel (`RequestedRound::$labels`, recorded as `labels` in `review_started` and left out when there are none), so its panel is not weaker.
+
 A round whose verdicts were withdrawn starts none; when the round is found withdrawn after the start, also on a redelivery, `MarkVerdictsStale` is sent again. `MarkVerdictsStaleHandler` marks the round first, under its lock, and then every later round of the change on the same head (`ReviewRounds::laterOnItsHead()`), so the re-review's approval falls with the head's.
+
 With that order, a re-review opened before the mark is in the list, and one opened after it finds the round marked and sends `MarkVerdictsStale` again.
 A verdict reused at the judging queues no message and starts no round of its own.
+
 A confirmation starts no round: the next build runs on the strong tier, and the finding stays open for the reviewer that raised it.
-`EscalationsOfChange::ofOpenFindings(round)` gives the kept verdict of each open finding that an earlier round of the change escalated, by the key of the finding's latest recurrence, so a verdict on old code is not shown once the finding recurs under a new key; `ReviewWithReviewerHandler` puts it into `ReviewBrief::$escalations`, and `ReviewerPrompt` shows it (see [Reviewer agent](reviewer-agent.md)).
+`EscalationsOfChange::ofOpenFindings(round)` gives the kept verdict of each open finding that an earlier round of the change escalated.
+
+It reads the verdict by the key of the finding's newest recurrence (highest round number), so a verdict on old code is not shown once the finding recurs under a new key.
+`ReviewWithReviewerHandler` puts the verdicts of the lane's own open findings into `ReviewBrief::$escalations`, and `ReviewerPrompt` shows them (see [Reviewer agent](reviewer-agent.md)).
+
 Tests for the re-review, in the same file: the started command, no start after a confirmation or a failure, a redelivery starting it once, a redelivery after a failed start, a round without a repository, a reused rejection on a newer head, a head reviewed before, and the next round's brief; `EscalationRecordTest` records three rounds with one confirmed and one rejected finding.
 
 Tests for the limits and failures, in the same file: a busy account and a rate limit retried with `forceRetry` on, a transient failure after forced retries still retried, a busy account after the transient retries ran out still retried, a vendor that keeps failing transiently or rejects the key ending in one `escalation_failed`, and a record that finds the round and key settled or the key's lock held.

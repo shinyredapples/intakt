@@ -50,12 +50,10 @@ You run `intakt:build:size` on a task, and the answer is `split`: the task is to
 When Intakt builds a task, these inputs decide its tier, the first that applies wins:
 
 1. A path the build touches matches one of the project's sensitive paths: strong.
-2. An escalation review confirmed a recurring P1 on the change's latest head: strong. A rejected escalation changes nothing.
+2. An escalation review confirmed a recurring P1 on the change's latest head: strong. A rejected one changes no tier, but starts [one more review](../reference/user-manual.md#a-p1-that-comes-back-on-the-next-head) of that commit with the reasons.
 3. An earlier round had a setback the project escalates on: strong.
 4. A `model:<tier>` label on the task.
 5. The project's default tier.
-
-A rejected escalation does not change the tier, but starts one more review of the same commit, whose reviewers are shown the reasons ([details](../reference/user-manual.md#a-p1-that-comes-back-on-the-next-head)).
 
 `intakt:build:tier <project> --change=<change>` shows the choice and its reason; no build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
@@ -63,7 +61,7 @@ The build lane has as many build slots as you set `intakt.build.slots` to. `inta
 
 Before a build's pull request goes out, you can check its text yourself: `intakt:check:pull-request-text` takes the task and the pull request text, and says which Evidence items the text does not name and whether the body is too long; it records nothing. A build runs the same check before its push: a first miss stops the build before its push, with nothing pushed and the commits kept in the build folder, and a second in a row goes on to the reviewers. Planned: the build lane hands a first miss back to the Developer to redo only the text ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
-One thing to know about booting: Intakt can start a change in a scratch copy to see that it boots. A change that takes too long to install or to start counts as a failed boot, not as a fault of Intakt, so when main boots fine, the change can be sent back. Details are in the [complete reference](../reference/user-manual.md).
+Intakt can start a change in a scratch copy to see that it boots. A change that takes too long to install or to start counts as a failed boot, not as a fault of Intakt, so when main boots, the change can be sent back. [Details](../reference/user-manual.md)
 
 The helper-order check of `bin/check` does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 

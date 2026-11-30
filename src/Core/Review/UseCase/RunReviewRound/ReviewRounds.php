@@ -174,13 +174,7 @@ final readonly class ReviewRounds
      */
     public function ofChange(ReviewRound $round): array
     {
-        /** @var list<ReviewRound> $rounds */
-        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
-            ->setParameter('project', $round->project())
-            ->setParameter('change', $round->change())
-            ->getResult();
-
-        return $rounds;
+        return $this->storedAs($round->project(), $round->change());
     }
 
     // Every later round of the change on the round's head, because a re-review of a rejected escalation is a round no watcher started, and its approval must fall with the head's. A round left under an old spelling by migration Version20261122100000 also counts every round of the canonical sequence on its head, because new rounds, re-reviews included, are stored canonically and come after it.
@@ -194,7 +188,7 @@ final readonly class ReviewRounds
             ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
         ];
 
-        return array_values(array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later));
+        return array_map(static fn (ReviewRound $other): Uuid => $other->id(), $later);
     }
 
     // Under the round's row lock, because a stale mark or a judging delivered again writes the same row meanwhile.
@@ -228,7 +222,21 @@ final readonly class ReviewRounds
         return $this->findings->openFor($round);
     }
 
-    // Empty for a round stored canonically; for one under an old spelling, every round of the canonical sequence, which all come after it.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function storedAs(string $project, string $change): array
+    {
+        /** @var list<ReviewRound> $rounds */
+        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
+            ->setParameter('project', $project)
+            ->setParameter('change', $change)
+            ->getResult();
+
+        return $rounds;
+    }
+
+    // Empty for a round stored canonically, because ofChange() already lists its sequence.
     /**
      * @return list<ReviewRound>
      */
@@ -236,17 +244,7 @@ final readonly class ReviewRounds
     {
         $canonical = ChangeAddress::canonical($round->change());
 
-        if ($canonical === $round->change()) {
-            return [];
-        }
-
-        /** @var list<ReviewRound> $rounds */
-        $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change ORDER BY r.change.number ASC', ReviewRound::class))
-            ->setParameter('project', $round->project())
-            ->setParameter('change', $canonical)
-            ->getResult();
-
-        return $rounds;
+        return $canonical === $round->change() ? [] : $this->storedAs($round->project(), $canonical);
     }
 
     // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it.
