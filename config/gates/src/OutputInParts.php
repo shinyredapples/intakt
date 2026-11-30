@@ -26,7 +26,7 @@ final readonly class OutputInParts
      *
      * @throws UnexpectedValueException
      */
-    // Because Symfony's Process hands over all a fast writer printed as one part, the pipe is read here in parts of a fixed size; because the reader may stop early, the process ends with the generator, read to its end or not.
+    // Because Symfony's Process hands over all a fast writer printed as one part, the pipe is read in fixed-size parts; the process ends with the generator, read to its end or not.
     public function read(): Generator
     {
         $pipes = [];

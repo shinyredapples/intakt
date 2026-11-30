@@ -25,7 +25,7 @@ final readonly class TreeFingerprint
     // Because the gates run their tools from the home of bin/check, which may be another tree than the one checked: its vendor, the configuration and the ratchet list phpstan includes, and the folders its autoloader finds classes in.
     private const array HOME_INPUTS = ['bin/check', 'config/gates', 'composer.lock', 'vendor', 'ratchet', 'src', 'migrations', 'tests'];
 
-    // Because every entry is held in memory until the walk ends and PHP cannot catch running out of it, a walk past this many entries gives no fingerprint: about four times Intakt's own tree with vendor/ installed, and still within PHP's default limit of 128 MB.
+    // Because every entry stays in memory until the walk ends and PHP cannot catch running out of it, a walk past this many gives no fingerprint: about four times Intakt with vendor/, within PHP's default 128 MB.
     private const int MOST_ENTRIES = 100_000;
 
     // Because long paths fill that memory with far fewer entries, the bytes of the keys and entries are bounded too: several times Intakt's own tree with vendor/ installed.

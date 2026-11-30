@@ -56,7 +56,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because a folder the walk skips still tells by its own times and inode that it was moved away and back, it counts without what it holds; behind a link, the folder it leads to tells that, not the link, and so do the folders above it within $root, since moving one of them away also takes the gates' input away.
+    // Because a skipped folder's own times and inode show it moved away and back, it counts without its contents; behind a link, its target and the folders above it within $root tell that, not the link.
     public function folderAlone(string $path, string $key, string $root): iterable
     {
         yield $key => $this->settledStatusOf($path);
@@ -79,7 +79,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because the walk skips the folders the check writes, a link there (to a folder or to a file) shows that a folder on its way was moved away and back only by the folders and links its route passes within $root and the folders above where it leads; where the target is missing, the route ends at the last part that exists, so a target that came and went shows in that folder's times.
+    // Because the walk skips the folders the check writes, a link there shows a folder on its way moved away and back only by the folders and links its route passes within $root and the folders above its target; a missing target ends the route at its last existing part, whose times show it.
     public function foldersOnTheRoute(string $link, string $key, string $root): Generator
     {
         $target = yield from $this->route($link, $key, $root);
@@ -97,7 +97,7 @@ final readonly class TreeWalk
      *
      * @throws UnexpectedValueException
      */
-    // Because realpath() hides the links part way along a route (a link to a folder behind another link), the route is followed one name at a time, and every folder and link it passes within $root counts, since moving one of them away also takes the gates' input away.
+    // Because realpath() hides links part way along a route, the route is followed one name at a time, and every folder and link it passes within $root counts.
     private function route(string $link, string $key, string $root): Generator
     {
         [$folder, $names] = $this->followed($link, $this->realFolderOf(dirname($link)), []);
@@ -246,7 +246,7 @@ final readonly class TreeWalk
      */
     private function entriesIn(string $folder, string $key, array $entered): iterable
     {
-        // Because a folder of any size would otherwise be listed whole into memory, the names are read one at a time, so a walk that is stopped reads no more of them; the iterator refuses an unreadable folder.
+        // Because a folder would otherwise be listed whole into memory, names are read one at a time; the iterator refuses an unreadable folder.
         foreach (new DirectoryIterator($folder) as $item) {
             $name = $item->getFilename();
             $child = '' === $key ? $name : $key.'/'.$name;
