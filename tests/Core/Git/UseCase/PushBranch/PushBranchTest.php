@@ -305,9 +305,10 @@ final class PushBranchTest extends TestCase
 
     public function testTheIntentToWriteThePullRequestNamesTheHeadAndNoText(): void
     {
-        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
+        $pushed = $this->scenario->push()->push($this->scenario->request());
 
-        self::assertSame(['project' => 'widgets', 'branch' => PushScenario::BRANCH, 'head' => $this->scenario->remoteTip()], $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeIntended));
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        self::assertSame(['project' => 'widgets', 'branch' => PushScenario::BRANCH, 'head' => $pushed->head], $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeIntended));
     }
 
     public function testTheForgeIsNotAskedWhenTheIntentToWriteThePullRequestCannotBeRecorded(): void
@@ -377,13 +378,14 @@ final class PushBranchTest extends TestCase
 
     public function testARecordOfAnotherProjectWithTheSameBranchAndHeadDoesNotStandInForThisProjectsPush(): void
     {
-        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
+        (void) $this->scenario->push()->push($this->scenario->request());
         $other = $this->scenario->otherRemote();
 
-        $change = $this->pushAndOpen($this->scenario->push(), $this->scenario->requestOfProject('gadgets', $other));
+        $pushed = $this->scenario->push()->push($this->scenario->requestOfProject('gadgets', $other));
 
-        self::assertSame($this->scenario->remoteTip(), $this->scenario->remoteTip($other));
-        self::assertSame('https://github.com/acme/gadgets/pull/2', $change->value);
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        self::assertSame($pushed->head, $this->scenario->remoteTip($other));
+        self::assertSame('https://github.com/acme/gadgets/pull/2', $pushed->change->value);
     }
 
     public function testACrashAfterThePushNeitherPushesAgainNorOpensASecondPullRequest(): void
@@ -527,10 +529,11 @@ final class PushBranchTest extends TestCase
     public function testAnIntentOfAnotherProjectDoesNotSendThisProjectsTextAgain(): void
     {
         $push = $this->scenario->push();
-        $this->pushAndOpen($push, $this->scenario->request());
-        $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeIntended, json_encode(['project' => 'gadgets', 'branch' => PushScenario::BRANCH, 'head' => $this->scenario->remoteTip()], JSON_THROW_ON_ERROR)));
+        $pushed = $push->push($this->scenario->request());
+        self::assertInstanceOf(PushedBranch::class, $pushed);
+        $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeIntended, json_encode(['project' => 'gadgets', 'branch' => PushScenario::BRANCH, 'head' => $pushed->head], JSON_THROW_ON_ERROR)));
 
-        $this->pushAndOpen($push, $this->scenario->request());
+        (void) $push->push($this->scenario->request());
 
         self::assertSame(1, $this->scenario->changes->calls);
     }
@@ -539,9 +542,9 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $corrected = new ChangeText('Corrected title', 'E1: now referenced.');
-        $first = $this->pushAndOpen($push, $this->scenario->request());
+        $first = $push->push($this->scenario->request());
 
-        $second = $this->pushAndOpen($push, $this->scenario->withText($this->scenario->request(), $corrected));
+        $second = $push->push($this->scenario->withText($this->scenario->request(), $corrected));
 
         self::assertEquals($first, $second);
         self::assertSame(2, $this->scenario->changes->calls);
