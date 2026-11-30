@@ -22,9 +22,11 @@ final readonly class BuildRun
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122());
     }
 
-    // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only.
+    // Because the task's title and body and a parked question are untrusted text, the payload names the task by its number only; check_seconds only in the row of a pre-push check whose job ran, so its presence is what marks a full check run.
     public function stepPayload(EndedStep $ended): string
     {
+        $checked = null === $ended->checkSeconds ? [] : ['check_seconds' => $ended->checkSeconds];
+
         return json_encode([
             'project' => $this->project,
             'task' => (string) $this->task,
@@ -34,6 +36,7 @@ final readonly class BuildRun
             'failure' => $ended->failure,
             'stop_cause' => $ended->stopCause?->value,
             'usage' => $ended->usage?->payload(),
+            ...$checked,
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
