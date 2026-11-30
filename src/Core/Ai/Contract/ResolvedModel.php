@@ -33,6 +33,9 @@ final readonly class ResolvedModel
 
     private function modelPart(): string
     {
-        return PinnedProvider::parts($this->model)[0] ?? explode('?', $this->model, 2)[0];
+        $tail = PinnedProvider::tailOf($this->model);
+        $name = explode('?', $this->model, 2)[0];
+
+        return null === $tail ? $name : substr($name, 0, -strlen($tail) - 1);
     }
 }

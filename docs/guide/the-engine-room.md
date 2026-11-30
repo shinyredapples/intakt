@@ -127,17 +127,21 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 ## Router providers and their pause
 
-Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model then goes to it.
+Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model goes to it.
 
-When the router provider says "too many calls" (a rate limit), Intakt pauses it on that account: for as long as the answer asked, for one minute when it gave no time, never longer than a day and never shorter than a second (a zero or past time waits one second). While the pause lasts, Intakt sends that router provider no call from that account, from any worker on this computer.
+A routing policy there (`:fastest`, `:cheapest`) names none: the router picks the company for each call, so a rate limit pauses only the account.
 
-The account itself does not pause: its other router providers, and its models that name none, can be called at once. Only when Intakt cannot save the pause does the account pause instead.
+When a router provider you named says "too many calls" (a rate limit), Intakt pauses it on that account for as long as the answer asked, or one minute when it gave no time, at most a day and at least a second (also for a zero or past time).
+
+Meanwhile, no worker on this computer calls it from that account.
+
+The account does not pause: its other router providers and models that name none can be called at once. It pauses instead only when Intakt cannot save the pause.
 
 What happens to the call then:
 - When another account of the same company is free, the call goes there at once, as long as no part of the answer has arrived yet.
-- When you listed a fallback and it is free, it answers at once.
-- When neither is free and you named other substitutes, the first substitute that can answer reviews in its place. When none of them can answer either, the review ends blocked, with the reason on it.
-- Without a named substitute, the reviewer waits until an account can take the call again, which is never before the router provider's pause on it ends.
+- When a fallback you listed is free, it answers at once.
+- When neither is free and you named other substitutes, the first substitute that can answer reviews in its place. When none can answer, the review ends blocked, with the reason on it.
+- Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
 
 ## Cycles and generations: second chances
 

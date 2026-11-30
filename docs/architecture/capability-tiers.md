@@ -15,7 +15,7 @@ A tier with substitutes configured (true even when every substitute is on a disa
 
 For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which records a refused pick at most once per provider, see [AI providers](ai-providers.md)).
 
-For any other platform `AccountCooldowns::secondsUntilAnAccountIsFree()` is zero. On the tier's own provider every model is judged by itself. A substitute there is a pinned fallback only when it is the same model on another router provider (`ResolvedModel::isTheSameModelAs()`: the same `owner/model` in the `owner/model:provider` form `PinnedProvider::parts()` reads, or the same id, never counting `?options`; `llama3:8b` and `llama3:70b`, or two `ft:` models, differ), such as `moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`.
+For any other platform `AccountCooldowns::secondsUntilAnAccountIsFree()` is zero. On the tier's own provider every model is judged by itself. A substitute there is a pinned fallback only when it is the same model on another router provider (`ResolvedModel::isTheSameModelAs()`: the same `owner/model` in the `owner/model:provider` form `PinnedProvider::tailOf()` reads, or the same id, never counting `?options`; `llama3:8b` and `llama3:70b`, or two `ft:` models, differ), such as `moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`.
 
 It answers while the first one's pin cools, before any other provider and ahead of a substitute on another provider listed earlier (issue #2825), owes no catch-up, and the switch is logged at info level with both model names.
 

@@ -64,8 +64,10 @@ final class PinnedProviderTest extends TestCase
         yield 'a line break at the end' => ["owner/model:router\n", null];
         yield 'a policy with options' => ['owner/model:fastest?temperature=0', null];
         yield 'a policy in other letter case' => ['owner/model:FasTest', null];
-        foreach (RouterPolicy::cases() as $policy) {
-            yield 'the policy '.$policy->value => ['owner/model:'.$policy->value, null];
-        }
+        yield 'the policy fastest' => ['owner/model:fastest', null];
+        yield 'the policy cheapest' => ['owner/model:cheapest', null];
+        yield 'the policy preferred' => ['owner/model:preferred', null];
+        yield 'the policy nitro' => ['owner/model:nitro', null];
+        yield 'the policy floor' => ['owner/model:floor', null];
     }
 }
