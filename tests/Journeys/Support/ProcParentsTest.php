@@ -70,7 +70,10 @@ final class ProcParentsTest extends TestCase
             $pid = (int) $child->getPid();
             $proc = new ProcParents();
 
-            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid), (string) $proc->entryOf($pid)?->state), $proc->entryOf($pid));
+            $entry = $proc->entryOf($pid);
+
+            // Parent and start only, because the state may change from runnable to sleeping between two reads.
+            self::assertSame([(int) getmypid(), (int) $proc->startOf($pid)], [$entry?->parent, $entry?->start]);
         } finally {
             $child->stop(0);
         }

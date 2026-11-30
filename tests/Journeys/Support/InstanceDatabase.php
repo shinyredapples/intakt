@@ -6,6 +6,12 @@ namespace Intakt\Tests\Journeys\Support;
 
 use PDO;
 use RuntimeException;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 // Reads the instance's own SQLite file (the DATABASE_URL bin/instance gives the journey), so a journey sees the transport and the ledger as the consumer left them.
 final readonly class InstanceDatabase
@@ -13,9 +19,9 @@ final readonly class InstanceDatabase
     private const string SCHEME = 'sqlite:///';
     private const string QUEUE = 'messenger_messages';
     private const string DEFAULT_QUEUE = 'default';
-    private const string STAMP_PREFIX = 'X-Message-Stamp-';
 
-    public function __construct(private PDO $pdo)
+    // PhpSerializer, because messenger.yaml names no serializer, so the transport stores the whole envelope in body and no headers.
+    public function __construct(private PDO $pdo, private SerializerInterface $serializer = new PhpSerializer())
     {
     }
 
@@ -32,16 +38,13 @@ final readonly class InstanceDatabase
 
     public function queued(string $messageClass): int
     {
-        return count($this->headersOf($messageClass));
+        return count($this->envelopesOf($messageClass));
     }
 
-    // Redelivered after a failure, told by the stamp's header key, so a message that only names the stamp in its body is not counted.
+    // Redelivered after a failure, told by the envelope's RedeliveryStamp, so a message that only names the stamp in its content is not counted.
     public function retried(string $messageClass): int
     {
-        return count(array_filter($this->headersOf($messageClass), static fn (array $headers): bool => array_any(
-            array_keys($headers),
-            static fn (int|string $name): bool => str_starts_with((string) $name, self::STAMP_PREFIX) && str_ends_with((string) $name, 'RedeliveryStamp'),
-        )));
+        return count(array_filter($this->envelopesOf($messageClass), static fn (Envelope $envelope): bool => null !== $envelope->last(RedeliveryStamp::class)));
     }
 
     public function waiting(): int
@@ -70,7 +73,7 @@ final readonly class InstanceDatabase
      */
     public function payloads(string $kind, int $limit): array
     {
-        $statement = $this->pdo->prepare('SELECT payload FROM ledger_event WHERE kind = ? ORDER BY id DESC LIMIT '.$limit);
+        $statement = $this->pdo->prepare('SELECT payload FROM ledger_event WHERE kind = ? ORDER BY position DESC LIMIT '.$limit);
         $statement->execute([$kind]);
 
         return array_values(array_filter(array_map(static fn (mixed $payload): mixed => is_string($payload) ? json_decode($payload, true) : null, $statement->fetchAll(PDO::FETCH_COLUMN)), is_array(...)));
@@ -88,20 +91,25 @@ final readonly class InstanceDatabase
     }
 
     /**
-     * @return list<array<mixed>>
+     * @return list<Envelope>
      */
-    private function headersOf(string $messageClass): array
+    private function envelopesOf(string $messageClass): array
     {
-        $statement = $this->pdo->prepare('SELECT headers FROM '.self::QUEUE.' WHERE queue_name = ?');
+        $statement = $this->pdo->prepare('SELECT body FROM '.self::QUEUE.' WHERE queue_name = ?');
         $statement->execute([self::DEFAULT_QUEUE]);
         $matching = [];
 
-        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $json) {
-            $headers = is_string($json) ? json_decode($json, true) : null;
+        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $body) {
+            $envelope = $this->serializer->decode(['body' => (string) $body]);
 
-            // Exactly the class, because a type that only starts with it or a body that names it is another message.
-            if (is_array($headers) && ($headers['type'] ?? null) === $messageClass) {
-                $matching[] = $headers;
+            // A failure, not a skip, because a message the journey cannot read could be the one it counts.
+            if ($envelope->getMessage() instanceof MessageDecodingFailedException || null !== $envelope->last(MessageDecodingFailedStamp::class)) {
+                throw new RuntimeException('A queued message could not be decoded: '.substr((string) $body, 0, 80));
+            }
+
+            // Exactly the class, because a subclass or a message that names the class in its content is another message.
+            if ($envelope->getMessage()::class === $messageClass) {
+                $matching[] = $envelope;
             }
         }
 

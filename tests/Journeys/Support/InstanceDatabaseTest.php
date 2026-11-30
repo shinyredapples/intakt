@@ -4,94 +4,105 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use ArrayObject;
+use Doctrine\DBAL\Connection as DbalConnection;
+use Doctrine\DBAL\DriverManager;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use stdClass;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
+// Queued through the Doctrine transport and the serializer the instance uses (none is configured, so PhpSerializer), so the rows are the ones a consumer reads.
 #[CoversClass(InstanceDatabase::class)]
 final class InstanceDatabaseTest extends TestCase
 {
-    private const string MESSAGE = ReviewWithReviewer::class;
+    private DbalConnection $dbal;
 
     private PDO $pdo;
 
     public function testQueuedMessagesAreCountedByTheirClassInTheDefaultQueueOnly(): void
     {
-        $this->message('default', null);
-        $this->message('default', '2026-11-01 00:00:00');
-        $this->message('failed', null);
+        $this->send('default', new stdClass());
+        $this->send('default', new stdClass());
+        $this->send('default', new ArrayObject());
+        $this->send('failed', new stdClass());
 
-        $database = new InstanceDatabase($this->pdo);
-
-        self::assertSame(2, $database->queued(self::MESSAGE));
+        self::assertSame(2, $this->database()->queued(stdClass::class));
     }
 
-    public function testAMessageThatOnlyNamesTheClassInItsBodyIsNotQueued(): void
+    public function testAMessageWithTheRedeliveryStampIsRetried(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'O:1:"x":0:{}'.str_replace('\\', '\\\\', self::MESSAGE).'\', \'{"type":"Other"}\', \'default\')');
-        $this->message('default', null);
+        $this->send('default', new stdClass(), new RedeliveryStamp(1));
+        $this->send('default', new stdClass());
 
-        self::assertSame(1, new InstanceDatabase($this->pdo)->queued(self::MESSAGE));
+        $database = $this->database();
+
+        self::assertSame([2, 1], [$database->queued(stdClass::class), $database->retried(stdClass::class)]);
     }
 
-    public function testAMessageWhoseTypeOnlyStartsWithTheClassIsNotQueued(): void
+    public function testAMessageThatOnlyNamesTheClassAndTheStampInItsContentIsNeitherQueuedNorRetried(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'x\', \'{"type":'.json_encode(self::MESSAGE.'Other').'}\', \'default\')');
+        $this->send('default', new ArrayObject([stdClass::class, RedeliveryStamp::class, 'X-Message-Stamp-'.RedeliveryStamp::class]));
 
-        self::assertSame(0, new InstanceDatabase($this->pdo)->queued(self::MESSAGE));
+        $database = $this->database();
+
+        self::assertSame([0, 1, 0], [$database->queued(stdClass::class), $database->queued(ArrayObject::class), $database->retried(ArrayObject::class)]);
     }
 
-    public function testAMessageThatOnlyMentionsTheRedeliveryStampInItsBodyIsNotRetried(): void
+    public function testAQueuedMessageThatCannotBeDecodedFailsTheCount(): void
     {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'RedeliveryStamp\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE], JSON_THROW_ON_ERROR)).', \'default\')');
+        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES (\'not an envelope!\', \'[]\', \'default\', \'2026-11-01 00:00:00\', \'2026-11-01 00:00:00\')');
 
-        self::assertSame(0, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
-    }
+        $this->expectException(RuntimeException::class);
 
-    public function testAMessageWithTheRedeliveryStampHeaderIsRetried(): void
-    {
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'x\', '.$this->pdo->quote(json_encode(['type' => self::MESSAGE, 'X-Message-Stamp-Symfony\\Component\\Messenger\\Stamp\\RedeliveryStamp' => '[]'], JSON_THROW_ON_ERROR)).', \'default\')');
-        $this->message('default', null);
-
-        self::assertSame(1, new InstanceDatabase($this->pdo)->retried(self::MESSAGE));
+        $this->database()->queued(stdClass::class);
     }
 
     public function testFetchedMessagesOfEveryClassAreCountedInTheDefaultQueueOnly(): void
     {
-        $this->message('default', '2026-11-01 00:00:00');
-        $this->message('default', null);
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name, delivered_at) VALUES (\'O:1:"y":0:{}\', \'{"type":"Other"}\', \'default\', \'2026-11-01 00:00:00\')');
-        $this->message('failed', '2026-11-01 00:00:00');
+        $this->send('default', new stdClass());
+        $this->send('default', new ArrayObject());
+        $this->send('default', new stdClass());
+        $this->send('failed', new stdClass());
+        $this->fetch('default');
+        $this->fetch('default');
+        $this->fetch('failed');
 
-        self::assertSame(2, new InstanceDatabase($this->pdo)->fetchedNotAcknowledged());
+        self::assertSame(2, $this->database()->fetchedNotAcknowledged());
     }
 
     public function testWaitingMessagesOfEveryClassAreCountedInTheDefaultQueueOnly(): void
     {
-        $this->message('default', null);
-        $this->message('default', '2026-11-01 00:00:00');
-        $this->pdo->exec('INSERT INTO messenger_messages (body, headers, queue_name) VALUES (\'O:1:"y":0:{}\', \'{"type":"Other"}\', \'default\')');
-        $this->message('failed', null);
+        $this->send('default', new stdClass());
+        $this->send('default', new ArrayObject());
+        $this->send('failed', new stdClass());
+        $this->fetch('default');
 
-        self::assertSame(3, new InstanceDatabase($this->pdo)->waiting());
+        self::assertSame(2, $this->database()->waiting());
     }
 
     public function testAFetchedMessageCanBeMadeAvailableAgain(): void
     {
-        $this->message('default', '2026-11-01 00:00:00');
-        $database = new InstanceDatabase($this->pdo);
+        $this->send('default', new stdClass());
+        $this->fetch('default');
+        $database = $this->database();
 
         $database->makeFetchedMessagesAvailable();
 
-        self::assertSame(0, $database->fetchedNotAcknowledged());
-        self::assertSame(1, $database->queued(self::MESSAGE));
+        self::assertSame([0, 1], [$database->fetchedNotAcknowledged(), $database->queued(stdClass::class)]);
     }
 
-    public function testLedgerRowsAreCountedAndReadNewestFirst(): void
+    // Ids against the append order, because the newest event has the highest position, while its id (a UUID) sorts anywhere.
+    public function testLedgerRowsAreCountedAndReadNewestFirstByPosition(): void
     {
-        $this->pdo->exec('INSERT INTO ledger_event (kind, payload) VALUES (\'reviewer_started\', \'{"reviewer":"a"}\'), (\'reviewer_started\', \'{"reviewer":"b"}\'), (\'judge_done\', \'{}\')');
-        $database = new InstanceDatabase($this->pdo);
+        $this->pdo->exec('INSERT INTO ledger_event (position, id, kind, payload) VALUES (1, \'b\', \'reviewer_started\', \'{"reviewer":"a"}\'), (2, \'a\', \'reviewer_started\', \'{"reviewer":"b"}\'), (3, \'c\', \'judge_done\', \'{}\')');
+        $database = $this->database();
 
         self::assertSame(2, $database->ledgerRows('reviewer_started'));
         self::assertSame([['reviewer' => 'b']], $database->payloads('reviewer_started', 1));
@@ -99,14 +110,32 @@ final class InstanceDatabaseTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $this->pdo->exec('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY, body TEXT, headers TEXT, queue_name TEXT, delivered_at TEXT)');
-        $this->pdo->exec('CREATE TABLE ledger_event (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)');
+        $this->dbal = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $native = $this->dbal->getNativeConnection();
+        self::assertInstanceOf(PDO::class, $native);
+        $this->pdo = $native;
+        $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        new Connection(['queue_name' => 'default'], $this->dbal)->setup();
+        $this->pdo->exec('CREATE TABLE ledger_event (position INTEGER PRIMARY KEY, id TEXT, kind TEXT, payload TEXT)');
     }
 
-    private function message(string $queue, ?string $deliveredAt): void
+    private function database(): InstanceDatabase
     {
-        $statement = $this->pdo->prepare('INSERT INTO messenger_messages (body, headers, queue_name, delivered_at) VALUES (?, ?, ?, ?)');
-        $statement->execute(['O:1:"x":0:{}', json_encode(['type' => self::MESSAGE]), $queue, $deliveredAt]);
+        return new InstanceDatabase($this->pdo);
+    }
+
+    private function send(string $queue, object $message, RedeliveryStamp ...$stamps): void
+    {
+        $this->transport($queue)->send(new Envelope($message, $stamps));
+    }
+
+    private function fetch(string $queue): void
+    {
+        self::assertNotSame([], [...$this->transport($queue)->get()]);
+    }
+
+    private function transport(string $queue): DoctrineTransport
+    {
+        return new DoctrineTransport(new Connection(['queue_name' => $queue, 'auto_setup' => false], $this->dbal), new PhpSerializer());
     }
 }

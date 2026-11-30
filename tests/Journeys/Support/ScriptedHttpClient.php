@@ -51,7 +51,8 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
             return $this->inner->stream($responses, $timeout);
         }
 
-        $list = $responses instanceof ResponseInterface ? [$responses] : [...$responses];
+        // Listed without the keys, because an iterable may repeat a key and spreading it would keep only the last response of that key.
+        $list = $responses instanceof ResponseInterface ? [$responses] : iterator_to_array((static fn (): Generator => yield from $responses)(), false);
         $own = array_filter($list, static fn (ResponseInterface $response): bool => $response instanceof MockResponse);
         $rest = array_filter($list, static fn (ResponseInterface $response): bool => !$response instanceof MockResponse);
 

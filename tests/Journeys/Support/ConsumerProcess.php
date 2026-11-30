@@ -108,7 +108,7 @@ final class ConsumerProcess
         return false;
     }
 
-    // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones running again, when a stop could not be sent or a process did not read as stopped in time; and the recorded PID may by now belong to another process, which the start time read after the stop would show.
+    // Stops the worker and the shells between it and the consumer, top first, and kills them only once every one reads as stopped, so a worker never respawns or exits between the stop and the kill. Returns false, leaving the stopped ones that were not killed running again, when a stop or a kill could not be sent or a process did not read as stopped in time; and the recorded PID may by now belong to another process, which the start time read after the stop would show.
     /**
      * @param ?Closure(int, int): bool $send
      */
@@ -137,13 +137,23 @@ final class ConsumerProcess
             return false;
         }
 
-        foreach (array_reverse($stopped) as $level) {
-            $send($level->pid, SIGKILL);
+        $left = array_reverse($stopped);
+
+        while ([] !== $left) {
+            // A kill that could not be sent leaves that process and the shells above it stopped, so they are resumed rather than left hanging.
+            if (!$send($left[0]->pid, SIGKILL)) {
+                $this->resume(array_reverse($left), $send);
+
+                return false;
+            }
+
+            array_shift($left);
         }
 
         return true;
     }
 
+    // Walked again instead of trusting isWorker(), because the worker can be reparented between the two walks; a walk that does not end at the consumer (or meets a parent started after its child) yields nothing, so no process outside the consumer's tree is ever signalled.
     /**
      * @return list<WorkerLevel>
      */
@@ -156,19 +166,21 @@ final class ConsumerProcess
         $consumer = $this->process->getPid();
         $chain = [];
         $current = $pid;
+        $childStart = $processStart;
 
         for ($depth = 1; $depth <= self::WORKER_DEPTH && $current !== $consumer; ++$depth) {
             $entry = ($this->entryOf)($current);
 
-            if (null === $entry || ($current === $pid && $entry->start !== $processStart)) {
+            if (null === $entry || ($current === $pid ? $entry->start !== $processStart : $entry->start > $childStart)) {
                 return [];
             }
 
             array_unshift($chain, new WorkerLevel($current, $entry->start));
+            $childStart = $entry->start;
             $current = $entry->parent;
         }
 
-        return $chain;
+        return $current === $consumer ? $chain : [];
     }
 
     /**

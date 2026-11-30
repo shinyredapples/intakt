@@ -7,21 +7,37 @@ namespace Intakt\Tests\Journeys\Support;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(CallRecords::class)]
 #[UsesClass(RecordedProcess::class)]
+#[UsesClass(ScriptDirectory::class)]
+#[UsesClass(ScriptedCall::class)]
+#[UsesClass(ProcParents::class)]
+#[UsesClass(ProcessEntry::class)]
 final class CallRecordsTest extends TestCase
 {
     private string $directory = '';
 
+    public function testACallRecordedThroughTheScriptDirectoryIsReadBackAsOneCompletedCall(): void
+    {
+        $script = new ScriptDirectory($this->directory, new MockClock('@1000'));
+        $script->arm(0.0, [['content_type' => 'text/plain', 'body' => 'ok']]);
+        $script->callEnded($script->callStarted());
+
+        $calls = CallRecords::in($this->directory);
+
+        self::assertSame([1, 1], [$calls->started(), $calls->ended()]);
+        self::assertEquals([RecordedProcess::current()], $calls->workers());
+    }
+
     public function testTwoCallsThatRanAtTheSameMomentOverlap(): void
     {
-        $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
-        $this->record(1, 'end', ['pid' => 100, 'at' => 3.0]);
-        $this->record(2, 'start', ['pid' => 101, 'at' => 2.0]);
-        $this->record(2, 'end', ['pid' => 101, 'at' => 4.0]);
+        $this->record(1, 'start', 100, 1.0);
+        $this->record(1, 'end', 100, 3.0);
+        $this->record(2, 'start', 101, 2.0);
+        $this->record(2, 'end', 101, 4.0);
 
         $calls = CallRecords::in($this->directory);
 
@@ -31,19 +47,19 @@ final class CallRecordsTest extends TestCase
 
     public function testACallThatBeganAsAnotherEndedDoesNotOverlapIt(): void
     {
-        $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
-        $this->record(1, 'end', ['pid' => 100, 'at' => 2.0]);
-        $this->record(2, 'start', ['pid' => 100, 'at' => 2.0]);
-        $this->record(2, 'end', ['pid' => 100, 'at' => 3.0]);
+        $this->record(1, 'start', 100, 1.0);
+        $this->record(1, 'end', 100, 2.0);
+        $this->record(2, 'start', 100, 2.0);
+        $this->record(2, 'end', 100, 3.0);
 
         self::assertSame(1, CallRecords::in($this->directory)->mostAtOnce());
     }
 
     public function testACallWithoutAnEndCountsAsRunningToTheEnd(): void
     {
-        $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
-        $this->record(2, 'start', ['pid' => 101, 'at' => 5.0]);
-        $this->record(2, 'end', ['pid' => 101, 'at' => 6.0]);
+        $this->record(1, 'start', 100, 1.0);
+        $this->record(2, 'start', 101, 5.0);
+        $this->record(2, 'end', 101, 6.0);
 
         $calls = CallRecords::in($this->directory);
 
@@ -57,67 +73,19 @@ final class CallRecordsTest extends TestCase
         self::assertSame([0, 0, 0], [$calls->started(), $calls->ended(), $calls->mostAtOnce()]);
     }
 
-    public function testARecordWithoutAProcessIsRefused(): void
-    {
-        $this->record(1, 'start', ['at' => 1.0]);
-
-        $this->expectException(RuntimeException::class);
-
-        CallRecords::in($this->directory);
-    }
-
-    // Forced by hand, because a writer that creates its file before it writes leaves this moment open only briefly: the name is there, the record is not yet.
-    public function testAStartRecordThatIsStillEmptyIsNotCountedYet(): void
-    {
-        $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
-        touch($this->directory.'/calls/2.start');
-
-        $calls = CallRecords::in($this->directory);
-
-        self::assertSame([1, 0], [$calls->started(), $calls->ended()]);
-    }
-
-    public function testACallWhoseEndRecordIsStillEmptyIsStillRunning(): void
-    {
-        $this->record(1, 'start', ['pid' => 100, 'at' => 1.0]);
-        touch($this->directory.'/calls/1.end');
-
-        $calls = CallRecords::in($this->directory);
-
-        self::assertSame([1, 0], [$calls->started(), $calls->ended()]);
-    }
-
-    public function testARecordWithoutTheStartOfItsProcessIsRefused(): void
-    {
-        file_put_contents($this->directory.'/calls/1.start', json_encode(['pid' => 100, 'at' => 1.0], JSON_THROW_ON_ERROR));
-
-        $this->expectException(RuntimeException::class);
-
-        CallRecords::in($this->directory);
-    }
-
     public function testEachWorkerIsNamedOnceByItsNumberAndStart(): void
     {
-        $this->record(1, 'start', ['pid' => 100, 'started' => 7, 'at' => 1.0]);
-        $this->record(2, 'start', ['pid' => 100, 'started' => 7, 'at' => 2.0]);
-        $this->record(3, 'start', ['pid' => 100, 'started' => 9, 'at' => 3.0]);
+        $this->record(1, 'start', 100, 1.0, 7);
+        $this->record(2, 'start', 100, 2.0, 7);
+        $this->record(3, 'start', 100, 3.0, 9);
 
         self::assertEquals([new RecordedProcess(100, 7), new RecordedProcess(100, 9)], CallRecords::in($this->directory)->workers());
-    }
-
-    public function testARecordThatIsNoJsonIsRefused(): void
-    {
-        file_put_contents($this->directory.'/calls/1.start', 'not json');
-
-        $this->expectException(RuntimeException::class);
-
-        CallRecords::in($this->directory);
     }
 
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-calls-'.bin2hex(random_bytes(6));
-        mkdir($this->directory.'/calls', 0o777, true);
+        new Filesystem()->mkdir($this->directory);
     }
 
     protected function tearDown(): void
@@ -125,11 +93,9 @@ final class CallRecordsTest extends TestCase
         new Filesystem()->remove($this->directory);
     }
 
-    /**
-     * @param array<string,mixed> $data
-     */
-    private function record(int $call, string $kind, array $data): void
+    // Written in the format ScriptDirectory publishes, so a call can come from any PID and moment.
+    private function record(int $call, string $kind, int $pid, float $at, int $processStart = 1): void
     {
-        file_put_contents($this->directory.'/calls/'.$call.'.'.$kind, json_encode(['started' => 1, ...$data], JSON_THROW_ON_ERROR));
+        file_put_contents($this->directory.'/'.$call.'.'.$kind, json_encode(['call' => $call, 'pid' => $pid, 'start' => $processStart, 'at' => $at], JSON_THROW_ON_ERROR));
     }
 }

@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use Generator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\Chunk\DataChunk;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\Response\ResponseStream;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 #[CoversClass(ScriptedHttpClient::class)]
 #[UsesClass(ScriptDirectory::class)]
@@ -149,22 +155,32 @@ final class ScriptedHttpClientTest extends TestCase
         self::assertSame("data: one\n\n", $chunks);
     }
 
+    // The real response is no MockResponse, as one of the real client is not, so the mock client could not stream it.
     public function testAMixedListOfScriptedAndRealResponsesYieldsEveryChunkOfBoth(): void
     {
-        $clock = new MockClock('@1000');
-        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
-        $real = new MockHttpClient(new MockResponse('real'));
-        $client = new ScriptedHttpClient($real, $clock, $this->path, scripted: new MockHttpClient(new MockResponse('scripted')));
-        $list = [$client->request('GET', 'https://localhost/a'), $real->request('GET', 'https://localhost/b')];
-        $bodies = [];
+        $real = self::createStub(ResponseInterface::class);
+        $inner = self::createStub(HttpClientInterface::class);
+        $inner->method('stream')->willReturnCallback(static fn (iterable $responses): ResponseStream => new ResponseStream((static function () use ($responses): Generator {
+            foreach ($responses as $response) {
+                yield $response => new DataChunk(0, 'real');
+            }
+        })()));
+        $client = new ScriptedHttpClient($inner, new MockClock('@1000'), $this->path, scripted: new MockHttpClient(new MockResponse('scripted')));
+        $list = [$client->request('GET', 'https://localhost/a'), $real];
 
-        foreach ($client->stream($list) as $response => $chunk) {
-            $bodies[array_search($response, $list, true)] = ($bodies[array_search($response, $list, true)] ?? '').$chunk->getContent();
-        }
+        self::assertSame(['scripted', 'real'], $this->bodiesOf($client->stream($list), $list));
+    }
 
-        ksort($bodies);
+    public function testAListThatRepeatsAKeyStreamsEveryResponse(): void
+    {
+        $client = new ScriptedHttpClient(new MockHttpClient(), new MockClock('@1000'), $this->path, scripted: new MockHttpClient([new MockResponse('one'), new MockResponse('two')]));
+        $list = [$client->request('GET', 'https://localhost/a'), $client->request('GET', 'https://localhost/b')];
+        $repeated = (static function () use ($list): Generator {
+            yield 'same' => $list[0];
+            yield 'same' => $list[1];
+        })();
 
-        self::assertSame(['scripted', 'real'], array_values($bodies));
+        self::assertSame(['one', 'two'], $this->bodiesOf($client->stream($repeated), $list));
     }
 
     protected function setUp(): void
@@ -177,5 +193,23 @@ final class ScriptedHttpClientTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->path);
+    }
+
+    /**
+     * @param list<ResponseInterface> $list
+     *
+     * @return list<string>
+     */
+    private function bodiesOf(ResponseStreamInterface $stream, array $list): array
+    {
+        $bodies = array_fill(0, count($list), '');
+
+        foreach ($stream as $response => $chunk) {
+            $index = array_search($response, $list, true);
+            self::assertIsInt($index);
+            $bodies[$index] .= $chunk->getContent();
+        }
+
+        return $bodies;
     }
 }

@@ -244,6 +244,68 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[200, SIGSTOP], [200, SIGCONT]], $sent);
     }
 
+    public function testAKillThatCannotBeSentFailsAndResumesWhatWasNotKilled(): void
+    {
+        $table = [150 => new ProcessEntry(self::CONSUMER, self::START, 'S'), 200 => new ProcessEntry(150, self::START, 'S')];
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$table, &$sent): bool {
+            $sent[] = [$pid, $signal];
+            $table[$pid] = new ProcessEntry($table[$pid]->parent, $table[$pid]->start, SIGSTOP === $signal ? 'T' : $table[$pid]->state);
+
+            return SIGKILL !== $signal;
+        };
+
+        self::assertFalse($this->running(static function (int $pid) use (&$table): ?ProcessEntry {
+            return $table[$pid] ?? null;
+        })->killWorker(200, self::START, $send));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $sent);
+    }
+
+    // The probe's order: the first walk sees the consumer as the parent, the second finds the worker reparented to a subreaper whose ancestors lead to PID 1.
+    public function testAWorkerReparentedBetweenTheCheckAndTheKillIsNeverSignalled(): void
+    {
+        $reads = 0;
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return match ($pid) {
+                200 => new ProcessEntry(1 === ++$reads ? self::CONSUMER : 300, self::START, 'S'),
+                300 => new ProcessEntry(400, self::START - 1, 'S'),
+                400 => new ProcessEntry(1, self::START - 2, 'S'),
+                1 => new ProcessEntry(0, 1, 'S'),
+                default => null,
+            };
+        };
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            return true;
+        };
+
+        self::assertFalse($this->running($entryOf)->killWorker(200, self::START, $send));
+        self::assertSame([], $sent);
+    }
+
+    public function testAShellStartedAfterTheWorkerOnTheSecondWalkIsNeverSignalled(): void
+    {
+        $reads = 0;
+        $entryOf = static function (int $pid) use (&$reads): ?ProcessEntry {
+            return match ($pid) {
+                200 => new ProcessEntry(150, self::START, 'S'),
+                150 => new ProcessEntry(self::CONSUMER, 1 === ++$reads ? self::START : self::START + 1, 'S'),
+                default => null,
+            };
+        };
+        $sent = [];
+        $send = static function (int $pid, int $signal) use (&$sent): bool {
+            $sent[] = [$pid, $signal];
+
+            return true;
+        };
+
+        self::assertFalse($this->running($entryOf)->killWorker(200, self::START, $send));
+        self::assertSame([], $sent);
+    }
+
     public function testAProcessThatIsNoWorkerIsNeverSignalled(): void
     {
         $sent = [];

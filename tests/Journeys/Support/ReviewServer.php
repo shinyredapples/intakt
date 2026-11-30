@@ -13,9 +13,10 @@ final readonly class ReviewServer
     private const string ROOT = __DIR__.'/../../..';
     private const float BOOT_SECONDS = 20.0;
 
-    // The review route answers a call without a credential with 401, because its firewall demands a bearer token, which no other server on the port does.
+    // The review route answers a call without a credential with 401 and a Bearer challenge, because its access_token firewall demands a bearer token.
     private const string DASHBOARD_PAGE = '/mcp/review';
     private const int DASHBOARD_STATUS = 401;
+    private const string DASHBOARD_CHALLENGE = '~^WWW-Authenticate:\s*Bearer\b~i';
 
     private function __construct(private Process $process, public int $port)
     {
@@ -68,7 +69,8 @@ final readonly class ReviewServer
 
         // An open port is not proof, because another process may hold it while this one has already exited.
         while ($process->isRunning() && MonotonicSeconds::now() < $until) {
-            if (self::dashboardAnswers($port)) {
+            // Asked again after the answer, because the launched process may have exited while another one on the port answered.
+            if (self::dashboardAnswers($port) && $process->isRunning()) {
                 return $server;
             }
 
@@ -104,6 +106,9 @@ final readonly class ReviewServer
             return false;
         }
 
-        return 1 === preg_match('~^HTTP/\S+ '.self::DASHBOARD_STATUS.'\b~', $http_response_header[0] ?? '');
+        $headers = http_get_last_response_headers() ?? [];
+
+        return 1 === preg_match('~^HTTP/\S+ '.self::DASHBOARD_STATUS.'\b~', $headers[0] ?? '')
+            && array_any($headers, static fn (string $header): bool => 1 === preg_match(self::DASHBOARD_CHALLENGE, $header));
     }
 }
