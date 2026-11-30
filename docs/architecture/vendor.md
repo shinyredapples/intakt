@@ -66,7 +66,7 @@ It counts only when one of the attempt's rounds also reports a completed read th
 
 When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a disabled own provider is never resolved), it throws `VendorAccountOut` for `ProviderRateLimited`, `ProviderFailedTransiently` and `ProviderRejectedTheKey` even when every account of the provider is out, so a review cut off before its first answer delta starts again from the beginning, in a new conversation, on whichever provider `answering()` chooses then, or ends in `NoProviderLeft`.
 
-A carried wait that no store holds is the exception: it is thrown as `ProviderRateLimited` with that wait, because the next selection would send to the limited model again at once (see "Pinned provider cooldowns" in [AI providers](ai-providers.md)). Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws while another account of the provider is free.
+Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws while another account of the provider is free.
 
 Any other rejection (`EveryKeyRejected`, or the provider's own, also on a provider not listed under `accounts:`, which has its one `default` account) is rethrown and ends the reviewer as `failed`, because only `KeyRejected` proves that another account is free and a cooldown reading is not that proof, so a rejected key is never called again at once.
 

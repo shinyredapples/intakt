@@ -120,7 +120,7 @@ The same wait cools the account first, as for any limit, and then the pin, so a 
 
 `AccountFailoverPlatform` reads each account's wait as the longer of its own window and its pin's, once per decision (`waits()`, through `Infrastructure\ModelWaits::perAccount()`), so an account window that outlasts its pin sets the wait; both the free accounts and the reported wait come from that one read, and the exception carries that wait to the vendor.
 
-A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0. The cause of the earlier zero waits was a second read of the account store, after the first read had refused every account.
+A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0. The cause of the earlier zero waits was a second read of the account store, kept in step with the pins, after the first read had refused every account.
 
 The account window a pinned 429 also writes is best effort: no wait rests on it, and when the cache refuses it the refusal is logged at warning level with the same words, no `account_cooled_down` event is recorded, and the pin still carries the wait.
 
