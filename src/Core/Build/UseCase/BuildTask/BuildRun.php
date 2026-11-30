@@ -37,6 +37,12 @@ final readonly class BuildRun
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
+    // The task's field as stepPayload() writes it, so a ledger read narrows to the task's rows before their fields are compared.
+    public function taskMention(): string
+    {
+        return substr(json_encode(['task' => (string) $this->task], JSON_THROW_ON_ERROR), 1, -1);
+    }
+
     // The run too, as in its steps, so a reader can tell which of a task's runs parked it; never the question, because it stays in the row the readers redact.
     public function parkedPayload(): string
     {

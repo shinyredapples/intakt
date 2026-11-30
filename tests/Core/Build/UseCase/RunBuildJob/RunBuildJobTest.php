@@ -24,6 +24,7 @@ use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Build\Domain\TrustedBuildFigures;
 use Intakt\Core\Build\Domain\UntrustedBuildFigures;
 use Intakt\Core\Build\Domain\UsageReading;
@@ -66,6 +67,7 @@ use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -87,6 +89,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildProgress::class)]
 #[UsesClass(BuildLimits::class)]
+#[UsesClass(TaskSoFar::class)]
 #[UsesClass(BundleTrees::class)]
 #[UsesClass(GitStream::class)]
 #[UsesClass(ChangedFiles::class)]
@@ -147,6 +150,8 @@ final class RunBuildJobTest extends TestCase
     private BuildLimits $limits;
 
     private ?BuildStopCause $stopWhileRunning = null;
+
+    private TaskSoFar $earlier;
 
     private ?string $promptFolder = null;
 
@@ -513,7 +518,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildOverItsAllowanceThatMakesNoProgressPastTheIdleLimitIsStoppedKeepingItsCommitsAndCarryingTheCause(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $this->usageOf(42)], [299, $this->usageOf(42)], [1, $this->usageOf(42)]]);
 
@@ -523,7 +528,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildWhoseCheckRunsPastTheIdleLimitIsNotStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $checking], [300, $checking], [300, $checking], [300, $this->usageOf(42)]]);
@@ -534,7 +539,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildIdleAgainForTheIdleLimitAfterItsCheckEndedIsStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $checking], [300, $this->usageOf(42)], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
@@ -545,7 +550,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildUnderItsAllowanceIsNeverStoppedForLackOfProgress(): void
     {
-        $this->limits = new BuildLimits(43, 600, 1000, 10000);
+        $this->limits = new BuildLimits(43, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)], [600, $this->usageOf(42)]]);
 
@@ -555,7 +560,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildWithoutAReadableUsageLogCountsAsUnderItsAllowance(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, [RunBuildJob::USAGE => "not a record\n"]], [600, []]]);
 
@@ -563,19 +568,101 @@ final class RunBuildJobTest extends TestCase
         self::assertNull($outcome->stopCause);
     }
 
-    public function testABuildPastItsCeilingAndItsTaskTotalThatMakesNoProgressPastTheIdleLimitIsStillStoppedForNoProgress(): void
+    public function testABuildThatKeepsMakingProgressPastItsTokenAllowanceButUnderEveryLimitIsNotStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 20, 30);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[599, $this->usageOf(42)], [1, $this->usageOf(101)]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1000, $this->committed('a', 42)], [1000, $this->committed('b', 500)], [999, $this->committed('c', 999)]]);
+
+        self::assertSame([false, false, false], $looks);
+        self::assertNull($outcome->stopCause);
+    }
+
+    public function testABuildThatKeepsMakingProgressIsStoppedAtTheRunawayCeilingWhenTheClockReachesTheSessionAllowanceKeepingItsCommits(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1000, $this->committed('a', 42)], [1000, $this->committed('b', 500)], [999, $this->committed('c', 999)], [1, $this->committed('d', 999)]]);
+
+        self::assertSame([false, false, false, true], $looks);
+        self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function forgedFigures(): iterable
+    {
+        $commit = static fn (string $usage): array => [RunBuildJob::USAGE => $usage, RunBuildJob::PROGRESS => str_repeat('a', 40)."\nrunning\n"];
+
+        yield 'a usage log forged to zero' => [$commit('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n")];
+        yield 'a usage log that is not readable' => [$commit("not a record\n")];
+        yield 'a removed usage log and progress report' => [[]];
+    }
+
+    /**
+     * @param array<string, string> $forged
+     */
+    #[DataProvider('forgedFigures')]
+    public function testABuildWhoseFolderShowsForgedFiguresIsStillStoppedAtTheRunawayCeilingWhenTheClockReachesTheSessionAllowance(array $forged): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[2999, $forged], [1, $forged]]);
 
         self::assertSame([false, true], $looks);
-        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+        self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    /**
+     * @param array<string, string> $forged
+     */
+    #[DataProvider('forgedFigures')]
+    public function testABuildWhoseEarlierJobsPlusItsOwnTimeReachTheTaskTotalIsStoppedWithPerTaskTotalWhateverItsFolderShows(array $forged): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $this->earlier = new TaskSoFar(7000, 0);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1999, $forged], [1, $forged]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::PerTaskTotal], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    public function testASessionTokenCountAtTheCeilingBringsTheRunawayStopForward(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 42, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, $this->committed('a', 41)], [60, $this->committed('b', 42)]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::RunawayCeiling, $outcome->stopCause);
+    }
+
+    public function testTheEarlierJobsTokensPlusTheSessionsCountAtTheTaskTotalBringThePerTaskStopForward(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $this->earlier = new TaskSoFar(0, 9958);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, $this->committed('a', 41)], [60, $this->committed('b', 42)]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::PerTaskTotal, $outcome->stopCause);
+    }
+
+    public function testTheCauseOfTheLookThatAskedToWindDownIsRecordedEvenWhenALaterLookShowsAnother(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[3000, $this->committed('a', 42)], [6000, $this->committed('a', 42)]]);
+
+        self::assertSame([true, true], $looks);
+        self::assertSame(BuildStopCause::RunawayCeiling, $outcome->stopCause);
     }
 
     public function testABuildOverItsAllowanceWhoseCommitsKeepChangingContentIsNotStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $commit = fn (string $digit): array => [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[500, $commit('a')], [500, $commit('b')], [500, $commit('c')], [599, $commit('c')]]);
@@ -586,7 +673,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildIdleForTheIdleLimitAfterItsLastContentChangeIsStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 64)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[500, $committed], [599, $committed], [1, $committed]]);
@@ -597,7 +684,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAProgressReportNotInItsExactFormShowsNeitherContentNorACommandRunning(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $broken = [...$this->usageOf(42), RunBuildJob::PROGRESS => "running\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $broken], [300, [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('A', 40)."\nrunning\n"]]]);
@@ -608,7 +695,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAStopTheEngineDidNotTakeBecauseTheJobHadEndedLeavesNoCause(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks(
             [[600, $this->usageOf(42)]],
@@ -623,7 +710,7 @@ final class RunBuildJobTest extends TestCase
     public function testAStopSignalTheEngineTookAfterTheScriptHadTakenItsSessionStoppedResultLeavesNoCause(): void
     {
         // The job's log is what build.sh writes when the signal reaches its trap during the hand-back: the session had exited by itself, so no stop line follows.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], log: "claude exited with 0\n");
 
@@ -633,7 +720,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAMissingProgressReportAfterAReportOfContentIsNothingNewAndTheIdleStopStillComes(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $committed], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
@@ -934,7 +1021,8 @@ final class RunBuildJobTest extends TestCase
         $this->gatesAtOnce = new GatesAtOnce(12, 1);
         $this->stops = new RecordedBuildStops();
         $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
-        $this->limits = new BuildLimits(1, 1, 1, 1);
+        $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
+        $this->earlier = new TaskSoFar(0, 0);
         $this->folder = sys_get_temp_dir().'/intakt-build-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         $this->workingDirectory = (string) getcwd();
@@ -969,6 +1057,14 @@ final class RunBuildJobTest extends TestCase
     private function usageOf(int $outputTokens): array
     {
         return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $outputTokens)];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function committed(string $digit, int $outputTokens): array
+    {
+        return [...$this->usageOf($outputTokens), RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
     }
 
     // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
@@ -1023,7 +1119,7 @@ final class RunBuildJobTest extends TestCase
 
     private function job(Tier $tier = Tier::Standard): BuildJob
     {
-        return new BuildJob('demo', $this->folder.'/clone', 'task', new BuildBrief('PLANT-task', new Decisions(), null), $tier, 'intakt-job-demo:1');
+        return new BuildJob('demo', $this->folder.'/clone', 'task', new BuildBrief('PLANT-task', new Decisions(), null), $tier, 'intakt-job-demo:1', $this->earlier);
     }
 
     private function useCase(JobRunner $runner, ResolvedModel $model, ?Filesystem $filesystem = null): RunBuildJob

@@ -16,6 +16,8 @@ final readonly class BuildWatch
         public BuildLimits $limits,
         public BuildProgress $latest,
         public DateTimeImmutable $lastProgressAt,
+        public DateTimeImmutable $startedAt,
+        public TaskSoFar $earlier,
     ) {
     }
 

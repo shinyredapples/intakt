@@ -22,6 +22,8 @@ final class RunningBuildWatch implements JobWatcher
 
     private BuildWatch $watch;
 
+    private ?BuildStopCause $cause = null;
+
     private bool $signalled = false;
 
     public function __construct(
@@ -32,18 +34,17 @@ final class RunningBuildWatch implements JobWatcher
         private readonly IsolatedSessionLog $sessionLog,
         private readonly BuildJobObserver $observer,
     ) {
-        // Started with the job, so a build that never shows progress is idle from its start; the ceiling and the per-task total are out of reach, because they may rest only on counts the builder cannot forge, and a build past either must still meet the idle limit.
-        $this->watch = $rule->startWatching(
-            new BuildLimits($limits->allowanceTokens, $limits->idleSeconds, PHP_INT_MAX, PHP_INT_MAX),
-            new BuildProgress(0, 0, '', [], false),
-        );
+        // Started with the job, so a build that never shows progress is idle from its start, and the ceiling and the per-task total count the job's time on the orchestrator's clock from here.
+        $this->watch = $rule->startWatching($limits, new BuildProgress(0, $job->earlier->tokens, '', [], false), $job->earlier);
     }
 
+    // The first cause is kept, because the session is signalled at that look and a later look must not rename why it was stopped.
     public function shouldWindDown(JobOutput $soFar): bool
     {
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
+        $this->cause ??= $this->rule->stopCause($this->watch);
 
-        return BuildStopCause::NoProgress === $this->rule->stopCause($this->watch);
+        return null !== $this->cause;
     }
 
     // Only noted, because a job that ended by itself between the look and the signal was not stopped.
@@ -55,8 +56,8 @@ final class RunningBuildWatch implements JobWatcher
     // Recorded only when both hold, because neither the engine's answer nor the job's output alone proves that a session was stopped: the engine takes the signal during the hand-back too, and the builder can write the log line.
     public function recordTheStopShownIn(JobOutput $ended): void
     {
-        if ($this->signalled && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
-            $this->stops->record($this->job, BuildStopCause::NoProgress);
+        if ($this->cause instanceof BuildStopCause && $this->signalled && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
+            $this->stops->record($this->job, $this->cause);
         }
     }
 
@@ -65,6 +66,6 @@ final class RunningBuildWatch implements JobWatcher
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');
         $tokens = $usage->usage?->total() ?? 0;
 
-        return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $tokens);
+        return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $this->job->earlier->tokens + $tokens);
     }
 }

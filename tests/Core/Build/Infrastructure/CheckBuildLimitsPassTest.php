@@ -36,11 +36,42 @@ final class CheckBuildLimitsPassTest extends TestCase
             BuildServices::IDLE_SECONDS => 1,
             BuildServices::CEILING_TOKENS => 1,
             BuildServices::TASK_TOTAL_TOKENS => 1,
+            BuildServices::TASK_TOTAL_SECONDS => BuildLimits::SESSION_SECONDS,
         ]);
 
         new CheckBuildLimitsPass()->process($container);
 
-        self::assertSame(1, $container->getParameter(BuildServices::CEILING_TOKENS));
+        self::assertSame([1, 3000], [$container->getParameter(BuildServices::CEILING_TOKENS), $container->getParameter(BuildServices::TASK_TOTAL_SECONDS)]);
+    }
+
+    public function testAPerTaskTotalInSecondsBelowTheSessionAllowanceIsRefusedAtContainerBuild(): void
+    {
+        $container = $this->containerWith([BuildServices::TASK_TOTAL_SECONDS => BuildLimits::SESSION_SECONDS - 1]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: The per-task total of 2999 s is below the session allowance of 3000 s.');
+
+        new CheckBuildLimitsPass()->process($container);
+    }
+
+    public function testAPerTaskTotalInSecondsThatIsNotAWholeNumberIsRefusedAtContainerBuild(): void
+    {
+        $container = $this->containerWith([BuildServices::TASK_TOTAL_SECONDS => 9000.0]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIs(sprintf('The build limit %s must be a literal whole number under parameters:, not float.', BuildServices::TASK_TOTAL_SECONDS));
+
+        new CheckBuildLimitsPass()->process($container);
+    }
+
+    public function testAPerTaskTotalInSecondsBelowOneIsRefusedAtContainerBuild(): void
+    {
+        $container = $this->containerWith([BuildServices::TASK_TOTAL_SECONDS => 0]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000, per-task total 10000 and per-task total 0 s.');
+
+        new CheckBuildLimitsPass()->process($container);
     }
 
     public function testAPhpConstantLimitIsAWholeNumberOnceTheConfigurationIsLoadedAndIsChecked(): void
@@ -100,7 +131,7 @@ final class CheckBuildLimitsPassTest extends TestCase
         $container = $this->containerWith([BuildServices::TASK_TOTAL_TOKENS => 0]);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000 and per-task total 0.');
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000, per-task total 0 and per-task total 9000 s.');
 
         new CheckBuildLimitsPass()->process($container);
     }
@@ -138,6 +169,7 @@ final class CheckBuildLimitsPassTest extends TestCase
             BuildServices::IDLE_SECONDS => 600,
             BuildServices::CEILING_TOKENS => 4_000,
             BuildServices::TASK_TOTAL_TOKENS => 10_000,
+            BuildServices::TASK_TOTAL_SECONDS => 9_000,
         ];
 
         foreach ([...$limits, ...$overrides] as $name => $value) {

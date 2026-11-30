@@ -48,7 +48,7 @@ final class BuildObservationTest extends TestCase
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
-        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 1000), $this->observation($this->figures('a', [], false))->progress(50, 50));
+        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 1000, 9000), $this->observation($this->figures('a', [], false))->progress(50, 50));
 
         $watch = $rule->observe($watch, $this->observation($this->figures('forged', ['testB' => 'x'], true))->progress(100, 100));
 
@@ -59,7 +59,7 @@ final class BuildObservationTest extends TestCase
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
-        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 100), $this->observation($this->figures('a', [], false))->progress(50, 50));
+        $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 100, 9000), $this->observation($this->figures('a', [], false))->progress(50, 50));
 
         $watch = $rule->observe($watch, $this->observation($this->figures('forged', [], true))->progress(100, 100));
 

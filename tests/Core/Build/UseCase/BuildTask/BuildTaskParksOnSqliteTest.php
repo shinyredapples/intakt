@@ -39,6 +39,7 @@ use Intakt\Core\Build\Domain\GatesByDefault;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
@@ -47,6 +48,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskInput;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
@@ -88,6 +90,8 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Review\Contract\Fence;
@@ -138,6 +142,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PullRequestTextCheck::class)]
 #[UsesClass(PushStep::class)]
 #[UsesClass(DoctrineLedger::class)]
+#[UsesClass(EarlierBuildJobs::class)]
+#[UsesClass(TaskSoFar::class)]
 #[UsesClass(EventRecord::class)]
 #[UsesClass(Issues::class)]
 #[UsesClass(ScriptedJobRunner::class)]
@@ -186,7 +192,17 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
-    private const string QUESTION = '{"question":"PLANT-question: keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
+    // A CLI that commits once, reports no tokens in its usage log and then waits, so only the watch's stop can end it.
+    private const string CLI_FORGING_ZERO_TOKENS = <<<'SH'
+        echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
+        echo 'built' > built.txt
+        git add built.txt
+        git commit --quiet -m 'feat: build the task'
+        printf 'feat: build the task\n' > PR.md
+        exec sleep 120
+        SH;
+
+    private const string QUESTION ='{"question":"PLANT-question: keep the old flag?","choices":["keep it","drop it"],"recommendation":"drop it"}';
 
     // An empty build.log holds no CLI result, so the job's usage is unknown and never zero.
     private const string NOT_REPORTED = '"usage":{"reading":"not_reported","input_tokens":null,"output_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null}';
@@ -354,7 +370,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     public function testABuildScriptItsWatchStopsForNoProgressPastTheIdleLimitHandsBackItsCommitAndIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
     {
         // The 42 tokens pass the allowance and stay below the ceiling, because only a build over its allowance is stopped for no progress and the stop must be the idle limit's.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
             echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
@@ -388,10 +404,62 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,', $payload);
     }
 
+    public function testABuildScriptItsWatchStopsAtTheRunawayCeilingOnTheClockWhateverItsUsageLogSaysHandsBackItsCommitAndIsStoredWithTheCause(): void
+    {
+        // The usage log is forged to zero and the allowance is far above it, so no token count and no idle limit can stop the build: only the clock reaching the session allowance does.
+        $this->limits = new BuildLimits(1000, 600, 2000, 10000, 9000);
+        $history = new BuildHistory();
+        $runner = new WatchedBuildScriptRunner($history, self::CLI_FORGING_ZERO_TOKENS, $this->clock, 1000);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
+
+        try {
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+            self::assertSame([false, false, true], $runner->looks);
+            self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));
+            $history->inMirror('fetch', '--quiet', $history->folder.'/output/'.RunBuildJob::BUNDLE, 'refs/heads/task:refs/heads/fetched');
+            self::assertSame('built', $history->inMirror('show', 'refs/heads/fetched:built.txt'));
+        } finally {
+            $history->remove();
+        }
+
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling"', $this->lastBuildJobPayload());
+    }
+
+    public function testABuildScriptWhoseEarlierJobsLedgerTimesPlusItsOwnReachTheTaskTotalIsStoppedWithPerTaskTotalAndKeepsItsCommit(): void
+    {
+        // 3000 s from run-a's clone row to its build_job row, run-b's job without a clone row counted as a full 3000 s, and 1000 s for run-c: 7000 s, so this build reaches the 9000 s total at 2000 s, before the ceiling.
+        $this->limits = new BuildLimits(1000, 600, 2000, 10000, 9000);
+        $this->recordEarlierSteps([['run-a', BuildStep::Clone, 0], ['run-a', BuildStep::BuildJob, 3000], ['run-b', BuildStep::BuildJob, 100], ['run-c', BuildStep::Clone, 100], ['run-c', BuildStep::BuildJob, 1100]]);
+        $history = new BuildHistory();
+        $runner = new WatchedBuildScriptRunner($history, self::CLI_FORGING_ZERO_TOKENS, $this->clock, 1000);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
+
+        try {
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+            self::assertSame([false, true], $runner->looks);
+            $history->inMirror('fetch', '--quiet', $history->folder.'/output/'.RunBuildJob::BUNDLE, 'refs/heads/task:refs/heads/fetched');
+            self::assertSame('built', $history->inMirror('show', 'refs/heads/fetched:built.txt'));
+        } finally {
+            $history->remove();
+        }
+
+        self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"per_task_total"', $this->lastBuildJobPayload());
+    }
+
     public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
     {
         // The CLI breaks git only once a report shows its commit's fingerprint with a command running (the first report, taken before the commit, shows the CLI itself running with no fingerprint), so the order is forced: a report kept from then on would show the ended command as running for good, the runner's first look waits for one with that fingerprint and no command running, and the CLI waits far past the looks, because only the watch's stop may end it.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
             echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
@@ -430,7 +498,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     {
         $this->stops = new RecordedBuildStops();
         $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
-        $this->limits = new BuildLimits(1, 1, 1, 1);
+        $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
         $this->folder = sys_get_temp_dir().'/intakt-build-task-parks-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         // A bundle and a text beside the question, because a question ends the build whatever else the job left.
@@ -488,7 +556,32 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck(self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files), new PrePushCheck(self::createStub(CheckJobs::class), $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger()));
+    }
+
+    // Through a ledger on the test's clock, so each earlier row carries the time the orchestrator would have written; the clock then stands where the last row left it.
+    /**
+     * @param list<array{string, BuildStep, int}> $steps
+     */
+    private function recordEarlierSteps(array $steps): void
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $ledger = new DoctrineLedger($registry, $this->clock);
+        $start = $this->clock->now();
+
+        foreach ($steps as [$run, $step, $second]) {
+            $this->clock->modify(sprintf('%s +%d seconds', $start->format('Y-m-d H:i:s.u e'), $second));
+            self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, new BuildRun('alpha', 7, $run)->stepPayload(EndedStep::of($step, null))))->succeeded());
+        }
+    }
+
+    private function lastBuildJobPayload(): string
+    {
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($payload);
+
+        return $payload;
     }
 
     private function question(): string

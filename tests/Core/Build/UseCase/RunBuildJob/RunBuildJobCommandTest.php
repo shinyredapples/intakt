@@ -394,7 +394,7 @@ final class RunBuildJobCommandTest extends TestCase
             self::PRECHECK,
             $this->folder.'/prompts',
             new RecordedBuildStops(),
-            new BuildLimits(1, 1, 1, 1),
+            new BuildLimits(1, 1, 1, 1, 3000),
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
