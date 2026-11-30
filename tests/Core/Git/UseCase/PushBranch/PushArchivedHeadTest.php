@@ -220,6 +220,30 @@ final class PushArchivedHeadTest extends TestCase
         }
     }
 
+    public function testNoRemoteIsInTheTraceOfAPushWhoseBranchAnotherWriterMade(): void
+    {
+        $this->archiveTopicAndDeleteItOnTheForge();
+        $this->git($this->forge->path, 'fetch', '--quiet', $this->archivePath(), $this->topicHead);
+        $git = new ExecutableFinder()->find('git') ?? self::fail('git is not on PATH.');
+        $programs = new ProgramOnPath();
+        $programs->runFirstOn('git', 'push', sprintf('%s -C %s update-ref refs/heads/topic %s', escapeshellarg($git), escapeshellarg($this->forge->path), $this->topicHead));
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+        // A name only this call knows, because the test case's own properties are in the trace too.
+        $remote = $this->root.'/token-in-the-address.git';
+        symlink($this->forge->path, $remote);
+
+        try {
+            $this->restorer()->push($this->head('topic', $this->topicHead), $remote);
+            self::fail('A branch another writer made must not count as a restore.');
+        } catch (BranchNotPushed $refused) {
+            self::assertSame('The branch was not pushed: the push did not create the branch topic, so another writer made it during the restore', $refused->getMessage());
+            self::assertStringNotContainsString('token-in-the-address', print_r($refused->getTrace(), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+            $programs->remove();
+        }
+    }
+
     public function testAPushThatLandedOnAnotherHeadThanTheBranchShowsSaysThatTheBranchWasCreated(): void
     {
         $this->archiveTopicAndDeleteItOnTheForge();
@@ -385,6 +409,16 @@ final class PushArchivedHeadTest extends TestCase
         $this->restorer()->push($this->head('topic', $this->topicHead), $this->forge->path);
 
         self::assertSame('refs/heads/main'."\n".'refs/heads/topic', $this->git($this->forge->path, 'for-each-ref', '--format=%(refname)', 'refs/'));
+    }
+
+    public function testARestoreIsNotSignedWhenTheArchiveSignsItsPushes(): void
+    {
+        $this->archiveTopicAndDeleteItOnTheForge();
+        $this->git($this->archivePath(), 'config', 'push.gpgSign', 'true');
+
+        $this->restorer()->push($this->head('topic', $this->topicHead), $this->forge->path);
+
+        self::assertSame($this->topicHead, $this->git($this->forge->path, 'rev-parse', 'refs/heads/topic'));
     }
 
     public function testAProjectNameThatLeavesTheArchiveFolderIsNotPushed(): void

@@ -136,7 +136,7 @@ A restore pushes the archived commit and its objects to the forge branch with gi
 2. It takes the build push's lock of the same project and branch (`PushLockName`), without waiting, so a build push and a restore of one branch never run together. A busy lock is "another push of this branch is running". The lock is released when the restore ends, landed or failed.
 3. It refuses a remote the archive's config rewrites, with the same check as the build push (`BranchGit::refuseRewrittenRemote()`).
 4. It reads the branch with `ls-remote` (`BranchGit::remoteTip()`) and refuses one that exists. `ls-remote` does not list a symbolic branch whose target is missing, so each forge checks for that itself before the push (below).
-5. It runs `git push --porcelain --no-follow-tags --force-with-lease=refs/heads/<name>: -- <remote> <head>:refs/heads/<name>`. `--no-follow-tags` keeps a tag of the archive from riding along, whatever `push.followTags` says. The empty lease lets the push only create the branch, so a branch made after step 4 is refused even when the head would fast-forward it.
+5. It runs `git push --porcelain --no-follow-tags --no-signed --force-with-lease=refs/heads/<name>: -- <remote> <head>:refs/heads/<name>`. `--no-follow-tags` keeps a tag of the archive from riding along, whatever `push.followTags` says, and `--no-signed` keeps the archive's `push.gpgSign` from signing the push. The empty lease lets the push only create the branch, so a branch made after step 4 is refused even when the head would fast-forward it.
 
    A branch another writer made at the head itself is "up to date" to git, which pushes nothing and exits with 0, so the push's porcelain status must be `*` (`[new branch]`); anything else is `the push did not create the branch <name>, so another writer made it during the restore`.
 6. It reads the branch again and requires it at the head.
@@ -144,6 +144,8 @@ A restore pushes the archived commit and its objects to the forge branch with gi
 Every refusal and failure is `BranchNotPushed`, whose reason never names the remote. Its `write` (`Core/Git/Contract/RemoteWrite`) tells the caller what the remote may hold, so no caller reads that from the message. It is `None` for every refusal before `git push` ran (steps 1 to 4). It is `Unknown` when `git push` was stopped, exited with another code than 0 or did not report `[new branch]` (step 5).
 
 It is `Created` when it reported the new branch and the read after it failed or found another head (step 6). A credential (`RemoteCredential`, a user and a password kept in a `SensitiveParameterValue`) reaches git only as an `http.extraHeader` entry in its environment (`Authorization: Basic ...`), never on its command line or in the address, and the remote, git's arguments and processes are `#[SensitiveParameter]` on every call of the restore, so a trace shows neither.
+
+That holds for git's status output too, which names the remote, and for a rate-limited read of GitHub's branch API: `GitHubCalls` sends the call itself and takes no closure that could carry the token.
 
 **On the forges.** Each forge calls the push with its own remote. A refusal or failure, the push's included, is a `ForgeWriteFailed` starting `The branch "<name>" was not restored:`. The one exception is a rate-limited read of GitHub's branch API, which throws `ForgeRateLimited` (below). A restore never deletes or moves a ref, on either forge (owner decision 5 of 2026-11-25): a ref left behind can be removed by hand, a deleted branch of someone else is lost.
 
@@ -180,9 +182,9 @@ The restore push is tested in `tests/Core/Git/UseCase/PushBranch/PushArchivedHea
 
 - a forced order for a branch made between the check and the push (at another commit and at the head itself), and a SHA-256 archive;
 - a branch name with a NUL byte or not valid UTF-8, refused before any git call or lock;
-- an archive tag on the head that `push.followTags` does not carry along;
+- an archive tag on the head that `push.followTags` does not carry along, and an archive whose `push.gpgSign` does not sign the push;
 - the `RemoteWrite` of a refusal before the push, of a refused or killed `git push` and of a failed or differing read after it;
-- git's command line and environment recorded for the credential, and the trace of a failed read after the push, which holds neither the remote nor the credential.
+- git's command line and environment recorded for the credential, and the traces of a failed read after the push and of a push whose branch another writer made, which hold neither the remote nor the credential.
 
 The restore on the forges is tested in `LocalForgeBranchesTest` (a real archive, delete and collection, a dangling symbolic branch, one made by a forced order just before the push, a relative path and a path ending in a newline) and in `GitHubForgeBranchesTest` (recorded answers, and the real push into a temporary repository without the commit, with GitHub's address swapped for it by `GitHubAddressOnDisk`).
 

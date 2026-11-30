@@ -113,7 +113,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         return $acquired ? $lock : throw BranchNotPushed::because('another push of this branch is running');
     }
 
-    // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it. No tag rides along, whatever push.followTags says.
+    // A lease on an empty value lets the push only create the branch: one made since the read before it is refused by git and by the remote's ref update, also when the archived head would fast-forward it. No tag rides along and the push is not signed, whatever the archive's push.followTags and push.gpgSign say.
     /**
      * @return list<string>
      */
@@ -121,7 +121,7 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
     {
         $ref = self::BRANCHES.$head->head->branch;
 
-        return ['push', '--porcelain', '--no-follow-tags', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref];
+        return ['push', '--porcelain', '--no-follow-tags', '--no-signed', '--force-with-lease='.$ref.':', '--', $remote, $head->head->commit.':'.$ref];
     }
 
     // Every failure from here on says whether the remote may hold a new ref, because a remote can follow a symbolic branch and write another ref than the one pushed to, which only the forge can find and name.
@@ -139,10 +139,11 @@ final readonly class PushArchivedHead implements ArchivedHeadPush
         }
     }
 
+    // The outcome is kept out of traces, because git's status output names the remote, which may hold a credential.
     /**
      * @param array{int, string} $outcome
      */
-    private function refuseUncreated(ArchivedHead $head, array $outcome): void
+    private function refuseUncreated(ArchivedHead $head, #[SensitiveParameter] array $outcome): void
     {
         $branch = $head->head->branch;
         [$exitCode, $statuses] = $outcome;

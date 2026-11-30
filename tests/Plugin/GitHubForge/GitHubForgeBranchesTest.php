@@ -649,6 +649,21 @@ final class GitHubForgeBranchesTest extends TestCase
         $this->forge($push)->restore($this->restore());
     }
 
+    public function testNoInstallationTokenIsInTheTraceOfARateLimitedReadBeforeTheRestore(): void
+    {
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = 'limited';
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->forge()->restore($this->restore());
+            self::fail('A rate-limited read must not count as a restore.');
+        } catch (ForgeRateLimited $limited) {
+            self::assertStringNotContainsString('installation-secret', print_r($limited->getTrace(), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
     public function testARestoreWhosePushIsRefusedFailsAsAWrite(): void
     {
         $push = self::createStub(ArchivedHeadPush::class);
