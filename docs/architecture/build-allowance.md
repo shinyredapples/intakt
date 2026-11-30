@@ -15,7 +15,7 @@ The watch of a running build feeds it while the job runs and stops a build at th
 
 `RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds, and sooner when `JobWatcher::lookAgainBy()` names an earlier time ([Job containers, a watched job](job-containers.md#a-watched-job)).
 
-The watch names `BuildStopRule::clockLimitOf()`, the earlier of the ceiling and the per-task total on the clock, until it has a cause, then none. So the watch stops a session at the ceiling before `build.sh`'s own cut at the same allowance, which starts later, with the script.
+The watch names `BuildStopRule::clockLimitOf()`, the earlier of the ceiling and the per-task total on the clock, until it has a cause, then none. `build.sh` keeps its own cut at the same allowance, counted from the script's start, a little after the job's; the watch's ceiling holds even for a builder that defeated that cut. When the script's cut ends the session first, the job keeps the outcome that cut gives, with no watch cause recorded.
 
 The watch starts with the job, from no session tokens and no progress, so a build that never shows progress is idle from its start. It takes the configured `BuildLimits` and the job's `TaskSoFar` (`BuildJob::$earlier`): the seconds and tokens of the task's earlier build jobs ([below](#the-task-so-far)). The time since the watch started, on the injected clock, is this build's time for both time stops.
 
@@ -26,7 +26,7 @@ When the runner would refuse the output, the watch gets none: it observes nothin
 1. Any cause: the watch keeps the first one and asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)).
 2. No cause: the build goes on.
 
-Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the kept cause with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
+Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the cause the watch kept, which can be any of the three, with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
 
 The engine also takes the signal while the script hands back after the session ended by itself, and the builder can write the line, so neither alone records a cause; a job that ended by itself carries none.
 
@@ -38,7 +38,7 @@ A forged `usage.log` or progress report can only change when its own build stops
 
 An earlier job's seconds run from its run's `clone` row to its `build_job` row, both stamped by the ledger with the orchestrator's clock, never from anything the job handed back. A `build_job` row without a `clone` row of its run before it, or without a run id, counts as one full session (`BuildLimits::SESSION_SECONDS`, 3000).
 
-So does a run whose `clone` passed and that has no `build_job` row: its job may still run, or the orchestrator stopped before recording its end. An `asked` row whose `usage` key is null counts no time, because only a bug parked for missing parts before its job started writes one. The tokens are the totals of the rows' `usage` keys; a row without readable counts adds none.
+So does a run whose `clone` passed and that has no `build_job` row: its job may still run, or the orchestrator stopped before recording its end. A bug parked for missing parts before its job started counts the few seconds from its `clone` row to its `asked` row, which can only bring the total forward. The tokens are the totals of the rows' `usage` keys; a row without readable counts adds none.
 
 `BuildTask` reads the task so far after it recorded the run's `clone` row. Of two runs of a task that overlap, the one that reads last therefore sees the other's `clone` row and counts it as a full session, so they cannot both spend the same time left.
 

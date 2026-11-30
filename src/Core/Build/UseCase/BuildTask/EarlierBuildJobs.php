@@ -77,15 +77,9 @@ final readonly class EarlierBuildJobs
         return new TaskSoFar($seconds + BuildLimits::SESSION_SECONDS * count(array_diff_key($clonedAt, $ended)), $tokens);
     }
 
-    // None for a question asked before the job ran, the only asked row without usage, because a job that ran always hands back its usage reading; a whole session when its run has no clone row before it, because a job whose start the orchestrator did not record must not count as shorter than it may have run.
+    // A whole session when its run has no clone row before it, because a job whose start the orchestrator did not record must not count as shorter than it may have run. A question asked before the job ran counts its few seconds since the clone too, which can only bring the total forward.
     private function secondsOf(RecordedEvent $job, ?DateTimeImmutable $clonedAt): int
     {
-        $fields = PayloadFields::of($job);
-
-        if (BuildStepOutcome::Asked->value === $fields->text('outcome') && null === $this->payloadOf($job)['usage']) {
-            return 0;
-        }
-
         if (!$clonedAt instanceof DateTimeImmutable || $clonedAt > $job->recordedAt) {
             return BuildLimits::SESSION_SECONDS;
         }
@@ -96,18 +90,9 @@ final readonly class EarlierBuildJobs
     // Zero for a row without readable counts, because a token count may only bring the per-task total forward and its time already counts.
     private function tokensOf(RecordedEvent $recorded): int
     {
-        $usage = $this->payloadOf($recorded)['usage'];
+        $payload = json_decode($recorded->event->payload, true, 8);
+        $usage = is_array($payload) ? $payload['usage'] ?? null : null;
 
         return (is_array($usage) ? BuildUsage::fromCounts($usage) : null)?->total() ?? 0;
-    }
-
-    /**
-     * @return array{usage: mixed}
-     */
-    private function payloadOf(RecordedEvent $recorded): array
-    {
-        $payload = json_decode($recorded->event->payload, true, 8);
-
-        return ['usage' => is_array($payload) && array_key_exists('usage', $payload) ? $payload['usage'] : false];
     }
 }

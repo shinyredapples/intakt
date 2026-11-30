@@ -17,7 +17,7 @@ final readonly class BuildStopRule
     }
 
     #[NoDiscard]
-    public function startWatching(BuildLimits $limits, BuildProgress $progress, TaskSoFar $earlier = new TaskSoFar(0, 0)): BuildWatch
+    public function startWatching(BuildLimits $limits, BuildProgress $progress, TaskSoFar $earlier): BuildWatch
     {
         $now = $this->clock->now();
 
