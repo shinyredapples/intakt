@@ -1753,6 +1753,16 @@ The bundle file is not kept (an accepted bundle's commits and their signed copie
 
 Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
+### Counting the full check runs of a task
+
+`php bin/console intakt:build:check-runs <project> <issue number>` reads the ledger and prints how many full check runs the pre-push check of `intakt:build:task` started for that task over all its runs (`check runs <n>`) and how long they took together (`check seconds <s>`). It stores nothing and calls no model or forge. A task with no such run prints `check runs 0` and `check seconds 0`.
+
+Each check job the pre-push check ran counts as one run, passed or failed, with the seconds that job ran. A pre-push check that failed before its job started (for example a mirror that could not be refreshed) is not counted, and neither is a job that ended in an error.
+
+Two errors after the job are the exception: a job whose end Intakt could not write to the ledger, or whose bundle file it could not remove afterwards, ran in full, so it counts, although the step fails.
+
+The mirror refresh before the job, the regression tests of a bug and the pull request text check after it are not part of the time. Runs recorded before Intakt measured the job are not counted. Checks a builder runs inside its build job, and CI on the pushed head, are not counted. See [Full check runs per task](../architecture/check-runs.md).
+
 ## Sizing a new task
 
 `php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for the small-pool split below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build. Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
