@@ -11,6 +11,8 @@ The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks
 - `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
+"Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
+
 The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`. A real result never asks it either, so a failing probe then changes nothing.
 
 ```mermaid

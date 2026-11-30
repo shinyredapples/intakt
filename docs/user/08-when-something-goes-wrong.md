@@ -46,9 +46,11 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## A reviewer waits for the network
 
-- **What you see:** after a network drop, a reviewer stays working and the round never finishes.
+- **What you see:** after a network drop, a reviewer stays working and its round does not finish on its own.
+  A review that waits on the round still ends at its upper wait, see [The round ends with "no outcome in time"](#the-round-ends-with-no-outcome-in-time).
 - **Why:** its AI stopped without an answer while Intakt reached nothing outside: a wait, not a failure. Resuming is not built yet.
-- **What to do:** once the network is back, start the next round.
+- **What to do:** stop the waiting round first with **Stop** on its review page, because the page hides the start button while a round is active.
+  Once the network is back, start the next round.
 
 ## The round ends with "no outcome in time"
 
