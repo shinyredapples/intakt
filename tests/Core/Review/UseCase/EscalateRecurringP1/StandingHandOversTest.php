@@ -112,6 +112,24 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertNull($this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', 'another-change'));
     }
 
+    public function testAHandOverCommittedAfterTheFirstStandingReadAndAnUnjudgedNewerHeadOpenedThenStillRefuse(): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+        $first = $this->fixture->startAtHead(self::CHANGE, str_repeat('a', 40));
+        $record->of($this->fixture->round($this->judgedAt('b', self::KEY)));
+        $record->of($this->fixture->round($this->judgedAt('c', self::KEY)));
+        $ledger = new AfterTheFirstUnlockedRead($this->fixture->ledger(), static fn (): bool => false, function () use ($record, $first): void {
+            $this->judgedOn($first, self::KEY);
+            $record->of($this->fixture->round($first));
+            self::assertContains(LedgerEventKind::RecurringP1HandedOver, $this->fixture->ledgerKinds());
+            $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+        });
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -136,7 +154,11 @@ final class StandingHandOversTest extends KernelTestCase
     // Only the judge_done, without the recording of recurrences, so a head can flag a key before its own hand-over is written.
     private function judgedAt(string $head, ?string $key): string
     {
-        $round = $this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40));
+        return $this->judgedOn($this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40)), $key);
+    }
+
+    private function judgedOn(string $round, ?string $key): string
+    {
         $payload = ['round' => $round, 'act' => null === $key ? [] : ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => null === $key ? new stdClass() : ['F1' => $key]];
 
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
