@@ -16,7 +16,7 @@ final readonly class ReviewersAgree
     // CommonMark white space, Unicode mode because a nonbreaking space is prose white space too; a NUL is text, not white space.
     private const string WHITE_SPACE = '/\\s+/u';
 
-    // A line that may start a code block written without backticks: an indented one or a tilde fence, also inside list items and block quotes; a nested list item matches too, which costs one model call.
+    // Matched also inside list items and block quotes, because an indented code block or a tilde fence there holds exact text without a backtick; a nested list item matches too, which costs one model call.
     private const string CODE_LINE_START = '/(?:^|[\\r\\n])(?:[ >*+-]|[0-9]+[.)])*(?: {4}|\\t|~{3})/';
 
     /**
