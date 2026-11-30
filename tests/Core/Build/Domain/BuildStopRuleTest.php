@@ -414,7 +414,7 @@ final class BuildStopRuleTest extends TestCase
             $this->clock->sleep(self::LOOK_SECONDS);
             $watch = $watch->seeingNothing();
             $cause = $this->rule->stopCause($watch);
-        } while (null === $cause);
+        } while (!$cause instanceof BuildStopCause);
 
         self::assertSame(BuildStopCause::NoProgress, $cause);
         self::assertEquals($checkSeenAt->modify(sprintf('+%d seconds', self::IDLE_SECONDS)), $this->clock->now());
