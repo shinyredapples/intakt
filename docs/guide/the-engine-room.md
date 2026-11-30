@@ -101,9 +101,9 @@ Intakt's own checks run on GitHub's machines by default.
 
 Whoever maintains a copy of the Intakt repository can move them to a machine of their own by setting the repository variable `CI_RUNS_ON`, but only to a machine that is wiped back to a clean state before every job and cannot reach their home or office network: a change under review runs its own code there, and a machine that keeps anything between jobs would let it leave something behind for the next one.
 
-The machine also needs Docker and a few system settings, and a paid runner service that hands out a fresh machine for every job needs two: the [setup page](../reference/self-hosted-ci.md) lists them. A few jobs always stay on GitHub's machines. One checks that a nightly run is on main.
+The machine also needs Docker and a few system settings, and a paid runner service that hands out a fresh machine for every job needs two: the [setup page](../reference/self-hosted-ci.md) lists them. A few jobs always stay on GitHub's machines. One checks that a nightly or hand-started run is on main.
 
-Four need GitHub's own command-line tool: they report a failed nightly CI run, file the urgent task when the nightly journeys fail, label a pull request by its title and point `latest` at the newest release. The one that builds the highlights page downloads from Docker Hub without logging in.
+Some need GitHub's own command-line tool: they report a failed nightly CI run, file tasks for failing daily checks, label a pull request by its title and point `latest` at the newest release. The one that builds the highlights page downloads from Docker Hub without logging in.
 
 `CI_RUNS_ON` also leaves alone the job that builds and starts the demo on an ARM machine after every merge: it stays on GitHub's ARM machine unless the separate variable `CI_ARM_RUNS_ON` names another one.
 

@@ -103,7 +103,7 @@ final class NightlyCiTest extends SandboxTestCase
         $job = $this->workflow()['jobs']['nightly-failed'];
 
         self::assertSame(['ref', 'check', 'journeys', 'changes', 'persistence', 'image'], $job['needs'] ?? null);
-        self::assertSame("failure() && github.event_name == 'schedule'", $job['if'] ?? null);
+        self::assertSame("\${{ !cancelled() && failure() && github.event_name == 'schedule' }}", $job['if'] ?? null);
         self::assertSame('.github/ci/nightly-failed-issue.sh "$RUN_LINK"', $job['steps'][1]['run'] ?? null);
     }
 
@@ -121,10 +121,20 @@ final class NightlyCiTest extends SandboxTestCase
     public function testWithoutARefOutputOnlyTheNightlyRunReports(string $event, bool $reports): void
     {
         $condition = $this->workflow()['jobs']['nightly-failed']['if'] ?? '';
-        $atoms = ["github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false'];
+        $atoms = ['cancelled()' => 'false', "github.event_name == 'schedule'" => 'schedule' === $event ? 'true' : 'false'];
 
         self::assertSame($reports, $this->holds($condition, ['failure()' => 'true'] + $atoms));
         self::assertFalse($this->holds($condition, ['failure()' => 'false'] + $atoms));
+    }
+
+    // Evaluated with both true because Actions evaluates the condition again on a cancel, and failure() stays true after a job that failed before it.
+    public function testACancelledNightlyRunDoesNotReportAFailureFromBeforeTheCancel(): void
+    {
+        $condition = $this->workflow()['jobs']['nightly-failed']['if'] ?? '';
+        $atoms = ['failure()' => 'true', "github.event_name == 'schedule'" => 'true'];
+
+        self::assertFalse($this->holds($condition, ['cancelled()' => 'true'] + $atoms));
+        self::assertTrue($this->holds($condition, ['cancelled()' => 'false'] + $atoms));
     }
 
     // A re-run of a nightly run can overlap a newer one, so without one fixed reporter group that never cancels both could open an issue.
@@ -203,9 +213,13 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame('create Nightly CI failed on main / The nightly full run of ci.yml on main failed: '.self::RUN."\n", file_get_contents($sandbox->root.'/calls'));
     }
 
-    public function testAFailedRunCommentsOnTheOpenIssue(): void
+    public function testAFailedRunCommentsOnTheFirstOpenIssueOnly(): void
     {
-        $sandbox = $this->sandboxWithIssues([['number' => 4, 'title' => 'Other'], ['number' => 5, 'title' => 'Nightly CI failed on main']]);
+        $sandbox = $this->sandboxWithIssues([
+            ['number' => 4, 'title' => 'Other'],
+            ['number' => 5, 'title' => 'Nightly CI failed on main'],
+            ['number' => 6, 'title' => 'Nightly CI failed on main'],
+        ]);
 
         $result = $this->report($sandbox, self::RUN);
 

@@ -547,11 +547,11 @@ jobs:
   # A failed nightly full run on main opens the issue "Nightly CI failed on main" with the run link, or comments the link
   # on the open one (.github/ci/nightly-failed-issue.sh). The only job that may write issues. Only a scheduled run starts
   # it: a manual run shows its result to the person who started it, and a pull request or push run is never blocked by it.
-  # A cancel by hand makes failure() false.
+  # failure() stays true on a cancel after a failed job, so !cancelled() keeps a cancelled run from reporting.
   nightly-failed:
     needs: [ref, check, journeys, changes, persistence, image]
     # A scheduled run is always on the default branch, so it reports even when the ref job failed before its output.
-    if: failure() && github.event_name == 'schedule'
+    if: ${{ !cancelled() && failure() && github.event_name == 'schedule' }}
     # A re-run of a nightly run and a newer nightly run could both find no open issue and both open one; one fixed group
     # without cancelling runs them one after the other.
     concurrency:
