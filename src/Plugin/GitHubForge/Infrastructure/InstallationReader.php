@@ -32,7 +32,7 @@ final readonly class InstallationReader
     public function read(): Installation
     {
         try {
-            $token = $this->tokens->current()->value();
+            $token = $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted $failure) {
             throw InstallationNotReadBack::becauseNoTokenWasMinted($failure);
         }

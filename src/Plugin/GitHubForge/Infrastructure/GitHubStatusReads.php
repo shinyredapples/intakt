@@ -126,7 +126,7 @@ final readonly class GitHubStatusReads
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeReadFailed('No GitHub read of the status labels: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }

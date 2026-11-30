@@ -99,7 +99,7 @@ final readonly class SteeringTrustCheck
     private function installationToken(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $failure) {
             throw TrustNotChecked::becauseNoCredential($failure->getMessage());
         }

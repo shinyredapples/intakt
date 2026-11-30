@@ -42,7 +42,7 @@ final class InstallationTokenMinterTest extends TestCase
 
         $token = $minter->mint('678');
 
-        self::assertSame('opaque-value', $token->value());
+        self::assertSame('opaque-value', $token->value);
         self::assertEquals(new DateTimeImmutable('2026-11-25T10:00:00Z'), $token->expiresAt);
         self::assertSame('UTC', $token->expiresAt->getTimezone()->getName());
         self::assertSame('POST', $requests[0][0]);

@@ -376,7 +376,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites
     private function writeBearer(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted $notMinted) {
             throw new ForgeWriteFailed('No GitHub installation token for a write.', $notMinted->getCode(), previous: $notMinted);
         } catch (InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
@@ -393,7 +393,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted $notMinted) {
             throw new ForgeReadFailed('No GitHub installation token for a read.', $notMinted->getCode(), previous: $notMinted);
         } catch (InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {

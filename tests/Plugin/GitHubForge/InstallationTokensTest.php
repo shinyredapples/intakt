@@ -53,7 +53,7 @@ final class InstallationTokensTest extends TestCase
     {
         $this->lifetime = '+61 seconds';
 
-        self::assertSame('value-1', $this->tokens->current()->value());
+        self::assertSame('value-1', $this->tokens->current()->value);
     }
 
     public function testAFreshlyMintedTokenThatExpiredIsNotKeptForTheNextCall(): void
@@ -65,7 +65,7 @@ final class InstallationTokensTest extends TestCase
             $this->lifetime = '+1 hour';
         }
 
-        self::assertSame('value-2', $this->tokens->current()->value());
+        self::assertSame('value-2', $this->tokens->current()->value);
     }
 
     public function testAValidTokenIsReusedWithoutAnotherExchange(): void
@@ -73,7 +73,7 @@ final class InstallationTokensTest extends TestCase
         $first = $this->tokens->current();
         $this->clock->modify('+30 minutes');
 
-        self::assertSame($first->value(), $this->tokens->current()->value());
+        self::assertSame($first->value, $this->tokens->current()->value);
         self::assertSame(1, $this->exchanges);
     }
 
@@ -82,7 +82,7 @@ final class InstallationTokensTest extends TestCase
         $first = $this->tokens->current();
         $this->clock->modify('+61 minutes');
 
-        self::assertNotSame($first->value(), $this->tokens->current()->value());
+        self::assertNotSame($first->value, $this->tokens->current()->value);
         self::assertSame(2, $this->exchanges);
     }
 
@@ -109,7 +109,7 @@ final class InstallationTokensTest extends TestCase
             $this->refuse = false;
         }
 
-        self::assertSame('value-3', $this->tokens->current()->value());
+        self::assertSame('value-3', $this->tokens->current()->value);
     }
 
     public function testAResetForgetsTheToken(): void

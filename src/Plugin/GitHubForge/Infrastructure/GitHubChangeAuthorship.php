@@ -36,7 +36,7 @@ final readonly class GitHubChangeAuthorship implements ChangeAuthorship
 
     private function authorOf(PullRequestAddress $pull): string
     {
-        $user = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value())['user'] ?? null;
+        $user = $this->github->ofInstallation($pull->pullRequestPath(), $this->tokens->current()->value)['user'] ?? null;
         $login = is_array($user) ? ($user['login'] ?? null) : null;
 
         // An empty login is no author: answering "not Intakt" from it would be recorded for good.

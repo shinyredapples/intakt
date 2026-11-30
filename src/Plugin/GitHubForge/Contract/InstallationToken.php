@@ -9,20 +9,19 @@ use SensitiveParameter;
 use SensitiveParameterValue;
 
 // The value sits in a SensitiveParameterValue, because a trace prints the objects its frames were called with and everything they hold.
-final readonly class InstallationToken
+final class InstallationToken
 {
-    private SensitiveParameterValue $held;
+    public string $value {
+        get => $this->held->getValue();
+    }
+
+    private readonly SensitiveParameterValue $held;
 
     public function __construct(
         #[SensitiveParameter]
         string $value,
-        public DateTimeImmutable $expiresAt,
+        public readonly DateTimeImmutable $expiresAt,
     ) {
         $this->held = new SensitiveParameterValue($value);
-    }
-
-    public function value(): string
-    {
-        return $this->held->getValue();
     }
 }

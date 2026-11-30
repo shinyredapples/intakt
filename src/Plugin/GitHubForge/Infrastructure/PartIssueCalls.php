@@ -150,7 +150,7 @@ final readonly class PartIssueCalls
     private function bearer(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new ForgeReadFailed('No GitHub read of the issues: '.$refused->getMessage(), $refused->getCode(), previous: $refused);
         }
@@ -169,7 +169,7 @@ final readonly class PartIssueCalls
     private function writeBearer(): string
     {
         try {
-            return $this->tokens->current()->value();
+            return $this->tokens->current()->value;
         } catch (InstallationTokenNotMinted|InstallationNotReadBack|InstallationDoesNotMatchConfiguration $refused) {
             throw new WriteRefused(new ForgeWriteFailed('No GitHub write of an issue: '.$refused->getMessage(), $refused->getCode(), previous: $refused));
         }
