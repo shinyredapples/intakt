@@ -36,10 +36,12 @@ final readonly class BuildStarts
      */
     public function thisWeek(): array
     {
+        $start = $this->startOfTheWeek();
+        // Bounded at both ends, because a worker whose clock still reads Sunday must not count starts another worker already recorded on Monday.
         $projects = $this->connection->fetchFirstColumn(
-            'SELECT project FROM build_start WHERE started_at >= ?',
-            [$this->startOfTheWeek()],
-            [Types::DATETIME_IMMUTABLE],
+            'SELECT project FROM build_start WHERE started_at >= ? AND started_at < ?',
+            [$start, $start->modify('+7 days')],
+            [Types::DATETIME_IMMUTABLE, Types::DATETIME_IMMUTABLE],
         );
         $starts = [];
         foreach (array_filter($projects, is_string(...)) as $project) {

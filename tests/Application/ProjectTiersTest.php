@@ -186,6 +186,21 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertSame(['alpha' => 70, 'beta' => 0, 'delta' => 100], $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES));
     }
 
+    // A numeric name such as 0 turns a PHP map of projects into a list, which must still boot.
+    public function testAShareOnAnUnwatchedProjectNamedZeroStillBoots(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            projects:
+                0:
+                    share: 25
+                    tiers: { strong: { provider: anthropic, model: big } }
+                alpha:
+                    tiers: { strong: { provider: anthropic, model: big } }
+            YAML);
+
+        self::assertSame([], $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES));
+    }
+
     #[TestWith(['101'])]
     #[TestWith(['-1'])]
     #[TestWith(['ten'])]

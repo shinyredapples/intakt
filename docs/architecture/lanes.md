@@ -49,7 +49,7 @@ A task that is not `waiting`, or that another slot already holds, is added to it
 
 ## Admission by weekly share
 
-**The shares.** Each project may set `share` in the project file, a whole number from 0 to 100 (`Infrastructure\WeeklyShareConfiguration`, read in `config/packages/ai.php`); a value outside that range, or not a whole number, stops the boot. Shares are weights against each other, so they need not add up to 100.
+**The shares.** Each project may set `share` in the project file, a whole number from 0 to 100 (`Infrastructure\WeeklyShareConfiguration`, read in `config/packages/ai.php`); a value outside that range, or not a whole number, stops the boot. Shares are weights against each other, so they need not add up to 100. The design charges a share against the week's AI budget; until measured use per project exists (T40), the measure is the number of builds started.
 
 The parameter `intakt.lanes.weekly_shares` (`Contract\LanesServices::WEEKLY_SHARES`) holds the share of every watched project, 100 for one that sets none. A share on a project without a `watch` section is checked and then left out, because no slot can take its tasks.
 

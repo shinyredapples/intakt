@@ -56,6 +56,14 @@ final class BuildStartsTest extends KernelTestCase
         self::assertSame(['alpha' => 1], $this->startsAt('2026-11-29 18:00:00 America/New_York'));
     }
 
+    // Clocks of two workers can disagree at the rollover, so the one still on Sunday must not count Monday's starts.
+    public function testAStartRecordedInTheNextWeekDoesNotCountInTheWeekBeingRead(): void
+    {
+        $this->recordAt('2026-11-30 00:00:00 UTC', 'alpha');
+
+        self::assertSame([], $this->startsAt('2026-11-29 23:59:59 UTC'));
+    }
+
     public function testAStartRecordedInATransactionRolledBackCountsNone(): void
     {
         $this->connection()->beginTransaction();
