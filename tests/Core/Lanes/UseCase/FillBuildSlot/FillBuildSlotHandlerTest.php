@@ -59,74 +59,6 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private const string NOW = '2026-11-25 12:00:00 UTC';
 
-    // Alpha comes first by name and has fewer starts, but beta's two starts per 70 percent are fewer per percent than alpha's two per 30.
-    public function testAFreeSlotTakesTheTaskOfTheProjectFurthestBehindItsWeeklyShare(): void
-    {
-        $this->startedThisWeek('alpha', 2);
-        $this->startedThisWeek('beta', 3);
-
-        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)]), ['alpha' => 30, 'beta' => 70]);
-
-        self::assertEquals([20], $this->heldBySlots());
-        self::assertSame(['alpha' => 2, 'beta' => 4], $this->startsThisWeek());
-    }
-
-    public function testAProjectWithNothingToBuildLeavesItsShareToTheOtherProject(): void
-    {
-        $this->startedThisWeek('alpha', 5);
-
-        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 30, 'beta' => 70]);
-
-        self::assertEquals([7], $this->heldBySlots());
-    }
-
-    public function testAProjectAtShareZeroIsNeverAdmittedEvenWhenNoOtherProjectHasATask(): void
-    {
-        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 0, 'beta' => 100]);
-
-        self::assertSame([], $this->heldBySlots());
-        self::assertSame([], $this->startsThisWeek());
-    }
-
-    public function testTwoSlotsInTurnTakeOneTaskOfEachOfTwoProjectsWithEqualShares(): void
-    {
-        $source = $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(20, 21)]);
-
-        $this->fillFrom(1, $source, ['alpha' => 50, 'beta' => 50]);
-        $this->fillFrom(2, $source, ['alpha' => 50, 'beta' => 50]);
-
-        self::assertEquals([7, 20], $this->heldBySlots());
-    }
-
-    // Forced order: both slots read alpha first (no starts, first by name); slot 2 starts alpha's task 8 between slot 1's pick of task 7 and its claim. Under the claim's lock, alpha is no longer furthest behind, so slot 1's claim is rolled back and slot 1 takes beta's task.
-    public function testOfTwoSlotsThatChoseTheSameProjectTheSecondToClaimTakesTheOtherProjectsTask(): void
-    {
-        $shares = ['alpha' => 50, 'beta' => 50];
-        $slotTwoFirst = function () use ($shares): void {
-            $this->fillFrom(2, $this->sourceByProject(['alpha' => $this->tasksNumbered(8)]), $shares);
-        };
-
-        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)], $slotTwoFirst), $shares);
-
-        self::assertEquals([20, 8], $this->heldBySlots());
-        self::assertSame(['waiting', 'building', 'building'], $this->placesOf(7, 8, 20));
-        self::assertSame(['alpha' => 1, 'beta' => 1], $this->startsThisWeek());
-    }
-
-    // Forced order: the task is parked between its pick and the claim, so the claim is rolled back.
-    public function testAClaimRolledBackBecauseItsTaskCannotStartCountsNoStart(): void
-    {
-        $parkedMeanwhile = function (): void {
-            $this->tasks()->record('demo', 7);
-            $this->connection()->executeStatement("UPDATE lane_task SET state = 'parked' WHERE task = 7");
-        };
-
-        $this->fillFrom(1, $this->source($this->tasksNumbered(7), $parkedMeanwhile));
-
-        self::assertSame([], $this->heldBySlots());
-        self::assertSame([], $this->startsThisWeek());
-    }
-
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
         $order = [7, 3, 9];
@@ -330,6 +262,74 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertTrue($this->slots()->isFree(1));
     }
 
+    // Beta goes first although alpha comes first by name and has fewer starts, because beta's three starts per 70 percent are fewer per percent than alpha's two per 30.
+    public function testAFreeSlotTakesTheTaskOfTheProjectFurthestBehindItsWeeklyShare(): void
+    {
+        $this->startedThisWeek('alpha', 2);
+        $this->startedThisWeek('beta', 3);
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)]), ['alpha' => 30, 'beta' => 70]);
+
+        self::assertEquals([20], $this->heldBySlots());
+        self::assertSame(['alpha' => 2, 'beta' => 4], $this->startsThisWeek());
+    }
+
+    public function testAProjectWithNothingToBuildLeavesItsShareToTheOtherProject(): void
+    {
+        $this->startedThisWeek('alpha', 5);
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 30, 'beta' => 70]);
+
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
+    public function testAProjectAtShareZeroIsNeverAdmittedEvenWhenNoOtherProjectHasATask(): void
+    {
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => []]), ['alpha' => 0, 'beta' => 100]);
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsThisWeek());
+    }
+
+    public function testTwoSlotsInTurnTakeOneTaskOfEachOfTwoProjectsWithEqualShares(): void
+    {
+        $source = $this->sourceByProject(['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(20, 21)]);
+
+        $this->fillFrom(1, $source, ['alpha' => 50, 'beta' => 50]);
+        $this->fillFrom(2, $source, ['alpha' => 50, 'beta' => 50]);
+
+        self::assertEquals([7, 20], $this->heldBySlots());
+    }
+
+    // Forced order: both slots read alpha first (no starts, first by name); slot 2 starts alpha's task 8 between slot 1's pick of task 7 and its claim. Under the claim's lock, alpha is no longer furthest behind, so slot 1's claim is rolled back and slot 1 takes beta's task.
+    public function testOfTwoSlotsThatChoseTheSameProjectTheSecondToClaimTakesTheOtherProjectsTask(): void
+    {
+        $shares = ['alpha' => 50, 'beta' => 50];
+        $slotTwoFirst = function () use ($shares): void {
+            $this->fillFrom(2, $this->sourceByProject(['alpha' => $this->tasksNumbered(8)]), $shares);
+        };
+
+        $this->fillFrom(1, $this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(20)], $slotTwoFirst), $shares);
+
+        self::assertEquals([20, 8], $this->heldBySlots());
+        self::assertSame(['waiting', 'building', 'building'], $this->placesOf(7, 8, 20));
+        self::assertSame(['alpha' => 1, 'beta' => 1], $this->startsThisWeek());
+    }
+
+    // Forced order: the task is parked between its pick and the claim, so the claim is rolled back.
+    public function testAClaimRolledBackBecauseItsTaskCannotStartCountsNoStart(): void
+    {
+        $parkedMeanwhile = function (): void {
+            $this->tasks()->record('demo', 7);
+            $this->connection()->executeStatement("UPDATE lane_task SET state = 'parked' WHERE task = 7");
+        };
+
+        $this->fillFrom(1, $this->source($this->tasksNumbered(7), $parkedMeanwhile));
+
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame([], $this->startsThisWeek());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -391,7 +391,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $handler(new FillBuildSlot('demo', $slot));
     }
 
-    // Each project's tasks in its own order, so a pick never crosses projects; the hook runs once, after the first pick of the first project asked.
+    private function startedThisWeek(string $project, int $times): void
+    {
+        for ($start = 0; $start < $times; ++$start) {
+            $this->starts()->record($project);
+        }
+    }
+
+    // Each project's tasks in its own order, because a pick never crosses projects; the hook runs once, after the first pick of the first project asked.
     /**
      * @param array<string, list<Task>> $byProject
      */
@@ -412,15 +419,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return $source;
     }
 
-    private function startedThisWeek(string $project, int $times): void
-    {
-        for ($start = 0; $start < $times; ++$start) {
-            $this->starts()->record($project);
-        }
-    }
-
     /**
-     * @return array<string, int>
+     * @return array<array-key, int>
      */
     private function startsThisWeek(): array
     {

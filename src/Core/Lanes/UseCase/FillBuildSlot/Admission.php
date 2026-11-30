@@ -7,7 +7,7 @@ namespace Intakt\Core\Lanes\UseCase\FillBuildSlot;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Plugin\WorkSource\Contract\Task;
 
-// The task a slot is about to claim, with the standing of the projects that competed for the slot when it was chosen.
+// The rivals travel with the pick, because the claim checks the standing again among the same projects the pick was chosen from.
 final readonly class Admission
 {
     public function __construct(

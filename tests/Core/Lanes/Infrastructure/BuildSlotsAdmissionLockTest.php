@@ -55,7 +55,7 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
 
         new BuildSlots($connection)->lockAdmission();
 
-        self::assertSame([], array_filter($log->cleanLogs(), static fn (array $record): bool => str_contains(json_encode($record, JSON_THROW_ON_ERROR), 'build_slot')));
+        self::assertSame([], array_filter($log->cleanLogs(), static fn (mixed $record): bool => str_contains(json_encode($record, JSON_THROW_ON_ERROR), 'build_slot')));
         $connection->close();
         $log->cleanLogs();
     }

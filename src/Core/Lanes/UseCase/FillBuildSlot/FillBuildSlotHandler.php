@@ -30,7 +30,7 @@ final readonly class FillBuildSlotHandler
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
     /**
-     * @param array<string, int> $weeklyShares
+     * @param array<array-key, int> $weeklyShares
      */
     public function __construct(
         private WorkSource $workSource,
@@ -95,9 +95,9 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // Tasks in a place other than waiting cost no forge call.
+    // Seeded with the tasks in a place other than waiting, because each would otherwise cost a forge call before it is refused.
     /**
-     * @return array<string, PassedOverTasks>
+     * @return array<array-key, PassedOverTasks>
      */
     private function passedOverByProject(): array
     {
@@ -111,7 +111,7 @@ final readonly class FillBuildSlotHandler
 
     // A project with nothing to build leaves its share to the next one; so does a source that offers a passed-over task again, which would loop for ever.
     /**
-     * @param array<string, PassedOverTasks> $passedOver
+     * @param array<array-key, PassedOverTasks> $passedOver
      */
     private function nextAdmission(array $passedOver): ?Admission
     {

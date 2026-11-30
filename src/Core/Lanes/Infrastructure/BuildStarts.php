@@ -32,7 +32,7 @@ final readonly class BuildStarts
 
     // Counted in PHP by the exact name, because a database compares names under the column's collation, which on MySQL and MariaDB counts "Alpha" as "alpha".
     /**
-     * @return array<string, int>
+     * @return array<array-key, int>
      */
     public function thisWeek(): array
     {
@@ -49,7 +49,7 @@ final readonly class BuildStarts
         return $starts;
     }
 
-    // Monday 00:00 UTC, when a week's shares start afresh.
+    // In UTC, because workers whose clocks run in different time zones must agree on when the week starts.
     private function startOfTheWeek(): DateTimeImmutable
     {
         return $this->now()->modify('monday this week')->setTime(0, 0);

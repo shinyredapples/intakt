@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// Where each project stands against its weekly share: the builds it started this week per percent of share. The shares are weights against each other, so they need not add up to 100.
+// Where each project stands against its weekly share: the builds it started this week per percent of share. The shares are weights against each other, so they need not add up to 100. Keyed by project name, which PHP turns into an integer key when the name is a decimal number.
 final readonly class ShareStanding
 {
     /**
-     * @param array<string, int> $shares the weekly share of each project, in percent
-     * @param array<string, int> $starts the builds each project started this week
+     * @param array<array-key, int> $shares
+     * @param array<array-key, int> $starts
      */
     public function __construct(
         private array $shares,
@@ -39,7 +39,7 @@ final readonly class ShareStanding
     }
 
     /**
-     * @param array<string, int> $starts
+     * @param array<array-key, int> $starts
      */
     public function withStarts(array $starts): self
     {
@@ -54,7 +54,9 @@ final readonly class ShareStanding
     // Cross-multiplied, so the comparison of starts per share stays exact in whole numbers; names compared as bytes, because <=> would compare two numeric names as numbers.
     private function furtherBehindFirst(string $one, string $other): int
     {
-        return ($this->startsOf($one) * $this->shares[$other] <=> $this->startsOf($other) * $this->shares[$one]) ?: strcmp($one, $other);
+        $byStanding = $this->startsOf($one) * $this->shares[$other] <=> $this->startsOf($other) * $this->shares[$one];
+
+        return 0 === $byStanding ? strcmp($one, $other) : $byStanding;
     }
 
     private function startsOf(string $project): int

@@ -28,10 +28,10 @@ final class WeeklyShareConfiguration implements ConfigurationInterface
 
     // Every share written is checked, but only a watched project's counts, because only a watched project has tasks a slot can take.
     /**
-     * @param list<string>                        $watched
-     * @param array<string, array<string, mixed>> $shares
+     * @param list<string>                           $watched
+     * @param array<array-key, array<string, mixed>> $shares
      *
-     * @return array<string, int>
+     * @return array<array-key, int>
      */
     public static function sharesOf(array $watched, array $shares): array
     {

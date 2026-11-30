@@ -21,7 +21,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(BuildStart::class)]
 final class BuildStartsTest extends KernelTestCase
 {
-    // Wednesday.
+    // A Wednesday, because the week's Monday must lie days in the past.
     private const string NOW = '2026-11-25 12:00:00 UTC';
 
     public function testStartsAreCountedPerProject(): void
@@ -80,7 +80,7 @@ final class BuildStartsTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, int>
+     * @return array<array-key, int>
      */
     private function startsAt(string $now): array
     {
