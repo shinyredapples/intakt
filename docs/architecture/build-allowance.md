@@ -7,7 +7,7 @@ The watch of a running build feeds it while the job runs and stops a build that 
 ## In short
 
 - `BuildStopRule` decides from what a running build shows: a build over its allowance that makes no progress for the idle limit stops with `no_progress`.
-- Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running.
+- Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
 - `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes; a missing or failed report is nothing new.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
 - The runaway ceiling and the per-task total do not stop a running build yet.
@@ -63,6 +63,8 @@ For each distinct tip that `bundle unbundle` printed, at most 8, `ChangedFiles` 
 
 The gaps: the session's failing tests never reach the job's output, so no observation reports any; a running fingerprint is the report's (the stripped content of the changed files at the branch head), not the bundle's, so the two are never compared; a process the builder leaves in the background counts as a running command until it is older than the tool time limit; and an ended job's observation reports no check running.
 
+Two stop timings are known gaps that touch only the label or the logged status: an unrelated `SIGKILL` that reaches the session leader between the trap's `live_leader` check and its group kill, while a child still holds the group, is recorded as `no_progress`; and when `SIGUSR1` interrupts the wait and the trap's kill fails, a session that then exits with 127 is logged as 138, with no cause recorded.
+
 ## The classes
 
 - `BuildLimits`: the allowance in tokens, the idle limit in seconds, the runaway ceiling in tokens and the per-task total in tokens across continuations. Every limit must be at least 1, and a ceiling below the allowance is refused with `BuildLimitsRefused` (an `InvalidArgumentException` in `src/Core/Build/Domain/`). The container builds it from configuration (below).
@@ -86,7 +88,7 @@ The four limits are container parameters with defaults in `config/services.yaml`
 Each of these resets the idle time:
 
 1. The content fingerprint changed. The caller computes it so that whitespace does not count, so an empty or whitespace-only commit leaves it as it was. While the job runs, it is the one of `build.sh`'s progress report.
-2. The set of failing test names changed. The names are compared as a sorted set, so a failure of the same test with different output is not progress.
+2. The set of failing test names changed. The names are compared as a sorted set, so a failure of the same test with different output is not progress. The live watch never sees this one: failing test names are not available while the job runs, so it sees only content changes and running commands.
 3. A check is running, or was running at the previous look: a long test run is never idle time. While the job runs, a check runs while the report says a command of the session runs.
 
 ## The order
