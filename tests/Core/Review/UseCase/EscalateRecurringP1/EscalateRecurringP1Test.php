@@ -5,6 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -788,6 +795,38 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $next = $this->fixture->round($this->fixture->startAtHead(self::CHANGE, self::HEAD_C));
 
         self::assertSame([], $this->fixture->escalationsOfChange()->ofOpenFindings($next));
+    }
+
+    public function testTheRecurrenceOfTheNewestRoundDecidesWhenAnOlderRoundsJudgingAppendsLater(): void
+    {
+        $first = $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1())));
+        $this->escalateQueued($this->rejecting());
+        (void) $this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::RecurringP1Found, json_encode(['round' => $first, 'finding' => 'F1', 'key' => str_repeat('0', 64), 'first_round' => $first], JSON_THROW_ON_ERROR)));
+
+        $next = $this->fixture->round($this->fixture->startAtHead(self::CHANGE, self::HEAD_C));
+
+        self::assertEquals(['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')], $this->fixture->escalationsOfChange()->ofOpenFindings($next));
+    }
+
+    public function testTheTechnicalWriterIsShownNoEscalationOfAFindingOutsideItsBrief(): void
+    {
+        $this->recurredFromARepository();
+        $this->escalateQueued($this->rejecting());
+        $model = new ReviewerModel(Tier::Standard, Provider::Anthropic);
+        $next = $this->fixture->startOnPanel(new Panel([
+            new PanelReviewer(new ReviewerRole('correctness', 'Check the change.'), $model, 4),
+            new PanelReviewer(new ReviewerRole(ReviewerRole::TECHNICAL_WRITER, 'Check the docs.'), $model, 4),
+        ], QuorumPolicy::All));
+        $vendor = new VerdictPerRole();
+
+        foreach ($this->messagesOf($next->id()->toRfc4122()) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        self::assertSame([], $vendor->briefs['Check the docs.']->open);
+        self::assertSame([], $vendor->briefs['Check the docs.']->escalations);
+        self::assertEquals(['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')], $vendor->briefs['Check the change.']->escalations);
     }
 
     public function testARejectionOnAHeadWhoseVerdictsWereWithdrawnStartsNoRound(): void

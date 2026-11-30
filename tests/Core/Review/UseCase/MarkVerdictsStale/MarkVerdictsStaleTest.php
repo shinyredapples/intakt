@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\MarkVerdictsStale;
 
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Events;
 use Intakt\Core\Git\Contract\Paths;
@@ -83,6 +84,25 @@ final class MarkVerdictsStaleTest extends KernelTestCase
 
         self::assertSame([true, true, false], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$first, $again, $moved]));
         self::assertEquals([new PublishVerdict($first), new PublishVerdict($again)], $commands->messages);
+    }
+
+    // Moved to another spelling as migration Version20261122100000 left an older install's round, while every later round is stored canonically.
+    public function testALaterCanonicalRoundOnTheHeadIsWithdrawnWithARoundLeftUnderAnOldSpelling(): void
+    {
+        if ($this->fixture->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::markTestSkipped('MySQL and MariaDB compare the address without letter case, so an old spelling that differs only in letter case shares the row of the canonical one there.');
+        }
+
+        $canonical = 'https://github.com/acme/widgets/pull/7';
+        $legacy = $this->fixture->startAtHead($canonical, str_repeat('a', 40));
+        $this->fixture->entities->getConnection()->executeStatement('UPDATE review_round SET change_ref = ? WHERE change_ref = ?', ['https://github.com/Acme/Widgets/pull/7', $canonical]);
+        $this->fixture->entities->clear();
+        $later = $this->fixture->startAtHead($canonical, str_repeat('a', 40));
+        $moved = $this->fixture->startAtHead($canonical, str_repeat('b', 40));
+
+        new MarkVerdictsStaleHandler($this->fixture->transactions(), new QueuedPublications())(new MarkVerdictsStale($legacy));
+
+        self::assertSame([true, true, false], array_map(fn (string $round): bool => $this->fixture->round($round)->hasStaleVerdicts(), [$legacy, $later, $moved]));
     }
 
     public function testAPublicationThatFailsLeavesNoLaterRoundOnTheHeadCurrent(): void
