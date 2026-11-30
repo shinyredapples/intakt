@@ -119,6 +119,35 @@ final class CheckScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/check-step');
     }
 
+    public function testAnEarlierStepsStartIsNotLeftForTheLastStepWhenItsRemovalAndTheLastByteCountBothFail(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $rm = (string) new ExecutableFinder()->find('rm');
+        $calls = $this->history->folder.'/wc-calls';
+        $step = $this->output.'/check-step';
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+        // An rm in front of the real one that cannot remove the step start, because a test cannot make the real removal fail.
+        new Filesystem()->dumpFile($this->history->folder.'/shim/rm', "#!/bin/sh\nfor name in \"\$@\"; do if [ \"\$name\" = '$step' ] && [ -e '$step' ]; then exit 1; fi; done\nexec '$rm' \"\$@\"\n");
+        new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP, 'exit 47');
+
+        self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileExists($calls);
+        self::assertFileDoesNotExist($step);
+    }
+
+    public function testNoStepStartIsInTheOutputWhileAStepRuns(): void
+    {
+        $this->history->commit('Build work');
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', sprintf("test ! -e '%s/check-step'", $this->output), 'true');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileExists($this->output.'/check-step');
+    }
+
     public function testTheFirstFailingStepEndsTheCheckWithItsExitCode(): void
     {
         $this->history->commit('Build work');

@@ -103,6 +103,14 @@ result() {
     printf '%s\n' "$1" > "$output/check-result"
 }
 
+# Only a measured, non-empty number is written; an unmeasured last step leaves no file, so its result is verdict and duration only.
+last_step_start() {
+    case "$started" in
+        '' | *[!0-9]*) ;;
+        *) printf '%s\n' "$started" > "$output/check-step" ;;
+    esac
+}
+
 # Runs its command on the name of each top-level entry of the snapshot, hidden ones included, and stops at the first that fails.
 # Straight from the glob, never through a list split on line breaks, so a name holding one stays one name.
 each_entry() {
@@ -239,20 +247,18 @@ for step in "$@"; do
     fi
     printf '$ %s\n' "$step" >> "$log"
     # Where the step's output starts in the log, because a header line in it is text any step can print too.
-    # An earlier step's offset is removed first, so an unmeasured one leaves none and no earlier result line is read.
-    rm -f "$output/check-step"
-    if started=$(wc -c < "$log"); then
-        case "$started" in
-            '' | *[!0-9]*) ;;
-            *) printf '%s\n' "$started" > "$output/check-step" ;;
-        esac
-    fi
+    # Kept in the shell and not in a file until the check ends, so an earlier step's offset never exists to be left behind.
+    started=$(wc -c < "$log") || started=''
     sh -c "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then
+        last_step_start
         result "failed $status"
         exit "$status"
     fi
 done
 
+if [ "$#" -gt 0 ]; then
+    last_step_start
+fi
 result 'passed'
