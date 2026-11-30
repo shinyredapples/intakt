@@ -236,7 +236,6 @@
       "3a25e369c63dd993": 145,
       "ae471be2556670b4": 85,
       "f624f021e29fbc3c": 486,
-      "f6bcbfcf960efe51": 510,
       "f9cbd21797af08c0": 178
     },
     "docs/architecture/dashboard.md": {
@@ -290,7 +289,6 @@
       "b192078f1de06376": 259,
       "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
-      "b47e8091378114c0": 390,
       "b5a4afdccf6dfd12": 2117,
       "b795eb2d09873c2e": 505,
       "b9e785d8734d7644": 341,
@@ -763,7 +761,6 @@
       "80cfe47008cf4622": 239,
       "8649a1c4ca4e8fd8": 239,
       "8b4197eabd2fa657": 95,
-      "8cc37a539cc56ae5": 604,
       "afce08a60e472c31": 1154,
       "c5da08fb154f4b70": 142,
       "cbb72789cced06cc": 638,
@@ -1686,7 +1683,6 @@
       "6481bae610122245": 108,
       "6c1d3f831a0b4c90": 172,
       "72a3efe3041e40e9": 94,
-      "75810ab06d3aa0d2": 146,
       "7b4e63838ae1ae5f": 269,
       "7c9731da0f0f314f": 171,
       "8efbb250c681d9c5": 87,
@@ -1766,7 +1762,6 @@
       "8b74c23580fd9543": 201,
       "c61fbbda341c29c8": 102,
       "cefea0a905f86cf0": 97,
-      "e1149ec12cc8c47a": 108,
       "e401e244f9ea2c62": 88
     },
     "docs/judges.md": {
@@ -2129,7 +2124,6 @@
       "a5d24bbe26af0b1b": 159,
       "a82f36bd6f6d751a": 236,
       "a87b0a6b9157f34d": 125,
-      "a8daa9eb0cded9d1": 341,
       "a945e930d7924b4b": 89,
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
@@ -2295,7 +2289,7 @@
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2650,
     "docs/guide/the-engine-room.md": 6209,
-    "docs/guide/the-journey-of-a-task.md": 5403,
+    "docs/guide/the-journey-of-a-task.md": 5395,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4962,
     "docs/guide/writing-a-good-task.md": 2396,
