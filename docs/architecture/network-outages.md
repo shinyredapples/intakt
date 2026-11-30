@@ -6,15 +6,25 @@ A step that ends during a network outage waits for the network instead of failin
 
 A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. The exception's class and the agent's own text never decide it.
 
-The rule lives in one place, `ReviewWithReviewerHandler::recordEndedWithoutResult()`, reached only from the handler's last catch (`Throwable`). The catches before it keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer. A review that returns a result never asks `Connectivity`, so a probe failing then changes nothing.
+The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
+
+- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
+- `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
+
+The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`. A real result never asks it either, so a failing probe then changes nothing.
 
 ```mermaid
 flowchart TD
-    call["Vendor::review()"] -->|result| verdict["recordVerdict(): Verdict"]
+    brief["requestOrFailure()"] -->|throws| unbuilt["recordFailure(): Failed"]
+    brief --> call["Vendor::review()"]
+    call -->|result| verdict["recordVerdict(): Verdict"]
     call -->|"rate limit, busy, no provider, account out, unreadable"| own["their own outcome, as before"]
-    call -->|"any other throw: ended without a result"| ask{"Connectivity::reachability()"}
+    call -->|"any other throw"| ask{"isOffline()"}
+    call -->|"cut-stream verdict"| askCut{"isOffline()"}
     ask -->|Online| failed["recordFailure(): Failed, reviewer_failed"]
+    askCut -->|Online| blocked["recordVerdict(): blocked, as before"]
     ask -->|Offline| interrupted["recordInterrupted(): Interrupted, outage_began + step_interrupted"]
+    askCut -->|Offline| interrupted
 ```
 
 ## What an interruption records
@@ -26,7 +36,7 @@ In the same transaction `RoundLedger::stepInterrupted()` appends two rows, with 
 - `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session.
 - `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session.
 
-The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. A refused append rolls the move back and the record is tried again, as for every other move. `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
+The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. On SQLite the row is claimed before the move, so a snapshot another worker made stale is refused there and not at the ledger's flush, which would close the entity manager ([Review rounds](review-rounds.md)). A refused append rolls the move back and the record is tried again, as for every other move. `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
 
 ## What does not happen yet
 

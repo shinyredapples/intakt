@@ -44,6 +44,14 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
+## A reviewer is waiting for the network
+
+Your connection dropped for a few minutes while a reviewer was working. Its AI stopped without an answer, and Intakt found that it could reach nothing outside. That reviewer is now waiting for the network: it is not marked Failed, and nothing is counted against the review.
+
+- **What you see:** the round does not finish, and the review page still shows that reviewer as working. The page does not say "Waiting for the network" yet.
+- **Why:** Intakt keeps the reviewer's place and its conversation, but picking it up again by itself once the network is back is not built yet. So the round waits.
+- **What to do:** check your network. Once it is back, start the next round. Anything waiting for this round's outcome ends with "no outcome in time", as below.
+
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".
