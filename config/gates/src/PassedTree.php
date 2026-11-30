@@ -13,6 +13,8 @@ final readonly class PassedTree
 {
     public const string RECORD = FullReport::FOLDER.'/passed.json';
 
+    private const string EARLIER_RECORD = '~\A\{"fingerprint":"[0-9a-f]{64}","day":"\d{4}-\d{2}-\d{2}"\}\n\z~';
+
     private function __construct(private TreeFingerprint $fingerprint, private ?string $taken, private int $startedAt, private string $day, private ClockInterface $clock)
     {
     }
@@ -47,7 +49,7 @@ final readonly class PassedTree
     public function recordPass(): bool
     {
         // Because a file changed and changed back while the gates ran shows in its times, unless both changes fell in the second the fingerprint was taken, which the settled test refuses.
-        if (null === $this->taken || $this->fingerprint->taken($this->startedAt) !== $this->taken || $this->isLinked() || !$this->folderStaysInside()) {
+        if (null === $this->taken || $this->fingerprint->taken($this->startedAt) !== $this->taken || $this->isLinked() || !$this->folderStaysInside() || !$this->mayBeReplaced()) {
             return false;
         }
 
@@ -101,6 +103,23 @@ final readonly class PassedTree
         $real = realpath($this->folder());
 
         return false !== $root && false !== $real && is_dir($real) && str_starts_with($real, rtrim($root, '/').'/');
+    }
+
+    // Because a project may keep a file of its own at this path, only a missing file or an earlier record is ever replaced or deleted, and no path the gates are handed, whatever it holds.
+    private function mayBeReplaced(): bool
+    {
+        if (is_link($this->file()) || $this->fingerprint->mayName(self::RECORD)) {
+            return false;
+        }
+
+        if (!file_exists($this->file())) {
+            return true;
+        }
+
+        // Because a file of any size may stand there, one byte past the length of a record is enough to tell it apart.
+        $found = is_file($this->file()) ? @file_get_contents($this->file(), length: strlen($this->contents(str_repeat('0', 64))) + 1) : false;
+
+        return is_string($found) && 1 === preg_match(self::EARLIER_RECORD, $found);
     }
 
     private function folder(): string

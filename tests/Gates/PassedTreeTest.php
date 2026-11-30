@@ -226,6 +226,72 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
     }
 
+    /**
+     * @param Closure(Sandbox): mixed $layOut
+     */
+    #[DataProvider('filesOfTheProjectAtThePathOfTheRecord')]
+    public function testAFileOfTheProjectAtThePathOfTheRecordIsLeftAlone(Closure $layOut): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $layOut($root);
+        $before = $this->lookOf($root->root.'/'.PassedTree::RECORD);
+
+        self::assertNotNull($this->fingerprint($root, $home)->taken());
+        self::assertFalse($this->tree($root, $home)->recordPass());
+        self::assertFalse($this->tree($root, $home)->hasPassed());
+
+        self::assertSame($before, $this->lookOf($root->root.'/'.PassedTree::RECORD));
+        self::assertSame([], glob($root->root.'/'.FullReport::FOLDER.'/passed-*'));
+    }
+
+    /**
+     * @return iterable<string, array{Closure(Sandbox): mixed}>
+     */
+    public static function filesOfTheProjectAtThePathOfTheRecord(): iterable
+    {
+        $record = '{"fingerprint":"'.str_repeat('0', 64).'","day":"2026-01-01"}'."\n";
+
+        yield 'tracked and ignored' => [static fn (Sandbox $root) => self::track($root, PassedTree::RECORD)];
+        yield 'a tracked earlier record' => [static function (Sandbox $root) use ($record): void {
+            self::track($root, PassedTree::RECORD);
+            $root->write(PassedTree::RECORD, $record);
+        }];
+        yield 'tracked and gone from the folder' => [static function (Sandbox $root): void {
+            self::track($root, PassedTree::RECORD);
+            unlink($root->root.'/'.PassedTree::RECORD);
+        }];
+        yield 'an untracked earlier record that is not ignored' => [static function (Sandbox $root) use ($record): void {
+            $root->write('.gitignore', "/vendor/\n");
+            $root->commitAll('chore: stop ignoring var');
+            $root->write(PassedTree::RECORD, $record);
+        }];
+        yield 'ignored and no record' => [static fn (Sandbox $root) => $root->write(PassedTree::RECORD, "notes of the project\n")];
+        yield 'ignored and longer than a record' => [static fn (Sandbox $root) => $root->write(PassedTree::RECORD, $record."more\n")];
+        yield 'an ignored link to a file' => [static function (Sandbox $root) use ($record): void {
+            $root->write('var/elsewhere.json', $record);
+            $root->symlink(PassedTree::RECORD, '../elsewhere.json');
+        }];
+        yield 'an ignored link that leads nowhere' => [static fn (Sandbox $root) => $root->symlink(PassedTree::RECORD, '../missing.json')];
+        yield 'a tracked link' => [static function (Sandbox $root): void {
+            $root->write('var/elsewhere.json', "{}\n");
+            $root->symlink(PassedTree::RECORD, '../elsewhere.json');
+            $root->git('add', '--force', PassedTree::RECORD);
+            $root->commitAll('docs: track a link at the path of the record');
+        }];
+        yield 'a folder' => [static fn (Sandbox $root) => mkdir($root->root.'/'.PassedTree::RECORD)];
+    }
+
+    public function testARecordOfAnEarlierPassIsReplaced(): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $this->pass($root, $home);
+        $root->write('README.md', "edited\n");
+
+        $this->pass($root, $home);
+
+        self::assertTrue($this->tree($root, $home)->hasPassed());
+    }
+
     // Another process retargets the link, because PHP drops its own realpath cache entries when it changes a link itself; only clearstatcache(true) drops those of a link changed elsewhere.
     public function testALinkPartWayToALinkedFileRetargetedByAnotherProcessRunsTheCheckAgain(): void
     {
@@ -663,6 +729,16 @@ final class PassedTreeTest extends SandboxTestCase
         mkdir($root->root.'/'.FullReport::FOLDER, 0o777, true);
 
         return [$root, $this->home()];
+    }
+
+    private function lookOf(string $path): string|false
+    {
+        return match (true) {
+            is_link($path) => 'a link to '.readlink($path),
+            is_dir($path) => 'a folder',
+            is_file($path) => file_get_contents($path),
+            default => 'nothing',
+        };
     }
 
     private static function track(Sandbox $root, string $path): void
