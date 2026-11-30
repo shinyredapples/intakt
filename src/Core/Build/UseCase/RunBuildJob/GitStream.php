@@ -68,7 +68,7 @@ final readonly class GitStream
         return ['/usr/bin/env', '--', ...array_map(static fn (string $name): string => $name.'=', $empty), ...$call->command];
     }
 
-    // Without names that are numbers, because proc_open reads them as no names, and git reads none of them.
+    // Without names PHP stores as integers, because proc_open reads them as no names, and inherited only what getenv() lists, which leaves out names with a dot, a space or a bracket; git reads none of them.
     /**
      * @return array<string, string>
      */
