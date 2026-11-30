@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\UseCase\ReleaseBuildSlot;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Domain\LaneTask;
+use Intakt\Core\Lanes\Domain\LaneTaskState;
+use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Workflow\WorkflowInterface;
+
+#[AsCommandHandler(handles: ReleaseBuildSlot::class)]
+final readonly class ReleaseBuildSlotHandler
+{
+    public function __construct(
+        private BuildSlots $slots,
+        private LaneTasks $tasks,
+        private EntityManagerInterface $manager,
+        #[Autowire(service: 'state_machine.lane_task')]
+        private WorkflowInterface $laneTask,
+        private MessageBusInterface $commands,
+    ) {
+    }
+
+    public function __invoke(ReleaseBuildSlot $command): void
+    {
+        $this->slots->inOneTransaction(fn (): bool => $this->parkTheTaskFreeingItsSlot($command) && $this->queueTheFill($command));
+    }
+
+    // The slot is written before the task is read, as in the claim, because SQLite has no row lock and only its write lock, taken by the first statement, keeps another slot's commit out between the read and the park.
+    private function parkTheTaskFreeingItsSlot(ReleaseBuildSlot $command): bool
+    {
+        if (!$this->slots->release($command->slot, $command->project, $command->task)) {
+            return false;
+        }
+
+        $laneTask = $this->tasks->locked($command->project, $command->task);
+
+        if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Park->value)) {
+            return false;
+        }
+
+        $this->laneTask->apply($laneTask, LaneTaskTransition::Park->value);
+        $laneTask->recordWhyItWaits($command->reason);
+        $this->manager->flush();
+
+        return $this->theParkIsStored($command);
+    }
+
+    // Read back, because a flush that matched no row raises nothing, and committing then would leave the task building with no slot, where no fill ever picks it again.
+    private function theParkIsStored(ReleaseBuildSlot $command): bool
+    {
+        return LaneTaskState::Parked->value === $this->tasks->storedPlaceOf($command->project, $command->task);
+    }
+
+    // Queued inside the release's transaction, because the Doctrine transport writes on the same connection, so a consumer killed at any point leaves either the task in its slot or the free slot with its fill queued, never a free slot no message fills.
+    private function queueTheFill(ReleaseBuildSlot $command): bool
+    {
+        $this->commands->dispatch(new FillBuildSlot($command->project, $command->slot));
+
+        return true;
+    }
+}
