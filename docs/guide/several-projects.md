@@ -12,11 +12,12 @@ flowchart TD
   b --> slotsB[Builds and reviews for B]
 ```
 
-- **Shares:** each project gets a share of the week, for example 70% and 30%. When a build slot comes free, the project furthest behind its share goes first, within the build order below.
-- **Nothing is wasted:** a project with nothing to build lends its share to the others. When it has work again, it goes first until it has caught up.
-- **The build order beats shares:** the next free slot goes, in any project, first to what an approved pull request still needs, then to `urgent` fixes of open pull requests, then to other fixes of open pull requests, then to `urgent` new tasks, then to the rest. Among approved pull requests the one approved first goes first, whichever project it is in. Shares decide only in the later steps, between projects whose next work is in the same step.
-- **A share of 0** pauses the project. Nothing new is built or reviewed for it, open pull requests included, so it spends none of the allowance. A job already running finishes. Its work waits where it is and carries on when you raise the share again.
-- **Reviews aren't rationed by share** (except a share of 0, which pauses them): the review lane takes turns between projects, so no project's finished work waits on another's.
+- **Shares:** each project gets a share of the week, for example 70% and 30%. A free build slot now goes to the project furthest behind its share, counted in builds started this week (the week starts Monday at midnight, UTC). Inside that project, the slot takes the project's next task in its usual order.
+- **Nothing is wasted:** a project with nothing to build leaves the slot to the others. When it has work again, it goes first until it has caught up.
+- **A share of 0:** the project gets no build slot. A job already running finishes, and its tasks wait until you raise the share again.
+- *(Planned:)* **The build order beats shares:** the next free slot will go, in any project, first to what an approved pull request still needs, then to `urgent` fixes of open pull requests, then to other fixes of open pull requests, then to `urgent` new tasks, then to the rest. Shares will decide only between projects whose next work is in the same step.
+- *(Planned:)* **Shares in AI use:** a share will be counted in the AI allowance a project spends, not in builds started.
+- *(Planned:)* **Reviews:** they will not be rationed by share; the review lane will take turns between projects. A share of 0 will pause reviews too, open pull requests included.
 
 ## Seeing all of them
 

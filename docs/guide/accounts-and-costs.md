@@ -78,7 +78,7 @@ The pull requests Intakt opened itself are handed over to it: the loop leaves th
 
 ## Several projects on one install
 
-Each project gets a **share** of the week, for example 70% and 30%. A project with nothing to build lends its share to the others; when it has work again, it goes first until it has caught up. A share of 0 pauses the project: once a running job finishes, nothing is built or reviewed for it, not even its open pull requests. Its work waits and carries on when you raise the share again.
+Each project gets a **share** of the week, for example 70% and 30%, counted today in builds started. A free build slot goes to the project furthest behind its share. A project with nothing to build leaves its share to the others; when it has work again, it goes first until it has caught up. A share of 0 gets the project no build slot. *(Planned:)* at 0, nothing is reviewed for it either, not even its open pull requests, until you raise the share again.
 
 ## Where the money goes, and how to spend less
 
