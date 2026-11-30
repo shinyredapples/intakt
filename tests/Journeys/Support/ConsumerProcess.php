@@ -115,9 +115,20 @@ final class ConsumerProcess
     public function killWorker(int $pid, int $processStart, ?Closure $send = null): bool
     {
         $send ??= posix_kill(...);
+        $chain = $this->chainOf($pid, $processStart);
+
+        return [] !== $chain && $this->stopped($chain, $send) && $this->killed($chain, $send);
+    }
+
+    /**
+     * @param non-empty-list<WorkerLevel> $chain
+     * @param Closure(int, int): bool     $send
+     */
+    private function stopped(array $chain, Closure $send): bool
+    {
         $stopped = [];
 
-        foreach ($this->chainOf($pid, $processStart) as $level) {
+        foreach ($chain as $level) {
             if (!$send($level->pid, SIGSTOP)) {
                 $this->resume($stopped, $send);
 
@@ -133,10 +144,15 @@ final class ConsumerProcess
             }
         }
 
-        if ([] === $stopped) {
-            return false;
-        }
+        return true;
+    }
 
+    /**
+     * @param non-empty-list<WorkerLevel> $stopped
+     * @param Closure(int, int): bool     $send
+     */
+    private function killed(array $stopped, Closure $send): bool
+    {
         $left = array_reverse($stopped);
 
         while ([] !== $left) {
@@ -153,7 +169,7 @@ final class ConsumerProcess
         return true;
     }
 
-    // Walked again instead of trusting isWorker(), because the worker can be reparented between the two walks; a walk that does not end at the consumer (or meets a parent started after its child) yields nothing, so no process outside the consumer's tree is ever signalled.
+    // Walked again instead of trusting isWorker(), because the worker can be reparented between the two walks.
     /**
      * @return list<WorkerLevel>
      */
@@ -163,15 +179,30 @@ final class ConsumerProcess
             return [];
         }
 
-        $consumer = $this->process->getPid();
-        $chain = [];
-        $current = $pid;
-        $childStart = $processStart;
+        $worker = ($this->entryOf)($pid);
 
-        for ($depth = 1; $depth <= self::WORKER_DEPTH && $current !== $consumer; ++$depth) {
+        if (null === $worker || $worker->start !== $processStart) {
+            return [];
+        }
+
+        return $this->chainAbove(new WorkerLevel($pid, $worker->start), $worker->parent);
+    }
+
+    // Nothing unless the walk ends at the consumer and every parent started no later than its child, so no process outside the consumer's tree is ever signalled.
+    /**
+     * @return list<WorkerLevel>
+     */
+    private function chainAbove(WorkerLevel $worker, int $parent): array
+    {
+        $consumer = $this->process->getPid();
+        $chain = [$worker];
+        $current = $parent;
+        $childStart = $worker->start;
+
+        for ($depth = 2; $depth <= self::WORKER_DEPTH && $current !== $consumer; ++$depth) {
             $entry = ($this->entryOf)($current);
 
-            if (null === $entry || ($current === $pid ? $entry->start !== $processStart : $entry->start > $childStart)) {
+            if (null === $entry || $entry->start > $childStart) {
                 return [];
             }
 

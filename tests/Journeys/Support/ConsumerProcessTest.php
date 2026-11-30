@@ -261,7 +261,7 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $sent);
     }
 
-    // The probe's order: the first walk sees the consumer as the parent, the second finds the worker reparented to a subreaper whose ancestors lead to PID 1.
+    // The consumer is the parent at the first walk and a subreaper at the second, because that is the order of a worker adopted between the check and the kill, whose new ancestors lead to PID 1.
     public function testAWorkerReparentedBetweenTheCheckAndTheKillIsNeverSignalled(): void
     {
         $reads = 0;

@@ -119,23 +119,23 @@ final class InstanceDatabaseTest extends TestCase
         $this->pdo->exec('CREATE TABLE ledger_event (position INTEGER PRIMARY KEY, id TEXT, kind TEXT, payload TEXT)');
     }
 
-    private function database(): InstanceDatabase
-    {
-        return new InstanceDatabase($this->pdo);
-    }
-
     private function send(string $queue, object $message, RedeliveryStamp ...$stamps): void
     {
         $this->transport($queue)->send(new Envelope($message, $stamps));
     }
 
-    private function fetch(string $queue): void
-    {
-        self::assertNotSame([], [...$this->transport($queue)->get()]);
-    }
-
     private function transport(string $queue): DoctrineTransport
     {
         return new DoctrineTransport(new Connection(['queue_name' => $queue, 'auto_setup' => false], $this->dbal), new PhpSerializer());
+    }
+
+    private function database(): InstanceDatabase
+    {
+        return new InstanceDatabase($this->pdo);
+    }
+
+    private function fetch(string $queue): void
+    {
+        self::assertNotSame([], [...$this->transport($queue)->get()]);
     }
 }

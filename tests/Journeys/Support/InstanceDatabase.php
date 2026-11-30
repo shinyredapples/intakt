@@ -101,11 +101,12 @@ final readonly class InstanceDatabase
         $matching = [];
 
         foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $body) {
-            $envelope = $this->serializer->decode(['body' => (string) $body]);
+            $body = is_string($body) ? $body : '';
+            $envelope = $this->serializer->decode(['body' => $body]);
 
             // A failure, not a skip, because a message the journey cannot read could be the one it counts.
             if ($envelope->getMessage() instanceof MessageDecodingFailedException || $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface) {
-                throw new RuntimeException('A queued message could not be decoded: '.substr((string) $body, 0, 80));
+                throw new RuntimeException('A queued message could not be decoded: '.substr($body, 0, 80));
             }
 
             // Exactly the class, because a subclass or a message that names the class in its content is another message.

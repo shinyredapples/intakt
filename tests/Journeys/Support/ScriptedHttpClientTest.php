@@ -210,6 +210,6 @@ final class ScriptedHttpClientTest extends TestCase
             $bodies[$index] .= $chunk->getContent();
         }
 
-        return $bodies;
+        return array_values($bodies);
     }
 }

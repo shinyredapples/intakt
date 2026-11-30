@@ -69,8 +69,7 @@ final readonly class ReviewServer
 
         // An open port is not proof, because another process may hold it while this one has already exited.
         while ($process->isRunning() && MonotonicSeconds::now() < $until) {
-            // Asked again after the answer, because the launched process may have exited while another one on the port answered.
-            if (self::dashboardAnswers($port) && $process->isRunning()) {
+            if (self::answeredWhileRunning($process, $port)) {
                 return $server;
             }
 
@@ -96,6 +95,12 @@ final readonly class ReviewServer
         fclose($socket);
 
         return $port;
+    }
+
+    // Asked again after the answer, because the launched process may have exited while another one on the port answered.
+    private static function answeredWhileRunning(Process $process, int $port): bool
+    {
+        return self::dashboardAnswers($port) && $process->isRunning();
     }
 
     private static function dashboardAnswers(int $port): bool

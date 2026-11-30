@@ -34,10 +34,10 @@ final class CallRecordsTest extends TestCase
 
     public function testTwoCallsThatRanAtTheSameMomentOverlap(): void
     {
-        $this->record(1, 'start', 100, 1.0);
-        $this->record(1, 'end', 100, 3.0);
-        $this->record(2, 'start', 101, 2.0);
-        $this->record(2, 'end', 101, 4.0);
+        $this->record('1.start', ['pid' => 100, 'at' => 1.0]);
+        $this->record('1.end', ['pid' => 100, 'at' => 3.0]);
+        $this->record('2.start', ['pid' => 101, 'at' => 2.0]);
+        $this->record('2.end', ['pid' => 101, 'at' => 4.0]);
 
         $calls = CallRecords::in($this->directory);
 
@@ -47,19 +47,19 @@ final class CallRecordsTest extends TestCase
 
     public function testACallThatBeganAsAnotherEndedDoesNotOverlapIt(): void
     {
-        $this->record(1, 'start', 100, 1.0);
-        $this->record(1, 'end', 100, 2.0);
-        $this->record(2, 'start', 100, 2.0);
-        $this->record(2, 'end', 100, 3.0);
+        $this->record('1.start', ['pid' => 100, 'at' => 1.0]);
+        $this->record('1.end', ['pid' => 100, 'at' => 2.0]);
+        $this->record('2.start', ['pid' => 100, 'at' => 2.0]);
+        $this->record('2.end', ['pid' => 100, 'at' => 3.0]);
 
         self::assertSame(1, CallRecords::in($this->directory)->mostAtOnce());
     }
 
     public function testACallWithoutAnEndCountsAsRunningToTheEnd(): void
     {
-        $this->record(1, 'start', 100, 1.0);
-        $this->record(2, 'start', 101, 5.0);
-        $this->record(2, 'end', 101, 6.0);
+        $this->record('1.start', ['pid' => 100, 'at' => 1.0]);
+        $this->record('2.start', ['pid' => 101, 'at' => 5.0]);
+        $this->record('2.end', ['pid' => 101, 'at' => 6.0]);
 
         $calls = CallRecords::in($this->directory);
 
@@ -75,9 +75,9 @@ final class CallRecordsTest extends TestCase
 
     public function testEachWorkerIsNamedOnceByItsNumberAndStart(): void
     {
-        $this->record(1, 'start', 100, 1.0, 7);
-        $this->record(2, 'start', 100, 2.0, 7);
-        $this->record(3, 'start', 100, 3.0, 9);
+        $this->record('1.start', ['pid' => 100, 'at' => 1.0, 'start' => 7]);
+        $this->record('2.start', ['pid' => 100, 'at' => 2.0, 'start' => 7]);
+        $this->record('3.start', ['pid' => 100, 'at' => 3.0, 'start' => 9]);
 
         self::assertEquals([new RecordedProcess(100, 7), new RecordedProcess(100, 9)], CallRecords::in($this->directory)->workers());
     }
@@ -94,8 +94,11 @@ final class CallRecordsTest extends TestCase
     }
 
     // Written in the format ScriptDirectory publishes, so a call can come from any PID and moment.
-    private function record(int $call, string $kind, int $pid, float $at, int $processStart = 1): void
+    /**
+     * @param array{pid: int, at: float, start?: int} $fields
+     */
+    private function record(string $name, array $fields): void
     {
-        file_put_contents($this->directory.'/'.$call.'.'.$kind, json_encode(['call' => $call, 'pid' => $pid, 'start' => $processStart, 'at' => $at], JSON_THROW_ON_ERROR));
+        file_put_contents($this->directory.'/'.$name, json_encode(['call' => (int) $name, 'start' => 1, ...$fields], JSON_THROW_ON_ERROR));
     }
 }
