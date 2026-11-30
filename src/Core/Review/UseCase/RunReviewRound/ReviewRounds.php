@@ -236,7 +236,7 @@ final readonly class ReviewRounds
         return $rounds;
     }
 
-    // Empty for a round whose sequence is the canonical one, because ofChange() already lists it.
+    // Empty for a round whose sequence is the canonical one, because ofChange() already lists it and its numbers order it.
     /**
      * @return list<ReviewRound>
      */
@@ -254,19 +254,17 @@ final readonly class ReviewRounds
         return array_any($sequence, static fn (ReviewRound $other): bool => $other->id()->equals($round->id())) ? [] : $sequence;
     }
 
-    // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it.
+    // A round left under an old spelling predates every round of the canonical sequence, whose numbers do not compare with its own, so any judged canonical round of the same head supersedes it. The judged ones are read again from the database, because a worker keeps its entity manager and may hold a round from before another worker judged it.
     private function canonicalRoundJudgedAt(ReviewRound $round, string $head): bool
     {
-        $canonical = ChangeAddress::canonical($round->change());
-
-        if ($canonical === $round->change()) {
+        if ([] === $this->canonicalSequenceAfterAnOldSpelling($round)) {
             return false;
         }
 
         /** @var list<ReviewRound> $rounds */
         $rounds = $this->entities->createQuery(sprintf('SELECT r FROM %s r WHERE r.subject.project = :project AND r.change.change = :change AND r.state = :judged', ReviewRound::class))
             ->setParameter('project', $round->project())
-            ->setParameter('change', $canonical)
+            ->setParameter('change', ChangeAddress::canonical($round->change()))
             ->setParameter('judged', RoundState::Judged->value)
             ->getResult();
 

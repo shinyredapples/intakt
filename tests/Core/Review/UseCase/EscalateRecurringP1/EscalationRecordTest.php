@@ -26,6 +26,7 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -35,6 +36,9 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]
 #[CoversClass(HolderReReviews::class)]
+#[UsesClass(ConfiguredBuildRouting::class)]
+#[UsesClass(ModelRouting::class)]
+#[UsesClass(ShowBuildTierCommand::class)]
 final class EscalationRecordTest extends KernelTestCase
 {
     private const string CHANGE = 'escalated-change';

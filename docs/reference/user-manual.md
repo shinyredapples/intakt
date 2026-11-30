@@ -1101,6 +1101,7 @@ A later round with the same P1 on unchanged files reuses the kept verdict (`esca
 When the escalation review rejects the finding, Intakt starts the next round of the change on the same commit, from the repository and base branch the rejected round was read from; a round that recorded neither gets none.
 
 That is at most one automatic re-review per commit: when the reviewer holds the finding again in that round, no further round is started for it, and an earlier round of the same commit without a rejection does not count.
+A rejection reused at a round's judging starts no round, and a rejection starts none either when the commit's reviews were withdrawn or when the change's next round was already opened.
 
 The reviewers of every later round are shown the outcome and reasons of each escalated finding that is still open and in their own brief, and are asked to hold a rejected one again only when the reasons are wrong for the code.
 When the review confirms the finding, no round is started: the next build of the change runs on the strong tier.

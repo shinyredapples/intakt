@@ -122,6 +122,29 @@ final class MarkVerdictsStaleTest extends KernelTestCase
         self::assertEquals([new PublishVerdict($legacy), new PublishVerdict($later)], $commands->messages);
     }
 
+    public function testTheWithdrawalOfARoundUnderAnOldSpellingInTheCanonicalSequenceIsPublishedUnlessALaterRoundOnTheHeadWasJudged(): void
+    {
+        $this->compareAddressesWithoutLetterCase();
+        $canonical = 'https://github.com/acme/widgets/pull/7';
+        [, $legacy] = array_map(fn (string $head): string => $this->fixture->startAtHead($canonical, $head), [str_repeat('a', 40), str_repeat('a', 40), str_repeat('b', 40)]);
+        $connection = $this->fixture->entities->getConnection();
+        $connection->executeStatement('UPDATE review_round SET change_ref = ? WHERE round_number = 2', ['https://github.com/Acme/widgets/pull/7']);
+        $connection->executeStatement("UPDATE review_round SET state = 'judged'");
+        $this->fixture->entities->clear();
+        $commands = new QueuedPublications();
+        $rounds = $this->fixture->transactions();
+
+        new MarkVerdictsStaleHandler($rounds, $commands)(new MarkVerdictsStale($legacy));
+
+        self::assertEquals([new PublishVerdict($legacy)], $commands->messages);
+        self::assertFalse($rounds->judgedAfter($this->fixture->round($legacy)), 'The publication drops the withdrawal as superseded.');
+
+        $this->fixture->startAtHead($canonical, str_repeat('a', 40));
+        self::assertFalse($rounds->judgedAfter($this->fixture->round($legacy)), 'A round that is not judged yet superseded the round.');
+        $connection->executeStatement("UPDATE review_round SET state = 'judged'");
+        self::assertTrue($rounds->judgedAfter($this->fixture->round($legacy)));
+    }
+
     public function testAPublicationThatFailsLeavesNoLaterRoundOnTheHeadCurrent(): void
     {
         $original = $this->fixture->startAtHead('7', str_repeat('a', 40));
