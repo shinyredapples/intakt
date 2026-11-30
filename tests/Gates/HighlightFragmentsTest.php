@@ -35,11 +35,11 @@ final class HighlightFragmentsTest extends SandboxTestCase
 {
     private const string LAYOUT = "# Highlights\n\nIntro.\n\n## Tooling\n\n| Feature | Status | Where |\n|---|---|---|\n\n## PHP 8.5 in use\n";
 
-    private const string UNORDERED_CLOCK = 'docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "Clock" of section "Tooling", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_CLOCK = 'docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
-    private const string UNORDERED_LOCK = 'docs/highlights.d/2022-lock-done.md and docs/highlights.d/2832-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_LOCK = 'docs/highlights.d/2022-lock-done.md and docs/highlights.d/2832-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
-    private const string UNORDERED_SHORT_LOCK = 'docs/highlights.d/20-lock-done.md and docs/highlights.d/90-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_SHORT_LOCK = 'docs/highlights.d/20-lock-done.md and docs/highlights.d/90-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
     private const string LOCK_DONE_ROWS = "| Gates | done | T1 (#1) |\n| Lock | done | T2 (#2022) |\n\n";
 
@@ -285,6 +285,24 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertStringContainsString('| Other | done | T1 (#1) |', $after->text);
     }
 
+    public function testAMergeOfMainThatRestoresTheSecondRowKeepsTheOtherRowsInMainsOrder(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('8-first.md', "## Tooling\n| First | done | T1 (#8) |\n");
+        $this->commitFragment('9-second.md', "## Tooling\n| Second | done | T1 (#9) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->commitFragment('10-third.md', "## Tooling\n| Third | done | T1 (#10) |\n");
+        $before = $this->assembled();
+
+        $this->restoreOnTrainAndLand('docs/highlights.d/9-second.md');
+        $after = $this->assembled();
+
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString('| Second | done | T1 (#9) |', $after->text);
+        self::assertStringContainsString("| First | done | T1 (#8) |\n| Third | done | T1 (#10) |\n", str_replace("| Second | done | T1 (#9) |\n", '', $after->text));
+    }
+
     public function testAFragmentFromBeforeTheForkThatAMergeOfMainRestoresHasNoOrderToTheOnesItBroughtIn(): void
     {
         $this->sandbox->startRepository();
@@ -526,7 +544,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->write('docs/highlights.d/30-latest.md', "## Tooling\n| Clock | final | T30 (#30) |\n");
 
         self::assertSame(
-            ['docs/highlights.d/2-earlier.md, docs/highlights.d/10-later.md and docs/highlights.d/30-latest.md set row "Clock" of section "Tooling", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
+            ['docs/highlights.d/2-earlier.md, docs/highlights.d/10-later.md and docs/highlights.d/30-latest.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
             $this->assembled()->findings,
         );
     }
@@ -662,7 +680,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->write('docs/highlights.d/2-earlier.md', "## PHP 8.5 in use\n- The pipe operator: `a.php` (planned).\n");
 
         self::assertSame(
-            ['docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "- The pipe operator: `a.php`" of section "PHP 8.5 in use", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
+            ['docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "- The pipe operator: `a.php`" of section "PHP 8.5 in use", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
             $this->assembled()->findings,
         );
     }
@@ -965,7 +983,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
 
     private function unorderedLock(string $files): string
     {
-        return $files.' set row "Lock" of section "Tooling", and their relative order is unknown (one commit or merge added them, a merge restored one of them, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+        return $files.' set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
     }
 
     private function mergeLockFragmentsIntoMain(): void
