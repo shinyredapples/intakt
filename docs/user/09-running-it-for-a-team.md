@@ -78,7 +78,13 @@ The dashboard has no login. It answers only on `localhost`, and `compose.yaml` p
 
 ## Running Intakt's own CI on your machines
 
-If you maintain a copy of the Intakt repository, its CI can run on your own runner. Set the repository variable `CI_RUNS_ON` to your runner's labels. The runner must be ephemeral: one job per clean machine, with no network path to your other machines. A push to main whose commit already passed as a pull request into main, with the same tested tree, runs only the `main` job: it saves the caches, and the run still ends green. The steps are in [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
+A copy of the Intakt repository can run its CI on your own runner: set the repository variable `CI_RUNS_ON` to its labels. The runner must be ephemeral: one job per clean machine, without network access to your other machines.
+
+A push to main that passed with the same tree as this repository's pull request into main only saves caches.
+
+Nightly, or on demand, full CI checks main. A nightly failure opens or updates the issue "Nightly CI failed on main".
+
+Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
