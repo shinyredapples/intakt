@@ -280,6 +280,18 @@ final class ConsumerProcessTest extends TestCase
         self::assertNotContains([200, SIGKILL], $table->signals());
     }
 
+    public function testAWorkerAdoptedAndReapedAfterAnOutsideKillOfItsStoppedShellIsNeverStopped(): void
+    {
+        $table = $this->table();
+        $kill = $this->killing($table, $this->onceReadUnderStopped($table, 200, 150, static function (ProcessTable $table): void {
+            $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
+            $table->add(200, new ProcessEntry(1, self::START + 1, 'S'));
+        }));
+
+        self::assertFalse($kill->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
+    }
+
     public function testAProcessOutsideTheConsumersTreeIsNeverSignalled(): void
     {
         $table = $this->table();
@@ -352,6 +364,28 @@ final class ConsumerProcessTest extends TestCase
             $entry = $table->entryOf($read);
 
             if (!$changed && $read === $pid && 'T' === $entry?->state) {
+                $changed = true;
+                $change($table);
+            }
+
+            return $entry;
+        };
+    }
+
+    // The change happens right after the first read of the PID while its parent reads as stopped, because that read is the one the stop of the PID relies on.
+    /**
+     * @param Closure(ProcessTable): void $change
+     *
+     * @return Closure(int): ?ProcessEntry
+     */
+    private function onceReadUnderStopped(ProcessTable $table, int $pid, int $parent, Closure $change): Closure
+    {
+        $changed = false;
+
+        return static function (int $read) use ($table, $pid, $parent, $change, &$changed): ?ProcessEntry {
+            $entry = $table->entryOf($read);
+
+            if (!$changed && $read === $pid && 'T' === $table->entryOf($parent)?->state) {
                 $changed = true;
                 $change($table);
             }

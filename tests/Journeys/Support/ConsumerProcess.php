@@ -168,7 +168,7 @@ final class ConsumerProcess
             // Read again once the level above is stopped, because before that a level could exit, be reaped and leave its PID to another process; from here on it cannot.
             $entry = ($this->entryOf)($level->pid);
 
-            if (!$this->isTheRecordedChild($entry, $level, $above) || !$this->stopUnlessStopped($level, $entry, $stoppedHere)) {
+            if (!$this->isTheRecordedChild($entry, $level, $above) || !$this->stopUnlessStopped($level, $entry, $above, $stoppedHere)) {
                 $this->resume($stoppedHere);
 
                 return null;
@@ -193,10 +193,15 @@ final class ConsumerProcess
      *
      * @param-out list<RecordedProcess> $stoppedHere
      */
-    private function stopUnlessStopped(RecordedProcess $level, ProcessEntry $entry, array &$stoppedHere): bool
+    private function stopUnlessStopped(RecordedProcess $level, ProcessEntry $entry, ?RecordedProcess $above, array &$stoppedHere): bool
     {
         if ('T' === $entry->state) {
             return true;
+        }
+
+        // The parent is read after the level, as before a kill: a parent killed from outside after the level's read hands the level to one that can reap it, so its PID may already be another process's.
+        if ($above instanceof RecordedProcess && !$this->stillReadsAsStopped($above)) {
+            return false;
         }
 
         if (!($this->send)($level->pid, SIGSTOP)) {
@@ -227,17 +232,23 @@ final class ConsumerProcess
         return [];
     }
 
-    // Read again right before the kill, the level first and its parent second: a stopped parent that is killed from outside becomes a zombie whose child goes to another parent, which can reap it, so the child's PID is held only while it still reads as the stopped child of a parent that still reads as stopped. Without a pidfd (PHP has none) the microseconds between this read and the kill stay open.
+    // Read again right before the kill, the level first and its parent second: a stopped parent that is killed from outside becomes a zombie whose child goes to another parent, which can reap it, so the child's PID is held only while it still reads as the stopped child of a parent that still reads as stopped. Without a pidfd (PHP has none) the time between this read and the kill stays open; it is short, but has no bound, since this process can be descheduled in between.
     private function isStillHeld(RecordedProcess $level, RecordedProcess $above): bool
     {
         $entry = ($this->entryOf)($level->pid);
-        $parent = ($this->entryOf)($above->pid);
 
-        return $this->isTheRecordedChild($entry, $level, $above) && 'T' === $entry->state
-            && $parent instanceof ProcessEntry && $parent->start === $above->started && 'T' === $parent->state;
+        return $this->isTheRecordedChild($entry, $level, $above) && 'T' === $entry->state && $this->stillReadsAsStopped($above);
     }
 
-    // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's.
+    // Its recorded start time and state T, so not a zombie left by an outside kill.
+    private function stillReadsAsStopped(RecordedProcess $level): bool
+    {
+        $entry = ($this->entryOf)($level->pid);
+
+        return $entry instanceof ProcessEntry && $entry->start === $level->started && 'T' === $entry->state;
+    }
+
+    // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, which is harmless here, since by default SIGCONT only resumes a stopped process and is ignored by a running one.
     /**
      * @param list<RecordedProcess> $stopped
      */
