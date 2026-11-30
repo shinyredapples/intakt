@@ -109,7 +109,7 @@ final class PassedTreeTest extends SandboxTestCase
             yield 'the tracked '.$tracked => [static fn (Sandbox $root) => self::track($root, $tracked), static fn (Sandbox $root, Sandbox $home) => $root->write($tracked, "edited\n")];
         }
 
-        yield 'an untracked file under a var/ that is not ignored' => [static fn (Sandbox $root) => self::leaveVarIn($root), static fn (Sandbox $root, Sandbox $home) => $root->write('var/notes.md', "edited\n")];
+        yield 'an untracked file under a var/ that is not ignored' => [self::leaveVarIn(...), static fn (Sandbox $root, Sandbox $home) => $root->write('var/notes.md', "edited\n")];
 
         // Because the gates run from the home: its tools, their configuration, the ratchet list phpstan includes and the classes its autoloader finds.
         foreach (['bin/check', 'composer.lock', 'config/gates/src/Gate.php', 'migrations/Version1.php', 'ratchet/provider-literals.neon', 'src/Kernel.php', 'tests/Support/Project.php', 'vendor/bin/phpunit'] as $input) {
@@ -118,7 +118,7 @@ final class PassedTreeTest extends SandboxTestCase
 
         yield 'a new commit with the same tree' => [$nothing, static fn (Sandbox $root, Sandbox $home) => $root->git('commit', '--quiet', '--allow-empty', '--message', 'chore: same tree')];
         yield 'a history made shallow' => [$nothing, static fn (Sandbox $root, Sandbox $home) => self::makeShallow($root)];
-        yield 'a deepened shallow history' => [static fn (Sandbox $root) => self::makeShallow($root), static fn (Sandbox $root, Sandbox $home) => unlink($root->root.'/.git/shallow')];
+        yield 'a deepened shallow history' => [self::makeShallow(...), static fn (Sandbox $root, Sandbox $home) => unlink($root->root.'/.git/shallow')];
     }
 
     /**
