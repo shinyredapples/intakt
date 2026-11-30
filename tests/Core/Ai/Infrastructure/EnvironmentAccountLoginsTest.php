@@ -130,6 +130,12 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $this->login($cooldowns);
     }
 
+    public function testADumpShowsNoToken(): void
+    {
+        self::assertStringNotContainsString('PLANT', print_r($this->logins(), true));
+        self::assertStringNotContainsString('PLANT', print_r($this->login(), true));
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-25 10:00:00');
@@ -140,9 +146,14 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
     private function login(?AccountCooldowns $cooldowns = null): AccountLogin
     {
+        return $this->logins($cooldowns)->claudeCode();
+    }
+
+    private function logins(?AccountCooldowns $cooldowns = null): EnvironmentAccountLogins
+    {
         $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
 
-        return new EnvironmentAccountLogins(self::TOKENS, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking, $this->clock)->claudeCode();
+        return new EnvironmentAccountLogins(self::TOKENS, $cooldowns ?? $this->cooldowns, new NoPinnedProviderCooldowns(), $ranking, $this->clock);
     }
 
     private function atItsCeilingFor(string $name, int $hours): void
