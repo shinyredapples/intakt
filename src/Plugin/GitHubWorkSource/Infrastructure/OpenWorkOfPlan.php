@@ -25,6 +25,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskNumber;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
 // Write access is asked now and not taken from the plan, because a stored row keeps the vouching of its listing and an unchanged listing reads no history again: a writer who lost access would still add waits.
@@ -176,12 +177,22 @@ final readonly class OpenWorkOfPlan
     /**
      * @param list<int> $tasks
      *
-     * @return list<int>
+     * @return list<TaskNumber>
      */
     private function tasksAmong(OpenMilestone $milestone, array $tasks): array
     {
         $items = array_map(static fn (MilestoneItem $item): int => $item->number, $milestone->openItems);
 
-        return array_values(array_intersect($items, $tasks));
+        return $this->numbered(array_values(array_intersect($items, $tasks)));
+    }
+
+    /**
+     * @param list<int> $numbers
+     *
+     * @return list<TaskNumber>
+     */
+    private function numbered(array $numbers): array
+    {
+        return array_map(static fn (int $number): TaskNumber => new TaskNumber($number), $numbers);
     }
 }
