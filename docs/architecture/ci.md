@@ -105,7 +105,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
   On runners discarded after the job only (GitHub-hosted, or `CI_DISPOSABLE_RUNNER` set to `true`), it also gets `apparmor=unconfined` (Docker's AppArmor profile forbids mount) and the job sets the `kernel.apparmor_restrict_unprivileged_userns=0` sysctl.
 - **`journeys` in `ci.yml`:** runs `bin/check --journeys` on the change in the CI image, with the same container options as the `journeys` job of `journeys.yml` (the seccomp profile, `systempaths=unconfined`, the Docker Hub login, on discarded runners `apparmor=unconfined` and the sysctl, and `/home/ci` and `/tmp` on tmpfs) and without Composer's cache. It keeps no output artifact and has no alarm: a failing journey fails the job and with it the pull request's or push's run, and files no task.
 
-  It has the nightly job's limit of 40 minutes and shares the workflow's concurrency group, so a newer run in the same group cancels it: a nightly run is cancelled only by a newer nightly run (group `ci-nightly`), each on-demand run has a group of its own (`ci-dispatch-<run id>`), and a push to main cancels neither.
+  It has the nightly job's limit of 40 minutes and shares the workflow's concurrency group, so a newer run in the same group cancels it, but never a running nightly run (group `ci-nightly`), behind which another waits; each on-demand run has a group of its own (`ci-dispatch-<run id>`), and a push to main cancels neither.
 
   A nightly or on-demand run runs the journeys on the newest main commit, as a push does, and a failing journey in a nightly run also starts `nightly-failed`, which opens or updates the issue "Nightly CI failed on main".
 
@@ -154,12 +154,12 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   That backstop is the nightly full run on main (the next bullet): it, like a direct push or release commit, runs the skipped engines and gate tests, but its upgrade check starts from its own first parent, so the upgrade across the skipped change is checked only while main still points at that commit (see the upgrade check above). The `main` job runs `gh`, so a self-hosted runner needs it (GitHub's runners have it).
 
-  On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved only by full runs on main, so pull requests restore the newest such entry.
+  On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved only by full push runs on main, so pull requests restore the newest such entry.
 - **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the five check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
 
   Each decision step takes the path of a direct push to main: the `main` job is skipped (it runs on `push` only), so `full` is unset and `check`, `journeys`, `changes`, `persistence` and `image` all run, with the engines, the journeys, the app image and the upgrade check against `HEAD~1`.
 
-  Group names ignore case, so a nightly run uses the fixed concurrency group `ci-nightly` and each manual run a group of its own (`ci-dispatch-<run id>`): a push to main does not cancel the nightly run, only a newer nightly run does, and a manual run on a case variant of `main` cannot. Pull request and push runs keep `ci-<ref>`.
+  Group names ignore case, so a nightly run uses the fixed concurrency group `ci-nightly` and each manual run a group of its own (`ci-dispatch-<run id>`): neither a push to main nor a manual run on a case variant of `main` cancels the nightly run. A nightly run or a re-run of one never cancels a running one either (`cancel-in-progress` is false for `schedule`): it waits its turn, so a failure is reported first. Pull request and push runs keep `ci-<ref>`.
 
   It restores the Composer cache only; a CI image it had to build is saved, as on a push to main.
 
@@ -171,7 +171,7 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
   Manual runs never join that group, because GitHub keeps at most one job waiting per group and a manual reporter would replace a waiting nightly one. A failing `gh` call fails the job. Manual, pull request and push runs skip the job, so it never blocks a merge, and the job names required on pull requests are unchanged.
 
-  `tests/Gates/NightlyCiTest.php` pins the triggers, the permissions, the `ref` job's runner, the `nightly-failed` job's condition and its concurrency group, and compares the concurrency groups in lower case.
+  `tests/Gates/NightlyCiTest.php` pins the triggers, the permissions, which events cancel a running run, the `ref` job's runner, the `nightly-failed` job's condition and its concurrency group, and compares the concurrency groups in lower case.
 
   It runs the `ref` job's script for `main`, case variants, a topic branch and a tag, and evaluates the guards with a case-insensitive ref comparison and no branch protection (the five full-run jobs start on main only, a push to main runs all five; only a nightly run that was not cancelled reports, without a `ref` output too, but not with `main=false`).
 

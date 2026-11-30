@@ -12,10 +12,11 @@ on:
     - cron: '43 3 * * *'
   workflow_dispatch:
 # Group names ignore case, so the nightly run has a fixed group without the ref and each manual run one of its own: a
-# manual run on a case variant of main cannot cancel the nightly run, and a push to main cancels neither.
+# manual run on a case variant of main cannot cancel the nightly run, and a push to main cancels neither. A nightly run
+# waits for one that is running instead of cancelling it, which could keep its failure from being reported.
 concurrency:
   group: ${{ github.event_name == 'schedule' && 'ci-nightly' || github.event_name == 'workflow_dispatch' && format('ci-dispatch-{0}', github.run_id) || format('ci-{0}', github.ref) }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 permissions:
   contents: read
 # Each job but ref and nightly-failed runs where the repository variable CI_RUNS_ON says: unset, on GitHub's

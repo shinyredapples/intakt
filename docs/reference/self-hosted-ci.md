@@ -53,7 +53,7 @@ The script that registers your ephemeral runner should do three things before ea
 - **Delete an offline registration of its own name.** GitHub refuses the new session while a stale one exists ("A session for this runner already exists"), so the runner never comes online again.
 - **Handle a registration that is still busy.** A busy registration of a runner that is gone means its job is orphaned on a dead runner and never finishes. Cancel that job's run, delete the registration, and re-run the cancelled jobs, unless a newer run in the same concurrency group exists: the group of push and pull-request runs (`ci-${{ github.ref }}`, with `cancel-in-progress`) would then let the re-run cancel the newer one.
 
-  Scheduled runs share the group `ci-nightly`, so a re-run of one can cancel a newer nightly run; each manual run has a group of its own (`ci-dispatch-<run id>`), which a re-run keeps.
+  Scheduled runs share the group `ci-nightly` and never cancel a running one: a re-run or the next night's run waits until it ends, so cancel a nightly run whose job is orphaned. Each manual run has a group of its own (`ci-dispatch-<run id>`), which a re-run keeps.
 - **End a cycle whose runner stays offline.** When the registered runner still shows as offline on GitHub three minutes after it started, stop that cycle and start the next one, instead of waiting for a runner that will never take a job.
 
 ## What the host needs
