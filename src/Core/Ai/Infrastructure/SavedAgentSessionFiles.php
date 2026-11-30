@@ -7,6 +7,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\SavedAgentSessions;
 use Override;
+use RuntimeException;
 use SplFileInfo;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
@@ -30,10 +31,20 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
             return;
         }
 
-        $expired = Finder::create()->files()->ignoreDotFiles(false)->ignoreUnreadableDirs()->in($folders)->filter(static fn (SplFileInfo $file): bool => $file->getMTime() < $cutoff->getTimestamp());
+        $expired = Finder::create()->files()->ignoreDotFiles(false)->ignoreUnreadableDirs()->in($folders)->filter(static fn (SplFileInfo $file): bool => self::lastChangedBefore($file, $cutoff));
 
         foreach ($expired as $file) {
             $this->removeIfStillInside($file, $folders);
+        }
+    }
+
+    // A folder that can be listed but not entered still yields the names of its files, whose status then cannot be read: such a file is kept so the other stores still expire.
+    private static function lastChangedBefore(SplFileInfo $file, DateTimeImmutable $cutoff): bool
+    {
+        try {
+            return $file->getMTime() < $cutoff->getTimestamp();
+        } catch (RuntimeException) {
+            return false;
         }
     }
 
@@ -80,10 +91,10 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
         return array_values(array_map(static fn (string $name): string => $folder.'/'.$name, $matching));
     }
 
-    // Checked before listing, because the warning of a folder that cannot be read becomes an exception under the application's error handler and would stop the expiry of the other stores.
+    // Checked before listing, because the warning of a folder that cannot be read or entered becomes an exception under the application's error handler and would stop the expiry of the other stores.
     private function canBeListed(string $folder): bool
     {
-        return is_dir($folder) && is_readable($folder);
+        return is_dir($folder) && is_readable($folder) && is_executable($folder);
     }
 
     // The real path is checked right before each delete as a guard against a link left in the store, since the CLI that writes these folders runs an agent.

@@ -171,6 +171,28 @@ final class SavedAgentSessionFilesTest extends TestCase
         self::assertFileDoesNotExist($old);
     }
 
+    public function testASessionFolderWhoseEntriesCannotBeReachedIsSkippedAndTheOtherSessionsStillExpire(): void
+    {
+        $old = $this->file('claude-code/.claude/projects/-work/0b9c.jsonl', '-1 day');
+        $this->file('codex/homes/team/sessions/rollout-0b9e.jsonl', '-1 day');
+        $this->lock('codex/homes/team/sessions', 0o444);
+
+        $this->expireWithWarningsAsErrors();
+
+        self::assertFileDoesNotExist($old);
+    }
+
+    public function testAFolderInsideTheSessionsWhoseEntriesCannotBeReachedIsSkippedAndTheOtherSessionsStillExpire(): void
+    {
+        $old = $this->file('codex/homes/team/sessions/2026/10/31/rollout-0b9e.jsonl', '-1 day');
+        $this->file('claude-code/.claude/projects/-locked/0b9c.jsonl', '-1 day');
+        $this->lock('claude-code/.claude/projects/-locked', 0o444);
+
+        $this->expireWithWarningsAsErrors();
+
+        self::assertFileDoesNotExist($old);
+    }
+
     protected function setUp(): void
     {
         $name = sys_get_temp_dir().'/intakt-saved-sessions-'.bin2hex(random_bytes(6));
@@ -195,8 +217,8 @@ final class SavedAgentSessionFilesTest extends TestCase
         chmod($folder, $mode);
         $this->locked[] = $folder;
 
-        if (is_readable($folder)) {
-            self::markTestSkipped('This user can list a folder without read permission, so the case cannot be set up.');
+        if (is_readable($folder) && is_executable($folder)) {
+            self::markTestSkipped('This user can list and enter a folder without the permission bits, so the case cannot be set up.');
         }
     }
 
