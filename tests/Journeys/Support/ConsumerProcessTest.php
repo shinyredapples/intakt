@@ -84,7 +84,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAProcessStartedThroughAShellOfTheConsumerIsItsWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'),150 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'), 150 => new ProcessEntry(self::CONSUMER, self::START, 'S')]));
 
         self::assertTrue($consumer->isWorker(200, self::START));
     }
@@ -153,7 +153,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAWorkerWhoseShellPidWasTakenByALaterChildOfTheConsumerIsNoWorker(): void
     {
-        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'),150 => new ProcessEntry(self::CONSUMER, self::START + 1, 'S')]));
+        $consumer = $this->running($this->entries([200 => new ProcessEntry(150, self::START, 'S'), 150 => new ProcessEntry(self::CONSUMER, self::START + 1, 'S')]));
 
         self::assertFalse($consumer->isWorker(200, self::START));
     }

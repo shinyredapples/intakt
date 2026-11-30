@@ -89,7 +89,7 @@ final class ConsumerProcess
         $chain = $this->chainOf($pid, $processStart);
         $consumer = $this->recordedConsumer();
 
-        if ([] === $chain || null === $consumer) {
+        if ([] === $chain || !$consumer instanceof RecordedProcess) {
             return false;
         }
 
