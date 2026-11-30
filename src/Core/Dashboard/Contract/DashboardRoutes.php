@@ -9,8 +9,12 @@ final readonly class DashboardRoutes
 {
     public const string PREFIX = 'dashboard_';
     public const string SHOW_BOARD = self::PREFIX.'show_board';
+    // The query flag that opens the board itself on a phone, which otherwise lands on Waiting on you.
+    public const string BOARD_FLAG = 'board';
     public const string RUN_SETUP = self::PREFIX.'run_setup';
     public const string LIST_PROJECTS = self::PREFIX.'list_projects';
+    public const string SHOW_PROJECT = self::PREFIX.'show_project';
+    public const string SHOW_PROJECT_OVERVIEW = self::PREFIX.'show_project_overview';
     public const string ADD_PROJECT = self::PREFIX.'add_project';
     public const string LIST_REVIEWS = self::PREFIX.'list_reviews';
     public const string LIST_WAITING = self::PREFIX.'list_waiting';
@@ -30,5 +34,7 @@ final readonly class DashboardRoutes
     public const string SHOW_DEMO = self::PREFIX.'show_demo';
     public const string PLAY_DEMO = self::PREFIX.'play_demo';
     public const string SHOW_STATUS = self::PREFIX.'show_status';
+    public const string SHOW_HEALTH = self::PREFIX.'show_health';
     public const string SHOW_LANES = self::PREFIX.'show_lanes';
+    public const string SHOW_TEAM = self::PREFIX.'show_team';
 }

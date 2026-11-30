@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\SessionUsage;
@@ -21,6 +22,8 @@ final readonly class BuildJobOutcome
         public ?BuildStopCause $stopCause = null,
         // Null only when the runner refused the output, because then no log was read.
         public ?SessionUsage $usage = null,
+        // Null when the runner refused the output, because nothing of it can be read then.
+        public ?BuildObservation $observation = null,
     ) {
     }
 
@@ -37,5 +40,10 @@ final readonly class BuildJobOutcome
     public function withUsage(SessionUsage $usage): self
     {
         return clone($this, ['usage' => $usage]);
+    }
+
+    public function observedAs(BuildObservation $observation): self
+    {
+        return clone($this, ['observation' => $observation]);
     }
 }

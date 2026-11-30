@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\BootedConsole;
 use Intakt\Gates\RouteNamesGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RouteNamesGate::class)]
+#[UsesClass(BootedConsole::class)]
 final class RouteNamesGateTest extends SandboxTestCase
 {
     private const string FIXTURE = 'routes-misnamed';
@@ -213,6 +218,141 @@ final class RouteNamesGateTest extends SandboxTestCase
         self::assertTrue($run->passed('routes'), $run->output());
     }
 
+    public function testARouteServedThroughAClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', self::CASING_CONTROLLER."class_alias(FixtureController::class, 'Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController');\n");
+        $sandbox->write('vendor/autoload.php', '<?php require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("'dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController')", "'dashboard_route_alias', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\RouteAlias\\FixtureController::__invoke')", $kernel);
+        self::assertStringContainsString('RouteAlias\FixtureController::__invoke', $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_alias" is served by Intakt\Core\Dashboard\UseCase\RouteAlias\FixtureController, an alias of the class Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('name the route "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughANumericClassAliasIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Intakt\Core\Dashboard\UseCase\RouteCasing; final class FixtureController { public function __invoke() {} }');
+            class_alias('Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', '123');
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_alias":{"path":"/demo","defaults":{"_controller":"123::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_alias" is served by 123, an alias of the class Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController', $run->findingsOf('routes'));
+        self::assertStringContainsString('name the route "dashboard_route_casing"', $run->findingsOf('routes'));
+    }
+
+    public function testARouteServedThroughAnIntaktAliasOfAClassDeclaredOutsideIntaktFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Outside\Probe; final class FixtureController { public function __invoke() {} }');
+            class_alias('Outside\Probe\FixtureController', 'Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController');
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_casing":{"path":"/demo","defaults":{"_controller":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteCasing\\\\FixtureController::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "dashboard_route_casing" is served by Intakt\Core\Dashboard\UseCase\RouteCasing\FixtureController, an alias of the class Outside\Probe\FixtureController', $run->findingsOf('routes'));
+    }
+
+    public function testARouteNamingAnOutsideClassWithTwoLeadingBackslashesFailsTheGate(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            require __DIR__.'/../vendor/autoload.php';
+            eval('namespace Outside\Probe; final class FixtureController { public function __invoke() {} }');
+            echo in_array('debug:router', $argv, true)
+                ? json_encode(['legacy_profiler' => ['path' => '/demo', 'defaults' => ['_controller' => '\\\\Outside\Probe\FixtureController::__invoke']]])
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('which names no service or class the booted console can load', $run->findingsOf('routes'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedClassEntries(): iterable
+    {
+        yield 'three names' => ['[["Alias","FixtureController","extra"]]'];
+        yield 'an object with keys 0 and 1' => ['[{"0":"Alias","1":"FixtureController"}]'];
+        yield 'a number as the declared name' => ['[["Alias",17]]'];
+    }
+
+    #[DataProvider('malformedClassEntries')]
+    public function testAReflectionAnswerWhoseClassEntryIsNotAPairOfTwoNamesFailsTheGate(string $entries): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', sprintf(<<<'PHP'
+            <?php
+            final class FixtureController { public function __invoke() {} }
+            // Because this shutdown function is registered after the gate's hook, it replaces the hook's answer.
+            register_shutdown_function(static function (): void {
+                $answer = dirname((string) ini_get('auto_prepend_file')).'/declared.json';
+                if (is_file($answer)) {
+                    file_put_contents($answer, '{"classes":%s,"functions":[]}');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"health":{"path":"/demo","defaults":{"_controller":"FixtureController::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP, $entries));
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('could not be reflected', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWhoseClassIsDeclaredWhileALaterRoutesClassLoadsIsNamedAfterTheDeclaredClass(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', <<<'PHP'
+            <?php
+            spl_autoload_register(static function (string $name): void {
+                if ('Intakt\Core\Dashboard\UseCase\RouteOther\Second' === $name) {
+                    eval('namespace Intakt\Core\Dashboard\UseCase\RouteOther; final class Second { public function __invoke() {} }');
+                    eval('namespace Intakt\Core\Dashboard\UseCase\RouteCasing; final class First { public function __invoke() {} }');
+                }
+            });
+            echo in_array('debug:router', $argv, true)
+                ? '{"dashboard_route_casing":{"path":"/first","defaults":{"_controller":"intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteCasing\\\\First::__invoke"}},"dashboard_route_other":{"path":"/second","defaults":{"_controller":"Intakt\\\\Core\\\\Dashboard\\\\UseCase\\\\RouteOther\\\\Second::__invoke"}}}'
+                : '{"definitions":{},"aliases":{}}';
+
+            PHP);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->passed('routes'), $run->output());
+    }
+
     public function testARouteWhoseControllerIsADeclaredFunctionPassesTheGate(): void
     {
         $sandbox = $this->kernelSandbox();
@@ -351,6 +491,60 @@ final class RouteNamesGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('routes'), $run->output());
         self::assertStringContainsString('debug:router printed no route list in JSON', $run->findingsOf('routes'));
+    }
+
+    public function testAConsoleThatPrintsNoJsonFailsTheGateWithItsErrorLine(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"boom: kernel broke\\n\");\necho 'not json';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('routes'));
+    }
+
+    public function testARouteWithANumericNameIsJudgedByTheNamingRule(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('src/Controller.php', "<?php\nnamespace Intakt\\Core\\Dashboard\\UseCase\\ShowBoard;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n#[Route('/board', name: '123')]\nfinal class ShowBoardController\n{\n    public function __invoke(): \\Symfony\\Component\\HttpFoundation\\Response\n    {\n        return new \\Symfony\\Component\\HttpFoundation\\Response('board');\n    }\n}\n");
+        $sandbox->write('vendor/autoload.php', '<?php $loader = require '.var_export(dirname(__DIR__, 2).'/vendor/autoload.php', true).";\nrequire_once __DIR__.'/../src/Controller.php';\nreturn \$loader;\n");
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->import(__DIR__.'/Controller.php', 'attribute');", $kernel);
+        self::assertStringContainsString("'attribute'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "123" is served by Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController, so it must be named "dashboard_show_board"', $run->findingsOf('routes'));
+    }
+
+    #[TestWith(['0'])]
+    #[TestWith(['123'])]
+    public function testABootedRouterReportsItsNumericRouteName(string $name): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $served = str_replace("\$routes->add('dashboard_show_demo', '/demo')->controller('Intakt\\Core\\Dashboard\\UseCase\\PlayDemo\\PlayDemoController');", "\$routes->add('".$name."', '/demo')->controller('strlen');", $kernel);
+        self::assertStringContainsString("'strlen'", $served);
+        $sandbox->write('src/Kernel.php', $served);
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "'.$name.'" has a numeric name', $run->findingsOf('routes'));
+    }
+
+    public function testARouteListPrintedAsAJsonListFailsWithTheNumericNameFinding(): void
+    {
+        $sandbox = $this->kernelSandbox();
+        $sandbox->write('bin/console', "<?php\necho in_array('debug:router', \$argv, true) ? '[{\"path\":\"/redirect\",\"defaults\":{}}]' : '{\"definitions\":{},\"aliases\":{}}';\n");
+
+        $run = $sandbox->check('--only=routes');
+
+        self::assertTrue($run->failed('routes'), $run->output());
+        self::assertStringContainsString('Route "0" has a numeric name', $run->findingsOf('routes'));
     }
 
     public function testATreeWithoutAConsoleFailsTheGate(): void
