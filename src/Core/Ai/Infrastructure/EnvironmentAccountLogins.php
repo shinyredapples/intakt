@@ -43,9 +43,10 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $logins = [];
         // No plain tokens, because a trace prints the objects its frames were called with and everything they hold.
         foreach ($tokens as $name => $token) {
-            // An emptied variable is no login, because the CLI could not sign in with it.
-            if ('' !== trim($token)) {
-                $logins[$name] = new AccountLogin(new Account(Provider::ClaudeCode, $name), $token);
+            // Trimmed, because the CLI could not sign in with a token that carries a trailing newline, nor with an emptied variable.
+            $trimmed = trim($token);
+            if ('' !== $trimmed) {
+                $logins[$name] = new AccountLogin(new Account(Provider::ClaudeCode, $name), $trimmed);
             }
         }
         $this->logins = $logins;
@@ -59,23 +60,22 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
 
         $waits = new ModelWaits(Provider::ClaudeCode, array_keys($this->logins), $this->cooldowns, $this->pinnedCooldowns, $this->clock);
-        $decision = $this->decision($waits);
+        $pick = $this->decision($waits);
         // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
         $this->refuseRejectedKeys();
-        $this->ranking->record($decision);
-        // Each account is read again right before its login is given, because another worker's limit can have cooled it since the decision read it.
-        $account = array_find($decision->inOrder, static fn (Account $ranked): bool => 0 === $waits->ofAccount($ranked, null));
+        $this->ranking->record($pick);
 
-        if (!$account instanceof Account) {
-            // Decided anew when accounts were free before, because the decision that found them free holds no wait for them.
-            $left = [] === $decision->inOrder ? $decision : $this->decision($waits);
-            // Asked again after the last read of the cooldowns, because a call in flight can reject the last key while the pick is recorded.
-            $this->refuseRejectedKeys();
+        // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
+        $seconds = $this->secondsUntilStart($this->decision($waits), $waits);
+        $this->refuseRejectedKeys();
 
-            throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsUntilStartable($left));
+        $name = array_search(0, $seconds, true);
+        if (false === $name) {
+            // An account the ranking lost stands for the longest cooldown, like an unknown end.
+            throw new EveryAccountCoolingDown(Provider::ClaudeCode, min([] === $seconds ? [AccountCooldowns::LONGEST_SECONDS] : $seconds));
         }
 
-        return $this->logins[$account->name];
+        return $this->logins[$name];
     }
 
     private function decision(ModelWaits $waits): RankedAccounts
@@ -95,19 +95,25 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
     }
 
-    // Until the first left-out account can start again, however far its reset is, because a shorter wait would only be refused again; an unknown end stands for the longest cooldown, and an account free again by now for a second.
-    private function secondsUntilStartable(RankedAccounts $decision): int
+    // Zero for an account that can start, in the order of the ranking. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
+    /**
+     * @return array<string, int>
+     */
+    private function secondsUntilStart(RankedAccounts $decision, ModelWaits $waits): array
     {
-        if ([] !== $decision->inOrder) {
-            return 1;
+        $seconds = [];
+        foreach ($decision->inOrder as $account) {
+            $seconds[$account->name] = $waits->ofAccount($account, null);
         }
 
-        $waits = array_map($this->secondsUntilReset(...), $decision->leftOut);
+        foreach ($decision->leftOut as $left) {
+            $seconds[$left->account->name] = max($waits->ofAccount($left->account, null), $this->secondsUntilReset($left));
+        }
 
-        return [] === $waits ? AccountCooldowns::LONGEST_SECONDS : min($waits);
+        return $seconds;
     }
 
-    // Rounded up, because a wait that ends a fraction of a second before the reset is refused once more.
+    // An unknown end stands for the longest cooldown. Rounded up, because a wait that ends a fraction of a second before the reset is refused once more.
     private function secondsUntilReset(LeftOutAccount $left): int
     {
         if (!$left->resetsAt instanceof DateTimeImmutable) {
