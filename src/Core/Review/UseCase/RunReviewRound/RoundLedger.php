@@ -45,6 +45,7 @@ use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
@@ -61,6 +62,7 @@ final readonly class RoundLedger
         private TierResolver $tiers,
         private Redactor $redactor,
         private FindingKeys $keys,
+        private SettledCode $code,
     ) {
     }
 
@@ -166,7 +168,7 @@ final readonly class RoundLedger
             $round->id()->toRfc4122(),
             new FindingIds(...$act),
             new FindingIds(...array_map(static fn (FollowUp $followUp): string => $followUp->finding->id, $judged->followUps)),
-            $this->recordedFindings($judged, $act),
+            $this->recordedFindings($round, $judged, $act),
             $judged->dropped,
             $judged->sameCause,
             $votes,
@@ -201,7 +203,7 @@ final readonly class RoundLedger
      *
      * @return list<JudgeDoneFinding>
      */
-    private function recordedFindings(JudgedFindings $judged, array $act): array
+    private function recordedFindings(ReviewRound $round, JudgedFindings $judged, array $act): array
     {
         $findings = $judged->findings;
         $entries = [];
@@ -211,11 +213,11 @@ final readonly class RoundLedger
 
         $shown = array_map(static fn (Finding $finding): Finding => $entries[$finding->id] ?? $finding, $findings);
 
-        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged), $shown);
+        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged, $round), $shown);
     }
 
     // The title and kind are the reviewer's own, and a merged act entry carries its survivor's, because OnePerPlace builds the entry on the surviving finding.
-    private function recorded(Finding $finding, JudgedFindings $judged): JudgeDoneFinding
+    private function recorded(Finding $finding, JudgedFindings $judged, ReviewRound $round): JudgeDoneFinding
     {
         return new JudgeDoneFinding(
             $finding->id,
@@ -228,6 +230,7 @@ final readonly class RoundLedger
             $finding->gate_gap,
             $finding->title,
             $finding->kind,
+            $this->codeHashOf($finding, $round),
         );
     }
 
@@ -255,6 +258,16 @@ final readonly class RoundLedger
         $stored = trim($this->redactor->redact($note));
 
         return '' === $stored ? null : $stored;
+    }
+
+    // Only a P1's, because only a P1 recurs and goes to the escalation review, whose rejection is settled with this hash after the checkout is gone.
+    private function codeHashOf(Finding $finding, ReviewRound $round): ?string
+    {
+        if (Severity::P1 !== $finding->severity || null === $finding->file) {
+            return null;
+        }
+
+        return $this->code->inRoot($round->checkoutRoot(), $finding->file)?->hash;
     }
 
     // The first substitute on that provider, because the vendor tries the tier's substitutes in order and an outage takes a whole provider out.

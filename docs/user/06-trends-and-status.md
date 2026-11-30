@@ -25,7 +25,7 @@ A tile appears only when there is a figure for it, never as a made-up 0. Point a
 ## The charts answer three questions
 
 1. **Which reviewer finds what?** *Catches by reviewer* has one small chart per reviewer role, with a bar per urgency. The number in brackets counts the findings only that reviewer reported. This is the answer to your colleague.
-2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out, because Intakt then put every P1 and P2 on the to-fix list itself and left the P3 findings unmarked, which is not a rejection. Passes from before Intakt wrote this down are left out too.
+2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
 3. **How busy were you?** *Passes and cost per day* appears once reviews ran on 3 or more days.
 
 Each chart carries a chip that says whether its figures are counted or estimated.
@@ -41,7 +41,9 @@ At the bottom of Trends, **Up next** lists the review rounds the board shows und
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".
 
-Click a round to open its review page. A queued pull request has no link until its round starts. With nothing going on, Up next says "Nothing running or queued.". Reload the page to see newer rounds.
+Click a round to open its review page, which a queued pull request lacks until its round starts. With nothing going on, it says "Nothing running or queued.".
+
+Trends stays current: **Up next** as rounds open and reviewers start, **Passes** and passes per day as one starts, the findings as the owl decides. The headline stays. Without live updates, reload.
 
 ## History: what changed and who changed it
 
