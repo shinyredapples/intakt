@@ -17,4 +17,13 @@ final readonly class AccountLogin
         public string $token,
     ) {
     }
+
+    /**
+     * @return array{account: Account}
+     */
+    // Without the token, because a dump of an exception's trace prints the objects its frames were called with.
+    public function __debugInfo(): array
+    {
+        return ['account' => $this->account];
+    }
 }
