@@ -28,14 +28,7 @@ final readonly class CheckResultLine
         $gates = [];
         $read = null;
 
-        foreach (explode("\n", $log) as $line) {
-            // The check script writes this header before each step, so a result line belongs only to the step it follows: a later step without one leaves none.
-            if (str_starts_with($line, self::STEP_HEADER)) {
-                [$read, $gates] = [null, []];
-
-                continue;
-            }
-
+        foreach (explode("\n", self::lastStepOf($log)) as $line) {
             $fields = self::fieldsOf($line);
 
             if (null !== $fields && array_key_exists('gate', $fields)) {
@@ -49,6 +42,14 @@ final readonly class CheckResultLine
         }
 
         return $read;
+    }
+
+    // The check script writes a header line before each step, so a result line counts only for the step it follows: a last step that prints none leaves none.
+    private static function lastStepOf(string $log): string
+    {
+        $header = strrpos("\n".$log, "\n".self::STEP_HEADER);
+
+        return false === $header ? $log : substr($log, $header);
     }
 
     // Null for a line of another step's output. Objects inside stay objects, so an empty object never passes for an empty list.
