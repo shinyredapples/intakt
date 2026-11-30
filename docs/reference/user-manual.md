@@ -371,7 +371,7 @@ Nothing is noted, and the next run notes its pass, when:
 - a file or folder that counts, or a folder or link on the way of a committed link under what the check writes, changed while the gates ran, even when it was changed back (a change elsewhere that is undone before the run ends may go unseen, so after such work run without `--reuse`);
 - the run starts in the same second as a file's last change, or first creates `var/`, `.phpunit.cache/` or `config/reference.php` (or `var/check`, when a file under `var/` is committed).
 
-Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, has a `.gitignore` that leaves the check's reports in, has a `var/` or `var/check` that is a link, has a git folder that cannot be written or is another folder of the tree than `.git`, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
+Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, has a `.gitignore` that leaves the check's reports in, has a `var/` or `var/check` that is a link, has a git folder that cannot be written, is named with a newline, or is the checked folder or one in it besides `.git`, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
 
 A failed run is never reused, only the latest pass is kept, and a pass counts only on the UTC day it was recorded, because a gate may judge a date against today. A `--journeys` run leaves the note alone.
 
