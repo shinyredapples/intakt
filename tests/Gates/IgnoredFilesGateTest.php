@@ -972,6 +972,24 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame($text, $bytes);
     }
 
+    public function testManyRuleFilesThatNeedALookalikeAreJudgedInLinearTime(): void
+    {
+        $values = ['working-tree-encoding' => 'unspecified', 'ident' => 'set', 'text' => 'set', 'eol' => 'unspecified', 'crlf' => 'unspecified'];
+        $attributes = [];
+        for ($index = 0; $index < 100_000; ++$index) {
+            $attributes['folder-'.$index.'/.gitignore'] = $values;
+        }
+        $checkout = new GitignoreCheckout();
+
+        $start = hrtime(true);
+        $judged = $checkout->withAmbiguousValues($attributes, ".gitignore ident=set\n");
+        $seconds = (hrtime(true) - $start) / 1_000_000_000;
+
+        self::assertSame(array_keys($attributes), array_keys($judged));
+        self::assertSame([['switch or string', 'set']], array_values(array_unique(array_map(static fn (array $judgedValues): array => [$judgedValues['ident'], $judgedValues['text']], $judged), SORT_REGULAR)));
+        self::assertLessThan(10.0, $seconds);
+    }
+
     #[RunInSeparateProcess]
     public function testALargeIndexIsJudgedWithinAModestMemoryLimit(): void
     {
