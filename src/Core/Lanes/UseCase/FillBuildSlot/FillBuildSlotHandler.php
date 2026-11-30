@@ -14,6 +14,7 @@ use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -66,17 +67,17 @@ final readonly class FillBuildSlotHandler
 
     private function fill(FillBuildSlot $command): void
     {
-        $passedOver = $this->tasks->notWaiting($command->project);
+        $passedOver = new PassedOverTasks(...$this->tasks->notWaiting($command->project));
 
         while ($this->slots->isFree($command->slot)) {
             $task = $this->workSource->nextWork($command->project, WorkerState::Free, $passedOver)->task;
 
             // A source that offers a passed-over task again would loop for ever, so the slot stays free instead.
-            if (!$task instanceof Task || in_array($task->number, $passedOver, true) || $this->claimed($command, $task)) {
+            if (!$task instanceof Task || $passedOver->contains($task->number) || $this->claimed($command, $task)) {
                 return;
             }
 
-            $passedOver[] = $task->number;
+            $passedOver = $passedOver->with($task->number);
         }
     }
 

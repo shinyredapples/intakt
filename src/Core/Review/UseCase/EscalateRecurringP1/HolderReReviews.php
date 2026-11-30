@@ -139,7 +139,7 @@ final readonly class HolderReReviews
     {
         $source = new ChangeSource((string) $start->repository, (string) $start->base);
 
-        return new StartReview($round->project(), $round->task(), new RequestedRound($round->change(), $round->number() + 1, $source), new Labels(...$start->labels ?? []));
+        return new StartReview($round->project(), $round->task(), new RequestedRound($round->change(), $round->number() + 1, $source), $start->labels ?? new Labels());
     }
 
     // Marked again, because a withdrawal that came between the check and the start did not see the new round.
