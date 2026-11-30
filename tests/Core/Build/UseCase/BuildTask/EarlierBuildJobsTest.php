@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
-use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Domain\BuildLimits;
@@ -25,6 +24,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(EarlierBuildJobs::class)]
@@ -41,15 +41,15 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LedgerEvent::class)]
 final class EarlierBuildJobsTest extends TestCase
 {
-    private const string START = '2026-11-30 10:00:00 UTC';
+    private const string CURRENT_RUN = 'run-now';
 
     public function testAnEarlierJobsTimeRunsFromItsRunsCloneRowToItsBuildJobRowAndItsTokensFromTheRowsUsage(): void
     {
         $earlier = $this->runOf('alpha', 7, 'run-1');
 
         $soFar = $this->soFarWith([
-            $this->row($earlier, BuildStep::Clone, 0),
-            $this->row($earlier, BuildStep::BuildJob, 1800, 300),
+            $this->stepRow($earlier, BuildStep::Clone, 0),
+            $this->jobRow($earlier, 1800, 300),
         ]);
 
         self::assertEquals(new TaskSoFar(1800, 300), $soFar);
@@ -61,10 +61,10 @@ final class EarlierBuildJobsTest extends TestCase
         $second = $this->runOf('alpha', 7, 'run-2');
 
         $soFar = $this->soFarWith([
-            $this->row($first, BuildStep::Clone, 0),
-            $this->row($first, BuildStep::BuildJob, 1000, 100),
-            $this->row($second, BuildStep::Clone, 5000),
-            $this->row($second, BuildStep::BuildJob, 7500, 200),
+            $this->stepRow($first, BuildStep::Clone, 0),
+            $this->jobRow($first, 1000, 100),
+            $this->stepRow($second, BuildStep::Clone, 5000),
+            $this->jobRow($second, 7500, 200),
         ]);
 
         self::assertEquals(new TaskSoFar(3500, 300), $soFar);
@@ -72,7 +72,7 @@ final class EarlierBuildJobsTest extends TestCase
 
     public function testAnEarlierBuildJobWithoutItsRunsCloneRowCountsAsOneFullSession(): void
     {
-        $soFar = $this->soFarWith([$this->row($this->runOf('alpha', 7, 'run-1'), BuildStep::BuildJob, 60, 10)]);
+        $soFar = $this->soFarWith([$this->jobRow($this->runOf('alpha', 7, 'run-1'), 60, 10)]);
 
         self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 10), $soFar);
     }
@@ -82,8 +82,8 @@ final class EarlierBuildJobsTest extends TestCase
         $payload = json_encode(['project' => 'alpha', 'task' => '7', 'step' => 'build_job', 'outcome' => 'passed'], JSON_THROW_ON_ERROR);
 
         $soFar = $this->soFarWith([
-            $this->row($this->runOf('alpha', 7, 'run-1'), BuildStep::Clone, 0),
-            new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), $this->at(60)),
+            $this->stepRow($this->runOf('alpha', 7, 'run-1'), BuildStep::Clone, 0),
+            $this->payloadRow($payload, 60),
         ]);
 
         self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), $soFar);
@@ -94,8 +94,8 @@ final class EarlierBuildJobsTest extends TestCase
         $earlier = $this->runOf('alpha', 7, 'run-1');
 
         $soFar = $this->soFarWith([
-            $this->row($earlier, BuildStep::BuildJob, 0),
-            $this->row($earlier, BuildStep::Clone, 60),
+            $this->stepRow($earlier, BuildStep::BuildJob, 0),
+            $this->stepRow($earlier, BuildStep::Clone, 60),
         ]);
 
         self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), $soFar);
@@ -104,9 +104,9 @@ final class EarlierBuildJobsTest extends TestCase
     public function testTheRunningRunAndTheRowsOfOtherTasksAndProjectsAreNotCounted(): void
     {
         $soFar = $this->soFarWith([
-            $this->row($this->current(), BuildStep::BuildJob, 60, 10),
-            $this->row($this->runOf('alpha', 8, 'run-2'), BuildStep::BuildJob, 60, 10),
-            $this->row($this->runOf('beta', 7, 'run-3'), BuildStep::BuildJob, 60, 10),
+            $this->jobRow($this->runOf('alpha', 7, self::CURRENT_RUN), 60, 10),
+            $this->jobRow($this->runOf('alpha', 8, 'run-2'), 60, 10),
+            $this->jobRow($this->runOf('beta', 7, 'run-3'), 60, 10),
         ]);
 
         self::assertEquals(new TaskSoFar(0, 0), $soFar);
@@ -118,11 +118,34 @@ final class EarlierBuildJobsTest extends TestCase
         $unread = new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Failed, 'killed', null, SessionUsage::withoutUsage(UsageReading::NotReported));
 
         $soFar = $this->soFarWith([
-            $this->row($earlier, BuildStep::Clone, 0),
-            new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $earlier->stepPayload($unread)), $this->at(900)),
+            $this->stepRow($earlier, BuildStep::Clone, 0),
+            $this->payloadRow($earlier->stepPayload($unread), 900),
         ]);
 
         self::assertEquals(new TaskSoFar(900, 0), $soFar);
+    }
+
+    private function runOf(string $project, int $task, string $id): BuildRun
+    {
+        return new BuildRun($project, $task, $id);
+    }
+
+    private function stepRow(BuildRun $run, BuildStep $step, int $second): RecordedEvent
+    {
+        return $this->payloadRow($run->stepPayload(EndedStep::of($step, null)), $second);
+    }
+
+    // Stamped from a fixed moment on, as the ledger stamps each row with the orchestrator's clock.
+    private function payloadRow(string $payload, int $second): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new MockClock('2026-11-30 10:00:00 UTC')->now()->modify(sprintf('+%d seconds', $second)));
+    }
+
+    private function jobRow(BuildRun $run, int $second, int $outputTokens): RecordedEvent
+    {
+        $ended = new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Passed, null, null, SessionUsage::read(new BuildUsage(0, $outputTokens, 0, 0)));
+
+        return $this->payloadRow($run->stepPayload($ended), $second);
     }
 
     /**
@@ -135,29 +158,6 @@ final class EarlierBuildJobsTest extends TestCase
             static fn (Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents => new RecordedEvents(['"task":"7"'] === [...$texts] && [LedgerEventKind::BuildStepEnded] === $kinds ? $rows : []),
         );
 
-        return new EarlierBuildJobs($ledger)->of($this->current());
-    }
-
-    private function current(): BuildRun
-    {
-        return $this->runOf('alpha', 7, 'run-now');
-    }
-
-    private function runOf(string $project, int $task, string $id): BuildRun
-    {
-        return new BuildRun($project, $task, $id);
-    }
-
-    private function row(BuildRun $run, BuildStep $step, int $second, ?int $outputTokens = null): RecordedEvent
-    {
-        $usage = null === $outputTokens ? null : SessionUsage::read(new BuildUsage(0, $outputTokens, 0, 0));
-        $ended = new EndedStep($step, BuildStepOutcome::Passed, null, null, $usage);
-
-        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload($ended)), $this->at($second));
-    }
-
-    private function at(int $second): DateTimeImmutable
-    {
-        return new DateTimeImmutable(self::START)->modify(sprintf('+%d seconds', $second));
+        return new EarlierBuildJobs($ledger)->of(new BuildRun('alpha', 7, self::CURRENT_RUN));
     }
 }

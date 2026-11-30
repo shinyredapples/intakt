@@ -47,7 +47,7 @@ final class BuildLimitsTest extends TestCase
     public function testAPerTaskTotalOneSecondBelowTheSessionAllowanceIsRefused(): void
     {
         $this->expectException(BuildLimitsRefused::class);
-        $this->expectExceptionMessage('The per-task total of 2999 s is below the session allowance of 3000 s.');
+        $this->expectExceptionMessageIs('The per-task total of 2999 s is below the session allowance of 3000 s.');
 
         new BuildLimits(1_000, 600, 4_000, 10_000, BuildLimits::SESSION_SECONDS - 1);
     }
