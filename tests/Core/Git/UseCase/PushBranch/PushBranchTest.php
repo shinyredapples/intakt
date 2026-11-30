@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\Git\Contract\RefusedPush;
 use Intakt\Core\Git\Domain\CommitObject;
 use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
@@ -297,17 +298,16 @@ final class PushBranchTest extends TestCase
             $kindsAtTheForge = $this->scenario->ledger->kinds();
         };
 
-        (void) $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed, LedgerEventKind::ChangeIntended], $kindsAtTheForge);
     }
 
     public function testTheIntentToWriteThePullRequestNamesTheHeadAndNoText(): void
     {
-        $pushed = $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
-        self::assertSame(['project' => 'widgets', 'branch' => PushScenario::BRANCH, 'head' => $pushed->head], $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeIntended));
+        self::assertSame(['project' => 'widgets', 'branch' => PushScenario::BRANCH, 'head' => $this->scenario->remoteTip()], $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeIntended));
     }
 
     public function testTheForgeIsNotAskedWhenTheIntentToWriteThePullRequestCannotBeRecorded(): void
@@ -348,9 +348,8 @@ final class PushBranchTest extends TestCase
 
         $tipAfterTheCrash = $this->scenario->remoteTip();
         $this->scenario->ledger->accepts = PHP_INT_MAX;
-        $pushed = $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertNotNull($tipAfterTheCrash);
         self::assertSame($tipAfterTheCrash, $this->scenario->remoteTip());
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed, LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeOpened], $this->scenario->ledger->kinds());
@@ -378,14 +377,13 @@ final class PushBranchTest extends TestCase
 
     public function testARecordOfAnotherProjectWithTheSameBranchAndHeadDoesNotStandInForThisProjectsPush(): void
     {
-        (void) $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
         $other = $this->scenario->otherRemote();
 
-        $pushed = $this->scenario->push()->push($this->scenario->requestOfProject('gadgets', $other));
+        $change = $this->pushAndOpen($this->scenario->push(), $this->scenario->requestOfProject('gadgets', $other));
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
-        self::assertSame($pushed->head, $this->scenario->remoteTip($other));
-        self::assertSame('https://github.com/acme/gadgets/pull/2', $pushed->change->value);
+        self::assertSame($this->scenario->remoteTip(), $this->scenario->remoteTip($other));
+        self::assertSame('https://github.com/acme/gadgets/pull/2', $change->value);
     }
 
     public function testACrashAfterThePushNeitherPushesAgainNorOpensASecondPullRequest(): void
@@ -393,16 +391,15 @@ final class PushBranchTest extends TestCase
         $this->scenario->changes->during = static fn () => throw BranchNotPushed::because('the process died');
 
         try {
-            (void) $this->scenario->push()->push($this->scenario->request());
+            $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
             self::fail('The opening was meant to fail.');
         } catch (BranchNotPushed) {
         }
 
         $tipAfterTheCrash = $this->scenario->remoteTip();
         $this->scenario->changes->during = null;
-        $pushed = $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame($tipAfterTheCrash, $this->scenario->remoteTip());
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed, LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeOpened], $this->scenario->ledger->kinds());
         self::assertSame(1, $this->scenario->changes->opened);
@@ -413,17 +410,16 @@ final class PushBranchTest extends TestCase
         $this->scenario->ledger->accepts = 3;
 
         try {
-            (void) $this->scenario->push()->push($this->scenario->request());
+            $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
             self::fail('The ledger refused the record of the pull request.');
         } catch (BranchNotPushed) {
         }
 
         $this->scenario->ledger->accepts = PHP_INT_MAX;
-        $pushed = $this->scenario->push()->push($this->scenario->request());
+        $change = $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame(1, $this->scenario->changes->opened);
-        self::assertSame($pushed->change->value, $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['change']);
+        self::assertSame($change->value, $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['change']);
     }
 
     public function testAFinishedPushIsNotRepeatedAndAsksTheForgeNothingAgain(): void
@@ -468,7 +464,7 @@ final class PushBranchTest extends TestCase
         $this->scenario->changes->during = static fn () => throw BranchNotPushed::because('the forge is down');
 
         try {
-            (void) $push->push($this->scenario->request());
+            $this->pushAndOpen($push, $this->scenario->request());
             self::fail('The opening was meant to fail.');
         } catch (BranchNotPushed) {
         }
@@ -531,11 +527,10 @@ final class PushBranchTest extends TestCase
     public function testAnIntentOfAnotherProjectDoesNotSendThisProjectsTextAgain(): void
     {
         $push = $this->scenario->push();
-        $pushed = $push->push($this->scenario->request());
-        self::assertInstanceOf(PushedBranch::class, $pushed);
-        $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeIntended, json_encode(['project' => 'gadgets', 'branch' => PushScenario::BRANCH, 'head' => $pushed->head], JSON_THROW_ON_ERROR)));
+        $this->pushAndOpen($push, $this->scenario->request());
+        $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeIntended, json_encode(['project' => 'gadgets', 'branch' => PushScenario::BRANCH, 'head' => $this->scenario->remoteTip()], JSON_THROW_ON_ERROR)));
 
-        (void) $push->push($this->scenario->request());
+        $this->pushAndOpen($push, $this->scenario->request());
 
         self::assertSame(1, $this->scenario->changes->calls);
     }
@@ -544,9 +539,9 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $corrected = new ChangeText('Corrected title', 'E1: now referenced.');
-        $first = $push->push($this->scenario->request());
+        $first = $this->pushAndOpen($push, $this->scenario->request());
 
-        $second = $push->push($this->scenario->withText($this->scenario->request(), $corrected));
+        $second = $this->pushAndOpen($push, $this->scenario->withText($this->scenario->request(), $corrected));
 
         self::assertEquals($first, $second);
         self::assertSame(2, $this->scenario->changes->calls);
@@ -574,10 +569,10 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $first = $this->scenario->request();
-        (void) $push->push($first);
-        (void) $push->push($this->scenario->withText($first, new ChangeText('Corrected title', 'E1: now referenced.')));
+        $this->pushAndOpen($push, $first);
+        $this->pushAndOpen($push, $this->scenario->withText($first, new ChangeText('Corrected title', 'E1: now referenced.')));
 
-        (void) $push->push($first);
+        $this->pushAndOpen($push, $first);
 
         self::assertSame(3, $this->scenario->changes->calls);
         self::assertSame(1, $this->scenario->changes->opened);
@@ -587,9 +582,9 @@ final class PushBranchTest extends TestCase
     public function testATextWhoseTitleAndBodyOnlyMeetAtAnotherPlaceIsAnotherText(): void
     {
         $push = $this->scenario->push();
-        (void) $push->push($this->scenario->withText($this->scenario->request(), new ChangeText('Add the', ' files')));
+        $this->pushAndOpen($push, $this->scenario->withText($this->scenario->request(), new ChangeText('Add the', ' files')));
 
-        (void) $push->push($this->scenario->withText($this->scenario->request(), new ChangeText('Add the ', 'files')));
+        $this->pushAndOpen($push, $this->scenario->withText($this->scenario->request(), new ChangeText('Add the ', 'files')));
 
         self::assertSame(2, $this->scenario->changes->calls);
     }
@@ -598,19 +593,18 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $corrected = $this->scenario->withText($this->scenario->request(), new ChangeText('Corrected title', 'E1: now referenced.'));
-        (void) $push->push($this->scenario->request());
+        $this->pushAndOpen($push, $this->scenario->request());
         $this->scenario->ledger->accepts = 5;
 
         try {
-            (void) $push->push($corrected);
+            $this->pushAndOpen($push, $corrected);
             self::fail('The ledger refused the record of the corrected text.');
         } catch (BranchNotPushed) {
         }
 
         $this->scenario->ledger->accepts = PHP_INT_MAX;
-        $pushed = $push->push($corrected);
+        $this->pushAndOpen($push, $corrected);
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame(3, $this->scenario->changes->calls);
         self::assertSame(1, $this->scenario->changes->opened);
         self::assertSame($corrected->text, $this->scenario->changes->text);
@@ -621,12 +615,11 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $original = $this->scenario->request();
-        (void) $push->push($original);
+        $this->pushAndOpen($push, $original);
         $this->pushWhoseTextTheLedgerNeverRecords($push, $this->scenario->withText($original, new ChangeText('Corrected title', 'E1: now referenced.')));
 
-        $pushed = $push->push($original);
+        $this->pushAndOpen($push, $original);
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame($original->text, $this->scenario->changes->text);
         self::assertSame(1, $this->scenario->changes->opened);
     }
@@ -635,19 +628,18 @@ final class PushBranchTest extends TestCase
     {
         $push = $this->scenario->push();
         $original = $this->scenario->request();
-        (void) $push->push($original);
+        $this->pushAndOpen($push, $original);
         $this->pushWhoseTextTheLedgerNeverRecords($push, $this->scenario->withText($original, new ChangeText('Corrected title', 'E1: now referenced.')));
         $this->scenario->changes->during = static fn () => throw BranchNotPushed::because('the forge is down');
 
         try {
-            (void) $push->push($original);
+            $this->pushAndOpen($push, $original);
         } catch (BranchNotPushed) {
         }
 
         $this->scenario->changes->during = null;
-        $pushed = $push->push($original);
+        $this->pushAndOpen($push, $original);
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame($original->text, $this->scenario->changes->text);
         self::assertSame(1, $this->scenario->changes->opened);
     }
@@ -671,11 +663,10 @@ final class PushBranchTest extends TestCase
         $head = $this->scenario->signedCommits()->of($this->scenario->gitDirectory(), $request->accepted, 'refs/heads/main');
         $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $request->project, 'branch' => $request->branch, 'head' => $head, 'change' => 'https://github.com/acme/widgets/pull/9'], JSON_THROW_ON_ERROR)));
 
-        $pushed = $this->scenario->push()->push($request);
+        $change = $this->pushAndOpen($this->scenario->push(), $request);
 
-        self::assertInstanceOf(PushedBranch::class, $pushed);
         self::assertSame(1, $this->scenario->changes->calls);
-        self::assertSame('https://github.com/acme/widgets/pull/1', $pushed->change->value);
+        self::assertSame('https://github.com/acme/widgets/pull/1', $change->value);
     }
 
     public function testARecordOfAnOpenedPullRequestThatDoesNotSayHowTheForgeGotThereDoesNotStandInForTheSameText(): void
@@ -711,7 +702,7 @@ final class PushBranchTest extends TestCase
 
     public function testTheLedgerKeepsADigestOfThePullRequestTextAndNeverTheText(): void
     {
-        (void) $this->scenario->push()->push($this->scenario->request());
+        $this->pushAndOpen($this->scenario->push(), $this->scenario->request());
 
         $record = $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened);
 
@@ -752,7 +743,8 @@ final class PushBranchTest extends TestCase
             }
         };
 
-        self::assertInstanceOf(PushedBranch::class, $push->push($this->scenario->request()));
+        $this->pushAndOpen($push, $this->scenario->request());
+
         self::assertStringContainsString('another push of this branch is running', (string) $inner);
     }
 
@@ -946,6 +938,20 @@ final class PushBranchTest extends TestCase
         return $second;
     }
 
+    // The change the push opened, because these tests are about what a push and its pull request leave on the forge and in the ledger.
+    private function pushAndOpen(PushBranch $push, BranchPushRequest $request): ChangeId
+    {
+        return $this->branchOf($push->push($request))->change;
+    }
+
+    // The pushed branch, because only a push that returned one has a pull request.
+    private function branchOf(PushedBranch|MainConflicts|RefusedPush $outcome): PushedBranch
+    {
+        self::assertInstanceOf(PushedBranch::class, $outcome);
+
+        return $outcome;
+    }
+
     // Compares the forge and the ledger with what they held before the retry, because a refusal that comes after either was written to is too late.
     private function assertARetryOfTheFirstHeadIsRefused(PushBranch $push, ChangeText $text): void
     {
@@ -973,7 +979,7 @@ final class PushBranchTest extends TestCase
         };
 
         try {
-            (void) $push->push($request);
+            $this->pushAndOpen($push, $request);
             self::fail('The ledger refused the record of the text.');
         } catch (BranchNotPushed) {
         }
