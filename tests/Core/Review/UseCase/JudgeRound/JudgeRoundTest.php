@@ -464,7 +464,7 @@ final class JudgeRoundTest extends KernelTestCase
 
         self::assertSame(0, $model->calls);
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3', 'F4'], 'follow_ups' => []]], $this->judgeCalls());
-        self::assertSame(['changes', 'changes'],array_values($this->judgeDonePayloads()[0]['votes']));
+        self::assertSame(['changes', 'changes'], array_values($this->judgeDonePayloads()[0]['votes']));
         self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
         self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
     }
