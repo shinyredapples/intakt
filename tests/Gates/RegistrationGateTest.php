@@ -483,7 +483,7 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('Route "probe_alias" (path /alias) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
     }
 
-    public function testAConsoleWhoseAttributeReadingBootFailsFailsTheGateWithItsFirstErrorLine(): void
+    public function testAConsoleWhoseAttributeReadingBootFailsFailsTheGateWithoutRepeatingItsErrorOutput(): void
     {
         $sandbox = $this->attributeSandbox();
         $console = $sandbox->root.'/bin/console';
@@ -493,7 +493,8 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: debug:router exited with 1: attribute boot failed: fixture error', $run->findingsOf('registration'));
+        self::assertStringContainsString('the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: debug:router exited with 1', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture error', $run->findingsOf('registration'));
     }
 
     public function testAConsoleThatDoesNotBootFailsTheGateWithItsFirstErrorLine(): void
@@ -516,6 +517,20 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('registration'));
+    }
+
+    public function testAnAttributeScanThatFailsRepeatsNothingTheChangesCodeWroteToTheErrorOutput(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = (string) file_get_contents($sandbox->root.'/src/Kernel.php');
+        $sandbox->write('src/Kernel.php', $kernel."\nspl_autoload_register(static function (string \$class): void {\n    if ('Fixture\\\\UnavailableController' === \$class) {\n        fwrite(STDERR, \"configuration value: fixture-sensitive-value\\n\");\n        throw new \\RuntimeException('autoload failed');\n    }\n});\n");
+        $sandbox->write('config/routes/diagnostic.yaml', "diagnostic:\n    path: /diagnostic\n    controller: 'Fixture\\UnavailableController'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('could not be read', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
     }
 
     public function testAConsoleWhoseAttributeRoutesCannotBeReadFailsTheGate(): void

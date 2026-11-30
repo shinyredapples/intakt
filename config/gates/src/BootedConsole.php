@@ -128,13 +128,14 @@ final readonly class BootedConsole
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
             $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
 
+            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated.
             if (!$booted->succeeded()) {
-                return 'debug:router exited with '.$booted->exitCode.': '.$booted->firstErrorLine();
+                return 'debug:router exited with '.$booted->exitCode;
             }
 
             $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
 
-            return $read ?? $this->unreadable('the booted console wrote no answer in JSON', $booted);
+            return $read ?? 'the booted console wrote no answer in JSON';
         } finally {
             $scratch->discard();
         }

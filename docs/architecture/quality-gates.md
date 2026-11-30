@@ -253,7 +253,7 @@ These fail the gate:
 - a console that does not boot, named by its exit code and first error line;
 - output that is no JSON route or service list, named with the console's first error line;
 - a service run that fails, such as a factory that throws, named by the service and the error's class and never by a message, which may hold a password, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
-- an attribute run that fails, named by its exit code and first error line, or writes no `routes` object.
+- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or writes no `routes` object.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
