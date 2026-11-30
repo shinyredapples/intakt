@@ -63,7 +63,7 @@ flowchart TD
 
 `CheckJobOutcome` holds the `CheckVerdict` (a backed enum whose `reason()` is fixed text), the exit code of a failed step, the lost files, the log and `jobSeconds`. `passed()` is true for `Passed` only.
 
-`jobSeconds` is the time between Symfony's `MonotonicClock` before and after `JobRunner::run()`, rounded down to whole seconds once, also when the runner refused the job's output; it is null when no job ran (lost content). When the ledger does not record an event written after the container ended (`job_ended`, `job_start_check_failed` or `job_egress_refused`), `RunCheckJob` throws `CheckJobNotRecorded` with the original message and those seconds instead (see [Full check runs per task](check-runs.md)). It is a `ReportableFailure`, so `intakt:check:run` prints its message as it did for `JobEventNotRecorded`.
+`jobSeconds` is the time between Symfony's `MonotonicClock` before and after `JobRunner::run()`, rounded down to whole seconds once, also when the runner refused the job's output; it is null when no job ran (lost content). When the ledger does not record an event written after the container ended (`job_ended`, `job_start_check_failed` or `job_egress_refused`), `RunCheckJob` throws `CheckJobNotRecorded` with the original message and those seconds instead (see [Full check runs per task](check-runs.md)). As a `ReportableFailure`, `intakt:check:run` prints its message as it did for `JobEventNotRecorded`.
 
 The code under test runs in the same job and can write its output directory, so a result it rewrites is believed; a result channel the code under test cannot rewrite is plan task T78 ([the plan](../plan.md)).
 
