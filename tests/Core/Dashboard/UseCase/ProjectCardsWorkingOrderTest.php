@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Dashboard\UseCase;
+
+use DateTimeImmutable;
+use Intakt\Core\Dashboard\Domain\ProjectCard;
+use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
+use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
+use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Tests\Support\ReplayMarkBus;
+use Intakt\Tests\Support\WebTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Uid\Uuid;
+
+#[CoversClass(ProjectCards::class)]
+#[UsesClass(RecordedEvents::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(LedgerEvent::class)]
+#[UsesClass(ReplayMarks::class)]
+final class ProjectCardsWorkingOrderTest extends WebTestCase
+{
+    // A judged earlier round of the second change put it first in the order of judgments, so a sort by start time alone would have kept it first on the tie.
+    public function testWorkingChangesThatStartedAtTheSameTimeKeepTheBoardsOrder(): void
+    {
+        self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
+        $events = new RecordedEvents([
+            $this->started('round-1', 'first-change', 1),
+            $this->started('round-2', 'second-change', 1),
+            $this->row(LedgerEventKind::JudgeDone, ['round' => 'round-2', 'act' => [], 'follow_ups' => []]),
+            $this->started('round-3', 'second-change', 2),
+        ]);
+        $container = self::getContainer();
+        $container->set(Ledger::class, self::createConfiguredStub(Ledger::class, ['readInOrder' => $events, 'readOfKind' => new RecordedEvents([])]));
+        $container->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
+        $cards = $container->get(ProjectCards::class);
+        self::assertInstanceOf(ProjectCards::class, $cards);
+        $pages = $container->get(LedgerReviewPages::class);
+        self::assertInstanceOf(LedgerReviewPages::class, $pages);
+
+        $card = array_find($cards->now(), static fn (ProjectCard $card): bool => 'alpha' === $card->name);
+        self::assertInstanceOf(ProjectCard::class, $card);
+
+        self::assertSame(['first-change', 'second-change'], array_column($pages->board()->workingNow(), 'title'));
+        self::assertSame(['first-change', 'second-change'], array_column($card->working, 'title'));
+    }
+
+    private function started(string $round, string $change, int $number): RecordedEvent
+    {
+        return $this->row(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 1, 'change' => $change, 'number' => $number]);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function row(LedgerEventKind $kind, array $data): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, json_encode($data, JSON_THROW_ON_ERROR)), new DateTimeImmutable('2099-01-01T12:00:00+00:00'));
+    }
+}

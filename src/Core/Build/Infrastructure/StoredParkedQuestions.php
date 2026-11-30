@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\ConversionException;
+use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -32,6 +33,17 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
         );
 
         return false === $row ? null : $this->questionIn($row);
+    }
+
+    public function tasksOf(string $project): array
+    {
+        $tasks = $this->connection->fetchFirstColumn(
+            sprintf('SELECT task FROM %s WHERE project = ? ORDER BY task', ParkedTaskRecord::TABLE),
+            [$project],
+            [ParameterType::STRING],
+        );
+
+        return array_map(static fn (mixed $task): int => is_int($task) || is_string($task) ? (int) $task : 0, $tasks);
     }
 
     /**
@@ -59,12 +71,20 @@ final readonly class StoredParkedQuestions implements ParkedQuestions
             return null;
         }
 
-        return new ParkedQuestion($question->question, $question->choices, $question->recommendation, $parkedAt, $run);
+        return new ParkedQuestion($question->question, $this->choicesOf($question), $question->recommendation, $parkedAt, $run);
     }
 
     // Decoded to objects and not with the connection's json type, because an associative decoding turns {"0":"a"} into a list and so an object into choices.
     private function decoded(mixed $text): mixed
     {
         return is_string($text) ? json_decode($text, false, 8) : null;
+    }
+
+    /**
+     * @return non-empty-list<ParkedChoice>
+     */
+    private function choicesOf(BuildQuestion $question): array
+    {
+        return array_map(static fn (string $choice): ParkedChoice => new ParkedChoice($choice), $question->choices);
     }
 }

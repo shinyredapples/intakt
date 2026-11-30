@@ -1,0 +1,5 @@
+services:
+    # Public under a test name, because the decide command that takes the Language contract is not built yet, and a test proves the container wires the PHP plugin with the owner's rules and the tag lookup without it.
+    test.intakt.language:
+        alias: Intakt\Plugin\Language\Contract\Language
+        public: true

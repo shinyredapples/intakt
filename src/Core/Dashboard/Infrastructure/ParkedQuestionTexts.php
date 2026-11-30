@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -37,7 +38,7 @@ final readonly class ParkedQuestionTexts
     {
         return [
             'text' => $this->redactor->redact($question->question),
-            'choices' => array_map($this->redactor->redact(...), $question->choices),
+            'choices' => array_map(fn (ParkedChoice $choice): string => $this->redactor->redact($choice->text), $question->choices),
             'recommendation' => $this->redactor->redact($question->recommendation),
             'parked_at' => $question->parkedAt->format(DATE_ATOM),
         ];

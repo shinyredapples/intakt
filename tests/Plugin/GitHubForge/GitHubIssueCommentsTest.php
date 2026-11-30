@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
@@ -34,6 +35,27 @@ final class GitHubIssueCommentsTest extends TestCase
         self::assertEquals(new IssueComment('owner', true, true, false, 'approve abc', '2026-11-25T10:00:00Z'), $comments[100]);
         self::assertEquals(new IssueComment('intakt[bot]', false, false, true, 'The request.', '2026-11-25T10:00:00Z'), $comments[101]);
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues/7/comments?per_page=100&page=2', $issue->requests);
+    }
+
+    public function testTheCommentsWrittenOnAnIssueComeWithTheirAuthorsAndText(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->byPerson('Waits for #3', 'ana');
+        $issue->byPerson('Waits for #4', 'mallory');
+
+        $comments = $issue->comments()->writtenOn(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER);
+
+        self::assertEquals([new WrittenComment('ana', true, false, 'Waits for #3'), new WrittenComment('mallory', true, false, 'Waits for #4')], $comments);
+    }
+
+    public function testACommentWrittenThroughAnotherAppIsNeitherThePersonsNorThisApps(): void
+    {
+        $issue = new ScriptedIssue();
+        $issue->byOwnerThroughAnApp('Waits for #1', 999);
+
+        $comments = $issue->comments()->writtenOn(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER);
+
+        self::assertEquals([new WrittenComment('owner', false, false, 'Waits for #1')], $comments);
     }
 
     public function testACommentAnotherAppPostedWithAPersonsTokenIsNotByAPerson(): void

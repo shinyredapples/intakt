@@ -4,7 +4,7 @@ One folder per likely bug in a library Intakt uses (Symfony AI, the PHP MCP SDK,
 
 ## Found and fixed upstream
 
-Building Intakt led to 13 fixes (12 pull requests) merged upstream in Symfony, Symfony AI and Doctrine. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
+Building Intakt led to 11 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 12 of the bugs below (symfony/ai#2875 fixes two); one more, symfony/ai#2851, is another author's fix (checked on GitHub on 2026-11-29). One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
 
 | Project | Bug | Upstream |
 | --- | --- | --- |
@@ -27,12 +27,14 @@ Building Intakt led to 13 fixes (12 pull requests) merged upstream in Symfony, S
 | symfony/ai | [Failover misses a deferred 429](ai-failover-platform-deferred-rate-limit/) | [#2944](https://github.com/symfony/ai/issues/2944) Intakt's, reported |
 | symfony/ai | [Claude Code: response format passed as `Array`](ai-claude-code-platform-structured-output/) | [#2962](https://github.com/symfony/ai/issues/2962) Intakt's, reported |
 | symfony/ai | [Failed streamed tool run reports no usage](ai-agent-streamed-tool-call-cut-stream/) | [comment on #2617](https://github.com/symfony/ai/pull/2617#issuecomment-6876304595) Intakt's, reported |
-| symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | draft, not filed |
-| symfony/symfony | [`WordCount` counts punctuation marks as words](validator-word-count-counts-punctuation/) | draft, not filed |
+| symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | [#3034](https://github.com/symfony/ai/issues/3034) already reported, fix open in [#3053](https://github.com/symfony/ai/pull/3053) |
+| symfony/symfony | [`WordCount` counts punctuation marks as words](validator-word-count-counts-punctuation/) | draft, not filed, recheck needed (no duplicate found, checked 2026-11-29) |
+| symfony/symfony | [`Process::getIterator()` hands on unbounded pieces](process-iterator-unbounded-pieces/) | draft, not filed (no duplicate found, checked 2026-11-29) |
+| symfony/ai | [Codex: unreachable `event_msg` tool call parsing](codex-unreachable-event-msg/) | waits for the reviewer's agreement (checked 2026-11-29) |
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | ready to file (checked 2026-11-28) |
 | PHPStan | [Readonly type kept after `clone with`](phpstan-clone-with-readonly-constructor-type/) | [phpstan#14838](https://github.com/phpstan/phpstan/issues/14838) already reported |
 | FrankenPHP | [`php-cli` crashes on SIGTERM](frankenphp-messenger-consume-sigterm/) | [frankenphp#2479](https://github.com/php/frankenphp/issues/2479) already reported, still fails on 1.14.0 (checked 2026-11-22) |
-| Doctrine | [A refused commit leaves the transaction open](dbal-failed-commit-leaves-transaction-open/) | [#7633](https://github.com/doctrine/dbal/pull/7633) Intakt's, open |
+| Doctrine | [A refused commit leaves the transaction open](dbal-failed-commit-leaves-transaction-open/) | [#7652](https://github.com/doctrine/dbal/pull/7652) Intakt's, open (replaces [#7633](https://github.com/doctrine/dbal/pull/7633), closed without merging) |
 | Rector | [Parallel workers fail on a long path list](rector-parallel-argument-list/) | [rector-src#9012](https://github.com/rectorphp/rector-src/pull/9012) Intakt's, closed without merging |
 | MCP SDK | [Three parallel `tools/call` on one session](mcp-parallel-tools-call-one-session/) | passes, nothing to file |
 | symfony/ai | [Worker-mode state of two models and two MCP sessions](ai-worker-mode-state/) | passes, nothing to file |
