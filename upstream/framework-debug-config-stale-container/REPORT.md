@@ -1,6 +1,6 @@
 # [FrameworkBundle] `debug:config` fails when the cached container is stale
 
-Filed as pull request [symfony/symfony#68310](https://github.com/symfony/symfony/pull/68310) against 6.4 on 2026-11-20 (see `## Upstream status`). Found while building #2901: `bin/console debug:config framework asset_mapper` failed with `Can not change config enabled because it has already been read.` (`FrameworkExtension.php:757`). Recorded by #3107. Versions: `symfony/framework-bundle` v8.2.0-BETA2 (Intakt's), PHP 8.5.12.
+Filed as pull request [symfony/symfony#68310](https://github.com/symfony/symfony/pull/68310) against 6.4 on 2026-11-20 (see `## Upstream status`). Found while building #2901: `bin/console debug:config framework asset_mapper` failed with `Can not change config enabled because it has already been read.` (`FrameworkExtension.php:757`). Recorded by #3107. Versions when found: `symfony/framework-bundle` v8.2.0-BETA2 (Intakt's then; v8.2.0-RC1 now passes, see `## Upstream status`), PHP 8.5.12.
 
 ## What happens
 
@@ -10,7 +10,7 @@ On 8.2 the cache is stale now and then without any change, since symfony/symfony
 
 ## Reproduction
 
-`reproduce.php` builds its own app in a fresh folder under `sys_get_temp_dir()`: `console.php` is a kernel with FrameworkBundle only, whose config file (`default_locale: zu_ZA`), cache and logs live in that folder. The script runs `cache:warmup`, dates the config file one minute in the future, runs `debug:config framework default_locale` and removes the folder. Both commands run through Symfony Process with `APP_DEBUG=1` set for the child, so a caller's `APP_DEBUG=0` cannot turn debug mode off for them (with debug off, Symfony does not check whether the cached container is fresh). It passes only when the command exits with 0 and prints `zu_ZA`; on a failure it prints the line with the exception message and the exit code. At Intakt's pinned versions it prints:
+`reproduce.php` builds its own app in a fresh folder under `sys_get_temp_dir()`: `console.php` is a kernel with FrameworkBundle only, whose config file (`default_locale: zu_ZA`), cache and logs live in that folder. The script runs `cache:warmup`, dates the config file one minute in the future, runs `debug:config framework default_locale` and removes the folder. Both commands run through Symfony Process with `APP_DEBUG=1` set for the child, so a caller's `APP_DEBUG=0` cannot turn debug mode off for them (with debug off, Symfony does not check whether the cached container is fresh). It passes only when the command exits with 0 and prints `zu_ZA`; on a failure it prints the line with the exception message and the exit code. At Intakt's pinned v8.2.0-BETA2 (before RC1; RC1 passes) it printed:
 
 ```
 exception: [critical] Error thrown while running command "debug:config framework default_locale". Message: "Can not change config enabled because it has already been read."
