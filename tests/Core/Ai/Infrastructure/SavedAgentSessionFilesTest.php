@@ -18,6 +18,8 @@ final class SavedAgentSessionFilesTest extends TestCase
 
     private string $var;
 
+    private string $outside;
+
     public function testASessionFileOfEitherCliLastChangedBeforeTheCutoffIsDeleted(): void
     {
         $old = [
@@ -64,15 +66,88 @@ final class SavedAgentSessionFilesTest extends TestCase
         self::assertDirectoryDoesNotExist($this->var.'/claude-code');
     }
 
+    public function testAVarFolderReachedThroughALinkStillHasItsSessionsExpired(): void
+    {
+        $old = $this->file('claude-code/.claude/projects/-work/0b9c.jsonl', '-1 day');
+        $linkedVar = \dirname($this->var).'/linked-var';
+        symlink($this->var, $linkedVar);
+
+        new SavedAgentSessionFiles($linkedVar)->deleteLastChangedBefore($this->cutoff());
+
+        self::assertFileDoesNotExist($old);
+    }
+
+    public function testASessionFolderThatLinksOutsideTheStoreIsNotEmptied(): void
+    {
+        $outside = $this->outsideFile('notes/0b9c.jsonl');
+        $this->link('claude-code/.claude/projects', $this->outside.'/notes');
+
+        $this->expire();
+
+        self::assertFileExists($outside);
+    }
+
+    public function testAHomeThatLinksOutsideTheStoreIsNotEmptied(): void
+    {
+        $outside = $this->outsideFile('home/sessions/rollout-0b9e.jsonl');
+        $this->link('codex/homes/team', $this->outside.'/home');
+
+        $this->expire();
+
+        self::assertFileExists($outside);
+    }
+
+    public function testAFolderInsideTheSessionsThatLinksOutsideIsNotEntered(): void
+    {
+        $outside = $this->outsideFile('notes/0b9c.jsonl');
+        $this->file('claude-code/.claude/projects/-work/0b9d.jsonl', '-1 day');
+        $this->link('claude-code/.claude/projects/-elsewhere', $this->outside.'/notes');
+
+        $this->expire();
+
+        self::assertFileExists($outside);
+    }
+
+    public function testALinkedFileInsideTheSessionsLosesOnlyItsLink(): void
+    {
+        $outside = $this->outsideFile('notes/0b9c.jsonl');
+        $this->file('claude-code/.claude/projects/-work/0b9d.jsonl', '-1 day');
+        $link = $this->link('claude-code/.claude/projects/-work/0b9c.jsonl', $outside);
+
+        $this->expire();
+
+        self::assertSame([true, false], [is_file($outside), is_link($link)]);
+    }
+
     protected function setUp(): void
     {
-        $this->var = sys_get_temp_dir().'/intakt-saved-sessions-'.bin2hex(random_bytes(6));
-        new Filesystem()->mkdir($this->var);
+        $name = sys_get_temp_dir().'/intakt-saved-sessions-'.bin2hex(random_bytes(6));
+        $this->var = $name.'/var';
+        $this->outside = $name.'/outside';
+        new Filesystem()->mkdir([$this->var, $this->outside]);
     }
 
     protected function tearDown(): void
     {
-        new Filesystem()->remove($this->var);
+        new Filesystem()->remove(\dirname($this->var));
+    }
+
+    private function outsideFile(string $path): string
+    {
+        $file = $this->outside.'/'.$path;
+        new Filesystem()->dumpFile($file, '{}');
+        touch($file, $this->cutoff()->modify('-30 days')->getTimestamp());
+
+        return $file;
+    }
+
+    private function link(string $path, string $target): string
+    {
+        $link = $this->var.'/'.$path;
+        new Filesystem()->mkdir(\dirname($link));
+        symlink($target, $link);
+
+        return $link;
     }
 
     private function file(string $path, string $fromTheCutoff): string
