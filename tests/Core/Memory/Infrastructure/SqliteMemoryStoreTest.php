@@ -79,6 +79,20 @@ final class SqliteMemoryStoreTest extends TestCase
         self::assertSame([1, 0, 0, 1, 0, 0], [count($unchanged->settled), count($unchanged->stale), count($changed->settled), count($changed->stale), count($deleted->settled), count($deleted->stale)]);
     }
 
+    public function testAnOlderSettlementDeliveredAfterANewerOneOnSqliteNeverReplacesTheNewerReason(): void
+    {
+        $new = new SettledFinding('alpha', 'migrate() takes no lock.', 'The new code takes the lock in the caller.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-new'));
+        $old = new SettledFinding('alpha', 'migrate() takes no lock.', 'The old code needed no lock.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-old'));
+        $query = new SettledQuery('alpha', new CodeSnapshot('src/Db.php', 'migrate', 'hash-new'));
+        $reasons = static fn (SettledFinding ...$settled): array => array_map(static fn (SettledFinding $finding): string => $finding->reason, $settled);
+        $this->index->settle($new);
+        $this->index->settle($old);
+        $afterOld = $reasons(...$this->memory->settledOn($query)->settled);
+        $this->index->settle($new);
+
+        self::assertSame([['The new code takes the lock in the caller.'], ['The new code takes the lock in the caller.']], [$afterOld, $reasons(...$this->memory->settledOn($query)->settled)]);
+    }
+
     public function testReSettlingOnSqliteWhileTheEmbedderFailsPropagatesTheFailureAndKeepsTheOriginalEntry(): void
     {
         $original = new SettledFinding('alpha', 'migrate() takes no lock.', 'Intentional.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-1'));

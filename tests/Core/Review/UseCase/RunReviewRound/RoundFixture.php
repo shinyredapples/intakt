@@ -12,6 +12,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
@@ -49,6 +50,7 @@ use Intakt\Core\Review\Infrastructure\EscalationAgent;
 use Intakt\Core\Review\Infrastructure\EscalationPrompt;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
@@ -67,6 +69,7 @@ use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
@@ -79,6 +82,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundOpening;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
@@ -88,6 +92,7 @@ use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
+use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
@@ -119,6 +124,7 @@ final readonly class RoundFixture
     public EntityManagerInterface $entities;
     public RecordingBus $bus;
     public QueuedEscalations $escalations;
+    public QueuedSettlements $settlements;
     public StartedReviews $reviewStarts;
     public MockClock $clock;
     public BufferingLogger $log;
@@ -138,6 +144,7 @@ final readonly class RoundFixture
         $this->serializer = $container->get('serializer.stored');
         $this->bus = new RecordingBus();
         $this->escalations = new QueuedEscalations();
+        $this->settlements = new QueuedSettlements();
         $this->reviewStarts = new StartedReviews();
         $this->reviewStarts->taken = fn (string $change, int $number): bool => 0 < (int) $this->entities->createQuery(sprintf('SELECT COUNT(r) FROM %s r WHERE r.change.change = :change AND r.change.number = :number', ReviewRound::class))->setParameter('change', $change)->setParameter('number', $number)->getSingleScalarResult();
         $this->clock = new MockClock('2026-10-30 12:00:00', 'UTC');
@@ -285,7 +292,25 @@ final readonly class RoundFixture
 
     public function judge(Vendor $vendor): JudgeRoundHandler
     {
-        return new JudgeRoundHandler(new JudgedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger)), $vendor, $this->events, $this->container->get(Redactor::class));
+        return $this->judgeSettlingOn($vendor, $this->settlements);
+    }
+
+    // Settlements on the bus the test hands in, so a test can queue them on the application's Doctrine queue or make their send fail.
+    public function judgeSettlingOn(Vendor $vendor, MessageBusInterface $settlements): JudgeRoundHandler
+    {
+        $rejected = $this->rejectedFindingsOn($settlements);
+
+        return new JudgeRoundHandler(new JudgedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+    }
+
+    public function rejectedFindings(): RejectedFindings
+    {
+        return $this->rejectedFindingsOn($this->settlements);
+    }
+
+    public function rejectedFindingsOn(MessageBusInterface $settlements): RejectedFindings
+    {
+        return new RejectedFindings(new SettledCode(), $this->container->get(Redactor::class), $settlements);
     }
 
     public function recurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecurringP1s
@@ -304,7 +329,7 @@ final readonly class RoundFixture
         $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
         $rounds = $this->rounds($this->entities);
 
-        new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $this->escalationsOfChange(), new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks ?? $this->locks)($message);
+        new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $this->escalationsOfChange(), new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks ?? $this->locks, $this->rejectedFindings())($message);
     }
 
     public function escalationsOfChange(?Ledger $ledger = null): EscalationsOfChange
@@ -494,7 +519,7 @@ final readonly class RoundFixture
 
     private function roundLedger(Ledger $ledger): RoundLedger
     {
-        return new RoundLedger($ledger, $this->modes, $this->serializer, new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => self::MODEL, 'substitutes' => [['provider' => 'openai', 'model' => self::SUBSTITUTE_MODEL]]]]]], []), $this->container->get(Redactor::class), new FindingKeys());
+        return new RoundLedger($ledger, $this->modes, $this->serializer, new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => self::MODEL, 'substitutes' => [['provider' => 'openai', 'model' => self::SUBSTITUTE_MODEL]]]]]], []), $this->container->get(Redactor::class), new FindingKeys(), new SettledCode());
     }
 
     private function storedFindingsOn(EntityManagerInterface $entities): StoredFindings
@@ -504,7 +529,7 @@ final readonly class RoundFixture
 
     private function recordRecurringP1s(Ledger $ledger): RecordRecurringP1s
     {
-        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations);
+        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations, new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
     }
 
     private function panelOf(int $reviewers): Panel
