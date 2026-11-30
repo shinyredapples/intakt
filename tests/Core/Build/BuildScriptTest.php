@@ -187,6 +187,31 @@ final class BuildScriptTest extends TestCase
         self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
     }
 
+    public function testTheProgressReporterOfAKilledScriptEndsByItselfSoNoProcessOfTheJobIsLeftRunning(): void
+    {
+        // The kill follows the first progress report, so the reporter is known to run when the script ends.
+        $this->givenTheCli(<<<'SH'
+            tries=0
+            until [ -f "$INTAKT_JOB_OUTPUT/progress" ] || [ "$tries" -ge 50 ]; do
+                tries=$((tries + 1))
+                sleep 0.1
+            done
+            kill -s KILL "$PPID"
+            SH);
+
+        try {
+            $this->whenTheBuildRuns('task', 'claude-opus-5-5', allowance: 6);
+            self::fail('The script was not killed.');
+        } catch (ProcessSignaledException) {
+        }
+
+        $deadline = hrtime(true) + 20_000_000_000;
+        while ($this->processesNaming($this->output) !== [] && hrtime(true) < $deadline) {
+            usleep(100_000);
+        }
+        self::assertSame([], $this->processesNaming($this->output));
+    }
+
     public function testARecordTheSessionsCutEndedBeforeItsEndIsNotCountedAndTheMessagesBeforeItAre(): void
     {
         $this->givenTheCli(<<<'SH'
@@ -2368,5 +2393,21 @@ final class BuildScriptTest extends TestCase
         $this->history->inMirror('fetch', '--quiet', $this->output.'/handback.bundle', 'refs/heads/'.$branch.':refs/heads/fetched');
 
         return $this->history->inMirror('show', 'refs/heads/fetched:'.$path)."\n";
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function processesNaming(string $folder): array
+    {
+        $named = [];
+        foreach ((array) glob('/proc/[0-9]*/cmdline') as $file) {
+            $line = @file_get_contents((string) $file);
+            if (is_string($line) && str_contains($line, $folder)) {
+                $named[] = (string) $file;
+            }
+        }
+
+        return $named;
     }
 }
