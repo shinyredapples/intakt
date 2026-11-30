@@ -46,7 +46,9 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use SensitiveParameter;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 // Two connections to one SQLite file, because a slot's read and another slot's commit only collide across connections: one connection can never refuse itself.
@@ -181,12 +183,13 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     /**
      * @param 'pdo_sqlite'|'sqlite3' $driver
      */
-    #[TestWith(['pdo_sqlite'], 'PDO driver')]
-    #[TestWith(['sqlite3'], 'native driver')]
+    #[TestWith(['pdo_sqlite', '01a2ad00-0000-7000-8000-000000000001'], 'PDO driver')]
+    #[TestWith(['sqlite3', '01a2ad11-1111-7111-8111-111111111111'], 'native driver')]
     #[RequiresPhpExtension('sqlite3')]
-    public function testASlotWhoseCommitAReaderRefusedRollsBackAndTakesItsTaskAtTheNextPick(string $driver): void
+    public function testASlotWhoseCommitAReaderRefusedRollsBackAndTakesItsTaskAtTheNextPick(string $driver, string $id): void
     {
         $this->open($driver, 'DELETE');
+        $this->recordTaskSevenAs($id);
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
             ++$picks;
@@ -422,6 +425,16 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
 
         return $source;
+    }
+
+    // With a fixed id, because a uuid is stored as text and PHP before 8.6 cuts text at its first NUL byte on the native driver (php/php-src#20704), which a drawn id holds about once in 24: only the PDO driver's id has one.
+    private function recordTaskSevenAs(string $id): void
+    {
+        $this->first->insert(
+            'lane_task',
+            ['id' => Uuid::fromString($id), 'project' => 'demo', 'task' => 7, 'state' => LaneTaskState::Waiting->value],
+            ['id' => UuidType::NAME],
+        );
     }
 
     private function holdAReadOpen(): void
