@@ -132,7 +132,7 @@ final class FlowReportTest extends TestCase
      */
     private function task(int $number, array $waitsFor = [], TaskPriority $priority = TaskPriority::Normal): OpenTask
     {
-        return new OpenTask($number, 'Task '.$number, $priority, $waitsFor);
+        return new OpenTask($number, 'Task '.$number, $priority, array_map(static fn (int $number): TaskNumber => new TaskNumber($number), $waitsFor));
     }
 
     /**

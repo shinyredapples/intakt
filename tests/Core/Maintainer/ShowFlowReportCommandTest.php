@@ -51,6 +51,7 @@ use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
 use Intakt\Plugin\WorkSource\Contract\TaskNumber;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -85,6 +86,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(Milestone::class)]
 #[UsesClass(MilestoneItem::class)]
 #[UsesClass(ParkedTask::class)]
+#[UsesClass(TaskChange::class)]
 #[UsesClass(TaskNumber::class)]
 #[UsesClass(StoredParkedQuestions::class)]
 #[UsesClass(RecordedSplitUmbrellas::class)]
