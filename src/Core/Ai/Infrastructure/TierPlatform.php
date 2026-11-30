@@ -73,7 +73,7 @@ final readonly class TierPlatform implements TierInvoker
         throw new EveryProviderOut($out);
     }
 
-    // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
+    // The plain read a vendor makes after a started call: a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()).
     #[Override]
     public function secondsUntilFree(ResolvedModel $model): int
     {
@@ -88,6 +88,15 @@ final readonly class TierPlatform implements TierInvoker
     public function invoke(ResolvedModel $model, TierRequest $request): DeferredResult
     {
         return $this->withOutputLimit($model, $request)->invokeOn($this->platforms->get($model->provider->value), $model->model);
+    }
+
+    private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
+    {
+        if (null === $model->maxOutput || !$model->provider->limitsOutput()) {
+            return $request;
+        }
+
+        return $request->withDefaults(...[PlatformOptions::MAX_OUTPUT_TOKENS => $model->maxOutput]);
     }
 
     // A tier without substitutes keeps the wait of its one provider, so a reviewer on it waits as before instead of ending blocked, but not for keys that were all rejected, because no wait brings them back.
@@ -134,15 +143,6 @@ final readonly class TierPlatform implements TierInvoker
         return $model !== $own && $model->isTheSameModelAs($own);
     }
 
-    private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
-    {
-        if (null === $model->maxOutput || !$model->provider->limitsOutput()) {
-            return $request;
-        }
-
-        return $request->withDefaults(...[PlatformOptions::MAX_OUTPUT_TOKENS => $model->maxOutput]);
-    }
-
     // A provider judged again (the own provider, per model, because each pin has its own window) reads its wait without recording another refused start, so one selection records at most one refused start per provider.
     /**
      * @param array<string, ProviderOutage> $outages
@@ -174,7 +174,7 @@ final readonly class TierPlatform implements TierInvoker
         return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
     }
 
-    // A read of its own, because a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()), never by the plain read a vendor makes after a started call.
+    // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
     private function secondsUntilStart(ResolvedModel $model): int
     {
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
