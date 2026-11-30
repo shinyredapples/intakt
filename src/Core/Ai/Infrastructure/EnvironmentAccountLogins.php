@@ -62,20 +62,25 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $waits = new ModelWaits(Provider::ClaudeCode, array_keys($this->logins), $this->cooldowns, $this->pinnedCooldowns, $this->clock);
         $pick = $this->decision($waits);
         // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
-        $this->refuseRejectedKeys();
+        $this->refuseWhenEveryKeyIsIn($this->rejected());
         $this->ranking->record($pick);
 
         // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
         $seconds = $this->secondsUntilStart($this->decision($waits), $waits);
-        $this->refuseRejectedKeys();
+        $rejected = $this->rejected();
+        $this->refuseWhenEveryKeyIsIn($rejected);
+        // Never zero for a key seen rejected here, because its cooldown was read as over before the rejection landed.
+        foreach ($rejected as $name) {
+            $seconds[$name] = max(1, $seconds[$name] ?? 0, $waits->ofAccount($this->logins[$name]->account, null));
+        }
 
-        $name = array_search(0, $seconds, true);
-        if (false === $name) {
+        $first = array_search(0, $seconds, true);
+        if (false === $first) {
             // The longest cooldown when the ranking names no account, because no end is known then.
             throw new EveryAccountCoolingDown(Provider::ClaudeCode, min([] === $seconds ? [AccountCooldowns::LONGEST_SECONDS] : $seconds));
         }
 
-        return $this->logins[$name];
+        return $this->logins[$first];
     }
 
     private function decision(ModelWaits $waits): RankedAccounts
@@ -88,14 +93,25 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     }
 
     // Over the usable logins only, because isEveryAccountRejected() also counts the accounts whose variable is empty, and one of those would hide that no login is left.
-    private function refuseRejectedKeys(): void
+    /**
+     * @return list<string>
+     */
+    private function rejected(): array
     {
-        if (array_all($this->logins, fn (AccountLogin $login): bool => $this->cooldowns->isRejected($login->account))) {
+        return array_keys(array_filter($this->logins, fn (AccountLogin $login): bool => $this->cooldowns->isRejected($login->account)));
+    }
+
+    /**
+     * @param list<string> $rejected
+     */
+    private function refuseWhenEveryKeyIsIn(array $rejected): void
+    {
+        if (count($rejected) === count($this->logins)) {
             throw new EveryKeyRejected(Provider::ClaudeCode);
         }
     }
 
-    // Zero for an account that can start, in the order of the ranking. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
+    // Zero for an account that can start, the ranked ones first, then one whose hold ended while the ranking ran. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
     /**
      * @return array<string, int>
      */
@@ -122,6 +138,6 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         $now = $this->clock->now();
 
-        return max(1, $left->resetsAt->getTimestamp() - $now->getTimestamp() + ($left->resetsAt->format('u') > $now->format('u') ? 1 : 0));
+        return max(0, $left->resetsAt->getTimestamp() - $now->getTimestamp() + ($left->resetsAt->format('u') > $now->format('u') ? 1 : 0));
     }
 }
