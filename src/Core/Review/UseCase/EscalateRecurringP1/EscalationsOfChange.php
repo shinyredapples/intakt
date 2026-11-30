@@ -18,6 +18,8 @@ use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
@@ -29,6 +31,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 {
     private const array KINDS = [
         LedgerEventKind::RecurringP1Found->value => RecurringP1Found::class,
+        LedgerEventKind::RecurringP1HandedOver->value => RecurringP1HandedOver::class,
         LedgerEventKind::EscalationReviewed->value => EscalationVerdictKept::class,
         LedgerEventKind::EscalationVerdictReused->value => EscalationVerdictReused::class,
         LedgerEventKind::EscalationFailed->value => EscalationReviewFailed::class,
@@ -72,7 +75,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     public function recordedFor(string $round, string $key): EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed|null
     {
         foreach ($this->eventsOf([$round => true]) as $event) {
-            if (!$event instanceof RecurringP1Found && $key === $event->key) {
+            if (!$event instanceof RecurringP1Found && !$event instanceof RecurringP1HandedOver && $key === $event->key) {
                 return $event;
             }
         }
@@ -151,7 +154,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     /**
      * @param array<string, true|int> $rounds
      *
-     * @return list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed>
+     * @return list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed>
      */
     private function eventsOf(array $rounds): array
     {
@@ -162,7 +165,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
             $class = self::KINDS[$recorded->event->kind->value] ?? null;
             $event = null === $class ? null : $this->payloads->of($recorded, $class);
 
-            if (($event instanceof RecurringP1Found || $event instanceof EscalationVerdictKept || $event instanceof EscalationVerdictReused || $event instanceof EscalationReviewFailed) && isset($rounds[$event->round])) {
+            if (($event instanceof RecurringP1Found || $event instanceof RecurringP1HandedOver || $event instanceof EscalationVerdictKept || $event instanceof EscalationVerdictReused || $event instanceof EscalationReviewFailed) && isset($rounds[$event->round])) {
                 $events[] = $event;
             }
         }
@@ -171,19 +174,33 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      */
     private function outcomeIn(array $events, string $change): ?EscalationOutcome
     {
+        $this->refuseWhenHandedOver($events, $change);
         $this->refuseWhilePending($events, $change);
         $outcomes = array_map(static fn (EscalationVerdictKept|EscalationVerdictReused $escalation): EscalationOutcome => $escalation->outcome, $this->verdictsIn($events));
 
         return in_array(EscalationOutcome::Confirmed, $outcomes, true) ? EscalationOutcome::Confirmed : array_first($outcomes);
     }
 
+    // Before any outcome, because a head handed over goes to the Maintainer whatever an escalation of it answered, and a recurrence it covers waits for no escalation review.
+    /**
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     */
+    private function refuseWhenHandedOver(array $events, string $change): void
+    {
+        foreach ($events as $event) {
+            if ($event instanceof RecurringP1HandedOver) {
+                throw TaskHandedOverOnRecurringP1::of($change);
+            }
+        }
+    }
+
     // A recurrence without a reviewed, reused or failed escalation is still queued, so its outcome is not known yet and is never read as no escalation.
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      */
     private function refuseWhilePending(array $events, string $change): void
     {
@@ -203,7 +220,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      *
      * @return list<EscalationVerdictKept|EscalationVerdictReused>
      */

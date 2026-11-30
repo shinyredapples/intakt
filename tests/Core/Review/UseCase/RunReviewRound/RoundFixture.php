@@ -293,6 +293,11 @@ final readonly class RoundFixture
         return new RecurringP1s($this->rounds($this->entities), $ledger, $this->ledgerPayloads(), new FailedJudgings($failed, $ledger, $this->ledgerPayloads()));
     }
 
+    public function recordRecurringP1s(Ledger $ledger): RecordRecurringP1s
+    {
+        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations);
+    }
+
     public function keptVerdicts(): KeptVerdicts
     {
         return new KeptVerdicts($this->entities, new MockClock('2026-11-21 10:00:00'));
@@ -500,11 +505,6 @@ final readonly class RoundFixture
     private function storedFindingsOn(EntityManagerInterface $entities): StoredFindings
     {
         return new StoredFindings($entities, $this->serializer, $this->machine('state_machine.review_round'));
-    }
-
-    private function recordRecurringP1s(Ledger $ledger): RecordRecurringP1s
-    {
-        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations);
     }
 
     private function panelOf(int $reviewers): Panel

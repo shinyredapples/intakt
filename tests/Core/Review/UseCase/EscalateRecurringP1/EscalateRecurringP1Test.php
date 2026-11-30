@@ -31,6 +31,8 @@ use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ResolvedFinding;
 use Intakt\Core\Review\Contract\ReviewerModel;
@@ -119,6 +121,8 @@ use Throwable;
 #[CoversClass(RecordFailedEscalation::class)]
 #[CoversClass(RecordFailedEscalationHandler::class)]
 #[CoversClass(EscalationStillPending::class)]
+#[CoversClass(TaskHandedOverOnRecurringP1::class)]
+#[UsesClass(RecurringP1HandedOver::class)]
 #[UsesClass(EscalationAgent::class)]
 #[UsesClass(EscalationPrompt::class)]
 #[UsesClass(CitedCodeNotShown::class)]
@@ -136,6 +140,9 @@ final class EscalateRecurringP1Test extends KernelTestCase
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const string HEAD_C = 'cccccccccccccccccccccccccccccccccccccccc';
+    private const string HEAD_D = 'dddddddddddddddddddddddddddddddddddddddd';
+    // Another change of the same checkout, so a finding on it has the same key as on CHANGE and reuses the verdict kept there.
+    private const string OTHER_CHANGE = 'other-escalated-change';
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string FORGE_SPELLING = 'https://github.com/Acme/Widgets/pull/7';
     // Changes RecordingBus.php and VerdictPerRole.php, files of the fixture's checkout, so a finding naming either has a key and its code to show.
@@ -698,6 +705,57 @@ final class EscalateRecurringP1Test extends KernelTestCase
         self::assertSame([], $this->fixture->reviewStarts->starts);
     }
 
+    public function testARejectionReusedByAQueuedEscalationOfANewerHeadStartsTheReReviewOfThatHead(): void
+    {
+        $this->recurredFromARepository();
+        $this->judged($this->readFromARepositoryOfAt(self::OTHER_CHANGE, self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->readFromARepositoryOfAt(self::OTHER_CHANGE, self::HEAD_C, $this->repeated($this->keyedP1())));
+        [$second, $newer] = $this->fixture->escalations->messages;
+        $this->fixture->escalate($second, $this->rejecting());
+
+        $this->fixture->escalate($newer, $this->rejecting());
+
+        self::assertSame([[3, self::HEAD_B], [3, self::HEAD_C]], $this->startedRoundsAndHeads());
+        self::assertSame([$newer->round], array_column($this->payloadsOf(LedgerEventKind::EscalationVerdictReused), 'round'));
+    }
+
+    public function testAScriptedThreeRoundTaskRecordsTheRecurrenceItsEscalationReviewAndTheHandOverInTheLedgerEvents(): void
+    {
+        $first = $this->judged($this->completedAt(self::HEAD_A, $this->keyedP1()));
+        $second = $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
+        $this->escalateQueued($this->rejecting());
+        $third = $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+
+        $printed = $this->ledgerEvents();
+
+        self::assertSame(2, substr_count($printed, ' recurring_p1_found '));
+        self::assertSame(1, substr_count($printed, ' escalation_reviewed {"round":"'.$second.'","finding":"F1"'));
+        self::assertSame(1, substr_count($printed, ' recurring_p1_handed_over {"round":"'.$third.'","finding":"F1"'));
+        self::assertStringContainsString('"earlier_rounds":["'.$first.'","'.$second.'"]', $printed);
+        self::assertGreaterThan(strpos($printed, ' escalation_reviewed '), strpos($printed, ' recurring_p1_handed_over '));
+        self::assertCount(1, $this->fixture->escalations->messages);
+    }
+
+    public function testAfterAHandOverTheChangesLatestHeadGivesNoOutcomeButTheHandOver(): void
+    {
+        $this->recurredOnASecondHead();
+        $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    public function testANewerHeadThatNoLongerFlagsTheP1AfterAHandOverReadsNoOutcome(): void
+    {
+        $this->recurredOnASecondHead();
+        $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+
+        $this->judged($this->completedAt(self::HEAD_D, $this->otherP1()));
+
+        self::assertNull($this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE));
+    }
+
     public function testAnOrdinaryEarlierRoundOnTheHeadStillLetsTheRejectionStartTheReReview(): void
     {
         $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
@@ -928,7 +986,12 @@ final class EscalateRecurringP1Test extends KernelTestCase
 
     private function readFromARepositoryAt(string $head, Finding ...$findings): string
     {
-        $round = $this->fixture->startFromRepositoryAtHead(self::CHANGE, $head);
+        return $this->readFromARepositoryOfAt(self::CHANGE, $head, ...$findings);
+    }
+
+    private function readFromARepositoryOfAt(string $change, string $head, Finding ...$findings): string
+    {
+        $round = $this->fixture->startFromRepositoryAtHead($change, $head);
 
         return $this->delivered($round, new Verdict(Decision::Changes, array_values($findings), [], []));
     }

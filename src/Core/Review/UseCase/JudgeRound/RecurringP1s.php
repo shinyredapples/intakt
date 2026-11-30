@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -17,6 +18,8 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 // A round's events are decided only once no earlier round of the change waits for its judging, because an event is never taken back and an earlier round judged later could be the first to flag the place; only a waiting round delays settlement, because a round with no end state that releases it (collecting, failed, parked) would otherwise hold the change forever.
 final readonly class RecurringP1s
 {
+    private const int HEADS_BEFORE_HAND_OVER = 2;
+
     public function __construct(
         private ReviewRounds $rounds,
         private Ledger $ledger,
@@ -36,36 +39,43 @@ final readonly class RecurringP1s
         $flagged = $this->flagged($rounds);
         $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
         $recorded = $this->recorded($rounds);
-        $keys = [];
         $found = [];
 
-        foreach (array_intersect_key($flagged, $settled) as $places) {
-            $keys += $places;
-        }
-
-        foreach (array_keys($keys) as $key) {
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
             array_push($found, ...$this->recurrencesOf($key, $settled, $flagged));
         }
 
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
-    // The first round of each earlier head that flagged the key, in round-number order, and only when the found round is the first one on its own head; so the third head to flag a key sees two, and a second round on a head already seen, or an earlier round judged later, sees none.
-    /**
-     * @return list<string>
-     */
-    public function earlierHeadsOf(ReviewRound $round, RecurringP1Found $found): array
+    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing.
+    public function handOversWith(ReviewRound $round): RecurringP1HandOvers
     {
-        $rounds = $this->headsOf($this->rounds->ofChange($round));
+        $ofChange = $this->rounds->ofChange($round);
+        $rounds = $this->headsOf($ofChange);
         $flagged = $this->flagged($rounds);
-        $flagging = array_filter($rounds, static fn (string $id): bool => isset($flagged[$id][$found->key]), ARRAY_FILTER_USE_KEY);
-        $before = array_slice($flagging, 0, (int) array_search($found->round, array_keys($flagging), true), true);
+        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
+        $handedOver = $this->handedOver($rounds);
+        $due = [];
+        $covered = [];
 
-        if (in_array($flagging[$found->round] ?? null, $before, true)) {
-            return [];
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
+            $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
+            $firsts = $this->firstRoundsOf($flagging);
+            $earlier = array_values(array_slice($firsts, 0, self::HEADS_BEFORE_HAND_OVER));
+
+            foreach (array_slice($firsts, self::HEADS_BEFORE_HAND_OVER, null, true) as $head => $first) {
+                $covered[$key] = ($covered[$key] ?? []) + array_fill_keys(array_keys($flagging, $head, true), true);
+
+                if (!isset($handedOver[$key][$head])) {
+                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, $earlier);
+                }
+
+                $earlier[] = $first;
+            }
         }
 
-        return array_keys(array_unique($before));
+        return new RecurringP1HandOvers($due, $covered);
     }
 
     // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
@@ -194,6 +204,22 @@ final readonly class RecurringP1s
         return $recorded;
     }
 
+    /**
+     * @param array<string, array<string, string>> $flagged
+     *
+     * @return list<string>
+     */
+    private function keysIn(array $flagged): array
+    {
+        $keys = [];
+
+        foreach ($flagged as $places) {
+            $keys += $places;
+        }
+
+        return array_map(strval(...), array_keys($keys));
+    }
+
     // Every round on another head than the first one that flagged the key, because a round on the first head flags it again on code that may not have moved; the caller leaves out the ones recorded already.
     /**
      * @param array<string, string>                $rounds
@@ -214,5 +240,42 @@ final readonly class RecurringP1s
         }
 
         return $found;
+    }
+
+    // The heads already handed over, by key, read from the ledger, because a redelivered judging or a later round on the head must not hand it over twice.
+    /**
+     * @param array<string, string> $rounds
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function handedOver(array $rounds): array
+    {
+        $handedOver = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::RecurringP1HandedOver) as $row) {
+            $event = $this->payloads->of($row, RecurringP1HandedOver::class);
+
+            if ($event instanceof RecurringP1HandedOver && isset($rounds[$event->round])) {
+                $handedOver[$event->key][$rounds[$event->round]] = true;
+            }
+        }
+
+        return $handedOver;
+    }
+
+    /**
+     * @param array<string, string> $flagging
+     *
+     * @return array<string, string>
+     */
+    private function firstRoundsOf(array $flagging): array
+    {
+        $firsts = [];
+
+        foreach ($flagging as $id => $head) {
+            $firsts[$head] ??= $id;
+        }
+
+        return $firsts;
     }
 }
