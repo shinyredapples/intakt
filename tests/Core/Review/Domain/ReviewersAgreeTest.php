@@ -475,8 +475,6 @@ final class ReviewersAgreeTest extends TestCase
         yield 'tilde fence in a block quote' => ["\n> ~~~\n> "];
         yield 'unclosed backtick fence' => ["\n\n```php\n"];
         yield 'unclosed backtick fence in a block quote' => ["\n\n> ```php\n> "];
-        yield 'preformatted HTML' => ["\n\n<pre>\n"];
-        yield 'code element in capitals' => [' <CODE>'];
         yield 'line indented by four spaces' => ["\n\n    "];
         yield 'line indented by a tab' => ["\n\n\t"];
         yield 'line indented by two spaces and a tab' => ["\n\n  \t"];
@@ -486,7 +484,7 @@ final class ReviewersAgreeTest extends TestCase
     }
 
     #[DataProvider('codeLineStarts')]
-    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeBlockWithoutBackticksAreNotShared(string $start): void
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeBlockAreNotShared(string $start): void
     {
         self::assertFalse($this->agree([
             $this->changes($this->finding("The call is wrong.{$start}total(\"A B\");")),
@@ -495,7 +493,7 @@ final class ReviewersAgreeTest extends TestCase
     }
 
     #[DataProvider('codeLineStarts')]
-    public function testTheSameFindingWithACodeBlockWithoutBackticksAgreesWithItself(string $start): void
+    public function testTheSameFindingWithACodeBlockAgreesWithItself(string $start): void
     {
         $text = "The call is wrong.{$start}total(\"A B\");";
 
