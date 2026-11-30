@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -35,6 +36,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
@@ -58,6 +60,8 @@ use Symfony\Component\Clock\MockClock;
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private const string NOW = '2026-11-25 12:00:00 UTC';
+    private const string SUNDAY_NIGHT = '2026-11-29 23:59:59 UTC';
+    private const string MONDAY_MORNING = '2026-11-30 00:00:00 UTC';
 
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
@@ -243,6 +247,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->slots(),
             $this->tasks(),
             $this->starts(),
+            new MockClock(self::NOW),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             32768,
@@ -330,6 +335,16 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->startsThisWeek());
     }
 
+    // Forced order: the clock passes midnight from Sunday to Monday (UTC) right after the pick read the standing, before the claim checks it again and records the start.
+    public function testAClaimAdmittedInTheLastSecondOfTheWeekIsChargedToTheWeekWhoseStandingAdmittedIt(): void
+    {
+        $this->fillAt($this->clockCrossingMidnightAfterTheFirstRead(), 1, $this->source($this->tasksNumbered(7)), ['demo' => 100]);
+
+        self::assertEquals([7], $this->heldBySlots());
+        self::assertSame(['demo' => 1], $this->starts()->thisWeek(new DateTimeImmutable(self::SUNDAY_NIGHT)));
+        self::assertSame([], $this->starts()->thisWeek(new DateTimeImmutable(self::MONDAY_MORNING)));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -378,11 +393,20 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 100]): void
     {
+        $this->fillAt(new MockClock(self::NOW), $slot, $source, $shares);
+    }
+
+    /**
+     * @param array<string, int> $shares
+     */
+    private function fillAt(ClockInterface $clock, int $slot, WorkSource $source, array $shares): void
+    {
         $handler = new FillBuildSlotHandler(
             $source,
             $this->slots(),
             $this->tasks(),
             $this->starts(),
+            $clock,
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             2,
@@ -394,8 +418,22 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function startedThisWeek(string $project, int $times): void
     {
         for ($start = 0; $start < $times; ++$start) {
-            $this->starts()->record($project);
+            $this->starts()->record($project, new DateTimeImmutable(self::NOW));
         }
+    }
+
+    // The first read is the last second of Sunday in UTC and every later read is Monday's first, so a second read of the clock during the claim would land in the next week.
+    private function clockCrossingMidnightAfterTheFirstRead(): ClockInterface
+    {
+        $reads = 0;
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturnCallback(static function () use (&$reads): DateTimeImmutable {
+            ++$reads;
+
+            return new DateTimeImmutable(1 === $reads ? self::SUNDAY_NIGHT : self::MONDAY_MORNING);
+        });
+
+        return $clock;
     }
 
     // Each project's tasks in its own order, because a pick never crosses projects; the hook runs once, after the first pick of the first project asked.
@@ -424,12 +462,12 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function startsThisWeek(): array
     {
-        return $this->starts()->thisWeek();
+        return $this->starts()->thisWeek(new DateTimeImmutable(self::NOW));
     }
 
     private function starts(): BuildStarts
     {
-        return new BuildStarts($this->connection(), new MockClock(self::NOW));
+        return new BuildStarts($this->connection());
     }
 
     /**

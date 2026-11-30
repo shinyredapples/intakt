@@ -268,7 +268,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($connection, new MockClock()), $manager, $interleaved, 2, ['demo' => 100]);
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($connection), new MockClock(), $manager, $interleaved, 2, ['demo' => 100]);
     }
 
     /**

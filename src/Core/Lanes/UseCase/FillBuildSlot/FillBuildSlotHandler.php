@@ -21,6 +21,7 @@ use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Workflow\WorkflowInterface;
 
@@ -37,6 +38,7 @@ final readonly class FillBuildSlotHandler
         private BuildSlots $slots,
         private LaneTasks $tasks,
         private BuildStarts $starts,
+        private ClockInterface $clock,
         private EntityManagerInterface $manager,
         #[Autowire(service: 'state_machine.lane_task')]
         private WorkflowInterface $laneTask,
@@ -109,18 +111,19 @@ final readonly class FillBuildSlotHandler
         return $passedOver;
     }
 
-    // A project with nothing to build leaves its share to the next one; so does a source that offers a passed-over task again, which would loop for ever.
+    // A project with nothing to build leaves its share to the next one; so does a source that offers a passed-over task again, which would loop for ever. The clock is read once here, for the pick, the claim's check and the recorded start.
     /**
      * @param array<array-key, PassedOverTasks> $passedOver
      */
     private function nextAdmission(array $passedOver): ?Admission
     {
-        $standing = new ShareStanding($this->weeklyShares, $this->starts->thisWeek());
+        $now = $this->clock->now();
+        $standing = new ShareStanding($this->weeklyShares, $this->starts->thisWeek($now));
 
         foreach ($standing->order() as $project) {
             $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver[$project])->task;
             if ($task instanceof Task && !$passedOver[$project]->contains($task->number)) {
-                return new Admission($project, $task, $standing->from($project));
+                return new Admission($project, $task, $standing->from($project), $now);
             }
         }
 
@@ -159,7 +162,7 @@ final readonly class FillBuildSlotHandler
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
         $this->manager->flush();
-        $this->starts->record($admission->project);
+        $this->starts->record($admission->project, $admission->at);
 
         return true;
     }
@@ -167,7 +170,7 @@ final readonly class FillBuildSlotHandler
     // The standing was read before the pick, outside any lock, so another slot may have started a build in a rival project since; read again under the lock, it decides.
     private function confirmStillFurthestBehind(Admission $admission): void
     {
-        if (!$admission->rivals->withStarts($this->starts->thisWeek())->putsFirst($admission->project)) {
+        if (!$admission->rivals->withStarts($this->starts->thisWeek($admission->at))->putsFirst($admission->project)) {
             throw new ProjectMustStillBeFurthestBehindItsShare($admission->project);
         }
     }

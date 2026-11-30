@@ -53,6 +53,14 @@ final class ShareStandingTest extends TestCase
         self::assertSame(['beta', 'gamma'], $standing->from('beta')->order());
     }
 
+    public function testFromAProjectMissingFromTheOrderKeepsEveryRivalAndPutsItNowhereFirst(): void
+    {
+        $rivals = new ShareStanding(['alpha' => 50, 'beta' => 50, 'gamma' => 0], ['alpha' => 1])->from('gamma');
+
+        self::assertSame(['beta', 'alpha'], $rivals->order());
+        self::assertFalse($rivals->putsFirst('gamma'));
+    }
+
     public function testAProjectStaysFirstWhenOnlyAProjectRankedBeforeItStartedMeanwhile(): void
     {
         $rivals = new ShareStanding(['alpha' => 50, 'beta' => 50, 'gamma' => 50], [])->from('beta');

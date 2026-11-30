@@ -185,7 +185,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()->getConnection(), new MockClock()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100])(new FillBuildSlot('demo', $slot));
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()->getConnection()), new MockClock(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100])(new FillBuildSlot('demo', $slot));
     }
 
     private function release(int $slot, int $task, string $reason): void

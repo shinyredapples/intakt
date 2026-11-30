@@ -269,7 +269,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager->getConnection(), new MockClock()), $manager, $workflow, 2, ['demo' => 100]);
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager->getConnection()), new MockClock(), $manager, $workflow, 2, ['demo' => 100]);
     }
 
     /**

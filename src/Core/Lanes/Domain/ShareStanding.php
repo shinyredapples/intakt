@@ -29,11 +29,12 @@ final readonly class ShareStanding
         return $projects;
     }
 
-    // The projects ranked before this one had nothing to build, so only it and those after it still compete for the slot.
+    // The projects ranked before this one had nothing to build, so only it and those after it still compete for the slot. A project missing from the order keeps every rival, so the claim's check can only refuse it, never admit it against fewer rivals.
     public function from(string $project): self
     {
         $order = $this->order();
-        $rivals = array_slice($order, (int) array_search($project, $order, true));
+        $position = array_search($project, $order, true);
+        $rivals = array_slice($order, false === $position ? 0 : $position);
 
         return new self(array_intersect_key($this->shares, array_flip($rivals)), $this->starts);
     }
