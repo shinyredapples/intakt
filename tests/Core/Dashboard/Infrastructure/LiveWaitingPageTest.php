@@ -293,7 +293,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         return array_map(static fn (LiveEvent $event): int => new Crawler($event->turboStream)->filter('.wait-item')->count(), $this->live->events);
     }
 
-    /** @return list<list<mixed>> */
+    /** @return array<array{}|array{mixed, mixed}> */
     private function logged(): array
     {
         return array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());

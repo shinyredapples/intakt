@@ -31,7 +31,7 @@ final readonly class LiveWaitingPage
     // Set by a worker that found the lock taken, so the holder publishes once more after it lets go, also when its own render failed.
     private const string OUT_OF_DATE = 'waiting-page-out-of-date';
 
-    // How long a worker that could not save its mark waits for the holder.
+    // Five seconds in all, because a push takes far less, and the caller may be a start that must not wait long.
     private const int TRIES = 50;
     private const float PAUSE_SECONDS = 0.1;
 
