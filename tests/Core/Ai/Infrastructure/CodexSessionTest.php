@@ -42,7 +42,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CodexTokenRefresh::class)]
 final class CodexSessionTest extends TestCase
 {
-    // The first event of a real `codex exec --json` run of the CLI, recorded with an unreachable model so nothing but the start is in it.
+    // A real `codex exec --json` run of the pinned CLI (0.171.0) with Intakt's flags, recorded with no model reachable and killed after its start.
     private const string CASSETTE = __DIR__.'/../../../Fixtures/Codex/first-run.jsonl';
 
     // Writes the recorded first event, keeps the session under HOME unless --ephemeral, waits for Intakt to store the id, and answers a resume of an unknown id with the CLI's own error text.
@@ -87,7 +87,7 @@ final class CodexSessionTest extends TestCase
     {
         $this->runOf([AgentSession::OPTION => $this->firstRun()]);
 
-        self::assertSame(['01a22da6-5f18-7652-8da2-99fe3b093268'], $this->recorded);
+        self::assertSame(['01a22db7-53bb-7533-8368-612b54b444d1'], $this->recorded);
     }
 
     public function testTheSessionIdIsStoredWhileTheCliStillRuns(): void

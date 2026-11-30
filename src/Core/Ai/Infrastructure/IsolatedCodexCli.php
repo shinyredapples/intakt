@@ -34,7 +34,7 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
 
     private const string THREAD_STARTED = 'thread.started';
 
-    // What the CLI writes to its error output when no saved session has the id it was asked to resume (Codex 0.166).
+    // What the CLI writes to its error output when no saved session has the id it was asked to resume (Codex 0.171).
     private const string SESSION_NOT_FOUND = 'no rollout found for thread id';
 
     private const string NO_WEB_SEARCH = 'web_search="disabled"';
