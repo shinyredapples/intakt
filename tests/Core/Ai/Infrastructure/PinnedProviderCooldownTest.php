@@ -692,7 +692,7 @@ final class PinnedProviderCooldownTest extends TestCase
 
         $call = static fn (): string => $platform->invoke(self::PINNED, 'Review.')->asText();
         $out = $this->failureOf($call);
-        // As the vendor does, which starts a call again at once only for a wait a store holds.
+        // Only for a wait a store holds, because the vendor then starts the call again at once.
         if ($out instanceof EveryAccountCoolingDown && $out->isInAStore) {
             $this->failureOf($call);
         }
