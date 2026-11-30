@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -483,6 +484,34 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->commands()->dispatch(new Envelope(new RecordFailedEscalation($message->round, $message->finding, $message->key), [new ReceivedStamp('async')]));
 
         self::assertSame([[], 1], [$this->payloadsOf(LedgerEventKind::EscalationFailed), count($this->payloadsOf(LedgerEventKind::EscalationReviewed))]);
+    }
+
+    public function testARecordOfAFailedEscalationOfARoundHandedOverAfterItsEscalationWasQueuedRecordsNoFailureAndLogsNoError(): void
+    {
+        [$a, $message] = $this->queuedBeforeTheFirstHeadIsJudged();
+        $this->judgedAfterAll($a);
+
+        $this->commands()->dispatch(new Envelope(new RecordFailedEscalation($message->round, $message->finding, $message->key), [new ReceivedStamp('async')]));
+
+        self::assertSame([[$message->round], []], [array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'), $this->payloadsOf(LedgerEventKind::EscalationFailed)]);
+    }
+
+    public function testAHandOverCommittedRightAfterTheFirstCheckOfARejectionStartsNoReReview(): void
+    {
+        [$a, $message] = $this->queuedBeforeTheFirstHeadIsJudged();
+        $this->fixture->reviewStarts->failure = new RuntimeException('The repository could not be read.');
+
+        try {
+            $this->fixture->escalate($message, $this->rejecting());
+            self::fail('The failed start was swallowed.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('The repository could not be read.', $failure->getMessage());
+        }
+
+        $handOver = new AfterTheFirstUnlockedRead($this->fixture->ledger(), $this->aTransactionIsOpen(...), fn () => $this->judgedAfterAll($a));
+        $this->fixture->escalate($message, $this->rejecting(), handOverReads: $handOver);
+
+        self::assertSame([[$message->round], []], [array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'), $this->fixture->reviewStarts->starts]);
     }
 
     public function testARecordOfAFailedEscalationWhoseKeyIsHeldComesBackLater(): void
@@ -971,6 +1000,33 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->judged($this->completedAt(self::HEAD_A, $this->keyedP1()));
 
         return $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
+    }
+
+    // Heads B and C are judged while the round on head A still collects, so C's escalation is queued as a second head's; judging A later makes C the third head and hands it over.
+    /**
+     * @return array{string, EscalateRecurringP1}
+     */
+    private function queuedBeforeTheFirstHeadIsJudged(): array
+    {
+        $a = $this->fixture->startFromRepositoryAtHead(self::CHANGE, self::HEAD_A);
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->keyedP1()));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+
+        return [$a, $this->fixture->escalations->messages[0]];
+    }
+
+    private function judgedAfterAll(string $round): void
+    {
+        $this->judged($this->delivered($round, new Verdict(Decision::Changes, [$this->repeated($this->keyedP1())], [], [])));
+    }
+
+    // Open only while a handler holds the round's and change's locks, because the fixture's handlers run their locked work in the connection's transaction.
+    private function aTransactionIsOpen(): bool
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities->getConnection()->isTransactionActive();
     }
 
     private function escalateQueued(ScriptedEscalations $escalations): void
