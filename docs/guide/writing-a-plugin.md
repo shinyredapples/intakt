@@ -38,7 +38,7 @@ flowchart LR
 
 1. **Pick the kind** and read its contract under `src/Plugin/<Kind>/Contract/`.
 2. **Create the module** `src/Plugin/<YourName>/`, with the implementation in `Infrastructure/`, and register it in `config/modules.php`.
-3. **Implement the contract** following [`AGENTS.md`](../../AGENTS.md): final classes, typed objects across the boundary (never arrays), time only through the clock, no state kept between requests.
+3. **Implement the contract** following [`AGENTS.md`](../../AGENTS.md): final classes, typed objects across the boundary (no array shapes, arrays of scalars or untyped arrays; a `list` of objects or enums, or a map of them keyed by string, is fine), time only through the clock, no state kept between requests.
 4. **Make it selectable in config**, so an owner can choose it per project.
 5. **Test it offline:** a plugin's tests never call the real service. Use recorded responses, or a scripted stand-in for an AI model (see the vendor tests), and test the failure paths: a rate limit, a timeout, a bad answer.
 6. **Document it:** a section in `docs/user/` (how to set it up), and a line in [what Intakt connects to](what-intakt-connects-to.md).

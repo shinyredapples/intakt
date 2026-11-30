@@ -2160,7 +2160,6 @@
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
-      "58042bb451d462c1": 95,
       "638637fbbd2174d0": 84,
       "657f84f099fbb19e": 99,
       "8ae36fcb811fb757": 122,
@@ -2191,6 +2190,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2517
+    "docs/user/README.md": 2493
   }
 }
