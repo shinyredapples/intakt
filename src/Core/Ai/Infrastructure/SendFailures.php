@@ -90,6 +90,14 @@ final class SendFailures
         return array_all(array_keys($this->tried), fn ($key) => is_a($this->failures[$key] ?? '', RateLimitExceededException::class, true));
     }
 
+    // True when every account the call was sent to was limited or rejected its key and at least one was limited, because a rejected key beside it does not end the limit's wait.
+    public function isEveryTriedLimitedOrRejected(): bool
+    {
+        $classes = array_map(fn ($key): string => $this->failures[$key] ?? '', array_keys($this->tried));
+
+        return array_any($classes, $this->isLimit(...)) && array_all($classes, fn (string $class): bool => $this->isLimit($class) || is_a($class, AuthenticationException::class, true));
+    }
+
     // A number only, never the provider's text: when the limit this account failed with ends, after the minimum, the default and the cap were applied, kept by the call because the stores can fail to save it and because a window that ended since is no wait.
     public function limitedUntil(Account $account, int $timestamp): void
     {
@@ -113,5 +121,10 @@ final class SendFailures
     public function isEveryTriedUnreachable(): bool
     {
         return [] !== $this->tried && [] === array_diff_key($this->tried, $this->unreachable);
+    }
+
+    private function isLimit(string $class): bool
+    {
+        return is_a($class, RateLimitExceededException::class, true);
     }
 }

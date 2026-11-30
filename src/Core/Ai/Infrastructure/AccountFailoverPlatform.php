@@ -290,19 +290,26 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
         }
 
-        if (!$failures->isEveryTriedLimited()) {
+        if (!$this->endedByLimits($failures, $routerProvider)) {
             return $everyAccountFailed;
         }
 
-        // A wait of a second instead of the failover's error, because the vendor counts that error as a failure while an account that freed up during the call and was never sent to can take the retry (issue #2860); only an account the ranking still lets start counts, so one at its measured ceiling never asks for a retry it cannot take.
-        if ($this->freedUntried($ranked, $failures)) {
+        // A wait of a second instead of the failover's error, because the vendor counts that error as a failure while an account that freed up during the call and was never sent to can take the retry (issue #2860); only an account the ranking still lets start counts, so one at its measured ceiling never asks for a retry it cannot take. Not while a limited account is startable too, because the retry could go to it first.
+        $freed = $this->freedUntried($ranked, $failures);
+        if ($freed && !$this->isALimitedOneStartable($ranked, $failures)) {
             return new EveryAccountCoolingDown($this->provider, 1);
         }
 
-        // Every free account was sent to and limited, so no window stands: a pin ended between its save and this read, or a store saved none (issue #3975). A pinned call then waits the shortest time its limits named, never a flat second, because a store that keeps refusing saves would otherwise let the caller send again every second against a longer reset. An unpinned call keeps the failover's error.
-        $named = null === $routerProvider ? null : $this->shortestWaitNamed($waits, $failures);
+        // A limited account is startable, so no window stands for it: a pin ended between its save and this read, or a store saved none (issue #3975). A pinned call then waits the shortest time its limits named, never a flat second, because a store that keeps refusing saves would otherwise let the caller send again every second against a longer reset. An unpinned call keeps the failover's error unless an untried account freed up, because that error would count as a failure.
+        $named = null === $routerProvider && !$freed ? null : $this->shortestWaitNamed($waits, $failures);
 
         return null === $named ? $everyAccountFailed : EveryAccountCoolingDown::inNoStore($this->provider, $named);
+    }
+
+    // Only a pinned call may mix in a rejected key, because it has a named wait that keeps the next selection off the limited pin; an unpinned one keeps the failover's error as before.
+    private function endedByLimits(SendFailures $failures, ?string $routerProvider): bool
+    {
+        return $failures->isEveryTriedLimited() || (null !== $routerProvider && $failures->isEveryTriedLimitedOrRejected());
     }
 
     // Through ModelWaits, because tier selection must read the same values that decide which accounts are free and how long the call waits.
@@ -317,6 +324,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     private function freedUntried(RankedAccounts $ranked, SendFailures $failures): bool
     {
         return array_any($ranked->inOrder, static fn (Account $account): bool => !$failures->wasTried($account));
+    }
+
+    private function isALimitedOneStartable(RankedAccounts $ranked, SendFailures $failures): bool
+    {
+        return array_any($ranked->inOrder, static fn (Account $account): bool => $failures->wasLimited($account));
     }
 
     // Per limited account the longer of what its limit still has to run and the window now stored for it, because another worker can have extended a window that this call's own limit names shorter. An account the call never sent to counts with its stored wait above zero, as in outOfAccounts(), so the wait does not depend on whether a limited account's window was saved. Null when no account of the call recorded a limit.
@@ -365,16 +377,18 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $typed;
     }
 
-    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
+    // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent. A pinned limit of this call that no store holds waits as in typed(), because KeyRejected starts the call again at once and would send to the limited account.
     private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
     {
         $waits = $this->waits($routerProvider);
         $ranked = $this->startable($waits);
-        if ([] !== $ranked->inOrder) {
-            return new KeyRejected($this->accountThatAnswered($answer));
+        if ([] === $ranked->inOrder) {
+            return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
         }
 
-        return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
+        $named = null !== $routerProvider && $this->isALimitedOneStartable($ranked, $failures) ? $this->shortestWaitNamed($waits, $failures) : null;
+
+        return null === $named ? new KeyRejected($this->accountThatAnswered($answer)) : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
 
     // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit ends the call through typed(), so the existing wait, stand-in and catch-up rules apply unchanged.
