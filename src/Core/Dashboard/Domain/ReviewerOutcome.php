@@ -17,6 +17,8 @@ final readonly class ReviewerOutcome
     public ?string $note;
     public ?string $substitute;
     public ProjectMode $mode;
+    public int $interruptions;
+
     // False until a start is recorded, because a reviewer whose message failed for good is blocked without ever starting.
     public bool $started;
 
@@ -33,6 +35,7 @@ final readonly class ReviewerOutcome
         $this->note = null;
         $this->substitute = null;
         $this->mode = ProjectMode::Live;
+        $this->interruptions = 0;
         $this->started = false;
     }
 
@@ -102,6 +105,12 @@ final readonly class ReviewerOutcome
     public function blocked(string $reason): self
     {
         return clone ($this, ['progress' => ReviewerProgress::Blocked, 'note' => $reason]);
+    }
+
+    // The count is shown and nothing more, because an outage is a wait that no limit counts.
+    public function interrupted(int $interruptions): self
+    {
+        return clone ($this, ['progress' => ReviewerProgress::Interrupted, 'interruptions' => $interruptions]);
     }
 
     public function stopped(): self
