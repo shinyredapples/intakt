@@ -252,6 +252,46 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(60, $this->waitOf($this->logins(ranking: $ranking)));
     }
 
+    public function testACooldownThatEndsWhileItIsRankedAgainGivesTheLogin(): void
+    {
+        $this->coolDown(['default' => 5, 'team' => 60]);
+        $ranking = $this->rankingThat(rankAgain: fn () => $this->clock->sleep(5));
+
+        self::assertSame('claude_code.default', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testACeilingThatEndsWhileItIsRankedAgainGivesTheLogin(): void
+    {
+        $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
+        $this->atItsWeeklyCeilingUntil('team', '+2 days');
+        $ranking = $this->rankingThat(rankAgain: fn () => $this->clock->sleep(5));
+
+        self::assertSame('claude_code.default', $this->logins(ranking: $ranking)->claudeCode()->account->key());
+    }
+
+    public function testAKeyRejectedBetweenItsLastTwoReadsIsPassedOver(): void
+    {
+        $cooldowns = $this->cooldownsRejectedAtTheLastRead(['default']);
+
+        self::assertSame('claude_code.team', $this->login($cooldowns)->account->key());
+    }
+
+    public function testEveryKeyRejectedBetweenItsLastTwoReadsIsNothingToWaitFor(): void
+    {
+        $cooldowns = $this->cooldownsRejectedAtTheLastRead(['default', 'team']);
+
+        $this->expectException(EveryKeyRejected::class);
+
+        $this->login($cooldowns);
+    }
+
+    public function testAKeyRejectedBetweenItsLastTwoReadsBesideALongerLimitIsTheWait(): void
+    {
+        $cooldowns = $this->cooldownsRejectedAtTheLastRead(['default'], teamSeconds: 300);
+
+        self::assertSame(60, $this->waitOf($this->logins($cooldowns)));
+    }
+
     public function testEveryKeyRejectedWhileThePickIsRecordedIsNothingToWaitFor(): void
     {
         $logins = $this->loginsRejectedWhileThePickIsRecorded(secondsBefore: 0);
@@ -330,6 +370,30 @@ final class EnvironmentAccountLoginsTest extends TestCase
         }
 
         self::fail('A login was given though no account can start.');
+    }
+
+    // Rejected by the question itself once a pick is recorded, because only there does a rejection land after the cooldown was read as 0.
+    /**
+     * @param list<string> $rejected
+     */
+    private function cooldownsRejectedAtTheLastRead(array $rejected, int $teamSeconds = 0): AccountCooldowns
+    {
+        $windows = [];
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$windows, $teamSeconds): int {
+            return $windows[$account->name] ?? ('team' === $account->name ? $teamSeconds : 0);
+        });
+        $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use (&$windows, $rejected): bool {
+            if ([] === $this->picks->recorded || !in_array($account->name, $rejected, true)) {
+                return false;
+            }
+
+            $windows[$account->name] = 60;
+
+            return true;
+        });
+
+        return $cooldowns;
     }
 
     // Rejected inside record(), because only there does a rejection land after the decision's check and before the next one.
