@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 {
     private const string PROTECTED_STORAGE = "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\nabstract class Storage {\n    /** @param T \$items */\n    protected function __construct(public mixed \$items) {\n    }\n}\n";
+    private const string GENERIC_TRAIT = "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\n/** @template U */\ntrait Stores {\n    /** @param U \$items */\n    public function __construct(\n        /** @var list<\\stdClass> */\n        private mixed \$items,\n    ) {\n        \$this->items = [];\n    }\n}\n";
 
     public function testAContractMethodReturningAnArrayShapeFailsStaticAnalysis(): void
     {
@@ -275,6 +276,25 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertStringContainsString('Batch::__construct() parameter $items is typed list<int>', $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAnInheritedTraitInputSpecializedToAListOfIntsFailsWhateverItsPropertyKeeps(): void
+    {
+        self::assertStringContainsString('Child::__construct() parameter $items is typed list<int>', $this->findingsOfAnInheritedTraitInput('list<int>'));
+    }
+
+    public function testAnInheritedTraitInputSpecializedToAListOfObjectsPassesStaticAnalysis(): void
+    {
+        self::assertSame('', $this->findingsOfAnInheritedTraitInput('list<\stdClass>'));
+    }
+
+    public function testATraitInputBoundToAListOfIntsByItsOwnClassFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Stores.php', self::GENERIC_TRAIT);
+        $sandbox->write('src/Core/Sample/Contract/Batch.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Stores;\nfinal class Batch {\n    /** @use Stores<list<int>> */\n    use Stores;\n}\n");
+
+        self::assertStringContainsString('Batch::__construct() parameter $items is typed list<int>', $this->ruleFindingsIn($sandbox));
+    }
+
     public function testAnInheritedContractPropertySpecializedToAListOfIntsFailsStaticAnalysis(): void
     {
         $sandbox = $this->emptySandbox();
@@ -305,5 +325,15 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     protected function ruleFor(string $root): ContractArrayTypeRule
     {
         return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class));
+    }
+
+    private function findingsOfAnInheritedTraitInput(string $argument): string
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Stores.php', self::GENERIC_TRAIT);
+        $sandbox->write('src/Core/Sample/Contract/ParentStorage.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Stores;\n/** @template T */\nabstract class ParentStorage {\n    /** @use Stores<T> */\n    use Stores;\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Child.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @extends ParentStorage<{$argument}> */\nfinal class Child extends ParentStorage {\n}\n");
+
+        return $this->ruleFindingsIn($sandbox);
     }
 }
