@@ -1176,6 +1176,7 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         $try = 'PWrapper { testGo as testTry; }';
         $taken = ['tests/ParityCase.php:7 P::testGo', 'tests/ParityCase.php:7 P::testTry'];
         $aliased = ['Wrapper.php:5 PWrapper::testGo', 'tests/ParityCase.php:7 P::testTry'];
+
         return [
             'an original beside an alias the class overrides' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', ['Wrapper.php:5 PWrapper::testGo']],
             'an original beside an alias the class keeps' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', ['Wrapper.php:5 PWrapper::testGo']],
