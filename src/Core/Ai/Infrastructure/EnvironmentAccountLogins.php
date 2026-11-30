@@ -67,14 +67,16 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $this->ranking->record($pick);
 
         // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
-        $seconds = $this->secondsUntilStart($this->decision($waits), $waits);
+        $decision = $this->decision($waits);
+        $ends = $this->cooldownEnds($decision, $waits);
         $rejected = $this->rejected();
         $this->refuseWhenEveryKeyIsIn($rejected);
-        // Never zero for a key seen rejected here, because its cooldown was read as over before the rejection landed.
+        // Read again, because the cooldown of a key seen rejected here was read before the rejection landed.
         foreach ($rejected as $name) {
-            $seconds[$name] = max(1, $seconds[$name] ?? 0, $waits->ofAccount($this->logins[$name]->account, null));
+            $ends[$name] = $this->cooldownEnd($this->logins[$name]->account, $waits);
         }
 
+        $seconds = $this->secondsUntilStart($ends, $decision, $rejected);
         $first = array_search(0, $seconds, true);
         if (false === $first) {
             // The longest cooldown when the ranking names no account, because no end is known then.
@@ -112,39 +114,62 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
     }
 
-    // Zero for an account that can start, the ranked ones first, then one whose cooldown ended while the ranking ran. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other. However far a reset is, because a shorter wait would only be refused again.
+    // The ranked accounts first. Each cooldown is read once more as the last read, because the ranking reads the store after the cooldowns; the same read is the wait, so no account counts as free for one and as cooling for the other.
     /**
+     * @return array<string, DateTimeImmutable>
+     */
+    private function cooldownEnds(RankedAccounts $decision, ModelWaits $waits): array
+    {
+        $ends = [];
+        foreach ([...$decision->inOrder, ...array_map(static fn (LeftOutAccount $left): Account => $left->account, $decision->leftOut)] as $account) {
+            $ends[$account->name] = $this->cooldownEnd($account, $waits);
+        }
+
+        return $ends;
+    }
+
+    // The end and not the seconds, because the reads and checks that follow take time, which the seconds would not lose.
+    private function cooldownEnd(Account $account, ModelWaits $waits): DateTimeImmutable
+    {
+        $seconds = $waits->ofAccount($account, null);
+
+        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
+    }
+
+    // Zero for an account that can start, also one whose cooldown ended meanwhile. All from one clock read after every other read, because a wait read earlier is too long by what the later reads took. However far a reset is, because a shorter wait would only be refused again.
+    /**
+     * @param array<string, DateTimeImmutable> $ends
+     * @param list<string>                     $rejected
+     *
      * @return array<string, int>
      */
-    private function secondsUntilStart(RankedAccounts $decision, ModelWaits $waits): array
+    private function secondsUntilStart(array $ends, RankedAccounts $decision, array $rejected): array
     {
+        $now = $this->clock->now();
         $seconds = [];
-        foreach ($decision->inOrder as $account) {
-            $seconds[$account->name] = $waits->ofAccount($account, null);
+        foreach ($ends as $name => $end) {
+            // At least a second for a rejected key, because its cooldown alone does not bring it back.
+            $seconds[$name] = max(in_array($name, $rejected, true) ? 1 : 0, $this->secondsTo($end, $now));
         }
 
         foreach ($decision->leftOut as $left) {
-            $seconds[$left->account->name] = max($waits->ofAccount($left->account, null), $this->secondsLeftOut($left));
+            $seconds[$left->account->name] = max($seconds[$left->account->name], $this->secondsLeftOut($left, $now));
         }
 
         return $seconds;
     }
 
-    // At least a second at a ceiling, because only a ranking can say it is free again; none once a cooldown has ended, because its end is all that held the account, a Budget hold's end too, which the cooldown read does not know.
-    private function secondsLeftOut(LeftOutAccount $left): int
+    // At least a second at a ceiling, because only a ranking can say it is free again; none once a cooldown has ended, because its end is all that held the account, a Budget hold's end too, which the cooldown read does not know. An unknown end stands for the longest cooldown.
+    private function secondsLeftOut(LeftOutAccount $left, DateTimeImmutable $now): int
     {
-        return LeftOutCause::CoolingDown === $left->cause ? $this->secondsUntilReset($left) : max(1, $this->secondsUntilReset($left));
+        $seconds = $left->resetsAt instanceof DateTimeImmutable ? $this->secondsTo($left->resetsAt, $now) : AccountCooldowns::LONGEST_SECONDS;
+
+        return LeftOutCause::CoolingDown === $left->cause ? $seconds : max(1, $seconds);
     }
 
-    // An unknown end stands for the longest cooldown. Rounded up, because a wait that ends a fraction of a second before the reset is refused once more.
-    private function secondsUntilReset(LeftOutAccount $left): int
+    // Rounded up, because a wait that ends a fraction of a second before the end is refused once more.
+    private function secondsTo(DateTimeImmutable $end, DateTimeImmutable $now): int
     {
-        if (!$left->resetsAt instanceof DateTimeImmutable) {
-            return AccountCooldowns::LONGEST_SECONDS;
-        }
-
-        $now = $this->clock->now();
-
-        return max(0, $left->resetsAt->getTimestamp() - $now->getTimestamp() + ($left->resetsAt->format('u') > $now->format('u') ? 1 : 0));
+        return max(0, $end->getTimestamp() - $now->getTimestamp() + ($end->format('u') > $now->format('u') ? 1 : 0));
     }
 }
