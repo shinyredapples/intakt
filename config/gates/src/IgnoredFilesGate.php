@@ -80,7 +80,8 @@ final readonly class IgnoredFilesGate implements Gate
      */
     private function stagedEntries(Workspace $workspace): array
     {
-        $result = $workspace->git(['ls-files', '-s', '-z']);
+        // Because a large repository's index must not be held in memory, git lists only the two kinds of file the gate reads.
+        $result = $workspace->gitWithPathspecMagic(['ls-files', '-s', '-z', '--', ':(glob)**/.gitignore', ':(glob)**/.gitattributes']);
 
         if (!$result->succeeded()) {
             throw new ScopeFailure('git ls-files failed: '.$result->firstErrorLine());

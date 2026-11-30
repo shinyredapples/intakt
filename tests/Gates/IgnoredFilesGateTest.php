@@ -971,6 +971,25 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         self::assertSame($text, $bytes);
     }
 
+    #[RunInSeparateProcess]
+    public function testALargeIndexIsJudgedWithinAModestMemoryLimit(): void
+    {
+        $sandbox = $this->repositoryIgnoring("*.tmp\n");
+        $sandbox->write('deep/er/.gitignore', "*.log\n");
+        $sandbox->git('add', '--all');
+        $sandbox->runScript('blob=$(git rev-parse :.gitignore) && seq -f "100644 $blob 0%.0f" 100000 399999 | sed "s/ 0\([0-9]*\)$/\tfile-\1.txt/" | git update-index --index-info');
+        ini_set('memory_limit', '128M');
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([], $result->findings);
+        self::assertSame(300002, (int) $sandbox->runScript('git ls-files | wc -l')->output);
+
+        $sandbox->write('deep/er/.gitignore', "*.txt\n");
+
+        self::assertContains($this->differsFromIndex('deep/er/.gitignore'), $sandbox->gateResult(new IgnoredFilesGate())->findings);
+    }
+
     public function testReplacingTheExpandedIdentRuleOfAPlainGitignoreWithTheStagedKeywordFailsTheGate(): void
     {
         $sandbox = $this->emptySandbox();
