@@ -29,32 +29,24 @@ final readonly class CheckResultLine
         foreach (explode("\n", $log) as $line) {
             $fields = self::fieldsOf($line);
 
-            if (is_array($fields) && array_key_exists('gate', $fields)) {
+            if (null !== $fields && array_key_exists('gate', $fields)) {
                 $gates[] = $fields;
 
                 continue;
             }
 
-            // A JSON line cut short may be the last run's result line, so it leaves no earlier run's result standing.
-            if (false === $fields) {
-                $read = null;
-            }
-
-            if (is_array($fields) && array_key_exists('result', $fields)) {
-                $read = self::read($fields, $gates);
-            }
-
+            $read = null !== $fields && array_key_exists('result', $fields) ? self::read($fields, $gates) : $read;
             $gates = [];
         }
 
         return $read;
     }
 
-    // Null for a line that is no JSON at all, the output of another step; false for one that starts as JSON but is no whole object. Objects inside stay objects, so an empty object never passes for an empty list.
+    // Null for a line of another step's output. Objects inside stay objects, so an empty object never passes for an empty list.
     /**
-     * @return array<string, mixed>|false|null
+     * @return ?array<mixed>
      */
-    private static function fieldsOf(string $line): array|false|null
+    private static function fieldsOf(string $line): ?array
     {
         if (!str_starts_with($line, '{')) {
             return null;
@@ -62,7 +54,8 @@ final readonly class CheckResultLine
 
         $decoded = json_decode($line);
 
-        return $decoded instanceof stdClass ? get_object_vars($decoded) : false;
+        // A JSON line cut short may be the last run's result line, so it counts as an unreadable one and leaves no earlier run's result standing.
+        return $decoded instanceof stdClass ? get_object_vars($decoded) : ['result' => null];
     }
 
     /**
