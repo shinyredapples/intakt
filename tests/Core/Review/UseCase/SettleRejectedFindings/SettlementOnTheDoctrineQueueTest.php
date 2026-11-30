@@ -22,14 +22,17 @@ use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
+use Doctrine\DBAL\Connection;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use RuntimeException;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 
 // On the application's Doctrine queue, because only there the settle message is a row of the judging's transaction that a failure takes back with the judgement.
 #[Group('persistence')]
@@ -41,26 +44,32 @@ use Symfony\Component\Messenger\MessageBusInterface;
 final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
 {
     private const string TRANSPORT_DSN = 'MESSENGER_TRANSPORT_DSN';
+    private const string REFUSING_TABLE = 'settlements_refused';
+    private const string REFUSED_ONCE = 'Kept as is.';
 
     private ?string $configuredDsn;
     private RoundFixture $fixture;
 
-    public function testASettleSendThatFailsInTheJudgingRollsTheJudgementBackAndTheRedeliveredRoundQueuesItOnce(): void
+    // The first settlement is inserted into the queue table before the database refuses the second, so the rollback has to take back a row Doctrine really wrote.
+    public function testAnInsertTheDatabaseRefusesInTheJudgingRollsBackTheJudgementAndEarlierSettlementsAndTheRedeliveredRoundQueuesEachOnce(): void
     {
-        $round = $this->roundReportingAP3();
-        $judge = $this->fixture->judgeSettlingOn(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'On purpose.')])), $this->sendFailingOnce());
+        $round = $this->roundReportingTwoP3s();
+        $judge = $this->fixture->judgeSettlingOn(new ScriptedJudgement(new Judgement([
+            new JudgedFinding('F1', Mark::Reject, null, 'On purpose.'),
+            new JudgedFinding('F2', Mark::Reject, null, self::REFUSED_ONCE),
+        ])), $this->queueRefusingOnce());
 
         try {
             $judge(new JudgeRound($round));
-            self::fail('The failing send must propagate.');
-        } catch (RuntimeException $failure) {
-            self::assertSame('The queue refused the settlement.', $failure->getMessage());
+            self::fail('The refused insert must propagate.');
+        } catch (TransportException $refused) {
+            self::assertStringContainsString(self::REFUSING_TABLE, $refused->getMessage());
         }
 
         $afterFailure = [$this->settleReasons(), $this->judgeDoneCount()];
         $judge(new JudgeRound($round));
 
-        self::assertSame([[[], 0], [['On purpose.'], 1]], [$afterFailure, [$this->settleReasons(), $this->judgeDoneCount()]]);
+        self::assertSame([[[], 0], [['On purpose.', self::REFUSED_ONCE], 1]], [$afterFailure, [$this->settleReasons(), $this->judgeDoneCount()]]);
     }
 
     protected function setUp(): void
@@ -84,32 +93,37 @@ final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function roundReportingAP3(): string
+    private function roundReportingTwoP3s(): string
     {
-        $finding = new Finding('A', Severity::P3, 'RecordingBus.php', 3, null, 'The bus keeps every message.', FixableBy::Builder, false, null, null);
+        $first = new Finding('A', Severity::P3, 'RecordingBus.php', 3, null, 'The bus keeps every message.', FixableBy::Builder, false, null, null);
+        $second = new Finding('A', Severity::P3, 'RecordingBus.php', 5, null, 'The bus never forgets.', FixableBy::Builder, false, null, null);
         $round = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$first, $second], [], [])]));
 
         return $round->id()->toRfc4122();
     }
 
-    // The application's command bus behind a first send that fails, as a refused insert into the queue table would.
-    private function sendFailingOnce(): MessageBusInterface
+    // The application's command bus, except that the first send of the second settlement goes to a Doctrine transport on the same database connection whose table does not exist, so the database itself refuses that insert inside the judging's transaction.
+    private function queueRefusingOnce(): MessageBusInterface
     {
-        return new class(self::getContainer()->get('command.bus')) implements MessageBusInterface {
-            private bool $failed = false;
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        assert($connection instanceof Connection);
+        $refusing = new DoctrineTransport(new QueueConnection(['table_name' => self::REFUSING_TABLE, 'auto_setup' => false], $connection), new PhpSerializer());
 
-            public function __construct(private readonly MessageBusInterface $commands)
+        return new class(self::getContainer()->get('command.bus'), $refusing, self::REFUSED_ONCE) implements MessageBusInterface {
+            private bool $refused = false;
+
+            public function __construct(private readonly MessageBusInterface $commands, private readonly DoctrineTransport $refusing, private readonly string $reason)
             {
             }
 
             #[Override]
             public function dispatch(object $message, array $stamps = []): Envelope
             {
-                if (!$this->failed) {
-                    $this->failed = true;
+                if (!$this->refused && $message instanceof SettleRejectedFinding && $this->reason === $message->reason) {
+                    $this->refused = true;
 
-                    throw new RuntimeException('The queue refused the settlement.');
+                    return $this->refusing->send(new Envelope($message, $stamps));
                 }
 
                 return $this->commands->dispatch($message, $stamps);

@@ -43,14 +43,14 @@ final readonly class ReviewerMemory
     ) {
     }
 
-    // The settled findings first, because a pattern raised again costs a whole review cycle; the notes take the room they leave. Without a checkout no file can be hashed, so nothing is given as settled.
+    // The settled findings first, because a pattern raised again costs a whole review cycle; the notes take the room they leave.
     /**
      * @return list<UserMessage>
      */
-    public function briefingOn(ReviewBrief $brief, ?Checkout $checkout = null): array
+    public function briefingOn(ReviewBrief $brief, Checkout $checkout): array
     {
         $files = $this->paths->in($brief->change->diff);
-        $settled = $this->settledMessage($checkout instanceof Checkout ? $this->settledOn($brief->change->project, $files, $checkout) : []);
+        $settled = $this->settledMessage($this->settledOn($brief->change->project, $files, $checkout));
         $room = self::MAX_BYTES - strlen($settled?->asText() ?? '');
         $noteTexts = $this->notesOn($brief->change->project, $files, $room);
         $notes = $this->notesMessage($noteTexts, $room);
@@ -84,12 +84,14 @@ final readonly class ReviewerMemory
         return $settled instanceof FencedText ? $this->assembly->user(self::SETTLED_LEAD, $settled) : null;
     }
 
-    // The last entries are dropped until the whole message fits; a lone entry still over the cap gives up finding text and never its reason, because a reviewer told to leave a finding settled must be able to check why.
+    // An entry whose full reason cannot fit is left out first, so it never crowds out the entries after it; then the last entries are dropped until the whole message fits, and a lone entry still over the cap gives up finding text and never its reason, because a reviewer told to leave a finding settled must be able to check why.
     /**
      * @param list<SettledFinding> $findings
      */
     private function settledWithin(array $findings): ?FencedText
     {
+        $findings = array_values(array_filter($findings, fn (SettledFinding $finding): bool => $this->roomForTextOf($finding) >= 0));
+
         while ([] !== $findings) {
             $settled = $this->fenced(implode("\n\n", array_map(fn (SettledFinding $finding): string => $this->settledEntry($finding, $this->findingTextOf($finding)), $findings)));
 
@@ -138,12 +140,15 @@ final readonly class ReviewerMemory
         return strlen($this->assembly->userText($lead, $notes));
     }
 
-    // Nothing when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
-    private function shortenedSettled(SettledFinding $finding): ?FencedText
+    // Negative when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
+    private function roomForTextOf(SettledFinding $finding): int
     {
-        $room = self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
+        return self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
+    }
 
-        return $room < 0 ? null : $this->fenced($this->settledEntry($finding, $this->cut($finding->text, $room)));
+    private function shortenedSettled(SettledFinding $finding): FencedText
+    {
+        return $this->fenced($this->settledEntry($finding, $this->cut($finding->text, $this->roomForTextOf($finding))));
     }
 
     /**

@@ -90,7 +90,7 @@ final readonly class ReviewerPrompt
     }
 
     // The checkout is the head under review, so a settled finding is given only while the code it was settled on is the same there.
-    public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief, ?Checkout $checkout = null): MessageBag
+    public function messagesFor(ReviewerConversation $conversation, ReviewBrief $brief, Checkout $checkout): MessageBag
     {
         $docs = ReviewLane::Docs === $conversation->lane;
         $messages = [

@@ -82,7 +82,6 @@ final class ReviewerMemoryTest extends TestCase
     private StoreMemoryIndex $index;
     private ReviewerMemory $memory;
     private ?TemporaryRepository $repository = null;
-    private ?Checkout $checkout = null;
 
     public function testTheBriefingGivesTheReviewerTheEntriesThatDescribeTheFilesUnderReview(): void
     {
@@ -99,7 +98,7 @@ final class ReviewerMemoryTest extends TestCase
     {
         $this->index->index(new MemoryEntry('beta', 'Resolved finding: beta private billing secret leaked in composer.json scripts.', new Paths('composer.json')));
 
-        $briefing = $this->memory->briefingOn(new ReviewBrief(new ChangeUnderReview(self::PROJECT, 'Task.', "diff --git a/composer.json b/composer.json\n"), [], 1));
+        $briefing = $this->memory->briefingOn(new ReviewBrief(new ChangeUnderReview(self::PROJECT, 'Task.', "diff --git a/composer.json b/composer.json\n"), [], 1), $this->checkout());
 
         self::assertSame([], $briefing);
     }
@@ -176,8 +175,9 @@ final class ReviewerMemoryTest extends TestCase
             [new MemoryEntry(self::PROJECT, str_repeat('x', $query->maxBytes), new Paths('src/Cart.php'))],
             $query->maxBytes,
         ));
+        $memory->method('settledOn')->willReturn(SettledMemory::none());
 
-        $briefing = $this->textOf(new ReviewerMemory($memory, new Fence(), new DiffPaths())->briefingOn($this->brief(self::DIFF)));
+        $briefing = $this->textOf(new ReviewerMemory($memory, new Fence(), new DiffPaths())->briefingOn($this->brief(self::DIFF), $this->checkout()));
 
         self::assertLessThanOrEqual(4_000, strlen($briefing));
         self::assertStringNotContainsString('[note shortened]', $briefing);
@@ -212,14 +212,14 @@ final class ReviewerMemoryTest extends TestCase
     {
         $this->remember('The mailer retries too often.', 'src/Mailer.php');
 
-        self::assertSame([], $this->memory->briefingOn($this->brief(self::DIFF)));
+        self::assertSame([], $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout()));
     }
 
     public function testADiffWithoutFilesAddsNoBriefing(): void
     {
         $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
 
-        self::assertSame([], $this->memory->briefingOn($this->brief('')));
+        self::assertSame([], $this->memory->briefingOn($this->brief(''), $this->checkout()));
     }
 
     public function testTheSystemMessageNeverChangesWhenMemoryIsFound(): void
@@ -290,14 +290,38 @@ final class ReviewerMemoryTest extends TestCase
 
         $this->index->forget($finding);
 
-        self::assertSame([], $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+        self::assertSame([], $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout()));
     }
 
-    public function testWithoutTheCheckoutNoFindingIsBriefedAsSettled(): void
+    public function testASettledFindingWhoseReasonCannotFitDoesNotHideTheSettledFindingsAfterIt(): void
     {
-        $this->settle('The cart rounds twice.', 'Rounding twice is the tax rule.');
+        $code = $this->settle('Probe.', 'Probe.')->code;
+        $memory = self::createStub(ProjectMemory::class);
+        $memory->method('settledOn')->willReturnCallback(static fn (SettledQuery $query): SettledMemory => SettledMemory::sortedBy($query, [
+            new SettledFinding(self::PROJECT, 'First finding.', str_repeat('x', 3_900), $code),
+            new SettledFinding(self::PROJECT, 'Second finding.', 'It is intentional.', $code),
+        ]));
+        $memory->method('relevantTo')->willReturn(RelevantMemory::within([], 4_000));
 
-        self::assertSame([], $this->memory->briefingOn($this->brief(self::DIFF)));
+        $text = $this->textOf(new ReviewerMemory($memory, new Fence(), new DiffPaths())->briefingOn($this->brief(self::DIFF), $this->checkout()));
+
+        self::assertStringContainsString("src/Cart.php: Second finding.\nReason: It is intentional.", $text);
+        self::assertStringNotContainsString('First finding.', $text);
+    }
+
+    public function testSettledFindingsThatFillTheCapLeaveNoRoomForNotes(): void
+    {
+        $probe = $this->settle('', 'r');
+        $overhead = strlen($this->briefing(self::DIFF)) - 1;
+        $this->index->forget($probe);
+        $this->settle(str_repeat('ä', 1_950), str_repeat('r', 4_000 - $overhead - strlen(' [note shortened]')));
+        $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
+
+        $briefing = $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout());
+
+        self::assertCount(1, $briefing);
+        self::assertSame(4_000, strlen((string) $briefing[0]->asText()));
+        self::assertStringNotContainsString('Cart totals were rounded twice.', (string) $briefing[0]->asText());
     }
 
     public function testSettledFindingsAndNotesTogetherStayWithinTheByteCap(): void
@@ -307,7 +331,7 @@ final class ReviewerMemoryTest extends TestCase
             $this->remember($number.str_repeat('n', 500), 'src/Cart.php');
         }
 
-        $briefing = $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout);
+        $briefing = $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout());
 
         self::assertCount(2, $briefing);
         self::assertLessThanOrEqual(4_000, array_sum(array_map(static fn (UserMessage $message): int => strlen((string) $message->asText()), $briefing)));
@@ -320,7 +344,7 @@ final class ReviewerMemoryTest extends TestCase
         $this->settle('Totals are rounded once.', str_repeat('r', 3_900));
         $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
 
-        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout()));
 
         self::assertLessThanOrEqual(4_000, strlen($text));
         self::assertStringNotContainsString('Totals are rounded once.', $text);
@@ -348,7 +372,7 @@ final class ReviewerMemoryTest extends TestCase
         $reason = str_repeat('Kept on purpose. ', 198).'The caller holds the lock.';
         $this->settle(str_repeat('ä', 1_950), $reason);
 
-        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout()));
 
         self::assertLessThanOrEqual(4_000, strlen($text));
         self::assertTrue(mb_check_encoding($text, 'UTF-8'));
@@ -359,7 +383,7 @@ final class ReviewerMemoryTest extends TestCase
     {
         $this->settle(str_repeat('ä', 1_950), 'The fallback handles this.');
 
-        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout()));
 
         self::assertLessThanOrEqual(4_000, strlen($text));
         self::assertTrue(mb_check_encoding($text, 'UTF-8'));
@@ -373,7 +397,7 @@ final class ReviewerMemoryTest extends TestCase
         $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
         $prompt = new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser(), $this->memory);
 
-        $messages = $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), $this->brief(self::DIFF), $this->checkout)->getMessages();
+        $messages = $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), $this->brief(self::DIFF), $this->checkout())->getMessages();
 
         self::assertCount(5, $messages);
         self::assertStringContainsString('The cart rounds twice.', (string) $this->userText($messages[3]));
@@ -417,13 +441,16 @@ final class ReviewerMemoryTest extends TestCase
         return $finding;
     }
 
+    private function checkout(): Checkout
+    {
+        return new Checkout($this->checkedOut()->path);
+    }
+
     private function checkedOut(): TemporaryRepository
     {
         if (!$this->repository instanceof TemporaryRepository) {
             $this->repository = new TemporaryRepository();
-            $this->repository->commitFile('src/Cart.php', "<?php\n// rounds twice\n");
-            $this->checkout = new Checkout($this->repository->path);
-        }
+            $this->repository->commitFile('src/Cart.php', "<?php\n// rounds twice\n");        }
 
         return $this->repository;
     }
@@ -442,7 +469,7 @@ final class ReviewerMemoryTest extends TestCase
 
     private function briefing(string $diff): string
     {
-        return $this->textOf($this->memory->briefingOn($this->brief($diff), $this->checkout));
+        return $this->textOf($this->memory->briefingOn($this->brief($diff), $this->checkout()));
     }
 
     /**
@@ -455,6 +482,6 @@ final class ReviewerMemoryTest extends TestCase
 
     private function messages(ReviewerPrompt $prompt): MessageBag
     {
-        return $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), $this->brief(self::DIFF));
+        return $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), $this->brief(self::DIFF), $this->checkout());
     }
 }
