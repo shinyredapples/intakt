@@ -64,7 +64,11 @@ final class RunCheckJobResultsTest extends KernelTestCase
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n", 'check.log' => "ok\n"]));
         });
 
-        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock, results: $this->results())->run($this->job($this->history->bundle('main..task')));
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob(
+            $runner,
+            clock: $clock,
+            results: $this->results(),
+        )->run($this->job($this->history->bundle('main..task')));
 
         self::assertInstanceOf(CheckJobOutcome::class, $outcome);
         self::assertSame([1, 1500], [$outcome->jobSeconds, $this->results()->ofHead($head)?->milliseconds]);
