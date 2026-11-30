@@ -19,6 +19,7 @@ use Intakt\Core\Dashboard\UseCase\ReplayDemo\ReplaysRecording;
 use Intakt\Core\Dashboard\UseCase\ReplayDemo\ReplayStopped;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Tests\Support\ConsoleDisplay;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -46,6 +47,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(LiveEvent::class)]
 #[UsesClass(ReplayMarks::class)]
 #[UsesClass(ReplayMark::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class ReplayDemoCommandTest extends TestCase
 {
     private const string STREAM = '<turbo-stream action="replace" target="round-state"><template>r-1 started</template></turbo-stream>';
@@ -163,7 +165,7 @@ final class ReplayDemoCommandTest extends TestCase
         $tester->execute(['recording' => $this->directory.'/missing.json']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing.json', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->directory.'/missing.json'));
     }
 
     public function testARecordingAlreadyReplayedIsRefusedWithTheRoundTheLedgerHolds(): void
