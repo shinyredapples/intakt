@@ -26,6 +26,7 @@ const PAGES = [
   { name: 'demo', path: '/demo' },
   { name: 'history', path: '/history' },
   { name: 'projects', path: '/projects' },
+  { name: 'health', path: '/projects/health' },
   { name: 'reviews', path: '/reviews' },
   { name: 'search', path: '/reviews', search: 'Team' },
   { name: 'setup', path: '/setup' },

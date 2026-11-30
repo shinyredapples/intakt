@@ -113,6 +113,10 @@ test('the Waiting on you page at /waiting is checked', () => {
     assert.ok(PAGES.some((page) => page.name === 'waiting' && page.path === '/waiting'));
 });
 
+test('the Health page at /projects/health is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'health' && page.path === '/projects/health'));
+});
+
 test('the demo and History pages, which render the rail too, are checked', () => {
     for (const path of ['/demo', '/history']) assert.ok(PAGES.some((page) => page.name === path.slice(1) && page.path === path));
 });

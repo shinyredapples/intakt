@@ -66,4 +66,16 @@ final readonly class LaneTasks
 
         return $locked instanceof LaneTask ? $locked : null;
     }
+
+    // Read from the row, never from the entity manager's copy, because the caller checks what a flush stored.
+    public function storedPlaceOf(string $project, int $number): ?string
+    {
+        $place = $this->manager->getConnection()->fetchOne(
+            'SELECT state FROM lane_task WHERE project = ? AND task = ?',
+            [$project, $number],
+            [Types::STRING, Types::INTEGER],
+        );
+
+        return is_string($place) ? $place : null;
+    }
 }
