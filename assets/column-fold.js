@@ -15,7 +15,8 @@ export function foldColumns(page) {
 
 // Escape folds back a column the reader opened from its strip (#1460, D6). The focus goes to the strip, so the next Tab goes on from there.
 function foldOnEscape(event) {
-    if (event.key !== 'Escape') {
+    // On a glossary term Escape only closes its tip (assets/term-dismiss.js), so the reader keeps their place.
+    if (event.key !== 'Escape' || event.target?.closest?.('.term')) {
         return;
     }
     const column = event.target?.closest?.('.col');

@@ -17,6 +17,9 @@ class FakeButton extends FakeElement {
         if (selector === '.col') {
             return this.column;
         }
+        if (selector === '.term') {
+            return null;
+        }
         assert.equal(selector, '.col-fold, .col-hide');
 
         return this;
@@ -154,6 +157,19 @@ test('Escape after Hide and the strip again folds the column the reader opened',
     page.keydown(new FakeKey(column.hide));
 
     assert.equal(column.classList.contains('collapsed'), true);
+});
+
+test('Escape on a glossary term in a column the reader opened leaves the column open and the focus on the term', () => {
+    const { page, column } = collapsedColumnOnABoard();
+    page.click({ target: column.strip });
+    const term = { closest: (selector) => ({ '.term': term, '.col': column })[selector] ?? null };
+    const key = new FakeKey(term);
+
+    page.keydown(key);
+
+    assert.equal(column.classList.contains('collapsed'), false);
+    assert.equal(column.strip.focused, false);
+    assert.equal(key.defaultPrevented, false);
 });
 
 test('Escape in a folded column, another key, or Escape on a phone changes nothing', () => {

@@ -296,6 +296,16 @@ final class BoardStylesTest extends TestCase
         self::assertStringNotContainsString('mask-image', $this->sheetOutside('min-width: 761px'));
     }
 
+    // Forced colors remove shadows and replace fills, so the bar and the map's segments need marks those modes keep.
+    public function testUnderForcedColorsThePressedButtonAndTheMapBarsKeepAVisibleMark(): void
+    {
+        $forced = $this->rulesOf($this->mediaBlock('forced-colors: active'));
+
+        self::assertMatchesRegularExpression('/border-bottom:\s*3px solid CanvasText/', $forced['.colswitch button[aria-pressed="true"]'] ?? '');
+        self::assertMatchesRegularExpression('/forced-color-adjust:\s*none;\s*background:\s*CanvasText/', $forced['.stagemap .sm-seg::before'] ?? '');
+        self::assertMatchesRegularExpression('/background:\s*Highlight/', $forced['.stagemap .sm-seg.in::before'] ?? '');
+    }
+
     private function assertPressedBarStandsOut(string $theme): void
     {
         $pressed = $this->rulesOf($this->mediaBlock('max-width: 760px'))['.colswitch button[aria-pressed="true"]'] ?? '';
