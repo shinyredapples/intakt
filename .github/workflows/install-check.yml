@@ -50,6 +50,8 @@ jobs:
         with:
           name: install-check
           path: var/install-check/
+          # A re-run of a failed check replaces the first attempt's report, so the alarm reads the newer one.
+          overwrite: true
   alarm:
     needs: install-check
     # Also after a pass, which closes tasks; the only job that writes issues, with first-party actions.

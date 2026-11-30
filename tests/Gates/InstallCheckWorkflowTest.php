@@ -30,6 +30,11 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         self::assertSame(['schedule', 'workflow_dispatch'], array_keys($this->workflow()['on'] ?? []));
     }
 
+    public function testOnlyOneRunAtATimeAndNoneIsCancelled(): void
+    {
+        self::assertSame(['group' => 'install-check', 'cancel-in-progress' => false], $this->workflow()['concurrency'] ?? null);
+    }
+
     public function testOnlyTheAlarmJobMayWriteIssues(): void
     {
         $workflow = $this->workflow();
@@ -47,7 +52,9 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         self::assertSame('always()', $workflow['jobs']['alarm']['if'] ?? null);
         $uploads = array_filter($workflow['jobs']['install-check']['steps'], static fn (array $step): bool => isset($step['uses']) && is_string($step['uses']) && str_starts_with($step['uses'], 'actions/upload-artifact@'));
         self::assertCount(1, $uploads);
-        self::assertSame('always()', array_first($uploads)['if'] ?? null);
+        $upload = array_first($uploads);
+        self::assertSame('always()', $upload['if'] ?? null);
+        self::assertSame(['name' => 'install-check', 'path' => 'var/install-check/', 'overwrite' => true], $upload['with'] ?? null);
     }
 
     public function testTheKeysAreOnlyOfferedInTheProjectsOwnRepository(): void
@@ -104,10 +111,10 @@ final class InstallCheckWorkflowTest extends SandboxTestCase
         self::assertContains($sandbox->root.'/tmp/install-check:/install-check:ro', $arguments);
     }
 
-    /** @return array{on?: array<string, mixed>, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} */
+    /** @return array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} */
     private function workflow(): array
     {
-        /** @var array{on?: array<string, mixed>, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} $workflow */
+        /** @var array{on?: array<string, mixed>, concurrency?: mixed, permissions?: mixed, jobs: array<string, array{permissions?: mixed, needs?: mixed, if?: mixed, steps: list<array<string, mixed>>}>} $workflow */
         $workflow = Yaml::parseFile(__DIR__.'/../../.github/workflows/install-check.yml');
 
         return $workflow;
