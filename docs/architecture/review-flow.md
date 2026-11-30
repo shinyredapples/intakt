@@ -207,6 +207,8 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
+Before the pending check and any outcome, a `recurring_p1_handed_over` of those rounds throws `Contract\TaskHandedOverOnRecurringP1` (see [The third time](#the-third-time)).
+
 Tests: `tests/Core/Review/UseCase/EscalateRecurringP1/EscalateRecurringP1Test.php` (group `persistence`: one escalation queued without a kept verdict and none with one, the finding alone with the round's diff in the call, confirmed and rejected verdicts kept and recorded, an unreadable answer, a finding the round did not report, a finding whose cited code is over the ceiling, a kept verdict reused without a call, a later round reusing at its judging, redeliveries after a review, a failure and a reuse, the race of two rounds forced during the call, a busy key retried, a redelivery after the key's lock expired (a review and a failure), a provider failure without its message in the log or the failed message, and `intakt:ledger:events` showing both outcomes, answered by the application's handler behind a queue worker on a Doctrine queue in SQLite, and a later reuse) and `RoundLedgerPayloadsTest` (both payloads as written).
 
 ## One address per pull request
