@@ -305,23 +305,45 @@ if [ "$stopped" -eq 1 ]; then
 fi
 exec 5>&-
 # A report of the session's progress for the orchestrator's watch, written into the output at once and then every 10 seconds while the session runs, because the bundle exists only once the session ended.
-# Its first line fingerprints the content the branch changed since the session started (git's diff ignoring whitespace and blank lines, without its index and hunk lines, its whitespace removed and the lines left empty by that dropped, hashed by git hash-object), empty for no change of content;
-# its second says whether a command of the session runs: a process of the session other than the CLI itself, not a zombie and younger than the tool time limit,
+# Its first line fingerprints the content the branch changed since the session started: for each file git's raw diff names, in its order, the hash of its content at the branch's head with all whitespace removed and empty lines dropped, kept only when it differs from the same hash at the start, so a change of whitespace or blank lines is none while a moved line is one; empty for no change of content.
+# The content, never the diff's lines without their positions, because moving a line within a file gives the same added and removed lines.
+# Its second line says whether a command of the session runs: a process of the session other than the CLI itself, not a zombie and younger than the tool time limit,
 # so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
 # The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
-# In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is not written, and the report is replaced by a rename, so the orchestrator never reads one half written.
+# In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint taken and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
 if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
     PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
         git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9"
+        last=""
+        stripped() {
+            case "$1" in
+                *[!0]*) "$timeout" -k 1 20 "$git" cat-file blob "$1" > "$work/progress.blob" 2> /dev/null || return 1;;
+                *) : > "$work/progress.blob" || return 1;;
+            esac
+            "$awk" '\''{ gsub(/[[:space:]]+/, ""); if ($0 != "") print }'\'' "$work/progress.blob" > "$work/progress.stripped" || return 1
+            "$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/progress.stripped"
+        }
         report() {
-            "$timeout" -k 1 20 "$git" diff --no-ext-diff --no-textconv --no-color --no-renames --binary -w --ignore-blank-lines -U0 "$base" "refs/heads/$branch" -- > "$work/progress.diff" 2> /dev/null || return 1
-            "$awk" '\''!/^(index |@@)/ { gsub(/[[:space:]]+/, ""); if ($0 != "+" && $0 != "-") print }'\'' "$work/progress.diff" > "$work/progress.text" || return 1
+            "$timeout" -k 1 20 "$git" diff --raw --no-abbrev --no-renames "$base" "refs/heads/$branch" -- > "$work/progress.raw" 2> /dev/null || return 1
+            : > "$work/progress.text" || return 1
+            while IFS= read -r entry; do
+                path="${entry#*	}"
+                set -f
+                set -- ${entry%%	*}
+                set +f
+                case "$1:$2" in
+                    *160000*) before="$3" after="$4";;
+                    *) before="$(stripped "$3")" && after="$(stripped "$4")" || return 1;;
+                esac
+                [ "$before" = "$after" ] || printf "%s %s\n" "$after" "$path" >> "$work/progress.text" || return 1
+            done < "$work/progress.raw"
             fingerprint=""
             if [ -s "$work/progress.text" ]; then
                 fingerprint="$("$timeout" -k 1 20 "$git" hash-object --no-filters --stdin < "$work/progress.text")" || return 1
             fi
+            last="$fingerprint"
             command=idle
             now="$("$awk" '\''{ sub(/^.*\) /, ""); split($0, field, " "); print field[20] }'\'' /proc/self/stat)" || return 1
             case "${now:-x}" in *[!0-9]*) return 1;; esac
@@ -342,7 +364,7 @@ if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
             printf "%s\n%s\n" "$fingerprint" "$command" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"
         }
         while :; do
-            report
+            report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
             sleep 10
         done
     ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" > /dev/null 2>&1 7<&- &

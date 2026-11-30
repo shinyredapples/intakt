@@ -386,6 +386,44 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"no_progress","usage":{"reading":"read","input_tokens":40,"output_tokens":2,', $payload);
     }
 
+    public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
+    {
+        // The CLI breaks git only once the report says its command runs, so the order is forced: a report kept from then on would show the ended command as running for good, and the runner's first look waits for one with no command running.
+        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $history = new BuildHistory();
+        $runner = new WatchedBuildScriptRunner($history, <<<'SH'
+            echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
+            echo 'built' > built.txt
+            git add built.txt
+            git commit --quiet -m 'feat: build the task'
+            printf 'feat: build the task\n' > PR.md
+            sleep 300 &
+            check=$!
+            until [ "$(sed -n 2p "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = running ]; do sleep 0.1; done
+            printf '\n[invalid config\n' >> .git/config
+            kill "$check"
+            exec sleep 90
+            SH, $this->clock, 300);
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
+
+        try {
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+            self::assertSame([false, false, true], $runner->looks);
+            self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));
+        } finally {
+            $history->remove();
+        }
+
+        $payload = $this->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'build_step_ended' AND payload LIKE '%\"step\":\"build_job\"%'");
+        self::assertIsString($payload);
+        self::assertStringContainsString('"stop_cause":"no_progress"', $payload);
+    }
+
     protected function setUp(): void
     {
         $this->stops = new RecordedBuildStops();

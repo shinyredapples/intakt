@@ -17,12 +17,12 @@ use LogicException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Process\Process;
 
-// Runs the real build.sh and looks at its output as ContainerJobRunner does, because the sandbox has no container engine; the first look waits for the report of the CLI's commit and each moves the clock on, so the looks are forced, never timed.
+// Runs the real build.sh and looks at its output as ContainerJobRunner does, because the sandbox has no container engine; the first look waits for a report of the CLI's commit with no command running, because a report taken while git commit still exits shows it running for the next 10 seconds, and each moves the clock on, so the looks are forced, never timed.
 final class WatchedBuildScriptRunner implements JobRunner
 {
     private const string SCRIPT = __DIR__.'/../../../docker/job/build.sh';
 
-    private const string COMMITTED = '/\A[0-9a-f]{40}\n/';
+    private const string COMMITTED = '/\A[0-9a-f]{40}\nidle\n\z/';
 
     /** @var list<bool> */
     public array $looks = [];

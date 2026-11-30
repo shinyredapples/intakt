@@ -513,6 +513,29 @@ final class BuildScriptTest extends TestCase
         self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
     }
 
+    public function testAStopThatReachesTheScriptDuringTheHandBackAfterTheSessionExitedIsNotLoggedAsStopped(): void
+    {
+        // The hand-back's chmod sends the stop, as the orchestrator's SIGUSR1 to the job's first process would after the session ended, so the order is forced without a timing guess.
+        $this->givenTheCliRecordsThatItRan();
+        $chmod = (string) new ExecutableFinder()->find('chmod');
+        file_put_contents($this->bin.'/chmod', <<<SH
+            #!/bin/sh
+            if [ ! -e "\$RECORD/signalled" ]; then
+                : > "\$RECORD/signalled"
+                kill -s USR1 "\$PPID"
+            fi
+            exec '{$chmod}' "\$@"
+            SH);
+        chmod($this->bin.'/chmod', 0o755);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileExists($this->history->folder.'/signalled');
+        self::assertStringContainsString("claude exited with 0\n", $this->outputFile('build.log'));
+        self::assertStringNotContainsString('stopped by the orchestrator', $this->outputFile('build.log'));
+    }
+
     public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
     {
         // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
@@ -540,6 +563,55 @@ final class BuildScriptTest extends TestCase
         self::assertSame($noted, $spaced);
         self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $built);
         self::assertNotSame($noted, $built);
+    }
+
+    public function testTheProgressReportFingerprintsACommitThatOnlyMovesALineWithinAFile(): void
+    {
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // On a file the branch held before the session, because then the diff of both commits holds the same added line.
+        $this->timeout = 90;
+        $this->history->commitFile('notes.txt', "first\nsecond\nthird\n", 'docs: add notes');
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'first\nadded\nsecond\nthird\n' > notes.txt
+            git commit --quiet -am 'docs: add a note'
+            reported
+            printf 'first\nsecond\nthird\nadded\n' > notes.txt
+            git commit --quiet -am 'docs: place the line at the end'
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$added, $moved] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $added);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} idle\z/', $moved);
+        self::assertNotSame($added, $moved);
+    }
+
+    public function testAProgressReportThatCannotBeTakenReplacesTheLastOneWithItsFingerprintAndNoCommandRunning(): void
+    {
+        // Long, because the CLI waits for two reports of 10 seconds each for every step it records; the invalid line makes every git of the report fail, while the bundle step replaces the clone's settings first.
+        $this->timeout = 90;
+        $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
+            printf 'Notes\n' > notes.txt
+            git add notes.txt
+            git commit --quiet -m 'docs: add a note'
+            sleep 300 &
+            check=$!
+            reported
+            printf '\n[invalid config\n' >> .git/config
+            kill "$check"
+            wait "$check"
+            reported
+            SH);
+
+        $run = $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        [$running, $failed] = array_pad($this->recordedReports(), 2, '');
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{40} running\z/', $running);
+        self::assertSame(substr($running, 0, 40).' idle', $failed);
     }
 
     public function testTheProgressReportSaysACommandRunsWhileACommandOfTheSessionRunsAndNoLongerOnceItEnded(): void
