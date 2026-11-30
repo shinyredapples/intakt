@@ -607,7 +607,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportGivesACommitThatOnlyMovesALineBreakTheSameFingerprint(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 90;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             printf 'alpha\ngamma\nbeta\n' > notes.txt
@@ -629,7 +629,7 @@ final class BuildScriptTest extends TestCase
 
     public function testAProgressReportWhoseClockReadFailsAfterHashingACommitKeepsTheFingerprintReportedBefore(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 90;
         $awk = (string) new ExecutableFinder()->find('awk');
         file_put_contents($this->bin.'/awk', <<<SH
@@ -656,7 +656,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportFingerprintsEachCommitThatChangesContentButNotOneThatChangesOnlyWhitespace(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 120;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             reported
@@ -685,7 +685,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportFingerprintsACommitThatOnlyMovesALineWithinAFile(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 90;
         // On a file the branch held before the session, because then the diff of both commits holds the same added line.
         $this->history->commitFile('notes.txt', "first\nsecond\nthird\n", 'docs: add notes');
@@ -709,7 +709,7 @@ final class BuildScriptTest extends TestCase
 
     public function testAProgressReportThatCannotBeTakenReplacesTheLastOneWithItsFingerprintAndNoCommandRunning(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records; the invalid line makes every git of the report fail, while the bundle step replaces the clone's settings first.
+        // Long, because the CLI waits for two reports for every step it records; the invalid line makes every git of the report fail, while the bundle step replaces the clone's settings first.
         $this->timeout = 90;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             printf 'Notes\n' > notes.txt
@@ -734,7 +734,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportSaysACommandRunsWhileACommandOfTheSessionRunsAndNoLongerOnceItEnded(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 90;
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             sleep 300 &
@@ -753,7 +753,7 @@ final class BuildScriptTest extends TestCase
 
     public function testTheProgressReportCountsNoProcessOfTheSessionOlderThanTheToolTimeLimitAsARunningCommand(): void
     {
-        // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
+        // Long, because the CLI waits for two reports for every step it records.
         $this->timeout = 90;
         $this->toolTimeLimit = '1';
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
@@ -2436,8 +2436,11 @@ final class BuildScriptTest extends TestCase
         $line = "\nsystem_path=".self::SYSTEM_PATH."\n";
         $script = (string) file_get_contents(self::SCRIPT);
         self::assertSame(1, substr_count($script, $line), 'the script no longer sets its system folders in the form the test replaces');
+        // A report a second instead of every ten, so the tests that wait for reports stay well inside the tests gate's time limit per file.
+        $pause = "\n            sleep 10\n        done\n";
+        self::assertSame(1, substr_count($script, $pause), 'the script no longer pauses its progress reporter in the form the test replaces');
 
-        return str_replace($line, "\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", $script);
+        return str_replace([$line, $pause], ["\nsystem_path=".($this->systemHead ?? $this->bin).':'.$this->systemPath."\n", "\n            sleep 1\n        done\n"], $script);
     }
 
     /**
