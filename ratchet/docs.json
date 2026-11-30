@@ -44,13 +44,11 @@
       "f2cbe9abea547044": 106
     },
     "docs/architecture/branch-cleanup.md": {
-      "5537574400c8ac31": 106,
       "85df1fb74568a89d": 193,
       "882a0fab3920f105": 181,
       "9ac26760d6238f3f": 88,
       "b067587663e9e8cc": 89,
       "bfef5467e16b2e9f": 114,
-      "d828e226f6e811c2": 93,
       "df0150c4d90442df": 176,
       "e285d4faa5ebad87": 117,
       "e418fd0f9c547b06": 95
@@ -58,7 +56,6 @@
     "docs/architecture/branch-push.md": {
       "1e22688fc9215595": 530,
       "411355050a599170": 134,
-      "49e7748f00515d90": 420,
       "53b53def7289691d": 186,
       "5d41b9dbd8f6cadf": 203,
       "5e0264399fbf251e": 117,
@@ -239,7 +236,6 @@
     },
     "docs/architecture/dashboard.md": {
       "0931542312a50d07": 1415,
-      "0c34f0d03af822dc": 432,
       "0f7d99488988f160": 224,
       "141443e4e5be47b9": 502,
       "186c46067baa3282": 142,
@@ -448,7 +444,6 @@
       "441af8668687212f": 823,
       "857e592636582ac6": 432,
       "8852ff491cd7bafe": 987,
-      "b3eb1e36d60e017e": 874,
       "cbc040a83d5f56a1": 665,
       "e375195cd25d3a59": 92,
       "e557ce73776696f6": 148
@@ -1500,7 +1495,6 @@
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
       "383f7c5f9b249745": 435,
-      "39b508f94205e257": 987,
       "3ec424d005f938b9": 232,
       "4014d3344d1b0e1b": 116,
       "41ab34a3ac54b39f": 136,
@@ -2275,7 +2269,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14814,
+    "docs/guide/a-tour-of-the-dashboard.md": 14804,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2253,
