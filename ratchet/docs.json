@@ -350,7 +350,6 @@
     },
     "docs/architecture/demo-with-docker-compose.md": {
       "5939bb652dd87ed7": 265,
-      "7f3d5d6b6f86b1c4": 257,
       "8e8acfb14ee62925": 217,
       "a23b879aacb78afe": 111,
       "a6c79ebc3402ea7f": 130,
@@ -358,7 +357,6 @@
       "d41e735954da01eb": 82,
       "d64e3b5006d74d02": 173,
       "e4641eacb29986d8": 190,
-      "ea6d22d7d5882d43": 249,
       "f4e98c5c5344d938": 335
     },
     "docs/architecture/dependency-policy.md": {
@@ -848,7 +846,6 @@
       "3b6b23ae3c495523": 294,
       "8e4e98ad56b54896": 144,
       "9b5fceff6c789ea6": 302,
-      "c2795f787ba80b58": 85,
       "f8016d1d33a0c270": 115
     },
     "docs/architecture/sample-repository.md": {
@@ -1588,7 +1585,6 @@
       "0b2e38a15d59f619": 205,
       "0faa28f87a9de0c7": 92,
       "21a93a682eccfa8f": 144,
-      "339c9f2f67cd1fda": 222,
       "465790c65e4701a5": 391,
       "5abfdf3047688310": 151,
       "795f686eb3f70b32": 81,
@@ -2304,7 +2300,7 @@
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14814,
     "docs/guide/accounts-and-costs.md": 3007,
-    "docs/guide/demo-walkthrough.md": 1987,
+    "docs/guide/demo-walkthrough.md": 1984,
     "docs/guide/glossary.md": 2253,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
