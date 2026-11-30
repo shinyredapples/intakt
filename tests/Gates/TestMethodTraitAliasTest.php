@@ -1159,6 +1159,31 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         yield 'two wrappers per wrapper' => ['ChainRoutes', 'use ChainRoutes%d;', 12];
     }
 
+    #[DataProvider('conditionalWrappers')]
+    public function testATraitDeclaredTwiceOnOneLineGivesTheAliasPhpExposes(string $prefix, string $condition, string $first, string $second): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = "tests/Gates/Fixtures/{$prefix}Wrapper.php";
+        $sandbox->write($file, "<?php\ntrait {$prefix}Candidate { public function helper(): void {} }\nif ({$condition}) { trait {$prefix}Wrapper { {$first} } } else { trait {$prefix}Wrapper { {$second} } }\n");
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/ConditionalCase.php', "<?php\nfinal class ConditionalCase extends \\PHPUnit\\Framework\\TestCase { use {$prefix}Wrapper { testGo as testTry; } }\n");
+
+        self::assertTrue(new ReflectionMethod($prefix.'Wrapper', 'testGo')->isPublic());
+        self::assertStringContainsString('tests/ConditionalCase.php:2 intakt.testMethodSentence Test method ConditionalCase::testTry()', $this->ruleFindingsIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function conditionalWrappers(): iterable
+    {
+        yield 'the alias in the second declaration' => ['ElseAlias', 'false', 'use ElseAliasCandidate;', 'use ElseAliasCandidate { helper as testGo; }'];
+        yield 'the alias in the first declaration' => ['IfAlias', 'true', 'use IfAliasCandidate { helper as testGo; }', 'use IfAliasCandidate;'];
+        yield 'a hidden alias in the declaration PHP does not load' => ['ElseHidden', 'false', 'use ElseHiddenCandidate { helper as protected testGo; }', 'use ElseHiddenCandidate { helper as testGo; }'];
+        yield 'a hidden alias in the second declaration, which PHP does not load' => ['IfHidden', 'true', 'use IfHiddenCandidate { helper as testGo; }', 'use IfHiddenCandidate { helper as protected testGo; }'];
+        yield 'another trait in the second declaration' => ['ElseOther', 'false', 'public function helper(): void {}', 'use ElseOtherCandidate { helper as testGo; }'];
+    }
+
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void
     {
         $this->assertRuleAccepts('test-method-src-trait-without-alias');
