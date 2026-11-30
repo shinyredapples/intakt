@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -24,6 +25,8 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
+use Intakt\Plugin\WorkSource\Contract\TaskNumber;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
 // Write access is asked now and not taken from the plan, because a stored row keeps the vouching of its listing and an unchanged listing reads no history again: a writer who lost access would still add waits.
@@ -63,11 +66,11 @@ final readonly class OpenWorkOfPlan
         ), $plan->openTasks());
         $numbers = array_map(static fn (OpenTask $task): int => $task->number, $tasks);
 
-        return new OpenWork($tasks, array_map(static fn (OpenMilestone $milestone): Milestone => new Milestone(
+        return new OpenWork($tasks, array_map(fn (OpenMilestone $milestone): Milestone => new Milestone(
             $milestone->number,
             $milestone->title,
             $milestone->due,
-            array_values(array_intersect($milestone->openItems, $numbers)),
+            $this->tasksAmong($milestone, $numbers),
             count($milestone->openItems),
         ), $this->milestones->openOf($project)));
     }
@@ -148,20 +151,20 @@ final readonly class OpenWorkOfPlan
      * @param list<int>                    $waits
      * @param Closure(int, int): list<int> $standsFor
      *
-     * @return list<int>
+     * @return list<TaskNumber>
      */
     private function tasksTheWaitsStandFor(QueuedIssue $issue, array $waits, Closure $standsFor): array
     {
         $targets = array_merge([], ...array_map(static fn (int $number): array => $standsFor($issue->number(), $number), $waits));
 
-        return array_values(array_unique($targets));
+        return $this->numbered(array_values(array_unique($targets)));
     }
 
     // Spelled as the review rounds store a GitHub change, so a reader finds the round of each; a project without a GitHub repository has none.
     /**
      * @param list<int> $pullRequests
      *
-     * @return list<string>
+     * @return list<TaskChange>
      */
     private function changesOf(?string $repository, array $pullRequests): array
     {
@@ -169,6 +172,28 @@ final readonly class OpenWorkOfPlan
             return [];
         }
 
-        return array_map(static fn (int $number): string => sprintf('https://github.com/%s/pull/%d', $repository, $number), $pullRequests);
+        return array_map(static fn (int $number): TaskChange => new TaskChange(sprintf('https://github.com/%s/pull/%d', $repository, $number)), $pullRequests);
+    }
+
+    /**
+     * @param list<int> $tasks
+     *
+     * @return list<TaskNumber>
+     */
+    private function tasksAmong(OpenMilestone $milestone, array $tasks): array
+    {
+        $items = array_map(static fn (MilestoneItem $item): int => $item->number, $milestone->openItems);
+
+        return $this->numbered(array_values(array_intersect($items, $tasks)));
+    }
+
+    /**
+     * @param list<int> $numbers
+     *
+     * @return list<TaskNumber>
+     */
+    private function numbered(array $numbers): array
+    {
+        return array_map(static fn (int $number): TaskNumber => new TaskNumber($number), $numbers);
     }
 }

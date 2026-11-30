@@ -60,6 +60,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskNotQueued;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
@@ -101,6 +102,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(GitHubIssueReads::class)]
 #[UsesClass(GitHubIssueHistories::class)]
 #[UsesClass(WorkPick::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(WorkQueue::class)]
 #[UsesClass(Task::class)]
 #[UsesClass(HeldTask::class)]
@@ -196,7 +198,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $this->reads->listsUnchanged();
         $this->historiesRead = [];
 
-        $pick = $source->nextWork('alpha', WorkerState::Free, [7]);
+        $pick = $source->nextWork('alpha', WorkerState::Free, new PassedOverTasks(7));
 
         self::assertEquals(new Task(8, 'Task 8', null, null), $pick->task);
         self::assertSame([8], $this->historiesRead);
@@ -206,7 +208,7 @@ final class GitHubWorkSourceTest extends KernelTestCase
     {
         $this->reads->lists([Issues::task(7), Issues::task(8)]);
 
-        $pick = $this->source()->nextWork('alpha', WorkerState::Free, [7, 8]);
+        $pick = $this->source()->nextWork('alpha', WorkerState::Free, new PassedOverTasks(7, 8));
 
         self::assertSame(NothingPicked::NoTaskReady, $pick->nothing);
     }

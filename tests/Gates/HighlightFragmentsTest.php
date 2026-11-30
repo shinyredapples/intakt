@@ -35,11 +35,11 @@ final class HighlightFragmentsTest extends SandboxTestCase
 {
     private const string LAYOUT = "# Highlights\n\nIntro.\n\n## Tooling\n\n| Feature | Status | Where |\n|---|---|---|\n\n## PHP 8.5 in use\n";
 
-    private const string UNORDERED_CLOCK = 'docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_CLOCK = 'docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
-    private const string UNORDERED_LOCK = 'docs/highlights.d/2022-lock-done.md and docs/highlights.d/2832-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_LOCK = 'docs/highlights.d/2022-lock-done.md and docs/highlights.d/2832-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
-    private const string UNORDERED_SHORT_LOCK = 'docs/highlights.d/20-lock-done.md and docs/highlights.d/90-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+    private const string UNORDERED_SHORT_LOCK = 'docs/highlights.d/20-lock-done.md and docs/highlights.d/90-lock.md set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
 
     private const string LOCK_DONE_ROWS = "| Gates | done | T1 (#1) |\n| Lock | done | T2 (#2022) |\n\n";
 
@@ -242,7 +242,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertSame([self::UNORDERED_LOCK], $this->assembled()->findings);
     }
 
-    public function testAMergeThatKeepsAFragmentMainDeletedNextToItsReplacementFailsTheAssembly(): void
+    public function testAMergeThatKeepsAFragmentMainDeletedNextToItsReplacementGivesTheMergedParentsOrder(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | planned | T1 (#90) |\n");
@@ -256,8 +256,10 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'side');
         $this->sandbox->git('checkout', 'side', '--', 'docs/highlights.d/90-lock.md');
         $this->sandbox->commitAll('merge and keep both side fragments');
+        $assembly = $this->assembled();
 
-        self::assertSame([self::UNORDERED_SHORT_LOCK], $this->assembled()->findings);
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("|---|---|---|\n| Lock | done | T2 (#20) |\n\n", $assembly->text);
     }
 
     public function testAMergeOfMainThatRestoresAnUnrelatedFragmentKeepsMainsRowsInForce(): void
@@ -303,38 +305,42 @@ final class HighlightFragmentsTest extends SandboxTestCase
         self::assertStringContainsString("| First | done | T1 (#8) |\n| Third | done | T1 (#10) |\n", str_replace("| Second | done | T1 (#9) |\n", '', $after->text));
     }
 
-    public function testAFragmentFromBeforeTheForkThatAMergeOfMainRestoresHasNoOrderToTheOnesItBroughtIn(): void
+    public function testAMergeOfMainThatRestoresAnOlderFragmentKeepsTheNewerOneMainAddedAfterTheFork(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
         $this->sandbox->git('branch', 'train');
         $this->mergeLockFragmentsIntoMain();
+        $before = $this->assembled();
 
         $this->restoreOnTrainAndLand('docs/highlights.d/90-lock.md');
+        $after = $this->assembled();
 
-        self::assertSame([$this->unorderedLock('docs/highlights.d/90-lock.md and docs/highlights.d/2022-lock-done.md')], $this->assembled()->findings);
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString('| Lock | done | T2 (#2022) |', $after->text);
+        self::assertSame($before->text, $after->text);
     }
 
-    public function testAReplacedFragmentAMergeOfMainRestoresNeverSilentlyReplacesTheNewerOneTheBranchKept(): void
+    public function testAMergeOfMainThatRestoresAFragmentMainReplacedBeforeTheForkKeepsMainsPage(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
         $this->commitFragment('20-lock-done.md', "## Tooling\n| Lock | done | T2 (#20) |\n");
         $this->sandbox->git('branch', 'train');
         $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $before = $this->assembled();
 
         $this->restoreOnTrainAndLand('docs/highlights.d/90-lock.md');
+        $after = $this->assembled();
 
-        self::assertSame([self::UNORDERED_SHORT_LOCK], $this->assembled()->findings);
-
-        $this->commitFragment('91-lock.md', "## Tooling\n| Lock | final | T1 (#91) |\n");
-        $settled = $this->assembled();
-
-        self::assertSame([], $settled->findings);
-        self::assertStringContainsString("| Lock | final | T1 (#91) |\n| Gates | done | T1 (#1) |\n\n", $settled->text);
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString('| Lock | done | T2 (#20) |', $after->text);
+        self::assertSame($before->text, $after->text);
     }
 
-    public function testTwoReplacedFragmentsAMergeOfMainRestoresHaveNoOrderToEachOtherNorToTheKeptOne(): void
+    public function testAMergeOfMainThatRestoresTwoReplacedFragmentsKeepsTheCurrentOneInForce(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('1-lock.md', "## Tooling\n| Lock | planned | T1 (#1) |\n");
@@ -342,13 +348,35 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->commitFragment('3-lock.md', "## Tooling\n| Lock | done | T1 (#3) |\n");
         $this->sandbox->git('branch', 'train');
         $this->commitFragment('4-other.md', "## Tooling\n| Other | done | T4 (#4) |\n");
+        $before = $this->assembled();
 
         $this->restoreOnTrainAndLand('docs/highlights.d/1-lock.md', 'docs/highlights.d/2-lock.md');
+        $after = $this->assembled();
 
-        self::assertSame([$this->unorderedLock('docs/highlights.d/1-lock.md, docs/highlights.d/2-lock.md and docs/highlights.d/3-lock.md')], $this->assembled()->findings);
+        self::assertSame([], $before->findings);
+        self::assertSame([], $after->findings);
+        self::assertStringContainsString('| Lock | done | T1 (#3) |', $after->text);
+        self::assertSame($before->text, $after->text);
     }
 
-    public function testAFragmentAMergeRestoresHasNoOrderToTheOneTheMergeWritesItself(): void
+    public function testAFragmentAMergeRestoresWhoseAddingCommitIsNotOnTheBranchsLineIsRefusedByName(): void
+    {
+        $this->sandbox->startRepository();
+        $this->commitFragment('1-gates.md', "## Tooling\n| Gates | done | T1 (#1) |\n");
+        $this->sandbox->git('branch', 'train');
+        $this->mergeFragment('2832-lock.md', "## Tooling\n| Lock | planned | T2 (#2832) |\n", 'main');
+        $this->sandbox->git('checkout', '--quiet', 'train');
+        $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-edit', 'main');
+        $this->mergeFragment('2022-lock-done.md', "## Tooling\n| Lock | done | T2 (#2022) |\n", 'main');
+
+        $this->restoreOnTrainAndLand('docs/highlights.d/2832-lock.md');
+        $assembly = $this->assembled();
+
+        self::assertSame('', $assembly->text);
+        self::assertSame(['a merge restored docs/highlights.d/2832-lock.md, but the commit that added it on the merged branch is not on the first-parent line of the branch that merge was made on, so its place among the fragments is unknown: delete the fragment, or move its rows into a new fragment, in a later commit'], $assembly->findings);
+    }
+
+    public function testAFragmentAMergeRestoresAppliesBeforeTheOneTheMergeWritesItself(): void
     {
         $this->sandbox->startRepository();
         $this->commitFragment('90-lock.md', "## Tooling\n| Lock | old | T1 (#90) |\n");
@@ -360,8 +388,10 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->git('merge', '--quiet', '--no-ff', '--no-commit', 'main');
         $this->sandbox->git('checkout', 'main', '--', 'docs/highlights.d/90-lock.md');
         $this->commitFragment('7-lock-final.md', "## Tooling\n| Lock | final | T2 (#7) |\n");
+        $assembly = $this->assembled();
 
-        self::assertSame([$this->unorderedLock('docs/highlights.d/7-lock-final.md and docs/highlights.d/90-lock.md')], $this->assembled()->findings);
+        self::assertSame([], $assembly->findings);
+        self::assertStringContainsString("|---|---|---|\n| Lock | final | T2 (#7) |\n\n", $assembly->text);
     }
 
     public function testAFragmentTheBranchDeletedAndItsMergeOfMainAddsAgainHasNoOrderToTheOnesItBroughtIn(): void
@@ -544,7 +574,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->write('docs/highlights.d/30-latest.md', "## Tooling\n| Clock | final | T30 (#30) |\n");
 
         self::assertSame(
-            ['docs/highlights.d/2-earlier.md, docs/highlights.d/10-later.md and docs/highlights.d/30-latest.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
+            ['docs/highlights.d/2-earlier.md, docs/highlights.d/10-later.md and docs/highlights.d/30-latest.md set row "Clock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
             $this->assembled()->findings,
         );
     }
@@ -680,7 +710,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
         $this->sandbox->write('docs/highlights.d/2-earlier.md', "## PHP 8.5 in use\n- The pipe operator: `a.php` (planned).\n");
 
         self::assertSame(
-            ['docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "- The pipe operator: `a.php`" of section "PHP 8.5 in use", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
+            ['docs/highlights.d/2-earlier.md and docs/highlights.d/10-later.md set row "- The pipe operator: `a.php`" of section "PHP 8.5 in use", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it'],
             $this->assembled()->findings,
         );
     }
@@ -983,7 +1013,7 @@ final class HighlightFragmentsTest extends SandboxTestCase
 
     private function unorderedLock(string $files): string
     {
-        return $files.' set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge restored one or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
+        return $files.' set row "Lock" of section "Tooling", and their relative order is unknown (one plain commit or an octopus merge added them, a merge wrote one again or wrote several itself, they are uncommitted, or there is no history), so none of them is known to be newer: remove the superseded row from its fragment, and delete the fragment only if nothing is left in it';
     }
 
     private function mergeLockFragmentsIntoMain(): void
