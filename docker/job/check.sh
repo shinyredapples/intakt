@@ -103,12 +103,18 @@ result() {
     printf '%s\n' "$1" > "$output/check-result"
 }
 
-# Only a measured, non-empty number is written; an unmeasured last step leaves no file, so its result is verdict and duration only.
-last_step_start() {
+# Written before the step runs, so a check killed during or after its last step still names where that step starts.
+# Only a measured, non-empty number is written; for an unmeasured step the earlier step's start is removed, so its result is verdict and duration only.
+record_step_start() {
     case "$started" in
-        '' | *[!0-9]*) ;;
-        *) printf '%s\n' "$started" > "$output/check-step" ;;
+        '' | *[!0-9]*) forget_step_start ;;
+        *) printf '%s\n' "$started" 2> /dev/null > "$output/check-step" || forget_step_start ;;
     esac
+}
+
+# Emptied when it cannot be removed, because an empty file is no offset either.
+forget_step_start() {
+    rm -f -- "$output/check-step" 2> /dev/null || printf '' 2> /dev/null > "$output/check-step"
 }
 
 # Runs its command on the name of each top-level entry of the snapshot, hidden ones included, and stops at the first that fails.
@@ -247,18 +253,18 @@ for step in "$@"; do
     fi
     printf '$ %s\n' "$step" >> "$log"
     # Where the step's output starts in the log, because a header line in it is text any step can print too.
-    # Kept in the shell and not in a file until the check ends, so an earlier step's offset never exists to be left behind.
     started=$(wc -c < "$log") || started=''
+    # No result, because an earlier step's start left in place would credit its result line to this step.
+    if ! record_step_start; then
+        printf 'the start of the step could not be recorded, so the check stops without a result\n' >> "$log"
+        exit 1
+    fi
     sh -c "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then
-        last_step_start
         result "failed $status"
         exit "$status"
     fi
 done
 
-if [ "$#" -gt 0 ]; then
-    last_step_start
-fi
 result 'passed'

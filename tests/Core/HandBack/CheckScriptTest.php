@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack;
 
+use Intakt\Core\HandBack\Domain\CheckResultLine;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
+
+use const SIGKILL;
 
 // The script runs inside the job's container, so it is tested by running it with sh -c as the container does.
 #[CoversNothing]
@@ -135,17 +139,50 @@ final class CheckScriptTest extends TestCase
 
         self::assertSame(47, $run->getExitCode(), $this->outputFile('check.log'));
         self::assertFileExists($calls);
-        self::assertFileDoesNotExist($step);
+        self::assertSame('', is_file($step) ? $this->outputFile('check-step') : '');
     }
 
-    public function testNoStepStartIsInTheOutputWhileAStepRuns(): void
+    public function testAnEarlierStepsStartThatCanBeNeitherRemovedNorEmptiedStopsTheCheckWithoutAResult(): void
+    {
+        $this->history->commit('Build work');
+        $wc = (string) new ExecutableFinder()->find('wc');
+        $rm = (string) new ExecutableFinder()->find('rm');
+        $calls = $this->history->folder.'/wc-calls';
+        $step = $this->output.'/check-step';
+        $this->givenAByteCount("#!/bin/sh\nif [ -e '$calls' ]; then exit 1; fi\ntouch '$calls'\nexec '$wc' \"\$@\"\n");
+        new Filesystem()->dumpFile($this->history->folder.'/shim/rm', "#!/bin/sh\nfor name in \"\$@\"; do if [ \"\$name\" = '$step' ] && [ -e '$step' ]; then exit 1; fi; done\nexec '$rm' \"\$@\"\n");
+        new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
+
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', self::RESULT_LINE_STEP.sprintf("; chmod a-w '%s'", $step), 'echo never');
+
+        self::assertSame(1, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertFileDoesNotExist($this->output.'/check-result');
+        self::assertStringEndsWith("\$ echo never\nthe start of the step could not be recorded, so the check stops without a result\n", $this->outputFile('check.log'));
+    }
+
+    public function testTheRunningStepsStartIsInTheOutputWhileItRuns(): void
     {
         $this->history->commit('Build work');
 
-        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', sprintf("test ! -e '%s/check-step'", $this->output), 'true');
+        $run = $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', sprintf("test \"\$(cat '%1\$s/check-step')\" = \"\$(wc -c < '%1\$s/check.log')\"", $this->output));
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+    }
+
+    public function testAStepStartSurvivesACheckKilledAfterItsLastStepPrintedAResultLine(): void
+    {
+        $this->history->commit('Build work');
+
+        try {
+            $this->whenTheCheckRuns($this->history->bundle('main..task'), 'task', 'echo first step', self::RESULT_LINE_STEP.'; kill -KILL "$PPID"');
+            self::fail('The step did not kill the check shell.');
+        } catch (ProcessSignaledException $killed) {
+            self::assertSame(SIGKILL, $killed->getSignal());
+        }
+
+        self::assertFileDoesNotExist($this->output.'/check-result');
         self::assertFileExists($this->output.'/check-step');
+        self::assertSame(12, CheckResultLine::in(substr($this->outputFile('check.log'), (int) $this->outputFile('check-step')))?->testCount);
     }
 
     public function testTheFirstFailingStepEndsTheCheckWithItsExitCode(): void

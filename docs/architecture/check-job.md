@@ -66,7 +66,7 @@ flowchart TD
 
 ## In the container
 
-`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep` and `wc`, and `cp`, `chmod`, `rm` and `od` for a dependency snapshot) runs as the job's command after the [start check](job-containers.md#start-check).
+`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, and `cp`, `chmod` and `od` for a dependency snapshot) runs as the job's command after the [start check](job-containers.md#start-check).
 
 Each git command of the script itself (the clone, fetch, checkout, `rev-parse`, `merge-base`, reset, merge, the conflict test's `diff` and the lock files' `hash-object`) runs through its function `own_git`, which, in a subshell, unsets every exported `GIT_*` variable (among them `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and `GIT_TEMPLATE_DIR`), sets `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_ATTR_NOSYSTEM=1`, and passes `-c core.attributesFile=/dev/null`, because git reads the user's attributes file even with `GIT_CONFIG_GLOBAL` set.
 
@@ -88,7 +88,7 @@ The steps run with the job's environment unchanged, because they are the project
 
 It writes `check.log` (git's messages when the bundle cannot be applied; otherwise `$ git merge <head> into <main>` and git's merge output when it merged, then `$ <step>` and the step's output for each step) and `check-result` (`passed`, `failed <status>`, `not-applied` when the clone, the fetch or the checkout failed, `conflicts-with-main` when the merge with current main failed with unmerged paths or a `CONFLICT (` line, or `not-merged` when it failed otherwise; in the last three no step runs) into `$INTAKT_JOB_OUTPUT`; with `--dependencies`, the snapshot's log lines above come after the merge's. A partial snapshot copy that could not be removed ends the script without a `check-result`. `CheckVerdict::ConflictsWithMain` gives the fixed reason `the branch conflicts with current main, so the check ran no step` and `CheckVerdict::NotMerged` gives `git refused to merge the branch with current main without a conflict, so the check ran no step`; the conflicting paths and git's messages are only in the log. `HOME` and `TMPDIR` are the job's own tmpfs work area, so Composer's cache and every other cache start empty.
 
-Next to `check.log` and `check-result` it writes `check-step`: the log's length in bytes measured before the last step that ran, where that step's output starts. It measures before each step but writes the file only once, when the check ends after a step, and only when that last `wc -c` succeeded with a number, so no earlier step's offset ever exists to be left behind, and after a byte count that failed there is none ([The recorded result](#the-recorded-result)).
+Next to `check.log` and `check-result` it writes `check-step`: the log's length in bytes measured before the last step that ran, where that step's output starts. It writes the file before each step runs, so a check killed during or after its last step still leaves it, and only when that step's `wc -c` succeeded with a number. When the count fails it removes the earlier step's file (or empties it when `rm` fails), and when it can do neither the check stops before the step with no `check-result`, so an earlier step's offset is never left for a later step ([The recorded result](#the-recorded-result)).
 
 ## The gate plugin
 
@@ -139,7 +139,7 @@ Once a check job returns, `RunCheckJob` stores its result under the accepted hea
 
 `Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it, since `bin/check` prints nothing between them; a gate line that another step printed earlier, before other output, does not count.
 
-Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts. A last step without a result line (killed after a step that printed one) keeps only the verdict and the duration, as does a missing `check-step` (its byte count failed) or one past the log's end.
+Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts. A last step without a result line (killed after a step that printed one) keeps only the verdict and the duration, as does a missing or empty `check-step` (its byte count failed) or one past the log's end.
 
 The passed gates are those whose line says `"ok":true` and which `failed` does not name; an optional `tests` count on the result line is kept too. `bin/check` prints no such count today, so it stays empty.
 
