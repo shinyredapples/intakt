@@ -10,6 +10,7 @@ use Intakt\Core\Review\Contract\JudgedFinding;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\VerdictPath;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -39,6 +40,19 @@ final class JudgementTest extends TestCase
         self::assertTrue(Judgement::everyBlockingFindingActs([$this->finding('a', Severity::P1)])->fallback());
         self::assertFalse(new Judgement([new JudgedFinding('a', Mark::Act)])->fallback());
         self::assertTrue(Judgement::everyBlockingFindingActs([$this->finding('a', Severity::P1)])->withMarks([])->fallback());
+    }
+
+    public function testAFallbackJudgementStillRecordsTheModelPath(): void
+    {
+        self::assertSame(VerdictPath::Model, Judgement::everyBlockingFindingActs([$this->finding('a', Severity::P1)])->withMarks([])->path());
+    }
+
+    public function testAnAgreedJudgementRecordsThePlainCodePathAndKeepsItThroughWithMarks(): void
+    {
+        $agreed = Judgement::agreed([$this->finding('a', Severity::P1)], []);
+
+        self::assertSame(VerdictPath::PlainCode, $agreed->path());
+        self::assertSame(VerdictPath::PlainCode, $agreed->withMarks([])->path());
     }
 
     // The judge answers in this shape, so a flag a model could set must not be part of it.
