@@ -103,7 +103,9 @@ A hand-over stands while one of its rounds is on that newest judged head, or whi
 
 An escalation review can be queued for a round before its head becomes the third (heads B and C judged while the round on head A still collects, then A). `EscalateRecurringP1Handler` asks `EscalationsOfChange::handedOver(round, key)` (`StandingHandOvers::coverHeadOf()`: a hand-over of the key in any round on the round's head) before it settles, and again under the round's and the change's locks before every write, and then asks no model, records nothing and starts no re-review.
 
-Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, with no key and with the same key, another change), `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses), `EscalateRecurringP1Test` (the lookup after a hand-over, a newer head without the P1, the three-round ledger trace with the escalation review), `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
+Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, with no key and with the same key, another change).
+
+Also: `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses), `EscalateRecurringP1Test` (the lookup after a hand-over, a newer head without the P1, the three-round ledger trace with the escalation review), `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
 
 ## The escalation prompt
 
