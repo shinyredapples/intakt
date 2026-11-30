@@ -16,6 +16,8 @@ final readonly class ProjectPaths
     // Stands where the name goes in a generated address: the overview route has text after it, so the name's place is found, not assumed to be the end.
     private const string NAME_PLACE = 'name-of-the-project';
 
+    private const string DOT_SEGMENT = '~(?:^|/)\.\.?(?:/|$)~D';
+
     public function __construct(
         private RouterInterface $router,
     ) {
@@ -25,7 +27,7 @@ final readonly class ProjectPaths
     public function of(string $name): ?string
     {
         foreach ([DashboardRoutes::SHOW_PROJECT, DashboardRoutes::SHOW_PROJECT_OVERVIEW] as $route) {
-            foreach ([$this->router->generate($route, ['name' => $name]), $this->withSlashesEscaped($route, $name)] as $path) {
+            foreach ($this->candidatesOf($route, $name) as $path) {
                 if ($this->reachesWhenSent($path, $route, $name)) {
                     return $path;
                 }
@@ -33,6 +35,17 @@ final readonly class ProjectPaths
         }
 
         return null;
+    }
+
+    // Not the plain address of a name with a dot segment, because the generator refuses it and logs an error.
+    /**
+     * @return list<string>
+     */
+    private function candidatesOf(string $route, string $name): array
+    {
+        $escaped = $this->withSlashesEscaped($route, $name);
+
+        return 1 === preg_match(self::DOT_SEGMENT, $name) ? [$escaped] : [$this->router->generate($route, ['name' => $name]), $escaped];
     }
 
     // A browser removes dot segments (also as %2E) before it sends the request, so a name like team/../alpha needs its slashes escaped to stay one segment.

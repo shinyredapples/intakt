@@ -164,10 +164,11 @@ final class BuildScriptTest extends TestCase
             echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}'
             echo '{"type":"user","message":{"content":"SYNTHETIC_PRIVATE_TOOL_RESULT"}}'
             tries=0
-            until grep -q msg_01 "$INTAKT_JOB_OUTPUT/usage.log" 2>/dev/null || [ "$tries" -ge 50 ]; do
+            until { grep -q msg_01 "$INTAKT_JOB_OUTPUT/usage.log" 2>/dev/null && [ -f "$INTAKT_JOB_OUTPUT/progress" ]; } || [ "$tries" -ge 50 ]; do
                 tries=$((tries + 1))
                 sleep 0.1
             done
+            [ -f "$INTAKT_JOB_OUTPUT/progress" ] || exit 1
             kill -s KILL "$PPID"
             SH);
 
@@ -184,7 +185,8 @@ final class BuildScriptTest extends TestCase
             $this->outputFile('usage.log'),
         );
         self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
-        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
+        // Without the progress report, because its reporter writes one at any time while the session runs; the kill waits for the first, so the folder always holds one.
+        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..', 'progress', 'progress.next'])));
     }
 
     public function testTheProgressReporterOfAKilledScriptEndsByItselfSoNoProcessOfTheJobIsLeftRunning(): void
