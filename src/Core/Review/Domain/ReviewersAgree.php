@@ -34,6 +34,27 @@ final readonly class ReviewersAgree
             && $this->everyFindingPassesTheQuoteCheck($verdicts, $change);
     }
 
+    // The P1 and P2 findings every reviewer raised under one decision, so plain code marks them act and the model is asked only about the rest; none when a reviewer failed or names no finding for its changes, because then the reviewers disagree about the change itself.
+    /**
+     * @param list<Verdict> $verdicts
+     * @param list<Finding> $findings
+     *
+     * @return list<Finding>
+     */
+    public function sharedBlocking(array $verdicts, array $findings): array
+    {
+        if ([] === $verdicts || !$this->everyDecisionIsTheSame($verdicts) || array_any($verdicts, static fn (Verdict $verdict): bool => $verdict->isFailedReview() || $verdict->withholdsApprovalWithoutFinding())) {
+            return [];
+        }
+
+        $everyones = array_intersect(...array_map($this->keysOf(...), $verdicts));
+
+        return array_values(array_filter(
+            $findings,
+            fn (Finding $finding): bool => Severity::P3 !== $finding->severity && in_array($this->keyOf($finding), $everyones, true),
+        ));
+    }
+
     // Sent to the model because a P3 or a follow-up may be deferred and only the model marks defer or reject, and because a failed review gave no verdict to agree with.
     private function needsTheModel(Verdict $verdict): bool
     {
@@ -80,14 +101,15 @@ final readonly class ReviewersAgree
     private function keysOf(Verdict $verdict): array
     {
         // Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
-        $keys = [];
-        foreach ($verdict->findings as $finding) {
-            $keys[] = serialize([$finding->severity->value, $finding->file, ...$this->words($finding->text)]);
-        }
-        $keys = array_values(array_unique($keys));
+        $keys = array_values(array_unique(array_map($this->keyOf(...), $verdict->findings)));
         sort($keys);
 
         return $keys;
+    }
+
+    private function keyOf(Finding $finding): string
+    {
+        return serialize([$finding->severity->value, $finding->file, ...$this->words($finding->text)]);
     }
 
     /**

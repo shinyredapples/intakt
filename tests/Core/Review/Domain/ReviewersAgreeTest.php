@@ -537,6 +537,48 @@ final class ReviewersAgreeTest extends TestCase
         self::assertTrue($this->agree([$this->changes($this->finding('The cart loses its discount.'))]));
     }
 
+    public function testABlockingFindingEveryReviewerRaisedIsSharedBesideAP3(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+        $small = $this->finding('Name the total.', Severity::P3);
+
+        self::assertSame([$shared], new ReviewersAgree()->sharedBlocking([$this->changes($shared, $small), $this->changes($shared)], [$shared, $small]));
+    }
+
+    public function testABlockingFindingOnlyOneReviewerRaisedIsNotShared(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+        $alone = $this->finding('The rounding is wrong.', Severity::P2);
+
+        self::assertSame([$shared], new ReviewersAgree()->sharedBlocking([$this->changes($shared, $alone), $this->changes($shared)], [$shared, $alone]));
+    }
+
+    public function testAP3EveryReviewerRaisedIsNotSharedBlocking(): void
+    {
+        $small = $this->finding('Name the total.', Severity::P3);
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($small), $this->changes($small)], [$small]));
+    }
+
+    public function testNoFindingIsSharedWhenTheReviewersDecideDifferently(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($shared), new Verdict(Decision::Approve, [$shared], [], [])], [$shared]));
+    }
+
+    public function testNoFindingIsSharedWhenAReviewerWithholdsApprovalWithoutAFinding(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($shared), $this->changes()], [$shared]));
+    }
+
+    public function testNoFindingIsSharedWithoutVerdicts(): void
+    {
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([], [$this->finding('The total skips the discount.')]));
+    }
+
     private function approval(): Verdict
     {
         return new Verdict(Decision::Approve, [], [], []);
