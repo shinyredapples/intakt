@@ -2,7 +2,7 @@
 
 ### In short
 
-CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, every job runs on the newest main commit; a failure opens or updates one issue.
+CI runs the same `bin/check` a contributor runs locally on every pull request, and on every push to main unless the `main` job skips it. The `ci.yml` workflow also builds and smoke-tests the app image and runs the journeys when the change needs them. Once a night, and when started by hand, the five check jobs run on the newest main commit (`main` runs on pushes only); when one fails, `nightly-failed` opens or updates one issue.
 
 Worth knowing:
 
@@ -37,9 +37,9 @@ It then copies the volume, starts `intakt:ci` on the copy (the migrations run in
 
 A step of the `image` job decides whether the check runs, so the job reports on every pull request: on a pull request the base is the merge base and `.github/ci/upgrade-needed.sh` answers yes when the change touches `migrations/`, a class with a Doctrine attribute (`#[ORM\`) on either side, the `Dockerfile`, `docker/` or `composer.lock` (`tests/Gates/UpgradeNeededTest.php`).
 
-Any other change, for example a stored enum value used through `enumType:` or the Doctrine configuration under `config/`, is not checked on its pull request, only by a full push run on main after the merge, with the head's first parent (`HEAD~1`) as the base; when the push skips the full run, it is not checked at all (the trade-off in the `main` bullet).
+Any other change, for example a stored enum value used through `enumType:` or the Doctrine configuration under `config/`, is not checked on its pull request, only by a full push run on main after the merge, with the head's first parent (`HEAD~1`) as the base; when the push skips the full run, only a later full run on that same commit checks it (the trade-off in the `main` bullet).
 
-A push whose commit passed as the head of a pull request into main skips the `image` job (see the `main` bullet), and a later full run (the nightly full run on main, a direct push or a release commit) checks only its own first-parent upgrade, whose base already holds the skipped change, so the upgrade across that change stays unchecked.
+A push whose commit passed as the head of a pull request into main skips the `image` job (see the `main` bullet), and a later full run (the nightly full run on main, a direct push or a release commit) checks only its own first-parent upgrade. That is the skipped one only while main still points at the same commit. Once main has moved on, the base already holds the skipped change, so the upgrade across it stays unchecked.
 
 It runs after a failed smoke test too and is skipped when the build failed; it needs no secret. `tests/Core/Dashboard/Infrastructure/VerifyUpgradeScriptTest.php` runs it with a fake `docker` and `git`. The checkout fetches the full history for the base, and the job's limit is 35 minutes for the second build and the three starts.
 
@@ -63,6 +63,8 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 - **Fork guard:** the `if` of each of the five check jobs (`check`, `journeys`, `changes`, `persistence`, `image`) in `ci.yml` holds exactly `github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true'` inside parentheses (`main` itself runs on a push only, `ref` on `schedule` and `workflow_dispatch` only), so a pull request from a fork never runs, on either kind of runner, and a manual run on another branch or a tag starts none of the five jobs.
 
   Actions compares strings without regard to case, so `github.ref == 'refs/heads/main'` would also admit a branch named `MAIN`. For pushes the trigger's `branches: [main]` filter decides; for the nightly and manual runs the `ref` job decides: it has no permissions (`permissions: {}`), checks nothing out, and compares `GITHUB_REF` with `refs/heads/main` exactly in the shell, writing `main=true` or `main=false`. Pull requests and pushes skip it, so its output is empty there.
+
+  Off `refs/heads/main` the job also fails, because a manual run that starts no check must never end green for its commit.
 
   The guard does not depend on branch protection, so on a push to main a copy that does not protect its default branch still lets all five jobs run, unless the `main` job skips them because the pushed commit already passed as a pull request's head (see the `main` bullet). `nightly-failed` needs `ref` as well and has the condition `failure() && (github.event_name == 'schedule' || needs.ref.outputs.main == 'true')`.
 
@@ -130,10 +132,10 @@ It runs after a failed smoke test too and is skipped when the build failed; it n
 
   The trade-off: the push run on main no longer backs up what the pull-request filters skip (the persistence filter, the upgrade check against `HEAD~1`, the skipped gate tests).
 
-  That backstop is the nightly full run on main (the next bullet): it, like a direct push or release commit, runs the skipped engines and gate tests, but its upgrade check starts from its own first parent, so the upgrade across the skipped change stays unchecked (see the upgrade check above). The `main` job runs `gh`, so a self-hosted runner needs it (GitHub's runners have it).
+  That backstop is the nightly full run on main (the next bullet): it, like a direct push or release commit, runs the skipped engines and gate tests, but its upgrade check starts from its own first parent, so the upgrade across the skipped change is checked only while main still points at that commit (see the upgrade check above). The `main` job runs `gh`, so a self-hosted runner needs it (GitHub's runners have it).
 
   On a pull request `main` is skipped and the other jobs run as before. The gates cache is saved only by full runs on main, so pull requests restore the newest such entry.
-- **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets every job run. A manual run on another branch, a case variant of `main` or a tag starts none of them.
+- **Nightly full run and `nightly-failed`:** `ci.yml` also runs on `schedule` (03:43 UTC daily) and on `workflow_dispatch` (`gh workflow run ci.yml`). Neither is a pull request, so on `refs/heads/main`, as the `ref` job reads it exactly, the fork guard lets the five check jobs run. A manual run on another branch, a case variant of `main` or a tag starts none of them and fails in `ref`.
 
   Each decision step takes the path of a direct push to main: the `main` job is skipped (it runs on `push` only), so `full` is unset and `check`, `journeys`, `changes`, `persistence` and `image` all run, with the engines, the journeys, the app image and the upgrade check against `HEAD~1`.
 

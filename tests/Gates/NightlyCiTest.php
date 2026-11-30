@@ -69,7 +69,7 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertNotSame($this->group('workflow_dispatch', 'refs/heads/main', '8'), $this->group('workflow_dispatch', 'refs/heads/MAIN', '9'));
     }
 
-    public function testTheRefJobComparesTheRefExactlyWithoutATokenOrACheckout(): void
+    public function testTheRefJobComparesTheRefExactlyAndFailsOffMainWithoutATokenOrACheckout(): void
     {
         $job = $this->workflow()['jobs']['ref'];
 
@@ -77,10 +77,11 @@ final class NightlyCiTest extends SandboxTestCase
         self::assertSame('ubuntu-24.04', $job['runs-on'] ?? null);
         self::assertSame([], $job['permissions'] ?? null);
         self::assertCount(1, $job['steps'] ?? []);
-        self::assertSame('true', $this->refOutput('refs/heads/main'));
+        self::assertSame(['main=true', 0], $this->refResult('refs/heads/main'));
 
         foreach (['refs/heads/Main', 'refs/heads/MAIN', 'refs/heads/topic', 'refs/tags/main', 'refs/heads/main2'] as $ref) {
-            self::assertSame('false', $this->refOutput($ref), $ref);
+            // A run that checked nothing must not end green, because whoever reads runs by head commit would take it for a passed check.
+            self::assertSame(['main=false', 1], $this->refResult($ref), $ref);
         }
     }
 
@@ -181,7 +182,7 @@ final class NightlyCiTest extends SandboxTestCase
             "github.event_name == 'push'" => 'push' === $event ? 'true' : 'false',
             "github.ref == 'refs/heads/main'" => 0 === strcasecmp('refs/heads/main', $ref) ? 'true' : 'false',
             // False outside the nightly and manual runs because pull requests and pushes skip the ref job, so its output is empty.
-            "needs.ref.outputs.main == 'true'" => $scheduled && 'true' === $this->refOutput($ref) ? 'true' : 'false',
+            "needs.ref.outputs.main == 'true'" => $scheduled && ['main=true', 0] === $this->refResult($ref) ? 'true' : 'false',
         ];
         $jobs = $this->workflow()['jobs'];
 
@@ -250,17 +251,17 @@ final class NightlyCiTest extends SandboxTestCase
         });
     }
 
-    private function refOutput(string $ref): string
+    /** @return array{string, int} */
+    private function refResult(string $ref): array
     {
         $steps = $this->workflow()['jobs']['ref']['steps'] ?? [];
         $sandbox = $this->emptySandbox();
 
-        $result = $sandbox->runScript($steps[0]['run'] ?? '', ['GITHUB_REF' => $ref, 'GITHUB_OUTPUT' => $sandbox->root.'/output']);
+        $result = $sandbox->runScript('set -e; '.($steps[0]['run'] ?? ''), ['GITHUB_REF' => $ref, 'GITHUB_OUTPUT' => $sandbox->root.'/output']);
 
-        self::assertTrue($result->succeeded(), $result->errors);
-        self::assertMatchesRegularExpression('/\\Amain=(?:true|false)\\n\\z/', (string) file_get_contents($sandbox->root.'/output'));
+        self::assertSame(0 !== $result->exitCode, str_contains($result->output, '::error::'), $result->output);
 
-        return substr(trim((string) file_get_contents($sandbox->root.'/output')), 5);
+        return [trim((string) file_get_contents($sandbox->root.'/output')), $result->exitCode];
     }
 
     private function decide(string $job, string $id, string $event): string

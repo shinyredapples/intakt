@@ -93,7 +93,7 @@ On main, the database tests, the image build with its smoke test and first-start
 
 The database tests and the slow gate tests that a pull request's own filters left out then run on the next full run on main: the nightly one, one started by hand, or a direct push or release before it. When the nightly run fails, it opens or updates the issue "Nightly CI failed on main".
 
-The upgrade check of that later run starts from the version just before it, which already holds the skipped change, so the upgrade across that change is not checked on main. So CI is a second, independent opinion, and the reviewers only start once it is green.
+The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So CI is a second, independent opinion, and the reviewers only start once it is green.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 

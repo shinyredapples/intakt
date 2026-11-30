@@ -22,7 +22,7 @@ permissions:
 # ubuntu-24.04; set to a JSON label list such as ["self-hosted","linux","x64","intakt-ci"], on a self-hosted runner.
 # Every job is fork-guarded (it runs for a push to main, the nightly or on-demand run on main and pull requests from
 # this repository only), so a fork's pull request never reaches a runner and a manual run off main reaches only the ref
-# job, which runs no repository code.
+# job, which runs no repository code and fails, because a run that checked nothing must never end green.
 # A self-hosted runner must be ephemeral (a clean machine state for every job, registered --ephemeral) with no network
 # path to the owner's other machines: a same-repository pull request runs its own workflow and scripts there with Docker
 # access, and only a clean state keeps that from reaching a later job. A persistent self-hosted runner is not supported.
@@ -44,8 +44,12 @@ jobs:
     steps:
       - id: ref
         run: |
-          if [ "$GITHUB_REF" = refs/heads/main ]; then main=true; else main=false; fi
-          echo "main=$main" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "main=false" >> "$GITHUB_OUTPUT"
+            echo "::error::A manual run checks refs/heads/main only, so it fails here instead of ending green without a check."
+            exit 1
+          fi
+          echo "main=true" >> "$GITHUB_OUTPUT"
   # A push to main whose commit already passed ci as the head of a pull request into main from this repository, in a run
   # that tested exactly the pushed commit's tree (.github/ci/pr-run-passed.sh), skips every other job. A pull request run
   # tests GitHub's merge of the head into main; its check job records that tree, and only that tree counts, usually the
