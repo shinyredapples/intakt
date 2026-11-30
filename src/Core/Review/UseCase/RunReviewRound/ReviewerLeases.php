@@ -25,7 +25,7 @@ final readonly class ReviewerLeases
 {
     private const string WORKER_STOPPED = 'the worker stopped twice before the reviewer had a verdict';
     private const string SESSION_LOST = 'the agent session was gone on resume after the reviewer had already started over';
-    private const string MESSAGE_FAILED ='the review message failed for good';
+    private const string MESSAGE_FAILED = 'the review message failed for good';
     private const string CEILING_PASSED = 'the reviewer had no result within the review ceiling';
     private const int STORE_ATTEMPTS = 3;
 

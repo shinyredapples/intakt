@@ -26,7 +26,6 @@ final readonly class ConfinedClaudeCodeClient implements ModelClientInterface
 
     private const string NO_PERSISTENCE = 'no_session_persistence';
 
-
     // The built-in tools by name, denied even though the empty tool list already disables them, so a CLI release that reads one flag differently still finds them refused.
     private const array BUILT_IN_TOOLS = ['Bash', 'Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'Task', 'TodoWrite'];
 
