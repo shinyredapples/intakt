@@ -22,6 +22,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\OpenWork;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -38,6 +39,7 @@ final readonly class GitHubWorkSource implements WorkSource
         private IssueReferences $references,
         private IntakeStore $store,
         private PullRequestsOfTasks $pullRequests,
+        private OpenWorkOfPlan $openWork,
         private LoggerInterface $logger,
         private UmbrellaClosing $umbrellas,
     ) {
@@ -83,7 +85,7 @@ final readonly class GitHubWorkSource implements WorkSource
             return WorkQueue::incomplete();
         }
 
-        $reworks = $this->reworksOrNone($project, $plan, [...$plan->ready, ...array_map(static fn (HeldIssue $held): QueuedIssue => $held->issue, $plan->held)]);
+        $reworks = $this->reworksOrNone($project, $plan, $plan->openTasks());
         if (null === $reworks) {
             return WorkQueue::incomplete();
         }
@@ -92,6 +94,23 @@ final readonly class GitHubWorkSource implements WorkSource
             array_map(fn (QueuedIssue $issue): Task => $this->taskOf($issue, $reworks), QueueOrder::of($plan->ready, $this->numbersOf($reworks))),
             array_map(fn (HeldIssue $held): HeldTask => new HeldTask($this->taskOf($held->issue, $reworks), $held->reason), $plan->held),
         );
+    }
+
+    // Null when any read fails, like a short listing, because a report counted over part of the waits would hold the wrong number of tasks behind a hand-over.
+    public function openWork(string $project): ?OpenWork
+    {
+        $plan = $this->listing->planOf($project);
+        if (!$plan instanceof IntakePlan) {
+            return null;
+        }
+
+        try {
+            return $this->openWork->of($project, $plan);
+        } catch (ForgeReadFailed|ForgeRateLimited|TrustNotChecked|ItemNotAsPlanned $failure) {
+            $this->logger->warning('The open work of project {project} could not be read, so no report is made: {reason}', ['project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     public function failedForGood(string $project, int $number, string $reason): void
