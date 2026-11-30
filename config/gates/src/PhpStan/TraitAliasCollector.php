@@ -165,6 +165,18 @@ final readonly class TraitAliasCollector implements Collector
         ));
     }
 
+    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
+    /**
+     * @param list<Trait_> $declarations
+     */
+    private function nameLine(ReflectionMethod $method, array $declarations): int
+    {
+        $start = (int) $method->getStartLine();
+        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
+
+        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
+    }
+
     /**
      * @return MethodFact
      */
@@ -178,18 +190,6 @@ final readonly class TraitAliasCollector implements Collector
             'marked' => PhpUnitTestMethod::isMarked($method),
             'provider' => $this->names->mayBeProvider($trait, $method),
         ];
-    }
-
-    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
-    /**
-     * @param list<Trait_> $declarations
-     */
-    private function nameLine(ReflectionMethod $method, array $declarations): int
-    {
-        $start = (int) $method->getStartLine();
-        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
-
-        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
     }
 
     // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places
