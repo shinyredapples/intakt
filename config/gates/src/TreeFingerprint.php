@@ -204,39 +204,6 @@ final readonly class TreeFingerprint
     }
 
     /**
-     * @return iterable<iterable<string, string>>
-     *
-     * @throws UnexpectedValueException
-     */
-    // Because a .gitignore that is ignored itself still decides whether the ignored gate reports a tracked file below it, also one that is gone, it counts although the listing does not name it.
-    private function ruleFilesAbove(string $path, TreeWalk $walk, string $root): iterable
-    {
-        foreach ($this->foldersAbove($path) as $folder) {
-            if (is_file($root.'/'.$folder.'/.gitignore')) {
-                yield $walk->entries($root.'/'.$folder.'/.gitignore', $folder.'/.gitignore', [$root]);
-            }
-        }
-    }
-
-    /**
-     * @return iterable<iterable<string, string>>
-     *
-     * @throws UnexpectedValueException
-     */
-    private function foundAt(string $path, TreeWalk $walk, string $root): iterable
-    {
-        yield $walk->entries($root.'/'.$path, $path, [$root]);
-
-        if (is_link($root.'/'.$path)) {
-            yield $walk->foldersOnTheRoute($root.'/'.$path, $path, $root);
-        }
-
-        foreach ($this->foldersAbove($path) as $folder) {
-            yield $walk->folderAlone($root.'/'.$folder, $folder, $root);
-        }
-    }
-
-    /**
      * @return iterable<string>
      *
      * @throws RepositoryAttributesRefused
@@ -259,6 +226,21 @@ final readonly class TreeFingerprint
     }
 
     /**
+     * @return iterable<iterable<string, string>>
+     *
+     * @throws UnexpectedValueException
+     */
+    // Because a .gitignore that is ignored itself still decides whether the ignored gate reports a tracked file below it, also one that is gone, it counts although the listing does not name it.
+    private function ruleFilesAbove(string $path, TreeWalk $walk, string $root): iterable
+    {
+        foreach ($this->foldersAbove($path) as $folder) {
+            if (is_file($root.'/'.$folder.'/.gitignore')) {
+                yield $walk->entries($root.'/'.$folder.'/.gitignore', $folder.'/.gitignore', [$root]);
+            }
+        }
+    }
+
+    /**
      * @return list<string>
      */
     // Because the walk skips the folders the check writes, a tracked file under them would not show that its folder was moved away and back while the gates ran; a folder the walk already counts gives the same entry again.
@@ -271,6 +253,24 @@ final readonly class TreeFingerprint
         }
 
         return $folders;
+    }
+
+    /**
+     * @return iterable<iterable<string, string>>
+     *
+     * @throws UnexpectedValueException
+     */
+    private function foundAt(string $path, TreeWalk $walk, string $root): iterable
+    {
+        yield $walk->entries($root.'/'.$path, $path, [$root]);
+
+        if (is_link($root.'/'.$path)) {
+            yield $walk->foldersOnTheRoute($root.'/'.$path, $path, $root);
+        }
+
+        foreach ($this->foldersAbove($path) as $folder) {
+            yield $walk->folderAlone($root.'/'.$folder, $folder, $root);
+        }
     }
 
     /**
