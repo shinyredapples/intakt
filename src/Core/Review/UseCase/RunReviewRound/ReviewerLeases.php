@@ -180,16 +180,6 @@ final readonly class ReviewerLeases
         return $reviewer ?? throw ReviewerNotFound::for($reviewerId->toRfc4122());
     }
 
-    // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it.
-    private function claimForWriting(Uuid $reviewerId): void
-    {
-        $connection = $this->entities->getConnection();
-
-        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
-            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
-        }
-    }
-
     private function decide(RoundReviewer $reviewer, DateTimeImmutable $now): void
     {
         if ($reviewer->isFinished()) {
@@ -250,6 +240,16 @@ final readonly class ReviewerLeases
             $this->entities->clear();
 
             throw $failure;
+        }
+    }
+
+    // An empty write right before the flush on SQLite, which ignores the row lock: a snapshot another worker made stale is refused here, while the entity manager is still open and the record can start over, and not at the flush, which would close it.
+    private function claimForWriting(Uuid $reviewerId): void
+    {
+        $connection = $this->entities->getConnection();
+
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $connection->executeStatement('UPDATE round_reviewer SET interruptions = interruptions WHERE id = ?', [$reviewerId], [UuidType::NAME]);
         }
     }
 }

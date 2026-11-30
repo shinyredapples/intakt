@@ -24,11 +24,6 @@ final class InterruptedReviewerTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    protected function setUp(): void
-    {
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
-
     public function testAnInterruptionKeepsTheAgentSessionAndLeavesRestartsAndFailureUnchanged(): void
     {
         $id = $this->interruptedReviewerId('session-1');
@@ -112,6 +107,11 @@ final class InterruptedReviewerTest extends KernelTestCase
         self::assertSame(ReviewerState::Failed, $stored->state());
         self::assertSame('the model refused', $stored->failure());
         self::assertSame(0, $stored->interruptions());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
     }
 
     private function interruptedReviewerId(string $session): string
