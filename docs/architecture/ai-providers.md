@@ -82,11 +82,11 @@ Any other exception, such as the refusal of an answer Intakt cannot read (`Stric
 
 A call that fails when it is sent with such an exception (the CLI crashing, a non-retryable bad request) is logged at warning level as `Account {account} could not send the call.` with the exception, redacted like the other record, because the `FailoverPlatform` logs nothing and chains no cause. `AccountPlatform` also puts the account key in the result's metadata (`Account::METADATA`).
 
-When `FailoverPlatform` fails with every account and all of them now cool down, the error becomes `EveryAccountCoolingDown`. When an account is free again and limits ended the call (`SendFailures::endedByLimits()`: each account it was sent to was limited, or for a pinned call limited or rejected), the outcome depends on which account is free (`AccountFailoverPlatform::typed()`).
+When `FailoverPlatform` fails with every account and all of them now cool down, the error becomes `EveryAccountCoolingDown`. When an account is free again and limits ended the call (`SendFailures::endedByLimits()`: each account it was sent to was limited, or for a pinned call at least one was and the others were rejected), the outcome depends on which account is free (`AccountFailoverPlatform::typed()`).
 
 When a free account is one the call never sent to (skipped by its pre-send read, or not free when the call began; `freedUntried()`) and no limited account is startable, the error becomes `EveryAccountCoolingDown` with a wait of one second, so the vendor's retry reaches that account.
 
-Otherwise no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975). A pinned call, or one with a freed untried account, then becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; another unpinned call keeps the failover's error.
+Otherwise, as when no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975), a pinned call, or one with a freed untried account, becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; another unpinned call keeps the failover's error.
 
 That wait is, per account, the longer of what its limit still has to run (`SendFailures::limitedWait()`) and the window now stored for it. Then it is the shortest over those and over the stored wait above zero of every account the call never sent to, as when no account is free. So the wait does not depend on whether a limited account's window was saved.
 
