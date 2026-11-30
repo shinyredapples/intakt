@@ -257,6 +257,29 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
     }
 
+    public function testAWorkerAdoptedAndReapedAfterAnOutsideKillOfItsStoppedShellIsNeverKilled(): void
+    {
+        $table = $this->table();
+        $kill = $this->killing($table, $this->onceStopped($table, 200, static function (ProcessTable $table): void {
+            $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
+            $table->add(200, new ProcessEntry(1, self::START + 1, 'S'));
+        }));
+
+        self::assertFalse($kill->killWorker(200, self::START));
+        self::assertSame([[self::CONSUMER, SIGSTOP], [150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT], [self::CONSUMER, SIGCONT]], $table->signals());
+    }
+
+    public function testAWorkerWhoseStoppedShellWasKilledFromOutsideIsNotKilled(): void
+    {
+        $table = $this->table();
+        $kill = $this->killing($table, $this->onceStopped($table, 200, static function (ProcessTable $table): void {
+            $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
+        }));
+
+        self::assertFalse($kill->killWorker(200, self::START));
+        self::assertNotContains([200, SIGKILL], $table->signals());
+    }
+
     public function testAProcessOutsideTheConsumersTreeIsNeverSignalled(): void
     {
         $table = $this->table();
@@ -307,9 +330,34 @@ final class ConsumerProcessTest extends TestCase
         return $table;
     }
 
-    private function killing(ProcessTable $table): ConsumerProcess
+    /**
+     * @param ?Closure(int): ?ProcessEntry $entryOf
+     */
+    private function killing(ProcessTable $table, ?Closure $entryOf = null): ConsumerProcess
     {
-        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), $table->clock, $table->entryOf(...), $table->send(...));
+        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), $table->clock, $entryOf ?? $table->entryOf(...), $table->send(...));
+    }
+
+    // The change happens right after the first read that shows the PID stopped, because that is the earliest moment the kill believes its chain is held.
+    /**
+     * @param Closure(ProcessTable): void $change
+     *
+     * @return Closure(int): ?ProcessEntry
+     */
+    private function onceStopped(ProcessTable $table, int $pid, Closure $change): Closure
+    {
+        $changed = false;
+
+        return static function (int $read) use ($table, $pid, $change, &$changed): ?ProcessEntry {
+            $entry = $table->entryOf($read);
+
+            if (!$changed && $read === $pid && 'T' === $entry?->state) {
+                $changed = true;
+                $change($table);
+            }
+
+            return $entry;
+        };
     }
 
     private function runningUntil(MockClock $clock, float $end): Process

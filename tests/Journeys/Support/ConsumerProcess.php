@@ -83,7 +83,7 @@ final class ConsumerProcess
         return [] !== $this->chainOf($pid, $processStart);
     }
 
-    // Stops the consumer, then the shells between it and the worker, then the worker, each only once the one above reads as stopped, and kills them, worker first, only once every one does. A stopped parent cannot reap its child (neither PHP nor sh ignores SIGCHLD), so from the consumer's stop on no process of the chain can free its PID, also not when it exits or is killed from outside. Returns false, and resumes only what it stopped itself, when a stop or kill cannot be sent, a process does not read as stopped within about a second, or a process no longer reads as the recorded child of the stopped one above: the PID may have gone to another process between isWorker() and that parent's stop.
+    // Stops the consumer, then the shells between it and the worker, then the worker, each only once the one above reads as stopped, and kills them, worker first, only once every one does. A stopped parent cannot reap its child (neither PHP nor sh ignores SIGCHLD), so a stopped chain holds its PIDs unless a level is killed from outside, which hands its child to a parent that can reap; each kill therefore reads its level and the level above again first. Returns false, and resumes only what it stopped itself, when a stop or kill cannot be sent, a process does not read as stopped within about a second, or a process no longer reads as the recorded, stopped child of the stopped one above: the PID may have gone to another process between isWorker() and that parent's stop, or after an outside kill of the parent.
     public function killWorker(int $pid, int $processStart): bool
     {
         $chain = $this->chainOf($pid, $processStart);
@@ -99,7 +99,7 @@ final class ConsumerProcess
             return false;
         }
 
-        $alive = $this->killedBottomUp($chain);
+        $alive = $this->killedBottomUp($consumer, $chain);
         // A killed level is never resumed, because once the level above it is killed as well the system reaps it and its PID may already be another process's.
         $this->resume(array_values(array_filter($stoppedHere, static fn (RecordedProcess $level): bool => in_array($level, [$consumer, ...$alive], true))));
 
@@ -214,25 +214,39 @@ final class ConsumerProcess
      *
      * @return list<RecordedProcess>
      */
-    private function killedBottomUp(array $chain): array
+    private function killedBottomUp(RecordedProcess $consumer, array $chain): array
     {
-        for ($level = count($chain) - 1; $level >= 0; --$level) {
-            if (!($this->send)($chain[$level]->pid, SIGKILL)) {
-                return array_slice($chain, 0, $level + 1);
+        $levels = [$consumer, ...$chain];
+
+        for ($level = count($levels) - 1; $level >= 1; --$level) {
+            if (!$this->isStillHeld($levels[$level], $levels[$level - 1]) || !($this->send)($levels[$level]->pid, SIGKILL)) {
+                return array_slice($chain, 0, $level);
             }
         }
 
         return [];
     }
 
-    // Bottom first, so the consumer resumes last and finds its children running again.
+    // Read again right before the kill, the level first and its parent second: a stopped parent that is killed from outside becomes a zombie whose child goes to another parent, which can reap it, so the child's PID is held only while it still reads as the stopped child of a parent that still reads as stopped. Without a pidfd (PHP has none) the microseconds between this read and the kill stay open.
+    private function isStillHeld(RecordedProcess $level, RecordedProcess $above): bool
+    {
+        $entry = ($this->entryOf)($level->pid);
+        $parent = ($this->entryOf)($above->pid);
+
+        return $this->isTheRecordedChild($entry, $level, $above) && 'T' === $entry->state
+            && $parent instanceof ProcessEntry && $parent->start === $above->started && 'T' === $parent->state;
+    }
+
+    // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's.
     /**
      * @param list<RecordedProcess> $stopped
      */
     private function resume(array $stopped): void
     {
         foreach (array_reverse($stopped) as $level) {
-            ($this->send)($level->pid, SIGCONT);
+            if (($this->entryOf)($level->pid)?->start === $level->started) {
+                ($this->send)($level->pid, SIGCONT);
+            }
         }
     }
 

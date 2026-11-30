@@ -55,7 +55,8 @@ final class ProcessTable
         $entry = $this->entries[$pid] ?? null;
         $stoppedAt = $this->stoppedAt[$pid] ?? null;
 
-        if (null === $entry || null === $stoppedAt || $this->now() < $stoppedAt + $this->stopsAfter) {
+        // A zombie stays one, because a process killed while stopped reads as Z, not T.
+        if (null === $entry || 'Z' === $entry->state || null === $stoppedAt || $this->now() < $stoppedAt + $this->stopsAfter) {
             return $entry;
         }
 
