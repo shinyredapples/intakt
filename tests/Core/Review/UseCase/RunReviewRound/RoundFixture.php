@@ -329,14 +329,16 @@ final readonly class RoundFixture
         return new KeptVerdicts($this->entities, new MockClock('2026-11-21 10:00:00'));
     }
 
-    // A new handler on every delivery, because a restarted worker has one too and a redelivery must find the kept verdict in the database, not in the handler; other locks stand for a key lock that expired, and another ledger for the hand-over reads lets a test commit a hand-over right after one of them.
-    public function escalate(EscalateRecurringP1 $message, EscalationReviews $reviews, ?LockFactory $locks = null, ?Ledger $handOverReads = null): void
+    // A new handler on every delivery, because a restarted worker has one too and a redelivery must find the kept verdict in the database, not in the handler; other locks stand for a key lock that expired.
+    public function escalate(EscalateRecurringP1 $message, EscalationReviews $reviews, ?LockFactory $locks = null): void
     {
-        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
-        $rounds = $this->rounds($this->entities);
-        $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads ?? $this->ledger);
+        $this->escalationHandler($reviews, $locks ?? $this->locks, $this->ledger)($message);
+    }
 
-        new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks ?? $this->locks, $this->rejectedFindings())($message);
+    // Another ledger for the hand-over reads alone, so a test can commit a hand-over right after one of them.
+    public function escalateReadingHandOversFrom(Ledger $handOverReads, EscalateRecurringP1 $message, EscalationReviews $reviews): void
+    {
+        $this->escalationHandler($reviews, $this->locks, $handOverReads)($message);
     }
 
     public function escalationsOfChange(?Ledger $ledger = null): EscalationsOfChange
@@ -497,6 +499,15 @@ final readonly class RoundFixture
         $moves = new ReviewerMoves($this->machine('state_machine.reviewer'), $this->roundLedger($ledger ?? $this->ledger), $this->serializer, new StopRequests($ledger ?? $this->ledger, $this->ledgerPayloads()));
 
         return new ReviewerLeases($entities, $moves, $this->clock);
+    }
+
+    private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler
+    {
+        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
+        $rounds = $this->rounds($this->entities);
+        $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
+
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings());
     }
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange

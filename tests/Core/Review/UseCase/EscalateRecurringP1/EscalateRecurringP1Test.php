@@ -509,7 +509,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         }
 
         $handOver = new AfterTheFirstUnlockedRead($this->fixture->ledger(), $this->aTransactionIsOpen(...), fn () => $this->judgedAfterAll($a));
-        $this->fixture->escalate($message, $this->rejecting(), handOverReads: $handOver);
+        $this->fixture->escalateReadingHandOversFrom($handOver, $message, $this->rejecting());
 
         self::assertSame([[$message->round], []], [array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'), $this->fixture->reviewStarts->starts]);
     }
@@ -1020,15 +1020,6 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->judged($this->delivered($round, new Verdict(Decision::Changes, [$this->repeated($this->keyedP1())], [], [])));
     }
 
-    // Open only while a handler holds the round's and change's locks, because the fixture's handlers run their locked work in the connection's transaction.
-    private function aTransactionIsOpen(): bool
-    {
-        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-
-        return $entities->getConnection()->isTransactionActive();
-    }
-
     private function escalateQueued(ScriptedEscalations $escalations): void
     {
         $this->fixture->escalate($this->fixture->escalations->messages[0], $escalations);
@@ -1055,6 +1046,15 @@ final class EscalateRecurringP1Test extends KernelTestCase
     private function rejecting(): ScriptedEscalations
     {
         return new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.'));
+    }
+
+    // Open only while a handler holds the round's and change's locks, because the fixture's handlers run their locked work in the connection's transaction.
+    private function aTransactionIsOpen(): bool
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities->getConnection()->isTransactionActive();
     }
 
     private function throwing(Throwable $failure): ScriptedEscalations
