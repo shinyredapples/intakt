@@ -24,7 +24,7 @@ final readonly class CheckResultLine
         $gates = [];
         $read = null;
 
-        foreach (preg_split('/\R/', $log) ?: [] as $line) {
+        foreach (explode("\n", $log) as $line) {
             $decoded = self::objectOf($line);
 
             if (array_key_exists('gate', $decoded)) {
@@ -42,8 +42,9 @@ final readonly class CheckResultLine
         return $read;
     }
 
+    // Empty for a line that is no JSON object, because such a line is the output of another step.
     /**
-     * @return array<mixed> empty for a line that is no JSON object
+     * @return array<mixed>
      */
     private static function objectOf(string $line): array
     {
@@ -91,6 +92,9 @@ final readonly class CheckResultLine
         return array_all($failed, self::isGateName(...));
     }
 
+    /**
+     * @phpstan-assert-if-true string $name
+     */
     private static function isGateName(mixed $name): bool
     {
         return is_string($name) && 1 === preg_match(self::GATE_NAME, $name);

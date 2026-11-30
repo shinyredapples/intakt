@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\HandBack\Infrastructure;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
@@ -28,7 +28,7 @@ final readonly class StoredCheckResults implements CheckResults
     {
         try {
             $this->connection->transactional(fn () => $this->replace($head, $result));
-        } catch (DbalException $notRecorded) {
+        } catch (Exception $notRecorded) {
             $this->logger->warning('The check result of a head was not recorded.', ['head' => $head, 'exception' => $notRecorded]);
         }
     }
@@ -39,7 +39,7 @@ final readonly class StoredCheckResults implements CheckResults
     {
         try {
             return $this->stored($head);
-        } catch (DbalException $notRead) {
+        } catch (Exception $notRead) {
             $this->logger->warning('The check result of a head could not be read.', ['head' => $head, 'exception' => $notRead]);
 
             return null;
@@ -63,7 +63,7 @@ final readonly class StoredCheckResults implements CheckResults
     }
 
     /**
-     * @throws DbalException
+     * @throws Exception
      */
     private function stored(string $head): ?HeadCheckResult
     {
@@ -76,19 +76,20 @@ final readonly class StoredCheckResults implements CheckResults
             return null;
         }
 
-        $verdict = CheckVerdict::tryFrom((string) $row['verdict']);
+        $verdict = is_string($row['verdict']) ? CheckVerdict::tryFrom($row['verdict']) : null;
 
-        if (null === $verdict) {
+        // None for a row of another shape, because a result nobody can read must not stand in for a check.
+        if (null === $verdict || !is_numeric($row['duration_ms'])) {
             return null;
         }
 
-        return new HeadCheckResult($verdict, (int) $row['duration_ms'], $this->gatesOf($row['passed_gates']), null === $row['test_count'] ? null : (int) $row['test_count']);
+        return new HeadCheckResult($verdict, (int) $row['duration_ms'], $this->gatesOf($row['passed_gates']), $this->countOf($row['test_count']));
     }
 
     /**
      * @return ?list<string>
      *
-     * @throws DbalException
+     * @throws Exception
      */
     private function gatesOf(mixed $stored): ?array
     {
@@ -99,5 +100,10 @@ final readonly class StoredCheckResults implements CheckResults
         }
 
         return array_values(array_filter($gates, is_string(...)));
+    }
+
+    private function countOf(mixed $stored): ?int
+    {
+        return is_numeric($stored) ? (int) $stored : null;
     }
 }

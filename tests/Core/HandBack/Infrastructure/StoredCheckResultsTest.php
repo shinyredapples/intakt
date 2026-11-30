@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack\Infrastructure;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
@@ -63,6 +64,15 @@ final class StoredCheckResultsTest extends KernelTestCase
         $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, []));
 
         self::assertSame([], $this->results()->ofHead(self::HEAD)?->passedGates);
+    }
+
+    public function testARowWithAVerdictIntaktDoesNotKnowReadsAsNone(): void
+    {
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+        $connection->insert('handback_check_result', ['head' => self::HEAD, 'verdict' => 'green', 'duration_ms' => 5000]);
+
+        self::assertNull($this->results()->ofHead(self::HEAD));
     }
 
     public function testARecordTheDatabaseRefusesIsLoggedAndNotThrown(): void
