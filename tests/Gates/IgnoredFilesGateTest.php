@@ -9,6 +9,7 @@ use Intakt\Gates\GitignoreCheckout;
 use Intakt\Gates\IgnoredFilesGate;
 use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(IgnoredFilesGate::class)]
@@ -893,6 +894,34 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $result = $sandbox->gateResult(new IgnoredFilesGate());
 
         self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    public function testAnIdentEqualsSetRightAfterAQuotedPatternStillFailsAnExpandedRuleWrittenOverIt(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $sandbox->write('.gitattributes', "\".gitignore\"ident=set\n");
+        $sandbox->write('.gitignore', "\$Id\$\n");
+        $sandbox->commitAll('chore: commit rules under a quoted pattern with a string ident value');
+        $blob = trim($sandbox->git('rev-parse', ':.gitignore')->output);
+        $sandbox->write('.gitignore', '$Id: '.$blob." \$\n");
+
+        $result = $sandbox->gateResult(new IgnoredFilesGate());
+
+        self::assertSame([$this->differsFromIndex('.gitignore')], $result->findings);
+    }
+
+    #[RunInSeparateProcess]
+    public function testALargeLatin1RuleFileIsCheckedOutWithinAModestMemoryLimit(): void
+    {
+        ini_set('memory_limit', '128M');
+        $text = str_repeat("# example for an encoded ignore file\n", 110000);
+        $attributes = ['working-tree-encoding' => 'ISO-8859-1', 'ident' => 'unspecified', 'text' => 'set', 'eol' => 'unspecified', 'crlf' => 'unspecified'];
+
+        $bytes = new GitignoreCheckout()->bytesOf($text, str_repeat('a', 40), $attributes);
+
+        self::assertGreaterThan(4_000_000, strlen($text));
+        self::assertSame($text, $bytes);
     }
 
     public function testReplacingTheExpandedIdentRuleOfAPlainGitignoreWithTheStagedKeywordFailsTheGate(): void
