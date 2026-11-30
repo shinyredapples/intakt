@@ -6,7 +6,10 @@ const MAP = '.stagemap';
 const SWITCHER = '.colswitch';
 const JUMP = '.sm-seg, .colswitch button';
 const COLUMN = ':scope > .col';
-const BOTTOM_BAR = '.rail-in';
+// What can cover the bottom of the viewport, the lowest first: a phone's rail, and the demo caption, which sits above it there.
+const BOTTOM_COVERS = ['.rail-in', '.tour-caption'];
+// A column with less than this in view shows no readable first line, so a jump brings it up.
+const HEAD = 44;
 // The slack assets/board-edge.js allows, so a column within a rounding error of the edge counts as in view.
 const SLACK = 4;
 // The mock's pause after the last scroll event of a swipe, so the switcher follows where the board settled rather than every frame on the way.
@@ -83,31 +86,37 @@ function jumpTo(page, view, jump) {
     }
     const behavior = view.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     board.scrollTo({ left: startOf(column, columnsOf(board)), behavior });
-    // The phone's switcher stays pinned while the page scrolls down a long column, so a shorter column the reader jumps to would start, or even end, above the viewport, and a switcher scrolled near the bottom leaves the column behind the bottom bar; either way the page moves until the column starts just below the switcher.
+    // The page can stand anywhere: scrolled down a long column under the pinned switcher, or with the map or the switcher at the bottom of the viewport and the columns below it. Either way it moves until the column starts just below the bar, where the bar will be by then.
     const bar = jump.closest(`${MAP}, ${SWITCHER}`);
     if (bar) {
-        const below = pinnedBottom(view, bar);
         const top = column.getBoundingClientRect().top;
-        if (top < below || top >= visibleBottom(page, view, below)) {
-            view.scrollBy({ top: top - below, behavior });
+        const landing = landingOf(page, view, bar, top);
+        if (top < landing || top + HEAD > visibleBottom(page, view, landing)) {
+            view.scrollBy({ top: top - landing, behavior });
         }
     }
     column.focus({ preventScroll: true });
 }
 
-// A sticky switcher still low on the page moves up with it until it pins, so the column is aimed at where the switcher's bottom will be once pinned; the map scrolls with the page.
-function pinnedBottom(view, bar) {
+// The phone's switcher is sticky, so the column is aimed at the bottom of the pinned switcher. The map moves with the page, so the two keep their distance and the map is aimed at the document's scroll padding, which clears the sticky top bar.
+function landingOf(page, view, bar, top) {
     const rect = bar.getBoundingClientRect();
     const style = view.getComputedStyle(bar);
+    if ('sticky' === style.position) {
+        return Number.parseFloat(style.top) + rect.height;
+    }
+    const clear = Number.parseFloat(view.getComputedStyle(page.documentElement).scrollPaddingTop) || 0;
 
-    return 'sticky' === style.position ? Number.parseFloat(style.top) + rect.height : rect.bottom;
+    return clear + (top - rect.top);
 }
 
-// On a phone the rail is a fixed bar along the bottom of the viewport and covers what lies behind it; on a wider screen it runs down the side, starting above the map, and covers nothing below.
-function visibleBottom(page, view, below) {
-    const rail = page.querySelector(BOTTOM_BAR)?.getBoundingClientRect();
+// A wide screen's rail runs down the side from the top of the viewport and covers nothing below, and a closed caption has no box; neither starts below the landing place.
+function visibleBottom(page, view, landing) {
+    return BOTTOM_COVERS.reduce((bottom, selector) => {
+        const cover = page.querySelector(selector)?.getBoundingClientRect();
 
-    return rail && rail.top > below && rail.bottom >= view.innerHeight - SLACK ? rail.top : view.innerHeight;
+        return cover && cover.top > landing && cover.bottom >= bottom - SLACK ? Math.min(bottom, cover.top) : bottom;
+    }, view.innerHeight);
 }
 
 function markMap(page) {

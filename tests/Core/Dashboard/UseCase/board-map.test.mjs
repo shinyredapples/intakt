@@ -73,7 +73,7 @@ class FakeBar {
     }
 
     getBoundingClientRect() {
-        return { bottom: this.bottom, height: this.height };
+        return { top: this.bottom - this.height, bottom: this.bottom, height: this.height };
     }
 }
 
@@ -139,6 +139,10 @@ class FakeTarget {
 }
 
 class FakePage extends FakeTarget {
+    // The sheet's scroll padding: the 64 px top bar and 8 px.
+    documentElement = { style: { scrollPaddingTop: '72px' } };
+    caption = null;
+
     constructor(board) {
         super();
         this.board = board;
@@ -151,7 +155,7 @@ class FakePage extends FakeTarget {
     rail = { getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
 
     querySelector(selector) {
-        return { '.board': this.board, '.stagemap': this.map, '.colswitch': this.switcher, '.rail-in': this.rail }[selector];
+        return { '.board': this.board, '.stagemap': this.map, '.colswitch': this.switcher, '.rail-in': this.rail, '.tour-caption': this.caption }[selector];
     }
 
     getElementById(id) {
@@ -329,31 +333,64 @@ test('a switcher button near the bottom of a phone scrolls the page down until a
     assert.deepEqual(board.columns[6].focusedWith, { preventScroll: true });
 });
 
-test('a column that starts between the switcher and the phone\'s bottom bar leaves the page where it is', () => {
+test('a column whose first line shows between the switcher and the phone\'s bottom bar leaves the page where it is, one with less in view comes up', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16 });
     page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800 }) };
     switcher.bar.bottom = 600;
-    board.columns.forEach((column) => { column.top = 735; });
+    board.columns.forEach((column) => { column.top = 692; });
 
+    page.dispatch('click', { target: switcher.buttons[6] });
+
+    assert.equal(view.scrolledBy, null);
+
+    board.columns.forEach((column) => { column.top = 735; });
+    page.dispatch('click', { target: switcher.buttons[6] });
+
+    assert.deepEqual(view.scrolledBy, { top: 615, behavior: 'smooth' });
+});
+
+test('the demo caption above the phone\'s bottom bar covers the columns behind it too', () => {
+    const { page, view, board, switcher } = boardOnAPage({ inset: 16 });
+    page.rail = { getBoundingClientRect: () => ({ top: 736, bottom: 800 }) };
+    page.caption = { getBoundingClientRect: () => ({ top: 676, bottom: 736 }) };
+    board.columns.forEach((column) => { column.top = 680; });
+
+    page.dispatch('click', { target: switcher.buttons[6] });
+
+    assert.deepEqual(view.scrolledBy, { top: 560, behavior: 'smooth' });
+
+    // Closed, the caption has no box.
+    page.caption = { getBoundingClientRect: () => ({ top: 0, bottom: 0 }) };
+    view.scrolledBy = null;
     page.dispatch('click', { target: switcher.buttons[6] });
 
     assert.equal(view.scrolledBy, null);
 });
 
-test('on a wide screen the side rail covers nothing, so only a column below the viewport moves the page', () => {
+test('on a wide screen the side rail covers nothing, so a column whose first line shows leaves the page where it is', () => {
     const { page, view, board, map } = boardOnAPage();
     map.bar.bottom = 700;
-    board.columns.forEach((column) => { column.top = 790; });
+    board.columns.forEach((column) => { column.top = 756; });
 
     page.dispatch('click', { target: map.segments[6] });
 
     assert.equal(view.scrolledBy, null);
-
-    board.columns.forEach((column) => { column.top = 820; });
-    page.dispatch('click', { target: map.segments[6] });
-
-    assert.deepEqual(view.scrolledBy, { top: 120, behavior: 'smooth' });
 });
+
+for (const [where, mapBottom, columnTop] of [['flush with the bottom of the viewport', 800, 808], ['below the viewport', 1800, 1808], ['far above the viewport', -900, -892], ['behind the top bar', 60, 68]]) {
+    test(`a segment of a map ${where} puts the column just below the map, and the map just below the top bar`, () => {
+        const { page, view, board, map } = boardOnAPage();
+        map.bar.bottom = mapBottom;
+        board.columns.forEach((column) => { column.top = columnTop; });
+
+        page.dispatch('click', { target: map.segments[6] });
+
+        // The page moves the map and the columns together; the 44 px map comes to stand at 72 px and the column 8 px below it.
+        assert.equal(columnTop - view.scrolledBy.top, 124);
+        assert.equal(mapBottom - 44 - view.scrolledBy.top, 72);
+        assert.deepEqual(board.columns[6].focusedWith, { preventScroll: true });
+    });
+}
 
 test('under reduced motion the page comes back up at once too', () => {
     const { page, view, board, switcher } = boardOnAPage({ inset: 16, reducedMotion: true });
