@@ -23,12 +23,15 @@ use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
+use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\IssueListing;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
@@ -52,6 +55,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\PullRequestsOfTasks;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
@@ -1160,7 +1164,10 @@ final class GitHubWorkSourceTest extends KernelTestCase
         $parts = self::createStub(TaskParts::class);
         $parts->method('isFiledPartOf')->willReturn(true);
 
-        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences()), $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
+        $pullRequests = new PullRequestsOfTasks($this->branches, $histories, $accounts, new IssueReferences());
+        $openWork = new OpenWorkOfPlan($histories, $accounts, new IssueReferences(), self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
+
+        return new GitHubWorkSource($listing, $histories, $accounts, new IssueReferences(), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger));
     }
 
     private function finishedSplit(int $umbrella, int ...$parts): void
