@@ -71,8 +71,6 @@ If it cannot go on without a decision from you, it hands back **a question** ins
 
 Before it finishes, it runs a **self-check**, a small tool Intakt puts in its workspace: at least one new commit on the task's branch, no merge commits, nothing rewritten that the branch already held, and a description written. Catching those itself is much cheaper than being refused afterwards. (Planned: the self-check also looks for anything that looks like a password or key, and for a description that is too long.)
 
-While it works, the Developer runs only the checks its change touches: the tests of the code it changed and the quick checks. It runs the whole check once, at the end. Intakt checks the result in full anyway, so running everything after each small step would only burn machine time.
-
 Planned: the self-check also checks the change against the [Definition of Done](writing-a-good-task.md#definition-of-done): it runs the project's quick checks, ticks off every piece of evidence the task asks for, and looks for documentation the change made wrong. That last part is a plain report, not an AI's guess: it takes the names, settings and numbers the change removed or changed, lists every place in the project's documentation that still mentions one, and the Developer fixes or confirms each before it hands back. Intakt checks before it asks the reviewers because every round of fixes after a review costs about as much as four reviews, and with one account that comes straight out of new work. When the same kind of problem keeps coming back from the reviewers, Intakt suggests a new automatic check as a task; label it to accept it, and the problem is caught before review from then on.
 
 ## 3. Checking

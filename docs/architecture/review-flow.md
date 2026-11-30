@@ -75,7 +75,9 @@ An `approve` from a reviewer that does not read the checkout (`claude_code`, `co
 
 ## Checks a reviewer runs
 
-The head's check is the gating one: the pre-push check job and CI run the whole check on it, exactly as strict as before. A reviewer does not repeat it: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, allow a probe the reviewer wrote or a single test file to prove a finding, and say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
+The head's check is the gating one: the pre-push check job and CI run the whole check on it, exactly as strict as before. A reviewer does not repeat it: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
+
+They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
 
 The reviewer's brief does not carry that check's result (its passed gates, test count and duration) yet: no record links a review round to the check of its head today.
 
