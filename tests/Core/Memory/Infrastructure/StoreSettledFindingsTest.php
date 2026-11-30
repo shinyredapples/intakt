@@ -103,14 +103,6 @@ final class StoreSettledFindingsTest extends TestCase
         $settled->of('alpha');
     }
 
-    private function storeFailingWith(string $message): StoreInterface
-    {
-        $store = self::createStub(StoreInterface::class);
-        $store->method('query')->willThrowException(new PDOException($message));
-
-        return $store;
-    }
-
     protected function setUp(): void
     {
         $store = new Store();
@@ -122,6 +114,14 @@ final class StoreSettledFindingsTest extends TestCase
 
         $this->index = new StoreMemoryIndex(new DocumentIndexer(new DocumentProcessor($vectorizer, $store)), $vectorizer, $store, $documents);
         $this->settled = new StoreSettledFindings($store, $documents);
+    }
+
+    private function storeFailingWith(string $message): StoreInterface
+    {
+        $store = self::createStub(StoreInterface::class);
+        $store->method('query')->willThrowException(new PDOException($message));
+
+        return $store;
     }
 
     private function settledOn(string $project, string $file): SettledFinding
