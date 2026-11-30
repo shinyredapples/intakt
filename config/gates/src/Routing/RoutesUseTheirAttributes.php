@@ -47,11 +47,12 @@ final readonly class RoutesUseTheirAttributes
     /**
      * @return list<string>
      */
-    public function servicesNamedIn(RouteCollection $routes): array
+    public function targetsIn(RouteCollection $routes): array
     {
         $targets = array_map(fn (Route $route): ?string => $this->targetIn($route->getDefault('_controller'))[0] ?? null, array_values($routes->all()));
 
-        return array_values(array_unique(array_filter($targets, fn (?string $target): bool => null !== $target && '' !== ($this->classOfService[$target] ?? ''))));
+        // Because a service listed without a name is refused whatever it is, it is not looked up.
+        return array_values(array_unique(array_filter($targets, fn (?string $target): bool => null !== $target && '' !== ($this->classOfService[$target] ?? $target))));
     }
 
     /**
@@ -61,7 +62,7 @@ final readonly class RoutesUseTheirAttributes
      */
     public function servicesToBuildIn(RouteCollection $routes, array $factoryServices): array
     {
-        return array_values(array_filter($this->servicesNamedIn($routes), fn (string $id): bool => $this->isBuiltToBeJudged($id, $factoryServices)));
+        return array_values(array_filter($this->targetsIn($routes), fn (string $id): bool => isset($this->classOfService[$id]) && $this->isBuiltToBeJudged($id, $factoryServices)));
     }
 
     /**

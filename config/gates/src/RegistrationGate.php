@@ -35,7 +35,7 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; a service the booting kernel has set already answers for that object, and one the container cannot give answers with its own ID, since Symfony then makes the class of that name; the kernel class comes first in the list, then the IDs to build, an empty name and the IDs only to look up; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; every name a route gives is looked up first, listed or not: an object the booting kernel has set answers for itself, and a name the container cannot give answers null, since Symfony then makes the class of that name; each service is built in a kernel booted for it alone, since a factory may change what another route's service is; the kernel class comes first in the list, then the IDs to build, an empty name and every name to look up; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
@@ -44,28 +44,37 @@ final class RegistrationGate implements RunsTheChangesCode
         register_shutdown_function(static function (): void {
             $ids = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernelClass = array_shift($ids);
-            $kernel = new $kernelClass(%3$s, false);
-            $kernel->boot();
-            $container = $kernel->getContainer();
-            $built = array_search('', $ids, true);
-            $served = [];
-            foreach (array_filter($ids, static fn (string $id): bool => '' !== $id) as $at => $id) {
-                if (!$container->has($id)) {
-                    $served[$id] = $id;
-                    continue;
-                }
-                if ($at > $built && !$container->initialized($id)) {
-                    continue;
-                }
+            $booted = static function () use ($kernelClass) {
+                $kernel = new $kernelClass(%3$s, false);
+                $kernel->boot();
+
+                return $kernel->getContainer();
+            };
+            $classOf = static function (string $id, $container): string {
                 try {
                     $service = $container->get($id);
                     if ($service instanceof LazyObjectInterface) {
                         $service = $service->initializeLazyObject();
                     }
-                    $served[$id] = $service instanceof Closure || new ReflectionClass($service)->isAnonymous() ? '' : get_class($service);
+                    return $service instanceof Closure || new ReflectionClass($service)->isAnonymous() ? '' : get_class($service);
                 } catch (Throwable $error) {
                     fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage()."\n");
                     exit(1);
+                }
+            };
+            $container = $booted();
+            $end = array_search('', $ids, true);
+            $served = [];
+            foreach (array_slice($ids, $end + 1) as $id) {
+                if (!$container->has($id)) {
+                    $served[$id] = null;
+                } elseif ($container->initialized($id)) {
+                    $served[$id] = $classOf($id, $container);
+                }
+            }
+            foreach (array_slice($ids, 0, $end) as $id) {
+                if (!array_key_exists($id, $served)) {
+                    $served[$id] = $classOf($id, $booted());
                 }
             }
             file_put_contents(%2$s, json_encode($served, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT));
@@ -134,15 +143,15 @@ final class RegistrationGate implements RunsTheChangesCode
 
         // Because Symfony calls a function before it looks up a service of the same ID, a service is built only for a route that names no function, so a factory Symfony never calls cannot fail the gate.
         $rule = new RoutesUseTheirAttributes($listed, [], $read['functions']);
-        $named = $rule->servicesNamedIn($routes);
+        $named = new RoutesUseTheirAttributes($listed, [], [])->targetsIn($routes);
         $build = $rule->servicesToBuildIn($routes, $this->servicesIn($listings, 'factory_method', 'factory_function'));
-        $classOfService = $this->servedClassesOf([] === $named ? [] : [...$build, '', ...array_diff($named, $build)], $listed, $console);
+        $classOfService = $this->servedClassesOf([] === $named ? [] : [...$build, '', ...$named], $listed, $console);
 
         if (is_string($classOfService)) {
             return 'the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: '.$classOfService;
         }
 
-        if ([] !== $named) {
+        if ([] !== array_diff_assoc($classOfService, $listed)) {
             $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $console);
         }
 
@@ -229,12 +238,31 @@ final class RegistrationGate implements RunsTheChangesCode
 
         $answer = $this->answerTo(self::BUILD_SERVICES, [$kernel, ...$ids], $console);
 
-        if (is_string($answer)) {
-            return $answer;
+        return is_string($answer) ? $answer : $this->classesIn($answer, $listed) ?? 'the answer holds no class for each service';
+    }
+
+    /**
+     * @param array<mixed>              $answer
+     * @param array<int|string, string> $listed
+     *
+     * @return array<int|string, string>|null
+     */
+    private function classesIn(array $answer, array $listed): ?array
+    {
+        // Because a name the container neither lists nor gives names a class or nothing at all, it stays as the route spells it.
+        $known = array_filter($answer, static fn (mixed $class, int|string $id): bool => null !== $class || isset($listed[$id]), ARRAY_FILTER_USE_BOTH);
+        $classes = [];
+
+        foreach ($known as $id => $class) {
+            $class ??= strval($id);
+
+            if (!is_string($class)) {
+                return null;
+            }
+
+            $classes[$id] = $class;
         }
 
-        $served = array_filter($answer, is_string(...));
-
-        return $served === $answer ? $served + $listed : 'the answer holds no class for each service';
+        return $classes + $listed;
     }
 }

@@ -181,6 +181,45 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a service replaced before it is first used' => [''];
     }
 
+    #[DataProvider('namesTheKernelSetsUnlisted')]
+    public function testAConfigRouteServedByAnObjectTheBootingKernelSetsUnderAnUnlistedNameFailsTheGate(string $name, string $console, string $finding): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->set('".$name."', new \\".self::CONTROLLER."()->raw(...));\n    }\n\n    protected function configureContainer");
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', $console.'$input = new ArgvInput();');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: '".$name."'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /probe) '.$finding, $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function namesTheKernelSetsUnlisted(): iterable
+    {
+        yield 'a class name' => [self::CONTROLLER, '', 'is served by a service that is a closure'];
+        yield 'a service ID' => ['probe.unlisted', '', 'is served by a service that is a closure'];
+        yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names console_only, which is both a function and a service or class'];
+    }
+
+    public function testAFactoryThatReplacesTheServiceOfAnotherRouteDoesNotHideIt(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $kernel = $sandbox->root.'/src/Kernel.php';
+        $this->replaceIn($kernel, '$container->extension', "\$container->services()->set('probe.vendor', VendorEndpoint::class)->factory([self::class, 'makeVendor'])->args([\\Symfony\\Component\\DependencyInjection\\Loader\\Configurator\\service('service_container')])->public();\n        \$container->extension");
+        $this->replaceIn($kernel, 'protected function configureRoutes', "public static function makeVendor(object \$container): VendorEndpoint\n    {\n        \$container->set('probe.show', new VendorEndpoint());\n\n        return new VendorEndpoint();\n    }\n\n    protected function configureRoutes");
+        file_put_contents($kernel, "\nfinal class VendorEndpoint\n{\n    public function __invoke(): void\n    {\n    }\n}\n", FILE_APPEND);
+        $sandbox->write('config/routes/probe.yaml', "probe_vendor:\n    path: /vendor\n    controller: probe.vendor\nprobe_show_probe:\n    path: /config-only\n    controller: probe.show\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+    }
+
     public function testAnAttributeRouteOfAControllerThatIsAPublicServicePassesTheGateWithoutBuildingIt(): void
     {
         $sandbox = $this->attributeSandbox();
