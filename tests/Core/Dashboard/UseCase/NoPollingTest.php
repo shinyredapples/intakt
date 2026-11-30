@@ -36,7 +36,7 @@ final class NoPollingTest extends DashboardPageTestCase
     }
 
     #[DataProvider('pages')]
-    public function testADashboardListPageHoldsOnlyTheThemeAndShellScriptsAndNoRefreshTagOrPollingCall(string $path): void
+    public function testADashboardListPageHoldsOnlyTheThemeShellAndModuleScriptsAndNoRefreshTagOrPollingCall(string $path): void
     {
         $this->ledger->startRound('round-1', 'alpha');
 
@@ -46,9 +46,10 @@ final class NoPollingTest extends DashboardPageTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('data-project="alpha"', $page);
 
-        self::assertSame(3, substr_count($page, '<script'));
+        self::assertSame(4, substr_count($page, '<script'));
         self::assertSame(2, substr_count($page, '<script>(() => {'));
         self::assertSame(1, substr_count($page, '<script type="module">import { holdbackdangerbuttons } from \'/assets/arm-'));
+        self::assertSame(1, substr_count($page, '<script type="module">import { mapboardcolumns } from \'/assets/board-map-'));
         self::assertStringContainsString('prefers-color-scheme', $page);
         self::assertStringContainsString('data-rail-toggle', $page);
         foreach (['http-equiv', 'setinterval', 'settimeout', 'fetch(', 'xmlhttprequest', 'eventsource', 'websocket', '<script src'] as $polling) {
