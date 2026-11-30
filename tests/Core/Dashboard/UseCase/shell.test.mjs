@@ -803,6 +803,26 @@ test('a History row pushed while one project is chosen shows when it is of that 
     assert.deepEqual(seen, [['alpha', 'alpha']]);
 });
 
+test('a pushed Meanwhile panel hides the reviews of the projects the filter hides', () => {
+    const page = new Browser('light', { address: 'http://localhost/waiting' }).open();
+    page.chooseProject('alpha');
+    const seen = page.listenForShownProjects();
+
+    page.pushWaitingPanel(['alpha', 'beta', 'beta']);
+
+    assert.deepEqual(page.shownRows(), ['alpha']);
+    assert.equal(seen.length, 1);
+});
+
+test('a pushed Waiting on you list hides the rows of the projects the filter hides', () => {
+    const page = new Browser('light', { address: 'http://localhost/waiting' }).open();
+    page.chooseProject('beta');
+
+    page.pushWaitingPanel(['alpha', 'beta'], 'waiting-list');
+
+    assert.deepEqual(page.shownRows(), ['beta']);
+});
+
 test('a card focused in Working now keeps focus when Working now is pushed', () => {
     const page = new Browser('light').open();
     page.workingNow().cards[1].focus();
@@ -811,6 +831,26 @@ test('a card focused in Working now keeps focus when Working now is pushed', () 
 
     assert.equal(page.focusedLink(), '/reviews/round-2');
     assert.equal(page.workingNow().cards.includes(page.focused()), true);
+});
+
+test('a pushed Up next shows only the chosen project', () => {
+    const page = new Browser('light').open();
+    page.chooseProject('alpha');
+
+    page.pushUpNext(['alpha', 'beta', 'beta']);
+
+    assert.deepEqual(page.shownUpNext(), ['alpha']);
+});
+
+test('a row focused in Up next keeps focus when Up next is pushed', () => {
+    const page = new Browser('light').open();
+    page.pushUpNext();
+    page.upNext().cards[1].focus();
+
+    page.pushUpNext();
+
+    assert.equal(page.focusedLink(), '/reviews/round-2');
+    assert.equal(page.upNext().cards.includes(page.focused()), true);
 });
 
 test('a pushed Working now leaves focus alone when it was outside the section', () => {

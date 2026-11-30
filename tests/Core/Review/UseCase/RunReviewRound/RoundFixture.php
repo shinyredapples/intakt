@@ -95,6 +95,7 @@ use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\ScriptedConnectivity;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\ClockInterface;
@@ -131,6 +132,7 @@ final readonly class RoundFixture
     public BufferingLogger $log;
     public EventDispatcher $events;
     public RecordedRoundUpdates $updates;
+    public ScriptedConnectivity $connectivity;
     private LockFactory $locks;
     private Ledger $ledger;
     private SerializerInterface $serializer;
@@ -152,6 +154,7 @@ final readonly class RoundFixture
         $this->log = new BufferingLogger();
         $this->events = new EventDispatcher();
         $this->updates = new RecordedRoundUpdates();
+        $this->connectivity = new ScriptedConnectivity();
         $this->locks = new LockFactory(new InMemoryStore());
         $registry = $container->get('doctrine');
         $this->ledger = new DoctrineLedger($registry, $this->clock);
@@ -276,13 +279,13 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity);
     }
 
     // The fixture's one lock store, because the workers of one install share theirs and a worker on its own store would never find the publication taken.
     public function liveProgress(EntityManagerInterface $entities): LiveRoundProgress
     {
-        return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()));
+        return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.
@@ -366,7 +369,7 @@ final readonly class RoundFixture
 
     public function failedJudgingRecorder(MessageBusInterface $commands, LoggerInterface $logger): RecordFailedJudgingHandler
     {
-        return new RecordFailedJudgingHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger);
+        return new RecordFailedJudgingHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities));
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler

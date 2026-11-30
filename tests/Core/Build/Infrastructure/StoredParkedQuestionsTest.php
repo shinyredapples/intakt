@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
+use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
@@ -21,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(StoredParkedQuestions::class)]
 #[CoversClass(ParkedQuestion::class)]
 #[CoversClass(ParkedChoice::class)]
+#[CoversClass(ParkedTask::class)]
 #[UsesClass(ParkedTaskRecord::class)]
 #[UsesClass(BuildQuestion::class)]
 #[UsesClass(UtcDateTimeImmutableType::class)]
@@ -74,7 +76,7 @@ final class StoredParkedQuestionsTest extends TestCase
             $this->park($project, $task, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
         }
 
-        self::assertSame([4, 12], new StoredParkedQuestions($this->connection)->tasksOf('alpha'));
+        self::assertEquals([new ParkedTask(4), new ParkedTask(12)], new StoredParkedQuestions($this->connection)->tasksOf('alpha'));
     }
 
     /**
