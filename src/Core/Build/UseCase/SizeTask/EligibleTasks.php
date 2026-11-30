@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\SizeTask;
 
 use Closure;
 use Intakt\Core\Build\Contract\SizingRequest;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Watcher\Contract\EligibilityLabels;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -45,7 +46,7 @@ final readonly class EligibleTasks
             throw TaskNotSized::unreadable($project, $number, $refusal ?? 'it is not an open issue');
         }
 
-        return new SizingRequest($project, $number, $task->title, $task->body, [...$task->labels]);
+        return new SizingRequest($project, $number, $task->title, $task->body, new Labels(...$task->labels));
     }
 
     /**

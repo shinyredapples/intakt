@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\PhpLanguage\Domain;
 
 use Intakt\Plugin\Language\Contract\DependencyFiles;
+use Intakt\Plugin\Language\Contract\NewPackage;
 use JsonException;
 use stdClass;
 
@@ -62,11 +63,13 @@ final readonly class ComposerState
     }
 
     /**
-     * @return list<string>
+     * @return list<NewPackage>
      */
     public function packagesAddedSince(self $before): array
     {
-        return array_map(strval(...), array_keys(array_diff_key($this->requirements, $before->requirements) + array_diff_key($this->locked, $before->locked)));
+        $added = array_diff_key($this->requirements, $before->requirements) + array_diff_key($this->locked, $before->locked);
+
+        return array_map(static fn (string $name): NewPackage => new NewPackage($name), array_map(strval(...), array_keys($added)));
     }
 
     /**

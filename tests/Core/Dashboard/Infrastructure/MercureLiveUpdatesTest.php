@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Contract\RefusalLogging;
 use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -17,9 +18,11 @@ use Symfony\Component\Mercure\Exception\InvalidArgumentException;
 use Symfony\Component\Mercure\Exception\RuntimeException;
 use Symfony\Component\Mercure\Hub;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Throwable;
 
 #[CoversClass(MercureLiveUpdates::class)]
 #[UsesClass(LiveEvent::class)]
+#[UsesClass(RefusalLogging::class)]
 final class MercureLiveUpdatesTest extends TestCase
 {
     private const string HUB = 'http://localhost/.well-known/mercure';
@@ -117,6 +120,19 @@ final class MercureLiveUpdatesTest extends TestCase
 
         self::assertFalse($delivered);
         self::assertCount(1, $this->loggedWarnings());
+    }
+
+    public function testARefusalItsCallerLogsItselfIsReportedWithItsReasonAndNoWarning(): void
+    {
+        $delivered = $this->updates(new MockHttpClient(new MockResponse('down', ['http_code' => 503])))->publish(new LiveEvent(self::TOPIC, self::STREAM, refusals: RefusalLogging::ByCaller));
+
+        self::assertFalse($delivered);
+        $logs = $this->log->cleanLogs();
+        self::assertCount(1, $logs);
+        $record = is_array($logs[0] ?? null) ? $logs[0] : [];
+        $context = is_array($record[2] ?? null) ? $record[2] : [];
+        self::assertSame('info', $record[0] ?? null);
+        self::assertInstanceOf(Throwable::class, $context['exception'] ?? null);
     }
 
     protected function setUp(): void

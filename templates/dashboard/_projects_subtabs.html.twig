@@ -1,0 +1,6 @@
+{#- Projects and Health as sub-tabs of one place, as the mock's Projects page lays them out; current is "projects" or "health". -#}
+{% set routes = 'Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes' %}
+<nav class="subtabs" aria-label="Project views">
+    <a href="{{ path(constant(routes ~ '::LIST_PROJECTS')) }}"{% if current == 'projects' %} aria-current="page"{% endif %}>Projects</a>
+    <a href="{{ path(constant(routes ~ '::SHOW_HEALTH')) }}"{% if current == 'health' %} aria-current="page"{% endif %}>Health {{ include('dashboard/_health_count.html.twig', {broken: broken}, with_context = false) }}</a>
+</nav>
