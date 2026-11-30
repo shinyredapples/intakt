@@ -84,7 +84,7 @@ A runbook moves a project from an earlier build loop to Intakt, and back. It nee
 
 ## What comes next
 
-Reviewing pull requests on GitHub and posting the result there are planned, and so is Intakt building tasks itself. A first piece of the build lane is in place: Intakt can save where each task stands (waiting, building, parked, pushed, sent back for a rework, or failed) in its database, so a restart does not lose it. Nothing starts builds from it yet. [The plan](../plan.md) shows the order.
+Reviewing pull requests on GitHub and posting the result there are planned, and so is Intakt building tasks itself. A first piece of the build lane is in place: Intakt saves where each task stands in its database, and a free build slot goes to the project furthest behind its weekly `share` (see `config/intakt.example.yaml`). Nothing starts builds from it yet. [The plan](../plan.md) shows the order.
 
 ## The end of the day
 
