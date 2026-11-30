@@ -162,7 +162,7 @@ function arrive(pathOnSite) {
       const trail = TRAILS.get(page);
       if (trail === undefined) throw new Error(`no press came before the arrival at ${pathOnSite}`);
       const expected = new URL(address + pathOnSite);
-      const reached = () => trail.visits.some((visit) => isAt(visit, expected) && isSuccess(trail.statuses.get(visit)));
+      const reached = () => failedAddress(trail) === undefined && trail.visits.some((visit) => isAt(visit, expected) && isSuccess(trail.statuses.get(visit)));
       if (!(await holdsWithin(trail, reached, STEP_TIMEOUT_MS))) {
         throw new Error(`the press did not lead to ${pathOnSite} with a success status within ${STEP_TIMEOUT_MS / 1000} s; it led to ${describe(trail)}`);
       }
@@ -178,6 +178,16 @@ function isAt(address, expected) {
 
 function isSuccess(status) {
   return status !== undefined && status >= 200 && status < 300;
+}
+
+// A page that failed and sent the person on is a defect they saw, so a success at one address never covers a failure at another, whichever came first; only a later success at the same address does. No status seen is no failure, as a page may be left before it reports.
+function failedAddress(trail) {
+  return trail.visits.find((visit) => trail.statuses.get(visit) !== undefined && !isSuccess(trail.statuses.get(visit)));
+}
+
+function expectNoFailure(trail) {
+  const failed = trail && failedAddress(trail);
+  if (failed !== undefined) throw new Error(`the page passed ${originAndPath(failed)}, which reported ${status(trail.statuses.get(failed))}`);
 }
 
 function holdsWithin(trail, holds, timeout) {
@@ -348,6 +358,7 @@ function seeRoleWhileAt(pathOnSite, role, name) {
       if (departure === undefined && isAt(here, expected) && !isSuccess(TRAILS.get(page)?.statuses.get(here))) {
         throw new Error(`${pathOnSite} ${originAndPath(here)} reported ${status(TRAILS.get(page)?.statuses.get(here))} after the match`);
       }
+      expectNoFailure(TRAILS.get(page));
     },
   };
 }
@@ -378,6 +389,7 @@ function seeRoleSince(pathOnSite, role, name, timeout = STEP_TIMEOUT_MS, lookFor
       if (!isSuccess(trail.statuses.get(review))) {
         throw new Error(`the review page ${originAndPath(review)} reported ${status(trail.statuses.get(review))} after the match`);
       }
+      expectNoFailure(trail);
 
       return matched;
     },
@@ -411,7 +423,10 @@ function seeHeadingText(role, pattern, timeout = STEP_TIMEOUT_MS) {
           const box = heading.getBoundingClientRect();
           if (!heading.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true }) || box.width === 0 || box.height === 0 || heading.closest('[aria-hidden="true"]') !== null) continue;
           const text = heading.innerText.replace(/\s+/g, ' ').trim();
-          if (wanted.test(text)) return text;
+          if (!wanted.test(text)) continue;
+
+          // innerText also holds what an element inside the heading hides in a way that is not asked for here (a transparent span), so a verdict counts only as plain text, as the verdict card writes it.
+          return heading.childElementCount === 0 ? text : `${text} (with elements inside its heading)`;
         }
 
         return null;

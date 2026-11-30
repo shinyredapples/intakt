@@ -69,7 +69,7 @@ function routedSite(pages, statuses = {}) {
                 const { pathname: path, search } = new URL(route.request().url());
                 const body = pages[path + search] ?? pages[path];
 
-                return body === undefined ? route.fulfill({ status: 404, body: 'Not found' }) : route.fulfill({ status: statuses[path]?.shift() ?? 200, contentType: 'text/html', body });
+                return body === undefined ? route.fulfill({ status: 404, body: 'Not found' }) : route.fulfill({ status: (statuses[path + search] ?? statuses[path])?.shift() ?? 200, contentType: 'text/html', body });
             });
 
             return context;
@@ -452,6 +452,32 @@ test('a heading that reads Changes needed only with its hidden text, before the 
     assert.equal(result.failure?.step, 'wait for the verdict of the demo run');
     assert.equal(result.failure.error, 'the verdict was "Approved", not "Changes needed"');
 });
+
+test('a heading that reads Changes needed only with its transparent text, before the visible Approved, fails the first journey at step 4', async () => {
+    const result = await runJourney(routedSite(demoSite({ verdict: 'Changes<span style="opacity: 0"> needed</span></h2><h2>Approved', delayMs: 0 })), ORIGIN, FIRST_RUN, scratch(), 1);
+
+    assert.equal(result.failure?.step, 'wait for the verdict of the demo run');
+    assert.equal(result.failure.error, 'the verdict was "Changes needed (with elements inside its heading)", not "Changes needed"');
+});
+
+for (const [order, demo, failing] of [
+    ['after a working one', '/demo?play=p1', '/demo?play=p2'],
+    ['before a working one', '/demo?play=p2', '/demo?play=p1'],
+]) {
+    test(`a demo page that answers HTTP 500 ${order} at another address, and sends its visitor on at once, fails the first journey at step 3`, async () => {
+        const pages = demoSite();
+        const at = (script) => `<!doctype html><html lang="en"><head><title>The demo run</title></head><body><script>${script}</script></body></html>`;
+        // Neither page has the heading, so step 3 waits until the visitor was sent on; the working first page waits until its status was read.
+        pages['/demo?play=p1'] = at(failing === '/demo?play=p2' ? "setTimeout(() => location.assign('/demo?play=p2'), 300);" : "location.assign('/demo?play=p2');");
+        pages['/demo?play=p2'] = at("setTimeout(() => location.assign('/reviews/r1'), 0);");
+
+        const result = await runJourney(routedSite(pages, { [failing]: [500] }), ORIGIN, FIRST_RUN, scratch(), 1);
+
+        assert.equal(result.failure?.step, 'reach /demo and see the demo run');
+        assert.match(result.failure.error, /http:\/\/localhost\/demo(, which reported| \()/);
+        assert.match(result.failure.error, /HTTP 500/);
+    });
+}
 
 test('a demo page that reloads at the same address and answers HTTP 500 with its heading fails the first journey at step 3', async () => {
     const pages = demoSite();
