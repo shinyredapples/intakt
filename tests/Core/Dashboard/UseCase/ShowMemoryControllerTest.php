@@ -66,7 +66,7 @@ final class ShowMemoryControllerTest extends DashboardPageTestCase
 
     public function testAnInstallWithoutAnEmbeddingModelSaysWhyTheListIsEmpty(): void
     {
-        $missing = $this->createStub(SettledFindings::class);
+        $missing = self::createStub(SettledFindings::class);
         $missing->method('of')->willThrowException(new ProjectMemoryNeedsEmbeddingModel());
         self::getContainer()->set(SettledFindings::class, $missing);
 
@@ -88,7 +88,7 @@ final class ShowMemoryControllerTest extends DashboardPageTestCase
 
     private function settled(SettledEntry ...$entries): void
     {
-        $settled = $this->createStub(SettledFindings::class);
+        $settled = self::createStub(SettledFindings::class);
         $settled->method('of')->willReturn(array_values($entries));
         self::getContainer()->set(SettledFindings::class, $settled);
     }
