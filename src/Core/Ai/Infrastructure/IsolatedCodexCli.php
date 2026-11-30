@@ -34,7 +34,7 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
 
     private const string THREAD_STARTED = 'thread.started';
 
-    // What the CLI writes to its error output when no saved session has the id it was asked to resume (Codex 0.171).
+    // Matched as the CLI's own text, because Codex 0.171.0 reports a resume of an unknown id only on its error output (exit code 1), with no event in its stream.
     private const string SESSION_NOT_FOUND = 'no rollout found for thread id';
 
     private const string NO_WEB_SEARCH = 'web_search="disabled"';
@@ -99,45 +99,6 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
         return [...$inherited, 'PATH' => (string) getenv('PATH'), 'HOME' => $home, 'CODEX_HOME' => $home, ...$bearer];
     }
 
-    // Read from the CLI's first event, which it writes before it sends anything to the model, so the id is stored while the call has barely started.
-    private function recordSessionOf(RawResultInterface $run, AgentSession $session): void
-    {
-        $process = $run->getObject();
-
-        if (!$process instanceof Process) {
-            return;
-        }
-
-        $process->waitUntil(fn (): bool => null !== $this->threadStartedIn($process->getOutput()));
-        $id = $this->threadStartedIn($process->getOutput());
-
-        if (null === $id) {
-            return;
-        }
-
-        if (!Uuid::isValid($id)) {
-            $process->stop(0);
-
-            throw CodexSessionIdUnreadable::from($id);
-        }
-
-        $session->record($id);
-    }
-
-    // The event and field names come from a recorded stream of the CLI (tests/Fixtures/Codex/first-run.jsonl), never from a guess.
-    private function threadStartedIn(string $output): ?string
-    {
-        foreach (explode(PHP_EOL, $output) as $line) {
-            $event = json_decode($line, true);
-
-            if (is_array($event) && self::THREAD_STARTED === ($event['type'] ?? null)) {
-                return is_string($event['thread_id'] ?? null) ? $event['thread_id'] : '';
-            }
-        }
-
-        return null;
-    }
-
     /**
      * @param array<string|int, mixed>|string $payload
      *
@@ -186,5 +147,44 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
     private function toml(string|array $value): string
     {
         return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    // Read from the CLI's first event, which it writes before it sends anything to the model, so the id is stored while the call has barely started.
+    private function recordSessionOf(RawResultInterface $run, AgentSession $session): void
+    {
+        $process = $run->getObject();
+
+        if (!$process instanceof Process) {
+            return;
+        }
+
+        $process->waitUntil(fn (): bool => null !== $this->threadStartedIn($process->getOutput()));
+        $id = $this->threadStartedIn($process->getOutput());
+
+        if (null === $id) {
+            return;
+        }
+
+        if (!Uuid::isValid($id)) {
+            $process->stop(0);
+
+            throw CodexSessionIdUnreadable::from($id);
+        }
+
+        $session->record($id);
+    }
+
+    // Matched on the event and field names of a recorded stream of the pinned CLI (tests/Fixtures/Codex/first-run.jsonl), because a guessed name would store no id and leave the step unresumable.
+    private function threadStartedIn(string $output): ?string
+    {
+        foreach (explode(PHP_EOL, $output) as $line) {
+            $event = json_decode($line, true);
+
+            if (is_array($event) && self::THREAD_STARTED === ($event['type'] ?? null)) {
+                return is_string($event['thread_id'] ?? null) ? $event['thread_id'] : '';
+            }
+        }
+
+        return null;
     }
 }

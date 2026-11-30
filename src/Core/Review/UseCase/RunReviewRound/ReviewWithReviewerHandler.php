@@ -149,15 +149,6 @@ final readonly class ReviewWithReviewerHandler
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer));
     }
 
-    // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
-    private function sessionOf(RoundReviewer $reviewer): AgentSession
-    {
-        $record = fn (string $id) => $this->leases->recordAgentSession($reviewer, $id);
-        $stored = $reviewer->agentSessionId();
-
-        return null === $stored ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $record);
-    }
-
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
     /**
      * @return list<Finding>
@@ -172,6 +163,15 @@ final readonly class ReviewWithReviewerHandler
     private function diffFor(ReviewLane $lane, string $diff): string
     {
         return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
+    }
+
+    // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
+    private function sessionOf(RoundReviewer $reviewer): AgentSession
+    {
+        $record = fn (string $id) => $this->leases->recordAgentSession($reviewer, $id);
+        $stored = $reviewer->agentSessionId();
+
+        return null === $stored ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $record);
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.

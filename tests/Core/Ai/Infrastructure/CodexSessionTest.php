@@ -42,7 +42,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CodexTokenRefresh::class)]
 final class CodexSessionTest extends TestCase
 {
-    // A real `codex exec --json` run of the pinned CLI (0.171.0) with Intakt's flags, recorded with no model reachable and killed after its start.
+    // Recorded from a real `codex exec --json` run of the pinned CLI 0.171.0 with Intakt's flags and no model reachable, because the session id's event and field names must never be guessed.
     private const string CASSETTE = __DIR__.'/../../../Fixtures/Codex/first-run.jsonl';
 
     // Writes the recorded first event, keeps the session under HOME unless --ephemeral, waits for Intakt to store the id, and answers a resume of an unknown id with the CLI's own error text.

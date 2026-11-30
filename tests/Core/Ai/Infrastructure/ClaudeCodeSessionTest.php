@@ -172,17 +172,6 @@ final class ClaudeCodeSessionTest extends TestCase
     }
 
     /**
-     * @param list<string> $arguments
-     */
-    private function valueOf(string $flag, array $arguments): string
-    {
-        $at = array_search($flag, $arguments, true);
-        self::assertIsInt($at);
-
-        return $arguments[$at + 1];
-    }
-
-    /**
      * @param array<string, mixed> $options
      *
      * @return array{cwd: string, home: string, arguments: list<string>}
@@ -198,5 +187,16 @@ final class ClaudeCodeSessionTest extends TestCase
         $seen = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
 
         return $seen;
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function valueOf(string $flag, array $arguments): string
+    {
+        $at = array_search($flag, $arguments, true);
+        self::assertIsInt($at);
+
+        return $arguments[$at + 1];
     }
 }

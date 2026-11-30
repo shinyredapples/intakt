@@ -39,7 +39,7 @@ final readonly class ResumingCodexClient implements ModelClientInterface
     public function request(Model $model, array|string $payload, array $options = []): RawResultInterface
     {
         $command = $this->bridge->buildCommand($this->promptOf($payload), [...$options, 'model' => $options['model'] ?? $model->getName()]);
-        $prompt = array_pop($command);
+        $prompt = (string) array_pop($command);
         $process = new Process([...$command, 'resume', $this->sessionId, $prompt], $this->home, $this->environment, null, $this->timeout);
         $process->start();
 

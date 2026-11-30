@@ -22,7 +22,7 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
 
     private const string RESUME = 'resume';
 
-    // What the CLI writes to its error output when no session has the id it was asked to resume (Claude Code 2.1).
+    // Matched as the CLI's own text, because Claude Code 2.1.330 reports a resume of an unknown id only on its error output (exit code 1), with no code of its own.
     private const string SESSION_NOT_FOUND = 'No conversation found with session ID';
 
     public function __construct(
@@ -64,6 +64,12 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
         return new RemovedAfterRun($run, $configuration);
     }
 
+    // Built for each request because a worker lives on while variables are added to its environment, and each must reach the CLI emptied.
+    private function client(): ModelClient
+    {
+        return new ModelClient(null, $this->directory, self::TIMEOUT, $this->environment());
+    }
+
     /**
      * @param array<string, mixed> $options
      */
@@ -71,12 +77,6 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
     private function resumedWhenAsked(RawResultInterface $run, array $options): RawResultInterface
     {
         return isset($options[self::RESUME]) ? new ResumedRun($run, self::SESSION_NOT_FOUND) : $run;
-    }
-
-    // Built for each request because a worker lives on while variables are added to its environment, and each must reach the CLI emptied.
-    private function client(): ModelClient
-    {
-        return new ModelClient(null, $this->directory, self::TIMEOUT, $this->environment());
     }
 
     // A file and never the flag's inline JSON, because Process puts the command line into its timeout message, which is logged; one file per run, so runs of other rounds never share one.
