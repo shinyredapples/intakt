@@ -2,7 +2,9 @@
 
 ## In short
 
-Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` queues `FillBuildSlot` messages for every build slot. A queue worker gives a free slot to the project whose next task goes first (open pull request and `urgent` work first, then the project furthest below its weekly share) and claims that task, never two slots on one branch. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+Each task in the build lane is a `lane_task` row moved by the Workflow state machine `lane_task`. `intakt:lanes:fill` only queues `FillBuildSlot` messages for every build slot.
+
+A queue worker gives a free slot out only when a project has eligible work: to the project whose next task goes first (open pull request and `urgent` work first, then the project furthest below its weekly share), claiming that task, never two slots on one branch. With no eligible work the slot stays free. `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write and its task's move share one transaction, so a killed consumer leaves nothing half done and the message handed out again resumes from the database. The review cap and the in-flight limit exist as rules that nothing calls yet.
 
@@ -29,13 +31,17 @@ A new task is `waiting`. A pushed task that is sent back for a rework takes `sen
 
 The number of slots is the existing parameter `intakt.build.slots` (`BuildServices::SLOTS`, 1 by default). `Domain\BuildSlot` is one row of `build_slot` (migration `Version20261128110000`): the slot's number and, while it holds a task, the id of that `lane_task`, the project and the branch, or none. The rows appear on a slot's first use, so a changed count needs no migration: a slot that is filled with an empty order, an incomplete queue or no task the work source picks still gets its free row.
 
-`intakt:lanes:fill` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) takes no argument and dispatches, for each configured slot, one `UseCase\FillBuildSlot\FillBuildSlot` per project with a weekly share above 0 (one when no project builds). The first fill of a slot that a worker takes gives it to a project ([Admission across projects](#admission-across-projects)); the slot's other fills find it busy and ask no project for work.
+`intakt:lanes:fill` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) takes no argument and dispatches, for each configured slot, one `UseCase\FillBuildSlot\FillBuildSlot` per project with a weekly share above 0 (one when no project builds). A fill gives its slot to a project only when one has eligible work ([Admission across projects](#admission-across-projects)); once the slot is taken, its other fills find it busy and ask no project for work.
 
 The message is routed to the `async` transport, so the slots fill in parallel queue workers. It is started by hand, not on a schedule, because a slot is not freed yet once its task is built (no part of #1568 builds that).
 
 `FillBuildSlot` carries a slot number and a `project` the handler does not read. The field stays because the message rules of `docs/design/05-architecture/11-setup.md` (M1) let a message class only gain fields with defaults. So a fill the previous release queued with its project still decodes, and one this release queues still decodes after a rollback.
 
 The previous release's handler fills a slot only from the project its fill names, so each slot gets one fill per project that builds: after a rollback, a slot only the second project has work for is still filled. Each slot's fills start at the next project in turn (slot 1 at the first, slot 2 at the second), and a fill when no project builds names none. A release names the released task's project.
+
+**The cost of the extra fills.** With N projects at a share above 0, a slot gets N fills, and each fill that finds the slot free asks all N projects for their next task. Once the slot is taken, the extra fills ask nothing.
+
+While the slot stays empty, because no project has eligible work, every extra fill repeats every project's lookup: up to N × N `nextWork()` calls for that slot. N is the small number of configured projects that build. The extra fills go once no release in the rollback window reads `FillBuildSlot::project` (M4, removal follows the window).
 
 `FillBuildSlotHandler` ignores a slot number below 1 or above the count, opens the slot's row, and returns at once when the slot is busy, asking no project for work. Otherwise it asks each project with a weekly share above 0 for its next task through `WorkSource::nextWork(project, free, passedOver)`, so each pick goes through T47's order and its checks before a pick (write access, an item changed since its listing, a failure for good).
 
