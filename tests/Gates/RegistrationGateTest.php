@@ -8,6 +8,7 @@ use Intakt\Gates\BootedConsole;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RegistrationGate::class)]
@@ -120,16 +121,28 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->passed('registration'), $run->output());
     }
 
-    public function testAConfigRouteNamingAServiceWhoseFactoryReturnsAClosureOfAnApplicationMethodFailsTheGate(): void
+    #[DataProvider('objectsWithoutAClassName')]
+    public function testAConfigRouteServedByAnObjectThatNamesNoClassFailsTheGate(string $class, string $factoryBody): void
     {
         $sandbox = $this->attributeSandbox();
-        $this->addService($sandbox, "set('probe.closure', \\Closure::class)->factory([self::class, 'makeController'])", 'return new \\'.self::CONTROLLER.'()->raw(...);');
-        $sandbox->write('config/routes/probe.yaml', "probe_closure:\n    path: /closure\n    controller: probe.closure\n");
+        $this->addService($sandbox, "set('probe.unnamed', ".$class.")->factory([self::class, 'makeController'])", $factoryBody);
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: probe.unnamed\n");
 
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_closure" (path /closure) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure or an object of an anonymous class', $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function objectsWithoutAClassName(): iterable
+    {
+        yield 'a closure of another application method' => ['\Closure::class', 'return new \\'.self::CONTROLLER.'()->raw(...);'];
+        yield 'a closure of the method the attribute is on' => ['\Closure::class', 'return new \\'.self::CONTROLLER.'()->__invoke(...);'];
+        yield 'a closure of no application class' => ['\Closure::class', 'return strlen(...);'];
+        yield 'an anonymous class' => ['\stdClass::class', 'return new class { public function __invoke(): void {} };'];
     }
 
     public function testAConfigRouteNamingALazyProxyOfAnApplicationControllerFailsTheGate(): void
@@ -174,7 +187,7 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: debug:router exited with 1: service probe.broken cannot be built: factory broke: fixture error', $run->findingsOf('registration'));
     }
 
-    public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdPassesTheGate(): void
+    public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdFailsTheGate(): void
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
@@ -186,10 +199,11 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertStringContainsString("'fixture_vendor_endpoint'", (string) file_get_contents($kernel));
-        self::assertTrue($run->passed('registration'), $run->output());
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "vendor_function" (path /vendor) names fixture_vendor_endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
     }
 
-    public function testAConfigRouteNamingAFunctionThatSharesTheIdOfAServiceWithAThrowingFactoryPassesTheGate(): void
+    public function testAConfigRouteNamingAFunctionThatSharesTheIdOfAServiceWithAThrowingFactoryIsRefusedWithoutBuildingIt(): void
     {
         $sandbox = $this->attributeSandbox();
         $kernel = $sandbox->root.'/src/Kernel.php';
@@ -201,6 +215,42 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertStringContainsString('unusedFactory', (string) file_get_contents($kernel));
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "vendor_function" (path /vendor) names Fixture\endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
+    }
+
+    #[DataProvider('functionsThatShareAName')]
+    public function testAConfigRouteNamingAFunctionOnlyTheConsoleDeclaresFailsTheGateWhereItSharesAName(string $function, string $controller): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "'probe.show'", "'console_only'");
+        file_put_contents($sandbox->root.'/src/console_only.php', "<?php\n".$function);
+        $this->replaceIn($sandbox->root.'/bin/console', '$input = new ArgvInput();', "require dirname(__DIR__).'/src/console_only.php';\n\$input = new ArgvInput();");
+        $sandbox->write('config/routes/probe.yaml', "probe_web:\n    path: /web\n    controller: '".$controller."'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_web" (path /web) names '.$controller.', which is both a function and a service or class', $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function functionsThatShareAName(): iterable
+    {
+        yield 'with a service' => ['function console_only(): void {}', 'console_only'];
+        yield 'with a service, spelled with a backslash' => ['function console_only(): void {}', '\console_only'];
+        yield 'with a class' => ['namespace '.substr(self::CONTROLLER, 0, (int) strrpos(self::CONTROLLER, '\\')).'; function ShowProbeController(): void {}', self::CONTROLLER];
+    }
+
+    public function testAConfigRouteNamingAFunctionThatSharesNoNamePassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/vendor.yaml', "vendor_function:\n    path: /vendor\n    controller: phpversion\n");
+
+        $run = $sandbox->check('--only=registration');
+
         self::assertTrue($run->passed('registration'), $run->output());
     }
 

@@ -35,7 +35,7 @@ final class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps and a closure for the class whose method it is, since Symfony calls those; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; the kernel class comes first in the list, then the service IDs; the console has printed its route list by then, so an error while building is written to the error output and fails the console with it, and the gate fails closed.
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
@@ -54,8 +54,7 @@ final class RegistrationGate implements RunsTheChangesCode
                     if ($service instanceof LazyObjectInterface) {
                         $service = $service->initializeLazyObject();
                     }
-                    $scope = $service instanceof Closure ? new ReflectionFunction($service)->getClosureScopeClass() : null;
-                    $served[$id] = $scope?->getName() ?? get_class($service);
+                    $served[$id] = $service instanceof Closure || new ReflectionClass($service)->isAnonymous() ? '' : get_class($service);
                 } catch (Throwable $error) {
                     fwrite(STDERR, 'service '.$id.' cannot be built: '.$error->getMessage()."\n");
                     exit(1);

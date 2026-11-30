@@ -41,7 +41,7 @@ final readonly class RoutesUseTheirAttributes
             }
         }
 
-        return array_values(array_unique($names));
+        return array_values(array_unique(array_filter($names, static fn (string $name): bool => '' !== $name)));
     }
 
     /**
@@ -122,10 +122,36 @@ final readonly class RoutesUseTheirAttributes
     {
         $controller = $this->controllerIn($route->getDefault('_controller'));
 
-        if (null === $controller) {
+        // Because a closure or an anonymous class tells no class and method to read attributes of, such a route is refused instead of resolved.
+        return match (true) {
+            null === $controller => $this->ambiguous($name, $route),
+            '' === $controller[0] => $this->unnamed($name, $route),
+            default => $this->findingOn($name, $route, $controller),
+        };
+    }
+
+    // Because a function may be declared where the console boots and not where the application serves requests, which then serves the service or class of that name, a name that is both a function and one of those is refused.
+    private function ambiguous(string $name, Route $route): ?string
+    {
+        $function = $route->getDefault('_controller');
+
+        if (!is_string($function) || (!isset($this->classOfService[ltrim($function, '\\')]) && !isset($this->attributeRoutes[$function]))) {
             return null;
         }
 
+        return sprintf('Route "%s" (path %s) names %s, which is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name, $route->getPath(), $function);
+    }
+
+    private function unnamed(string $name, Route $route): string
+    {
+        return sprintf('Route "%s" (path %s) is served by a service that is a closure or an object of an anonymous class, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name, $route->getPath());
+    }
+
+    /**
+     * @param array{string, string} $controller
+     */
+    private function findingOn(string $name, Route $route, array $controller): ?string
+    {
         [$target, $method] = $controller;
         $read = $this->attributeRoutes[$target] ?? null;
         $class = $this->classIn($read);
