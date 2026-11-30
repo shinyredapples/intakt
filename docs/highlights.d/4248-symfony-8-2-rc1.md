@@ -1,2 +1,6 @@
 ## Symfony components
 | Symfony 8.2 | the Symfony components and bundles are required at `^8.2`; 8.2.0 is out and inside the release cooldown, so `minimum-stability` is `beta` and the lock holds 8.2.0-RC1, which has the security fixes of 2026-11-25 | in progress | #1886 (part 3 of #1842), #4248, `composer.json`, `composer.lock` |
+## Found in the beta
+| Config: a NaN value skips the type check and the validation closures | in progress | T26 (#636, part #653), `upstream/config-nan-skips-validation/` | merged as pull request [symfony/symfony#67911](https://github.com/symfony/symfony/pull/67911) into 6.4 on 2026-11-06, in v8.2.0-BETA2, which #1960 installed |
+| Messenger: `messenger:consume` ignores a SIGTERM that arrives before its worker exists | in progress | T22 (#28, part #690), `upstream/messenger-consume-ignores-early-sigterm/` | merged as pull request [symfony/symfony#67912](https://github.com/symfony/symfony/pull/67912) into 6.4 on 2026-11-06, in v8.2.0-BETA2, which #1960 installed |
+| Serializer: a list of objects accepts any object and ends in a `TypeError` | in progress | T26 (#636, part #653), `upstream/serializer-object-collection-accepts-any-object/` | merged as pull request [symfony/symfony#67913](https://github.com/symfony/symfony/pull/67913) into 6.4 on 2026-11-06, in v8.2.0-BETA2, which #1960 installed |
