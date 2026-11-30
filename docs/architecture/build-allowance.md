@@ -84,7 +84,7 @@ Two stop timings are known gaps that touch only the label or the logged status: 
 - `BuildObservation`, `TrustedBuildFigures` and `UntrustedBuildFigures`: what a build job showed, its trusted and untrusted figures apart ([What a build job shows](#what-a-build-job-shows)).
 - `BuildProgress`: what the caller saw at one moment: tokens used by this build, tokens used by the task across its continuations, a content fingerprint, the failing tests (failure output by test name) and whether a check is running.
 - `BuildWatch`: the readonly state the caller keeps between looks: the limits, the latest `BuildProgress`, when progress was last seen, when the watch started and the `TaskSoFar`. `BuildStopRule` is a shared service and keeps no state of one build.
-- `BuildStopRule`: `startWatching()` begins a watch, `observe()` returns the next watch for a new `BuildProgress`, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
+- `BuildStopRule`: `startWatching()` begins a watch, `observe()` returns the next watch for a new `BuildProgress`, `observeNothing()` the next one for a look whose output was refused (no progress, no check running), and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
 - `BuildStopCause`: `no_progress`, `runaway_ceiling` or `per_task_total`.
 - `RunningBuildWatch` (in `UseCase/RunBuildJob/`, a `JobWatcher`): the watch of one running build ([The watch of a running build](#the-watch-of-a-running-build)).
 
