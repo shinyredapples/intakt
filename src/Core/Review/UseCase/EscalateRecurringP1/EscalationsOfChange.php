@@ -68,7 +68,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 
             // Only on the same rounds, because a refusal decided on a stale list can name a head that a newer judged head has already released.
             if ($this->idsOf($reread) === $this->idsOf($ofChange)) {
-                return null === $refusal ? $this->outcomeIn($events, $change) : throw $refusal;
+                return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
             }
 
             $ofChange = $reread;
