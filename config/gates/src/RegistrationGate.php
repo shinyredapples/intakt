@@ -80,6 +80,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 try {
                     $service = $booted()->get($id);
                     $answer['served'][$id] = $nameOf($service instanceof LazyObjectInterface ? $service->initializeLazyObject() : $service);
+                    // Boundary: answers with the service and the error's class only and ends the hook, because any failure of a factory must fail the gate without its message, which may hold a password.
                 } catch (Throwable $error) {
                     $answer = ['failed' => 'service '.$id.' cannot be built: '.strtok(get_class($error), "\0")];
                     break;
