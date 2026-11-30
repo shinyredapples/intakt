@@ -124,25 +124,6 @@ final readonly class JudgeRoundHandler
         return $judgement->withMarks([...$inPlainCode->marks, ...$this->marksAbout($toMark, $judgement)]);
     }
 
-    // Only the marks for the findings the model was asked about, and no link to another, because a shared blocking finding never goes through the model: an answer naming one must not put a note on it or fold a finding into its entry.
-    /**
-     * @param non-empty-list<Finding> $asked
-     *
-     * @return list<JudgedFinding>
-     */
-    private function marksAbout(array $asked, Judgement $judgement): array
-    {
-        $ids = array_map(static fn (Finding $finding): string => $finding->id, $asked);
-        $marks = array_filter($judgement->marks, static fn (JudgedFinding $judged): bool => in_array($judged->id, $ids, true));
-
-        return array_values(array_map(
-            static fn (JudgedFinding $judged): JudgedFinding => null === $judged->same_cause_as || in_array($judged->same_cause_as, $ids, true)
-                ? $judged
-                : new JudgedFinding($judged->id, $judged->mark, note: $judged->note),
-            $marks,
-        ));
-    }
-
     // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.
     /**
      * @return list<Verdict>
@@ -169,5 +150,24 @@ final readonly class JudgeRoundHandler
             // No wait, because another account of the vendor is free now.
             throw JudgeLimited::after(0);
         }
+    }
+
+    // Only the marks for the findings the model was asked about, and no link to another, because a shared blocking finding never goes through the model: an answer naming one must not put a note on it or fold a finding into its entry.
+    /**
+     * @param non-empty-list<Finding> $asked
+     *
+     * @return list<JudgedFinding>
+     */
+    private function marksAbout(array $asked, Judgement $judgement): array
+    {
+        $ids = array_map(static fn (Finding $finding): string => $finding->id, $asked);
+        $marks = array_filter($judgement->marks, static fn (JudgedFinding $judged): bool => in_array($judged->id, $ids, true));
+
+        return array_values(array_map(
+            static fn (JudgedFinding $judged): JudgedFinding => null === $judged->same_cause_as || in_array($judged->same_cause_as, $ids, true)
+                ? $judged
+                : new JudgedFinding($judged->id, $judged->mark, note: $judged->note),
+            $marks,
+        ));
     }
 }

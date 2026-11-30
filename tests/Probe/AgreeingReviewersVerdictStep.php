@@ -71,7 +71,7 @@ foreach ($cases as $name => [$first, $second]) {
 
     $done = array_values(array_filter(iterator_to_array($fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => LedgerEventKind::JudgeDone === $event->event->kind));
     $payload = json_decode($done[0]->event->payload, true, 16, JSON_THROW_ON_ERROR);
-    assert(is_array($payload) && is_array($payload['votes']));
+    assert(is_array($payload) && is_array($payload['votes']) && is_array($payload['findings']));
 
     echo $name.PHP_EOL;
     echo '  model calls: '.$model->calls.', asked about: '.json_encode(array_map(static fn (Finding $asked): string => $asked->id, $model->asked->findings ?? [])).PHP_EOL;
