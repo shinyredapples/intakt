@@ -105,7 +105,7 @@ Each opens with its title and a short line under it (a review page and a project
 
 An empty list shows an empty state, the start button is a primary button and "Stop this reviewer" a danger button, which asks "Click again to stop" first, also on a page without the live connection. The list pages are plain HTML, apart from their scripts. One in the page head picks the theme, one after the page runs the menu, the theme button, the search hint and the project filter.
 
-Another in the page head makes a danger button ask first opens or collapses a board column and a phone banner, and switches a review page between its timeline and live log on a phone (all answer clicks; the danger button also Escape, and the switch the arrow keys, Home and End, and Escape in an open round).
+Another in the page head makes a danger button ask first, opens or collapses a board column and a phone banner, and switches a review page between its timeline and live log on a phone (all answer clicks; the danger button also Escape, and the switch the arrow keys, Home and End, and Escape in an open round).
 
 It also fades the board's side with hidden columns (on load, scrolling, clicks and resizing) and runs the search window (it asks `/search` only while you search). When the live-update hub can authorize a listener, a page also loads Turbo and Stimulus from the import map for the live connection (see below).
 
