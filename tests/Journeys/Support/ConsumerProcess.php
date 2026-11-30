@@ -167,19 +167,8 @@ final class ConsumerProcess
         foreach ($levels as $level) {
             // Read again once the level above is stopped, because before that a level could exit, be reaped and leave its PID to another process; from here on it cannot.
             $entry = ($this->entryOf)($level->pid);
-            $recorded = null !== $entry && $entry->start === $level->started && (null === $above || $entry->parent === $above->pid);
 
-            if ($recorded && 'T' !== $entry->state) {
-                $sent = ($this->send)($level->pid, SIGSTOP);
-
-                if ($sent) {
-                    $stoppedHere[] = $level;
-                }
-
-                $recorded = $sent && $this->readsAsStopped($level);
-            }
-
-            if (!$recorded) {
+            if (!$this->isTheRecordedChild($entry, $level, $above) || !$this->stopUnlessStopped($level, $entry, $stoppedHere)) {
                 $this->resume($stoppedHere);
 
                 return null;
@@ -191,7 +180,35 @@ final class ConsumerProcess
         return $stoppedHere;
     }
 
-    // The levels left alive, top first: empty once every one is killed, worker first.
+    /**
+     * @phpstan-assert-if-true !null $entry
+     */
+    private function isTheRecordedChild(?ProcessEntry $entry, RecordedProcess $level, ?RecordedProcess $above): bool
+    {
+        return $entry instanceof ProcessEntry && $entry->start === $level->started && (!$above instanceof RecordedProcess || $entry->parent === $above->pid);
+    }
+
+    /**
+     * @param list<RecordedProcess> $stoppedHere
+     *
+     * @param-out list<RecordedProcess> $stoppedHere
+     */
+    private function stopUnlessStopped(RecordedProcess $level, ProcessEntry $entry, array &$stoppedHere): bool
+    {
+        if ('T' === $entry->state) {
+            return true;
+        }
+
+        if (!($this->send)($level->pid, SIGSTOP)) {
+            return false;
+        }
+
+        $stoppedHere[] = $level;
+
+        return $this->readsAsStopped($level);
+    }
+
+    // Only the levels not killed, top first, because a killed level must never be resumed once the system may have reaped it.
     /**
      * @param non-empty-list<RecordedProcess> $chain
      *
