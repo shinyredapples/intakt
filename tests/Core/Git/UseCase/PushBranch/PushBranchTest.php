@@ -941,7 +941,7 @@ final class PushBranchTest extends TestCase
         return $second;
     }
 
-    // The change the push opened, because these tests are about what a push and its pull request leave on the forge and in the ledger.
+    // Because these tests look only at the forge, the ledger or the pull request.
     private function pushAndOpen(PushBranch $push, BranchPushRequest $request): ChangeId
     {
         return $this->branchOf($push->push($request))->change;
