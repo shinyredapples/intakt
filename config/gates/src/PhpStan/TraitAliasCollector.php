@@ -149,16 +149,20 @@ final readonly class TraitAliasCollector implements Collector
         ];
     }
 
-    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
+    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper, so a wrapper declared in both branches of a condition is composed from both (intakt.traitDeclaredOnce refuses such a file on a full run)
     /**
-     * @param list<Trait_> $declarations
+     * @return list<Trait_>
      */
-    private function nameLine(ReflectionMethod $method, array $declarations): int
+    private function declarationsOf(ClassReflection $trait): array
     {
-        $start = (int) $method->getStartLine();
-        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
+        $file = $trait->getFileName();
+        $line = $trait->getNativeReflection()->getStartLine();
+        $declared = null === $file ? [] : new NodeFinder()->findInstanceOf($this->parser->parseFile($file), Trait_::class);
 
-        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
+        return array_values(array_filter(
+            $declared,
+            static fn (Trait_ $declaration): bool => $declaration->getStartLine() === $line && 0 === strcasecmp((string) $declaration->namespacedName?->toString(), $trait->getName()),
+        ));
     }
 
     /**
@@ -174,6 +178,18 @@ final readonly class TraitAliasCollector implements Collector
             'marked' => PhpUnitTestMethod::isMarked($method),
             'provider' => $this->names->mayBeProvider($trait, $method),
         ];
+    }
+
+    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
+    /**
+     * @param list<Trait_> $declarations
+     */
+    private function nameLine(ReflectionMethod $method, array $declarations): int
+    {
+        $start = (int) $method->getStartLine();
+        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
+
+        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
     }
 
     // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places
@@ -197,22 +213,6 @@ final readonly class TraitAliasCollector implements Collector
             static fn (ComposedTraitMethod $method): array => ['fact' => $method->fact, 'source' => $method->source, 'named' => $method->namedAt, 'aliased' => $method->aliasedAt],
             array_values($methods),
         );
-    }
-
-    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper, so a wrapper declared in both branches of a condition is composed from both (intakt.traitDeclaredOnce refuses such a file on a full run)
-    /**
-     * @return list<Trait_>
-     */
-    private function declarationsOf(ClassReflection $wrapper): array
-    {
-        $file = $wrapper->getFileName();
-        $line = $wrapper->getNativeReflection()->getStartLine();
-        $traits = null === $file ? [] : new NodeFinder()->findInstanceOf($this->parser->parseFile($file), Trait_::class);
-
-        return array_values(array_filter(
-            $traits,
-            static fn (Trait_ $trait): bool => $trait->getStartLine() === $line && 0 === strcasecmp((string) $trait->namespacedName?->toString(), $wrapper->getName()),
-        ));
     }
 
     // because the names a wrapper's traits bring must not be lost, a declaration that is not found counts as a block without adaptations
