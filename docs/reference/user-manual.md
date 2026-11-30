@@ -693,7 +693,8 @@ Some checkouts cannot be computed exactly, so these files count as differing eve
 Git reports the attribute `ident` and the text `ident=set` alike, and `-text` and `text=unset` alike. So the gate looks for such a text anywhere in the staged `.gitattributes`, outside a `#` comment line: `ident=set`, `text=set`, `text=unset`, `crlf=set`, `crlf=unset` or `working-tree-encoding=unspecified`. When it finds one, these files count as differing too:
 
 - a file holding `$Id` under that `ident` value;
-- a file under that `text` or `crlf` value with `eol=crlf`, in a charset such as IBM037;
+- a file under that `text` value with `eol=crlf`, in a charset such as IBM037;
+- a file under that `crlf` value with `eol=crlf`, in such a charset, when `text` leaves the line ends to `crlf` (it is unspecified, or a text other than `auto` and `input`);
 - for `working-tree-encoding=unspecified`, every `.gitignore` without another value of that attribute.
 
 Stage the change with `git --literal-pathspecs add -- '<path>'`, or revert it with `git --literal-pathspecs restore -- '<path>'`: as with `rm` below, `--literal-pathspecs` keeps `git restore -- 'build[1]/.gitignore'` from also discarding your edit of `build1/.gitignore`. Git refuses to stage a new, untracked `.gitignore` that excludes itself (`The following paths are ignored`), so remove that exclusion first, or stage it with `git add -f`.

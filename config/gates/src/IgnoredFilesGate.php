@@ -66,12 +66,13 @@ final readonly class IgnoredFilesGate implements Gate
         // Because ls-files reads the working-tree rules, an unstaged edit could hide a tracked file that CI, judging the committed rules, rejects; blob ids, not stat data, so an edit that keeps size and mtime still counts.
         $entries = $this->stagedEntries($workspace);
         $staged = $this->stagedRuleFiles($entries);
-        $present = array_filter(array_keys($staged), static fn (string $path): bool => is_file($workspace->root.'/'.$path) && !is_link($workspace->root.'/'.$path));
-        $matching = $this->filesMatchingTheirBlobs($workspace, array_filter(array_intersect_key($staged, array_flip($present)), static fn (?string $blob): bool => null !== $blob), $entries);
+        // Keyed by path, because a list would be searched once per rule file.
+        $present = array_filter($staged, static fn (?string $blob, string $path): bool => is_file($workspace->root.'/'.$path) && !is_link($workspace->root.'/'.$path), ARRAY_FILTER_USE_BOTH);
+        $matching = array_flip($this->filesMatchingTheirBlobs($workspace, array_filter($present, static fn (?string $blob): bool => null !== $blob), $entries));
 
         return array_values(array_filter(
             array_keys($staged),
-            static fn (string $path): bool => null === $staged[$path] ? in_array($path, $present, true) : !in_array($path, $matching, true),
+            static fn (string $path): bool => null === $staged[$path] ? array_key_exists($path, $present) : !array_key_exists($path, $matching),
         ));
     }
 
