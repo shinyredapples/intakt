@@ -1423,7 +1423,9 @@ The review runs once per round and finding: a message delivered again asks no mo
 
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
 
-When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (the round, the finding id, the key and the first round of each earlier head), asks no escalation review and reuses no kept verdict. A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
+When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (the round, the finding id, the key and the first round of each earlier head), asks no escalation review and reuses no kept verdict.
+
+A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 
 An escalation review that was already queued for that round is dropped: it asks no model and records nothing. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a review round on a newer head is judged and no longer flags that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)).
 
