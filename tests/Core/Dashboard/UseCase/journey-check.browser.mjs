@@ -1,5 +1,6 @@
 // The journey check's runner in a headless browser, with a trivial journey that only these tests use, and the first
-// journey against stand-in pages. The pages are answered by the browser's own routing, so no server is started.
+// journey against stand-in pages. Most pages are answered by the browser's own routing; some tests serve theirs through a
+// loopback HTTP server.
 // Usage: node --test tests/Core/Dashboard/UseCase/*.browser.mjs
 // Needs Node.js 22 and Playwright (NODE_PATH names where it is installed); CHROME_PATH names a system Chrome or Chromium.
 import assert from 'node:assert/strict';
