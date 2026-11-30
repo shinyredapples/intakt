@@ -127,14 +127,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
      */
     private function startable(array $waits): RankedAccounts
     {
-        $accounts = [];
-        foreach (array_keys($this->platforms) as $name) {
-            if (0 === $waits[$name]) {
-                $accounts[] = new Account($this->provider, $name);
-            }
-        }
-
-        return $this->ranking->rank($accounts);
+        return $this->ranking->rank(array_map(fn (string $name): Account => new Account($this->provider, $name), array_keys($waits, 0, true)));
     }
 
     // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. Each cooldown end counts from the lookup that read it, never from now or a later read, because a slow ranking or lookup would push a cooldown past a ceiling that really ends later.
