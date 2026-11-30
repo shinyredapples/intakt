@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -131,6 +132,7 @@ use Intakt\Core\HandBack\Domain\OpenListItems;
 use Intakt\Core\HandBack\Domain\ParagraphEnd;
 use Intakt\Core\HandBack\Domain\PullRequestTextRule;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleFile;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleSecretScan;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\CheckHandBack;
@@ -267,6 +269,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(OpenedChange::class)]
 #[UsesClass(ProposedChange::class)]
 #[UsesClass(RunCheckJob::class)]
+#[UsesClass(StoredCheckResults::class)]
 #[UsesClass(LostContentCheck::class)]
 #[UsesClass(CheckDependencies::class)]
 #[UsesClass(CheckedLockFiles::class)]
@@ -1876,7 +1879,7 @@ final class BuildTaskTest extends TestCase
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
         $dependencies = new CheckJobsFor($this->mirrors.'-checks')->dependencies($this->checkRunner, new PhpGate());
-        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), self::CHECK_SCRIPT);
+        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.
         $parked = new ParkedTasks($this->parkedRows ??= ParkedTaskTable::inMemory(), $ledger, self::createStub(ManagerRegistry::class), new MockClock());

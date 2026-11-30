@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack;
 
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
+use Psr\Log\NullLogger;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotLinks;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotPins;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
@@ -38,7 +41,7 @@ final readonly class CheckJobsFor
     {
     }
 
-    public function runCheckJob(JobRunner $runner, ?Gate $gate = null): RunCheckJob
+    public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?StoredCheckResults $results = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
         $gate ??= new PhpGate();
@@ -50,8 +53,15 @@ final readonly class CheckJobsFor
             $runner,
             $gate,
             new Filesystem(),
+            $results ?? $this->unkeptResults(),
             self::CHECK_SCRIPT,
         );
+    }
+
+    // An empty database without the table, because a test that reads no result back needs none, and the store only logs a record it cannot write.
+    public function unkeptResults(): StoredCheckResults
+    {
+        return new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger());
     }
 
     public function dependencies(JobRunner $runner, Gate $gate): CheckDependencies

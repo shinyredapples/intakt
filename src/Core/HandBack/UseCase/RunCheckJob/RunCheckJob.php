@@ -11,7 +11,10 @@ use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
+use Intakt\Core\HandBack\Contract\HeadCheckResult;
 use Intakt\Core\HandBack\Contract\RefusedHandBack;
+use Intakt\Core\HandBack\Domain\CheckResultLine;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\CheckHandBack;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
@@ -62,6 +65,7 @@ final readonly class RunCheckJob implements CheckJobs
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
+        private StoredCheckResults $results,
         #[Autowire('%kernel.project_dir%/docker/job/check.sh')]
         private string $checkScript,
     ) {
@@ -105,7 +109,11 @@ final readonly class RunCheckJob implements CheckJobs
                 $this->egress(),
             );
 
-            return $this->outcomeOf($this->ranJob($spec));
+            $started = hrtime(true);
+            $outcome = $this->outcomeOf($this->ranJob($spec));
+            $this->results->record($accepted->head, $this->resultOf($outcome, $started));
+
+            return $outcome;
         } finally {
             $dependencies?->release();
         }
@@ -204,5 +212,12 @@ final readonly class RunCheckJob implements CheckJobs
         }
 
         return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log);
+    }
+
+    private function resultOf(CheckJobOutcome $outcome, int $started): HeadCheckResult
+    {
+        $line = CheckResultLine::in($outcome->log);
+
+        return new HeadCheckResult($outcome->verdict, intdiv(hrtime(true) - $started, 1_000_000), $line?->passedGates, $line?->testCount);
     }
 }
