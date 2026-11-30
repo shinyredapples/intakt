@@ -1037,7 +1037,8 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 
         self::assertSame(
             'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
-            .'tests/Gates/Fixtures/AttributedWrapper.php:7 intakt.testMethodSentence Test method Intakt\Sample\AttributedWrapper::testGo()'.self::FINDING,
+            .'tests/Gates/Fixtures/AttributedWrapper.php:7 intakt.testMethodSentence Test method Intakt\Sample\AttributedWrapper::testGo()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/AttributedWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\AttributedProvided::testRuns()'.self::FINDING,
             $findings,
         );
     }
@@ -1048,7 +1049,8 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 
         self::assertSame(
             'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
-            .'tests/Gates/Fixtures/DeepAliasWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasInner::testGo()'.self::FINDING,
+            .'tests/Gates/Fixtures/DeepAliasWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasInner::testGo()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/DeepAliasWrapper.php:5 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasProvided::testRuns()'.self::FINDING,
             $findings,
         );
     }
