@@ -118,7 +118,7 @@ final readonly class ContractArrayTypeRule implements Rule
         return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
     }
 
-    // PHP itself declares such a method's signature (JsonSerializable::jsonSerialize() returns mixed), so a contract cannot narrow it to a typed object
+    // not judged, because the built-in interface fixes the method's name and purpose (json_encode() calls JsonSerializable::jsonSerialize() whatever it returns)
     private function isFixedByBuiltInInterface(string $method, ClassReflection $class): bool
     {
         return array_any($class->getInterfaces(), static fn (ClassReflection $interface): bool => $interface->isBuiltin() && $interface->hasNativeMethod($method));
