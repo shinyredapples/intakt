@@ -109,6 +109,12 @@ final readonly class ReviewerMemory
         return null;
     }
 
+    // Negative when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
+    private function roomForTextOf(SettledFinding $finding): int
+    {
+        return self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
+    }
+
     // Well under the cap, so one long finding text leaves room for its reason and for other settled findings.
     private function findingTextOf(SettledFinding $finding): string
     {
@@ -138,12 +144,6 @@ final readonly class ReviewerMemory
     private function bytesOf(string $lead, FencedText $notes): int
     {
         return strlen($this->assembly->userText($lead, $notes));
-    }
-
-    // Negative when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
-    private function roomForTextOf(SettledFinding $finding): int
-    {
-        return self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
     }
 
     private function shortenedSettled(SettledFinding $finding): FencedText

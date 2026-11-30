@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings;
 
-use Doctrine\DBAL\Connection;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -27,7 +26,7 @@ use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -106,9 +105,7 @@ final class SettlementOnTheDoctrineQueueTest extends KernelTestCase
     // The application's command bus, except that the first send of the second settlement goes to a Doctrine transport on the same database connection whose table does not exist, so the database itself refuses that insert inside the judging's transaction.
     private function queueRefusingOnce(): MessageBusInterface
     {
-        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        assert($connection instanceof Connection);
-        $refusing = new DoctrineTransport(new QueueConnection(['table_name' => self::REFUSING_TABLE, 'auto_setup' => false], $connection), new PhpSerializer());
+        $refusing = new DoctrineTransport(new Connection(['table_name' => self::REFUSING_TABLE, 'auto_setup' => false], self::getContainer()->get('doctrine.dbal.default_connection')), new PhpSerializer());
 
         return new class(self::getContainer()->get('command.bus'), $refusing, self::REFUSED_ONCE) implements MessageBusInterface {
             private bool $refused = false;
