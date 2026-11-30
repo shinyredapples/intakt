@@ -144,7 +144,7 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         return [$b, $c, $queued];
     }
 
-    // Heads B and C flag both keys and A only the first, judged B, C, A: C is handed over for the first key while the second key's escalation of C is already queued.
+    // Heads B and C flag both keys and A only the first, judged B, C, A, because then C is handed over for the first key while the second key's escalation of C is already queued.
     /**
      * @return array{string, string, EscalateRecurringP1}
      */
