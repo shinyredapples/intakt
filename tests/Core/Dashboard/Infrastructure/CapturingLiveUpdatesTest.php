@@ -6,7 +6,9 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Fiber;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Infrastructure\CapturingLiveUpdates;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\CapturedUpdate;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\RecordingFormat;
@@ -55,6 +57,16 @@ final class CapturingLiveUpdatesTest extends TestCase
         self::assertCount(2, $lines);
         self::assertEquals(new CapturedUpdate(new DateTimeImmutable('2026-11-01T10:00:00+00:00'), 'review/rounds/r-1', "<turbo-stream>\none</turbo-stream>"), $this->format()->updateOf($lines[0]));
         self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testAHistoryRowReachesTheHubButIsNotCapturedBecauseTheReplayedLedgerPublishesItAgain(): void
+    {
+        $capture = $this->directory.'/capture.jsonl';
+
+        $this->updates($capture)->publish(new LiveEvent(DashboardTopics::HISTORY, '<turbo-stream>row</turbo-stream>', 'urn:uuid:1'));
+
+        self::assertCount(1, $this->hub->events);
+        self::assertFileDoesNotExist($capture);
     }
 
     public function testWithoutACaptureFileNothingIsWritten(): void
@@ -109,6 +121,21 @@ final class CapturingLiveUpdatesTest extends TestCase
         self::assertSame([['warning', 'A live dashboard update was not captured.']], array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs()));
     }
 
+    public function testAnUpdateTheHubTookIsReportedAsDelivered(): void
+    {
+        self::assertTrue($this->updates($this->directory.'/capture.jsonl')->publish(new LiveEvent('review/rounds/r-1', '<turbo-stream></turbo-stream>')));
+    }
+
+    public function testAnUpdateTheHubRefusedIsReportedAsNotDeliveredWhileCapturing(): void
+    {
+        self::assertFalse($this->updatesOverARefusingHub($this->directory.'/capture.jsonl')->publish(new LiveEvent('review/rounds/r-1', '<turbo-stream></turbo-stream>')));
+    }
+
+    public function testAnUpdateTheHubRefusedIsReportedAsNotDeliveredWithoutACaptureFile(): void
+    {
+        self::assertFalse($this->updatesOverARefusingHub('')->publish(new LiveEvent('review/rounds/r-1', '<turbo-stream></turbo-stream>')));
+    }
+
     protected function setUp(): void
     {
         $this->directory = sys_get_temp_dir().'/intakt-live-capture-'.bin2hex(random_bytes(6));
@@ -125,6 +152,14 @@ final class CapturingLiveUpdatesTest extends TestCase
     private function updates(string $capture): CapturingLiveUpdates
     {
         return new CapturingLiveUpdates($this->hub, $capture, $this->format(), new Filesystem(), new MockClock('2026-11-01T10:00:00+00:00'), new LockFactory(new InMemoryStore()), $this->log);
+    }
+
+    private function updatesOverARefusingHub(string $capture): CapturingLiveUpdates
+    {
+        $hub = self::createStub(LiveUpdates::class);
+        $hub->method('publish')->willReturn(false);
+
+        return new CapturingLiveUpdates($hub, $capture, $this->format(), new Filesystem(), new MockClock('2026-11-01T10:00:00+00:00'), new LockFactory(new InMemoryStore()), $this->log);
     }
 
     private function format(): RecordingFormat

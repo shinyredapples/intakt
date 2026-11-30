@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\UseCase\RecordDemo\CapturedUpdate;
@@ -38,29 +39,28 @@ final readonly class CapturingLiveUpdates implements LiveUpdates
     }
 
     #[Override]
-    public function publish(LiveEvent $event): void
+    public function publish(LiveEvent $event): bool
     {
-        if ('' === $this->capture) {
-            $this->hub->publish($event);
-
-            return;
+        // A history row is left out, because the replay appends its ledger rows again and they publish their own rows.
+        if ('' === $this->capture || DashboardTopics::HISTORY === $event->topic) {
+            return $this->hub->publish($event);
         }
 
         $lock = $this->locks->createLock('dashboard-live-capture');
 
         // Waited for, and held across the publish and the append, because two workers publishing between each other's two steps would capture their updates in the other order than the hub sent them.
         if (!$this->capturedOrLogged($event, static fn () => $lock->acquire(true))) {
-            $this->hub->publish($event);
-
-            return;
+            return $this->hub->publish($event);
         }
 
         try {
-            $this->hub->publish($event);
+            $delivered = $this->hub->publish($event);
             $this->capturedOrLogged($event, fn () => $this->filesystem->appendToFile($this->capture, $this->format->lineOf(new CapturedUpdate($this->clock->now(), $event->topic, $event->turboStream))));
         } finally {
             $this->released($lock, $event);
         }
+
+        return $delivered;
     }
 
     private function capturedOrLogged(LiveEvent $event, callable $step): bool

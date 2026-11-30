@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
+# The admin API can change the whole server, so the start stops on a listener off loopback: the Caddyfile hands CADDY_ADMIN to Caddy as it is, and a bare port such as :2019 binds every interface.
+if [[ ! ${CADDY_ADMIN:-localhost:2019} =~ ^(localhost|127\.0\.0\.1|\[::1\]):[0-9]+$ ]]; then
+    # The refused value stays out of the log: an operator may have pasted a URL that carries a password.
+    echo "intakt: CADDY_ADMIN must be a port on localhost, 127.0.0.1 or [::1] (for example localhost:2019); the value set was refused" >&2
+    exit 1
+fi
+
 # Each start writes its own draft (mode 0600 from mktemp) and links it into place; the link fails when another start linked first, so starts at once all read the one complete value.
 kept_secret() {
     local draft
@@ -173,7 +180,7 @@ async() {
 }
 
 scheduler_watcher() {
-    exec php bin/console messenger:consume scheduler_watcher --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+    exec php bin/console messenger:consume scheduler_watcher scheduler_retention --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 declare -A running=()
@@ -252,7 +259,7 @@ address_shown=
 show_dashboard_address_once() {
     [[ -n ${INTAKT_SAMPLE_REPOSITORY:-} && -z $address_shown ]] || return 0
     as_job curl --fail --silent --max-time 2 --output /dev/null "http://${CADDY_ADMIN:-localhost:2019}/metrics" || return 0
-    as_job curl --fail --silent --max-time 2 --output /dev/null "http://localhost:${DASHBOARD_PORT}/" || return 0
+    as_job curl --fail --silent --max-time 2 --output /dev/null -H "Host: localhost:${DASHBOARD_PORT}" "http://localhost:${SERVER_PORT:-7781}/" || return 0
     address_shown=1
     echo "intakt: the dashboard is ready at http://localhost:${DASHBOARD_PORT}"
 }

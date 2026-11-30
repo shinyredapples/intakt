@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\UseCase\MakeBuildClone;
 
+use Intakt\Core\Disk\Contract\DiskHold;
+use Intakt\Core\Disk\Contract\DiskSpace;
+use Intakt\Core\Disk\Contract\FreeSpaceUnreadable;
+use Intakt\Core\Disk\Contract\NearestFolder;
+use Intakt\Core\Disk\Contract\NewWorkHeld;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -13,6 +18,7 @@ use Intakt\Core\Git\Domain\SourceLine;
 use Intakt\Core\Git\Domain\TaskBranch;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -26,6 +32,7 @@ final readonly class MakeBuildClone
         private HardenedGit $hardened,
         private Filesystem $filesystem,
         private Mirrors $mirrors,
+        private DiskSpace $disk,
     ) {
     }
 
@@ -43,6 +50,7 @@ final readonly class MakeBuildClone
         $task = $this->taskRef($mirror, $main, $branch->name);
         $source = $this->verifiedSource($mirror, $branch->source, $directory);
         $format = $this->objectFormatOf($mirror, $directory);
+        $this->holdBelowTheDiskFloors($directory);
         $this->reserve($directory);
 
         try {
@@ -145,6 +153,24 @@ final readonly class MakeBuildClone
         return trim($this->mustRun($this->inMirror($mirror, ['rev-parse', '--show-object-format']), $directory));
     }
 
+    private function holdBelowTheDiskFloors(string $directory): void
+    {
+        $folder = NearestFolder::of(dirname($directory));
+
+        try {
+            $hold = $this->disk->holdAt($folder);
+        } catch (FreeSpaceUnreadable $unreadable) {
+            throw BuildCloneNotMade::at($directory, $unreadable->getMessage(), $unreadable);
+        } catch (ProcessTimedOutException $timedOut) {
+            // Fixed words and no cause, as for git, so a timeout names df and not the git step around it.
+            throw BuildCloneNotMade::at($directory, new FreeSpaceUnreadable($folder, sprintf('df timed out after %s seconds', $timedOut->getExceededTimeout()))->getMessage());
+        }
+
+        if ($hold instanceof DiskHold) {
+            throw BuildCloneNotMade::at($directory, $hold->reason(), new NewWorkHeld($hold));
+        }
+    }
+
     private function reserve(string $directory): void
     {
         $this->filesystem->mkdir(dirname($directory));
@@ -176,16 +202,16 @@ final readonly class MakeBuildClone
     private function initialize(string $directory, string $branch, string $format): void
     {
         // The git folder is named, because git refuses the pinned work tree without one; it is the work tree's own .git, so init records no core.worktree.
-        $this->mustRun($this->hardened->call(['--git-dir=.git', 'init', '--quiet', '--initial-branch='.$branch, '--object-format='.$format], $directory), $directory);
+        $this->mustRun($this->hardened->call($directory, '--git-dir=.git', 'init', '--quiet', '--initial-branch='.$branch, '--object-format='.$format), $directory);
     }
 
     private function fetch(string $directory, string $mirror, string $refspec): void
     {
         // Init and fetch instead of "clone", so the clone gets no remote, no remote-tracking refs and no tags; the task's branch is the one checked out, which a fetch only updates with --update-head-ok.
-        $call = $this->hardened->call(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--update-head-ok', '--', $mirror, $refspec], $directory);
+        $call = $this->hardened->call($directory, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--update-head-ok', '--', $mirror, $refspec);
 
         // Because HardenedGit allows no transport, and git reads a local path as the "file" transport.
-        $this->mustRun(new GitCall($call->command, $call->directory, [...$call->environment, 'GIT_ALLOW_PROTOCOL' => 'file']), $directory);
+        $this->mustRun(new GitCall($call->command, $call->directory, $call->environment->with(GIT_ALLOW_PROTOCOL: 'file')), $directory);
     }
 
     private function mirrorHolds(string $mirror, string $ref): bool
@@ -195,7 +221,7 @@ final readonly class MakeBuildClone
 
     private function startAtMain(string $directory, string $task, string $main): void
     {
-        $this->mustRun($this->hardened->call(['update-ref', $task, $main], $directory), $directory);
+        $this->mustRun($this->hardened->call($directory, 'update-ref', $task, $main), $directory);
     }
 
     private function addSource(string $directory, string $mirror, ?string $source): void
@@ -207,7 +233,7 @@ final readonly class MakeBuildClone
 
     private function checkOut(string $directory): void
     {
-        $this->mustRun($this->hardened->call(['checkout', '--force', '--quiet'], $directory), $directory);
+        $this->mustRun($this->hardened->call($directory, 'checkout', '--force', '--quiet'), $directory);
     }
 
     /**
@@ -215,7 +241,7 @@ final readonly class MakeBuildClone
      */
     private function inMirror(string $mirror, array $arguments): GitCall
     {
-        return $this->hardened->callInBareRepository($arguments, $mirror);
+        return $this->hardened->callInBareRepository($mirror, ...$arguments);
     }
 
     private function mustRun(GitCall $call, string $directory): string
@@ -231,7 +257,7 @@ final readonly class MakeBuildClone
 
     private function run(GitCall $call): Process
     {
-        $process = new Process($call->command, $call->directory, $call->environment);
+        $process = new Process([...$call->command], $call->directory, [...$call->environment]);
         $process->run();
 
         return $process;

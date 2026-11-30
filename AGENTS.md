@@ -23,6 +23,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - `declare(strict_types=1)`: enforced by `bin/check` (`cs`).
 - No `else` after a jump: enforced by `bin/check` (`cs`).
 - No nested `try`: enforced by `bin/check` (`phpstan`).
+- A catch in `src/` names the failures it expects (a library's own exception base or a domain exception; one a user should read implements `ReportableFailure`), never `Exception`, `Error`, `RuntimeException`, `LogicException` or `InvalidArgumentException`; `Throwable` only at a failure boundary that rethrows or records the failure, with a `// Boundary: <what it protects>` line directly above the catch: enforced by `bin/check` (`phpstan`).
 - At most three parameters, unless a vendor method's signature fixes more; constructors are exempt (they hold dependencies or a value's fields): enforced by `bin/check` (`phpstan`).
 - No flag parameters: enforced by `bin/check` (`phpstan`).
 - Constructor first, then public, protected and private methods: enforced by `bin/check` (`cs`).
@@ -37,7 +38,9 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - No static properties (the gate does not judge abstract and anonymous classes): enforced by `bin/check` (`phpstan`).
 - No public setters (a setter is a method named `set`, in any letter case, followed by an uppercase letter, an underscore or the end of the name; one a vendor interface or parent declares is exempt): enforced by `bin/check` (`phpstan`).
 - No magic methods (any `__*` method; `__construct`, `__invoke` and `__toString` are fine): enforced by `bin/check` (`phpstan`).
-- `readonly` where possible, no static state (also none the gate cannot see, such as `static` variables or static properties of abstract classes), no service locator, constructor injection only.
+- No service locator in `src/` (no constructor parameter typed `Psr\Container\ContainerInterface`, Symfony's `ContainerInterface` or `ServiceLocator`, and no `#[AutowireLocator]`; tests may use the container): enforced by `bin/check` (`phpstan`).
+- Constructor injection only (`#[Required]` is refused): enforced by `bin/check` (`phpstan`).
+- `readonly` where possible, no static state (also none the gate cannot see, such as `static` variables or static properties of abstract classes).
 - PHP 8.5 where it is clearer: `|>`, `clone()` with overrides, imported `#[NoDiscard]` on results that must not be ignored, `array_first()`/`array_last()`, `Uri\Rfc3986\Uri` for URLs, closures in constant expressions.
 - Worker mode: services keep no per-request state, also not in readonly properties, and `#[KeptForTheProcess]` marks only state that is the same for every request.
 - Small methods, early returns; split a service whose dependencies keep growing by responsibility, not by count.
@@ -49,7 +52,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - Typed objects across module boundaries, never arrays; array shapes only inside a module.
 - `DateTimeImmutable` in UTC, `hrtime()` for elapsed time.
 - A handler that ignores its message names it with `handles:` and takes no parameter, because Rector removes an unused one.
-- Routes, commands, listeners and MCP tools use Symfony's attributes; route names are `<module>_<use_case>`.
+- Routes, commands, listeners and MCP tools use Symfony's attributes (the listener half is enforced by `bin/check` (`architecture`), which refuses `EventSubscriberInterface` in `src/`); route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
 - Logging, Doctrine mapping and the dependency policy: see [Conventions](docs/architecture/conventions.md).
 
 ## Tests
@@ -59,13 +62,15 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - A test that ends with an unasserted error log record fails: enforced by `bin/check` (`tests`).
 - Coverage metadata is `#[CoversClass]` on the test class (or `#[CoversNothing]`); strict coverage metadata waits until CI collects coverage.
 - An expected error log is asserted with `AssertsLoggedErrors`, never printed.
-- Every change brings tests named as sentences (`test...`), one behavior each, given/when/then, builders over long setup.
+- Test methods are named as sentences: `test` followed by at least three camel-case words; a data provider is excluded only when every concrete test class that runs it names it as a provider (a `#[Test]` method never is): enforced by `bin/check` (`phpstan`).
+- Every change brings tests, one behavior each, given/when/then, builders over long setup.
 - `#[UsesClass]` where a test exercises other classes. `createStub` by default; `createMock` only to assert a call on an outside boundary.
 - SQLite by default; persistence tests in the `persistence` group. Races proven by forced order, never repetition. No shipped config, real credentials or live providers in tests.
 
 ## Symfony AI
 
-- Use every component fully, behind Intakt's small vendor contract, at exactly pinned versions.
+- Use every component fully, behind Intakt's small vendor contract.
+- Symfony AI packages (`symfony/ai-*`) are required at exact versions in `composer.json` (no `^`, `~`, `*` or ranges): enforced by `bin/check` (`ai-pins`).
 - Test doubles: `MockPlatformFactory` with `ScriptedResponse`, or `RecordingProvider` with a redacted `HttpCassette`; the in-memory Store for retrieval. Message stores come from the Agent component (there is no Chat component).
 - A likely library bug becomes a minimal reproduction and draft report in `upstream/<name>/`; never posted without the owner.
 
@@ -79,7 +84,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 ## Docs, pull requests, commits
 
 - User-visible changes update the reference (`docs/reference/`), the story chapters in `docs/user/` they make untrue, and `docs/architecture/` in the same change; docs state only what the code does.
-- Write for people. A user chapter is a short scene, then numbered steps; paragraphs of at most about 60 words, one idea per section. A change rewrites the section it touches and keeps it short; it never extends a paragraph or appends its rules to a page. Detail only contributors need goes to `docs/reference/` or `docs/architecture/`, never into `docs/user/`. A technical page over about 1,500 words opens with an "In short" section of at most about 120 words, which every change keeps true. The `docs` gate will enforce this (#3409); until then reviewers apply it.
+- Write for people. A user chapter is a short scene, then numbered steps; paragraphs of at most about 60 words, one idea per section. A change rewrites the section it touches and keeps it short; it never extends a paragraph or appends its rules to a page. Detail only contributors need goes to `docs/reference/` or `docs/architecture/`, never into `docs/user/`. A technical page over about 1,500 words opens with an "In short" section of at most about 120 words, which every change keeps true. The `docs` gate enforces at most 80 words per paragraph and, in `docs/user/` and `docs/guide/`, at most 1,500 words per page; reviewers apply the rest of this line.
 - `docs/architecture/` has one page per topic, listed in its `README.md`: a change updates the page of the topic it touches (`quality-gates.md` for a gate, `ai-providers.md` for a provider, `review-flow.md` for the path of a review), and a new topic gets its own page and one line in that index, never a section in the index itself.
 - A change that starts using, or stops using, a Symfony or Symfony AI feature updates its row of `docs/highlights.md` (status, task and issue, path; never the pull request number) in the same change, always as a new fragment `docs/highlights.d/<issue>-<slug>.md` holding the whole row under its `## <section>` heading, never as an edit of `docs/highlights.md` or of another change's fragment; `bin/highlights` assembles the page, which git ignores and no change commits.
 - A change that adds, removes or changes an external command Intakt or its gates call updates `docs/architecture/requirements.md` in the same change.
@@ -91,7 +96,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 ## Secrets and protected paths
 
 - Nothing secret in the repository; gitleaks scans files and history, and inline allow directives are refused.
-- `config/gates/`, `bin/check`, `bin/instance`, `bin/probe`, `.github/`, `AGENTS.md` and the PHPUnit configs are protected. Until approval by class is implemented, every protected change needs the owner's approval: `.github/CODEOWNERS` names the owner for `config/gates/`, `.github/`, `bin/check`, `bin/instance`, `bin/probe` and `AGENTS.md`, enforced by a code-owner ruleset once the repository goes public (a private free-plan repository cannot enforce it). Approval by class is planned (see `docs/design/05-architecture/08-merge.md`): the loop will then approve a change itself only when every reviewer classifies it as tightening or keeping the rules and existing gate code provably only grows, and the owner narrows `.github/CODEOWNERS` to the owner-only files in that task. The protected-path list and the rules for what the loop may approve live in the owner's config in the orchestrator, never in the repository, and the code that applies those rules joins the protected paths in the approval-by-class task; anything that removes, relaxes or skips a check, and anything under `.github/`, always needs the owner. A dependency change is decided by the build loop's composer policy: a new `symfony/` or `doctrine/` package from its own repository, with no binaries, Composer plugin or autoload files, is routine; any other vendor, and any change to Composer's own settings (scripts, plugins, repositories, config), waits for the owner. Never weaken a gate, inline or otherwise.
+- `config/gates/`, `bin/check`, `bin/instance`, `bin/probe`, `.github/`, `AGENTS.md` and the PHPUnit configs are protected. Until approval on the spot is implemented, every protected change needs the owner's approval: `.github/CODEOWNERS` names the owner for `config/gates/`, `.github/`, `bin/check`, `bin/instance`, `bin/probe` and `AGENTS.md`, enforced by a code-owner ruleset once the repository goes public (a private free-plan repository cannot enforce it). Approval on the spot is planned (see `docs/design/05-architecture/08-merge.md`): the loop will then approve a change itself only when its mechanical checks pass and the Security engineer's security review and penetration test clear it, a change that hits one of the two hard floors (the approval system itself, and secrets and permissions) always goes to the owner, and the owner narrows `.github/CODEOWNERS` to the owner-only files in that task. The protected-path list and the rules for what the loop may approve live in the owner's config in the orchestrator, never in the repository, and the code that applies those rules joins the protected paths in the approval-on-the-spot task; anything that removes, relaxes or skips a check, and anything under `.github/`, always needs the owner. A dependency change is decided by the build loop's composer policy: a new `symfony/` or `doctrine/` package from its own repository, with no binaries, Composer plugin or autoload files, is routine; any other vendor, and any change to Composer's own settings (scripts, plugins, repositories, config), waits for the owner. Never weaken a gate, inline or otherwise.
 - The `comments` gate checks why-comments with a reason-word heuristic; reviewers are the backstop.
 
 <!-- BEGIN AI_MATE_INSTRUCTIONS -->

@@ -1,11 +1,12 @@
 #!/bin/sh
-# The build job's command: the builder works in a clone of its own, and only a bundle and the pull request text leave the job.
+# The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
 # Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds>
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
+# The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit or when the allowance is used up, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file) and question.json (only when QUESTION.json is a regular file) into INTAKT_JOB_OUTPUT.
 set -u
 
 source="$1"
@@ -20,6 +21,175 @@ tool_time_limit="$8"
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/build.log"
+usage="$output/usage.log"
+# The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
+stream="${TMPDIR:-/work}/session.jsonl"
+# Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
+# It runs twice: on the CLI's output while the session runs, each record written out whole and flushed at once, so a job killed during the session has already handed back what it spent,
+# and on the stream's file after the session, which replaces whatever the output holds by then.
+# The CLI writes each record as one line of compact JSON with its type first. The line is walked by its strings and brackets, so only the id and usage keys of the message itself are read,
+# never a key of the same name in a tool input, wherever it stands; a count that is not a plain whole number is left out, so the reader reports the usage as malformed.
+# A key it reads must follow { or , (whitespace aside), where JSON puts one, because a string after a missing comma is no key of the message; such a line is written as a record without an id.
+# A line that ends before its record does is the session's cut and is not counted when it is the stream's last; with a line after it, it is written as a record without an id, and so is an assistant line past 64 MiB, so the reader reports malformed instead of counting that message as nothing.
+usage_filter='
+function record(s,    depth, c, key, outer, inner, id, has, n, out, at, last, before) {
+    depth = 0
+    has = 0
+    last = ""
+    split("", n)
+    while (match(s, /[]["{}]/)) {
+        c = substr(s, RSTART, 1)
+        before = substr(s, 1, RSTART - 1)
+        gsub(/[ \t\r]/, "", before)
+        before = before == "" ? last : substr(before, length(before), 1)
+        last = c
+        if (c != "\"") {
+            s = substr(s, RSTART + 1)
+            depth += (c == "{" || c == "[") ? 1 : -1
+            if (depth > 0) {
+                continue
+            }
+            if (s != "") {
+                return marker
+            }
+            out = id
+            if (has) {
+                out = out (out == "" ? "" : ",") "\"usage\":{"
+                for (at = 1; at <= 4; at++) {
+                    if (names[at] in n) {
+                        out = out "\"" names[at] "\":" n[names[at]] ","
+                    }
+                }
+                sub(/,$/, "", out)
+                out = out "}"
+            }
+            return "{\"type\":\"assistant\",\"message\":{" out "}}"
+        }
+        s = substr(s, RSTART)
+        if (!match(s, /^"([^"\\]|\\.)*"/)) {
+            return ""
+        }
+        key = substr(s, 2, RLENGTH - 2)
+        s = substr(s, RLENGTH + 1)
+        if (substr(s, 1, 1) != ":") {
+            continue
+        }
+        if (depth == 1) {
+            outer = key
+            inner = ""
+        } else if (depth == 2 && outer == "message") {
+            inner = key
+            if ((key == "id" || key == "usage") && before !~ /^[{,]$/) {
+                return marker
+            }
+            if (key == "id") {
+                id = match(s, /^:"[A-Za-z0-9_-]+"[,}]/) ? "\"id\":" substr(s, 2, RLENGTH - 2) : ""
+            } else if (key == "usage") {
+                has = substr(s, 2, 1) == "{"
+                split("", n)
+            }
+        } else if (depth == 3 && outer == "message" && inner == "usage" && key ~ /^(input_tokens|output_tokens|cache_read_input_tokens|cache_creation_input_tokens)$/) {
+            if (before !~ /^[{,]$/) {
+                return marker
+            }
+            if (match(s, /^:(0|[1-9][0-9]*)[,}]/)) {
+                n[key] = substr(s, 2, RLENGTH - 2)
+            } else {
+                delete n[key]
+            }
+        }
+    }
+    return ""
+}
+BEGIN {
+    marker = "{\"type\":\"assistant\",\"message\":{}}"
+    split("input_tokens output_tokens cache_read_input_tokens cache_creation_input_tokens", names, " ")
+}
+live && NR == 1 && $0 == "" {
+    print "" > "/dev/stderr"
+    fflush("/dev/stderr")
+    next
+}
+cut {
+    cut = 0
+    print marker
+    fflush()
+}
+index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
+    next
+}
+{
+    line = length($0) > 67108864 ? marker : record($0)
+    if (line == "") {
+        cut = 1
+        next
+    }
+    print line
+    fflush()
+}'
+# The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
+system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Prints the command's absolute path in the system folders, and fails when it is missing there or when any part of the way to its file is, or lies in, a folder the builder can write (the clone, TMPDIR, HOME and the output folder), because the builder could change that part during the session.
+# The way is walked one name at a time, as the kernel resolves it, so every link on it is seen: one in the middle of a chain, and one that stands for a folder of a later link's target, not only the path found and the file at the end.
+# The path found is printed and not the file at the end, because a binary that serves several commands (such as BusyBox) picks the command by the name it is called with.
+system_command() {
+    found="$(PATH="$system_path"; command -v "$1" 2>/dev/null)" || return 1
+    case "$found" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    # The names still to walk, and the real path walked so far, which holds no link.
+    rest="${found#/}"
+    at=''
+    links=0
+    while [ -n "$rest" ]; do
+        part="${rest%%/*}"
+        case "$rest" in
+            */*) rest="${rest#*/}" ;;
+            *) rest='' ;;
+        esac
+        case "$part" in
+            '' | .) continue ;;
+            ..)
+                at="${at%/*}"
+                continue
+                ;;
+        esac
+        at="$at/$part"
+        for writable in "$clone" "${TMPDIR:-/work}" "${HOME:-}" "$output"; do
+            [ -n "$writable" ] || continue
+            # Each folder as it is named and as its real path, because the walk compares real paths and a folder may be named through a link.
+            for named in "$writable" "$(CDPATH='' cd -P -- "$writable" 2>/dev/null && pwd -P)"; do
+                named="${named%/}"
+                # Empty for the root folder, which holds every system folder and so is never the job's work area.
+                [ -n "$named" ] || continue
+                case "$at" in
+                    "$named" | "$named"/*) return 1 ;;
+                esac
+            done
+        done
+        [ -L "$at" ] || continue
+        # The kernel's own bound for the links of one path, so a chain it would refuse is refused here too.
+        links=$((links + 1))
+        [ "$links" -le 40 ] || return 1
+        # A sentinel after the target, because command substitution drops trailing newlines and a target may end in one.
+        link="$(PATH="$system_path"; readlink -- "$at" 2>/dev/null && printf x)" || return 1
+        # Drop the sentinel and the one newline readlink prints, and no more.
+        link="${link%x}"
+        link="${link%?}"
+        [ -n "$link" ] || return 1
+        case "$link" in
+            /*) at='' ;;
+            *) at="${at%/*}" ;;
+        esac
+        rest="$link${rest:+/$rest}"
+    done
+    if [ ! -f "$at" ] || [ ! -x "$at" ]; then
+        return 1
+    fi
+    printf '%s\n' "$found"
+}
 
 # Init and fetch instead of a clone, so the clone holds the build clone's branches and source refs and no remote.
 prepare() {
@@ -43,19 +213,28 @@ bundle_time_limit=30
 # The form the bundle step uses, tried before the session: an image whose timeout is missing or rejects it would otherwise spend the session and then lose its commits.
 # Never an unbounded bundle instead, which would let the builder hold the slot again.
 cd "$clone" || exit 1
-# Resolved from inside the clone and kept as an absolute path, because a relative PATH entry names another file here than at the bundle step.
-bundle_timeout="$(command -v timeout 2>/dev/null)"
-case "$bundle_timeout" in
-    /*) ;;
-    '') bundle_timeout='' ;;
-    *) bundle_timeout="$PWD/$bundle_timeout" ;;
-esac
-if [ -z "$bundle_timeout" ] || ! "$bundle_timeout" -k 5 "$bundle_time_limit" true >> "$log" 2>&1; then
+# Both from the system folders and resolved before the session, because the bundle step runs them with the job's rights after the builder had the clone, TMPDIR, HOME and the output folder.
+if ! bundle_timeout="$(system_command timeout)" || ! "$bundle_timeout" -k 5 "$bundle_time_limit" true >> "$log" 2>&1; then
     echo 'the image'"'"'s timeout cannot bound the bundle step' >> "$log"
     exit 1
 fi
+if ! bundle_git="$(system_command git)"; then
+    echo 'the image'"'"'s git is not in its system folders' >> "$log"
+    exit 1
+fi
+# The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
+usage_awk="$(system_command awk)" || usage_awk=''
+# Some awks (mawk) read a pipe in blocks unless told otherwise, which would hold a record back until the next ones fill the block; an awk that knows no such option is run without it.
+usage_awk_live=''
+if [ -n "$usage_awk" ] && "$usage_awk" -W interactive 'BEGIN { exit }' < /dev/null > /dev/null 2>&1; then
+    usage_awk_live='-W interactive'
+fi
 
 base="$(git rev-parse HEAD)"
+# For the builder's own check (precheck.sh), which compares the branch with where the session started; the bundle step below reads the shell variable, never these.
+INTAKT_BUILD_BRANCH="$branch"
+INTAKT_BUILD_BASE="$base"
+export INTAKT_BUILD_BRANCH INTAKT_BUILD_BASE
 # The bytes of a QUESTION.json the checkout already holds, read before the session and kept in a variable the builder cannot write:
 # the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
 # Hashed by sha256sum and not by git, because git's hash follows the clone's settings (its object format, its filters), which the builder can write.
@@ -83,9 +262,38 @@ BASH_DEFAULT_TIMEOUT_MS="$((tool_time_limit * 1000))"
 BASH_MAX_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS"
 export BASH_DEFAULT_TIMEOUT_MS BASH_MAX_TIMEOUT_MS
 time_limit_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS")"
+# The CLI's output goes through a filter that copies it to the stream's file and writes each message's usage to the output as the session runs,
+# because the runner kills a job at its deadline and still reads its output, and a session that long is the one whose usage must count.
+# The filter is in a session of its own and not this script's child, so neither the watchdog's kill of the CLI's session nor a kill of this script ends it before it has written what the CLI logged; it ends when the CLI's output closes.
+# The stream's file, the usage file and both pipes are opened here, and the pipes' names removed, before the builder exists, so the filter writes the files this script made whatever the builder puts at their paths,
+# and the CLI is still this script's own child, with a status and a process group of its own.
+# The first pipe carries the CLI's output; the second only closes when the filter and its commands have ended, which is how the script waits for them after the session.
+# Should awk end early, a second one reads on to the end, so the CLI never writes into a pipe nobody reads. Without awk, tee, /dev/fd or a pipe the output goes to the file alone and only the filter after the session runs.
+pipe="${TMPDIR:-/work}/session.pipe"
+live=0
+exec 8> "$stream"
+if [ -n "$usage_awk" ] && command -v tee > /dev/null 2>&1 && [ -e /dev/fd/8 ] && mkfifo -- "$pipe" "$pipe.ended" 2>> "$log"; then
+    live=1
+    # Opened for reading and writing first, because that open does not wait for the other end.
+    exec 3<> "$pipe" 4< "$pipe" 5> "$pipe" 3>&-
+    exec 3<> "$pipe.ended" 6> "$pipe.ended" 7< "$pipe.ended" 3>&-
+    exec 9> "$usage"
+    rm -f -- "$pipe" "$pipe.ended"
+    (setsid sh -c 'tee /dev/fd/8 9>&- | { LC_ALL=C "$1" $2 -v live=1 "$3" 2>&1 >&9 8>&-; "$1" 0 8>&- 9>&-; }' filter "$usage_awk" "$usage_awk_live" "$usage_filter" <&4 >&6 2> /dev/null 4<&- 5>&- 6>&- 7<&- &)
+    exec 4<&- 6>&- 9>&-
+    # The CLI starts only once the filter has read an empty first line and answered on the second pipe (the live filter's standard error), or after 5 seconds,
+    # so a record the CLI writes at once is not held up by a filter that is still starting.
+    echo >&5
+    "$bundle_timeout" -k 1 5 "$usage_awk" $usage_awk_live '{ exit }' <&7 > /dev/null 2>&1
+else
+    rm -f -- "$pipe" "$pipe.ended"
+    exec 5>&8
+fi
+exec 8>&-
 # In a session of its own, so the processes it leaves running can be ended with it.
-setsid claude -p --model "$model" --max-turns "$turns" --output-format json --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >> "$log" 2>&1 &
+setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&- &
 session=$!
+exec 5>&-
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
 # It reports the cut by its exit status, not by a file, because the builder can write anywhere a file could be and so stop the kill or fake a cut.
 # A TERM ends it without a cut only before it sends the kill: it then ends its own group, its sleep and itself, with a status that is no cut;
@@ -96,10 +304,13 @@ session=$!
 # The state is read from the State line of /proc status and not from /proc stat, because the builder can give the leader a name with a line break and a state of its own after it,
 # which status writes escaped on its Name line and stat writes as it is, ahead of the real state.
 # A leader thread that ended while another thread of its process still runs shows state Z too, so the leader counts as a zombie only when its Threads line, which follows State, also says 1.
-setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 &
+setsid sh -c 'zombie() { z=; while read -r key value; do case "$key" in State:) case "$value" in Z*) z=1;; *) return 1;; esac;; Threads:) [ -n "$z" ] && [ "$value" = 1 ]; return;; esac; done < "/proc/$1/status"; return 1; }; trap '\''kill -s KILL 0'\'' TERM; sleep "$1" & wait "$!" && trap "" TERM && kill -0 "$2" && ! zombie "$2" && kill -s KILL -- "-$2"' watchdog "$allowance" "$session" > /dev/null 2>&1 7<&- &
 watchdog=$!
 wait "$session"
 status=$?
+# Every command from here on is looked up in the system folders only, because the builder may have planted one of the same name in a folder of the PATH the job started with.
+PATH="$system_path"
+export PATH
 if [ "$status" -ne 137 ]; then
     # The watchdog's kill always ends the session with 137, so any other status rules out a cut; its group exists only once setsid has run, which a session that ends at once can beat, so the kill is tried again.
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -116,20 +327,45 @@ cut=$?
 # A process the builder leaves running could write into the output after the cleanup below, so none is left.
 # In the container this script is the first process of the job's own process namespace, so every other process there is the builder's,
 # also one that left the session; elsewhere, as in the tests, only the session can be told apart from the user's other processes.
+# The session first, so the CLI's output closes and the filter ends by itself, having copied all of it; the wait is bounded, because a process that left the session can hold that output open, and in the container the kill below then ends the filter with it.
+kill -s KILL -- "-$session" 2>/dev/null
+if [ "$live" -eq 1 ]; then
+    "$bundle_timeout" -k 1 5 "$usage_awk" 0 <&7 > /dev/null 2>&1
+    exec 7<&-
+fi
 if [ "$$" -eq 1 ]; then
     kill -s KILL -1 2>/dev/null
-else
-    kill -s KILL -- "-$session" 2>/dev/null
 fi
+
+# A folder the builder left may hold folders it took the permissions away from, which a recursive removal cannot empty, so each folder in it gets them back first.
+# Folders only, because a file there may be a hard link to a file elsewhere, whose mode chmod would change too; find follows no link, which chmod would.
+# Each folder is changed before find reads it, so one it may not read is opened afterwards.
+restore_folders() {
+    find "$1" -type d -exec chmod u+rwx -- {} \;
+}
 
 # The builder can write to the output folder too, and take its permissions away, so its access is restored before the log is written again.
 # chmod follows a link, so a link the builder left is removed below without being touched.
 chmod u+rwx -- "$output"
-# A named pipe or a link in the log's place would make the first append wait or write elsewhere, so the log is started again, without what the builder replaced.
-if [ ! -f "$log" ] || [ -L "$log" ]; then
+# A named pipe or a link in the log's place would make the first append wait or write elsewhere, and a log the script may not write would fail it, so the log is started again, without what the builder replaced.
+if [ ! -f "$log" ] || [ -L "$log" ] || [ ! -w "$log" ]; then
+    if [ -d "$log" ] && [ ! -L "$log" ]; then
+        restore_folders "$log"
+    fi
     rm -rf -- "$log"
+    # A removal that did not remove leaves the pipe or the link in place, and the append below would wait on it or write through it, so the place is checked and not the removal's status; -e is false for a link to nothing.
+    if [ -e "$log" ] || [ -L "$log" ]; then
+        echo 'the build log could not be started again' >&2
+        exit 3
+    fi
 fi
-printf 'claude exited with %d\n' "$status" >> "$log"
+# Every later line goes to the log, and a redirection that fails skips its command, the bundle's too, so a log that cannot be written ends the job with the code the orchestrator reads as no result instead of a build without commits.
+# The reason goes to the job's standard error, the only log left to write, for whoever reads the container's log; the runner keeps none of it, because the builder can write there too,
+# and refuses an output that holds anything but files, so the build's outcome carries the runner's own reason instead, which names what stands in the log's place.
+if ! printf 'claude exited with %d\n' "$status" >> "$log"; then
+    echo 'the build log could not be started again' >&2
+    exit 3
+fi
 if [ "$cut" -eq 0 ]; then
     printf 'claude cut after %d seconds, its commits are kept\n' "$allowance" >> "$log"
 fi
@@ -176,19 +412,35 @@ if ! replace_settings >> "$log" 2>&1; then
 fi
 
 # Only what this script writes after the session is handed back.
-for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json"; do
+for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage"; do
     if [ -d "$planted" ] && [ ! -L "$planted" ]; then
-        chmod -R u+rwx -- "$planted"
+        restore_folders "$planted"
     fi
 done
-rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json"
+rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$usage"
 
 # The orchestrator reads this exit code as no result, because a planted file left here would otherwise be handed back.
 if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     || [ -e "$output/handback.bundle" ] || [ -L "$output/handback.bundle" ] \
-    || [ -e "$output/question.json" ] || [ -L "$output/question.json" ]; then
+    || [ -e "$output/question.json" ] || [ -L "$output/question.json" ] \
+    || [ -e "$usage" ] || [ -L "$usage" ]; then
     echo 'the output folder could not be cleared' >> "$log"
     exit 3
+fi
+
+# Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens; filtered again from the file, so what the builder wrote into the output during the session is not what is handed back.
+# Bounded like the bundle, because the builder wrote the stream; a filter that failed or was cut may have written only part of the usage, which would count less than the session spent, so none is handed back then.
+# Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place; none of its processes is left to swap it now.
+if [ -z "$usage_awk" ]; then
+    echo 'no usage is handed back: the image'"'"'s awk is not in its system folders' >> "$log"
+elif [ ! -f "$stream" ] || [ -L "$stream" ] \
+    || ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream" > "$usage" 2>> "$log"; then
+    echo 'no usage is handed back: the session'"'"'s stream could not be filtered' >> "$log"
+    rm -f -- "$usage"
+    if [ -e "$usage" ] || [ -L "$usage" ]; then
+        echo 'the output folder could not be cleared' >> "$log"
+        exit 3
+    fi
 fi
 
 # A link is not followed, because it could point the text at any file the job can read.
@@ -219,7 +471,7 @@ fi
 
 # The kill follows the TERM, so a git that does not end on TERM is still ended; the short option, because a project's image may carry a timeout (such as BusyBox's) that has no long one.
 # The branch by its full name, so a branch the builder checked out instead is never what is handed back; git refuses an empty bundle.
-"$bundle_timeout" -k 5 "$bundle_time_limit" git bundle create --quiet "$output/handback.bundle" "refs/heads/$branch" "^$base" >> "$log" 2>&1
+"$bundle_timeout" -k 5 "$bundle_time_limit" "$bundle_git" bundle create --quiet "$output/handback.bundle" "refs/heads/$branch" "^$base" >> "$log" 2>&1
 bundled=$?
 # 124 is timeout's status for a cut, 137 its status once the kill was needed, and 143 that of a timeout that reports the status of the git its TERM ended instead of its own;
 # the builder's processes are gone by now, so only the limit sends git these signals.

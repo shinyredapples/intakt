@@ -196,6 +196,13 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
   color: var(--ink); font: 500 var(--t13)/1 var(--f-head); cursor: pointer;
 }
 .fchip[aria-pressed="true"] { border-color: transparent; background: var(--selected); }
+.filters { display: flex; flex-wrap: wrap; gap: var(--s8); align-items: center; margin-bottom: var(--s16); }
+.filters .input { max-width: 240px; height: 32px; margin-left: auto; }
+/* History's own project picker is for a phone, whose top bar has no project filter; a wider screen filters in the top bar. */
+.filters #history-project { display: none; }
+/* Its own mark, not hidden, because the project filter owns a row's hidden and either may hide it. */
+.ledger tr[data-filtered-out] { display: none; }
+.history-none:empty { margin: 0; }
 
 /* Toasts */
 .toast {
@@ -220,6 +227,8 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
   font: 400 var(--t13)/1.4 var(--f-body); pointer-events: none;
 }
 .term:hover .term-tip, .term:focus .term-tip { display: block; }
+/* After the one above, equal in weight, so Escape (assets/term-dismiss.js) closes the tip of the term that holds focus. */
+.term[data-dismissed] .term-tip { display: none; }
 /* No dotted underline and the text's own size, because the "?" already marks the word as explained and the UI check counts text under 15 px at 390 wide. */
 .term-ask { text-decoration: none; }
 .term-ask .term-q { margin-left: var(--s4); padding: 0 .35em; border: 1px solid var(--hairline); border-radius: 999px; color: var(--muted); font-weight: 600; }
@@ -298,6 +307,8 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 .offline-marker { padding: calc(var(--s4) + 2px) calc(var(--s8) + 2px); border: 1px solid var(--hairline); border-radius: var(--r-chip); color: var(--muted); font: 500 var(--t13)/1 var(--f-head); white-space: nowrap; }
 .conn[hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
 
+/* Without it focus lands a chart bar's bottom edge flush with the window's, so half of its ring is cut off; the phone rule below replaces it. */
+html { scroll-padding-bottom: var(--s8); }
 @media (max-width: 760px) {
   .btn, .btn.sm, .linkbtn, .toast button { min-height: 44px; }
   .col-hide { display: none; }
@@ -306,6 +317,16 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
   .seg { display: flex; }
   .seg button { flex: 1; height: var(--tab-h); }
   .input, .select { height: 48px; }
+  /* The bottom bar is fixed, so focus must scroll a control clear of it as well. */
+  html { scroll-padding-bottom: calc(var(--bar) + env(safe-area-inset-bottom) + var(--s8)); }
+  /* overflow-x: auto clips on every side, so the padding keeps the 2px focus ring and its 2px offset inside the box; the negative inline margin keeps the chips lined up with the page; the scroll padding stops a focused control, scrolled into view, flush against the edge, where the ring would be cut. */
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block: var(--s4); padding-inline: var(--s4); margin-inline: calc(-1 * var(--s4)); scroll-padding-inline: var(--s8); }
+  .filters .input { flex: none; min-width: 200px; height: 48px; }
+  .filters #history-project { display: block; flex: none; width: auto; max-width: 60%; height: 48px; }
+  /* The mock stacks a History row's cells on a phone. The headers are clipped like .sr-only rather than removed, so a screen reader still names a stacked cell, also one that reads only "None". A row the project filter or a chip hides keeps display: none, which the row rule would otherwise beat. */
+  .ledger.history thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ledger.history tr:not([hidden], [data-filtered-out]) { display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--s12) 0; border-bottom: 1px solid var(--hairline); }
+  .ledger.history td { padding: 2px 0; border: 0; }
   .stepper button { width: 48px; height: 46px; }
   .copy { flex-wrap: wrap; padding: calc(var(--s8) + 2px); }
   .copy code { flex: 1 1 100%; padding: var(--s4); white-space: normal; overflow-wrap: anywhere; }
@@ -380,6 +401,8 @@ details[open] > summary .chev { transform: rotate(180deg); }
 [data-rail="collapsed"] .rail .nav .count { position: absolute; top: 0; right: 0; min-width: 18px; height: 18px; padding: 0 var(--s4); }
 .main { display: flex; flex-direction: column; min-width: 0; }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--s12); height: var(--top); padding: 0 var(--s32); border-bottom: 1px solid var(--hairline); background: var(--page); }
+/* Focus scrolls a control to the nearest edge, which left a chart bar's ring under this sticky bar when Shift+Tab walked up. */
+html { scroll-padding-top: calc(var(--top) + var(--s8)); }
 .topbar .grow { flex: 1; }
 .search-trigger { display: flex; flex: 1; align-items: center; gap: var(--s8); min-width: 0; max-width: 520px; height: 40px; padding: 0 var(--s12); border: 1px solid var(--hairline); border-radius: var(--r-btn); background: var(--raised); color: var(--muted); font: inherit; text-align: left; cursor: text; }
 .search-trigger .ph { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -484,6 +507,8 @@ kbd { padding: 2px calc(var(--s4) + 2px); border-radius: var(--r-chip); backgrou
 .crumbs li { display: flex; align-items: center; gap: var(--s8); min-width: 0; overflow-wrap: anywhere; }
 .crumbs li + li::before { content: "/"; color: var(--muted); }
 .crumbs [aria-current="page"] { color: var(--muted); }
+/* The page's own crumb shrinks on the trail's line so a long change name wraps there, because as a whole item it moved to a line of its own and left its "/" alone. */
+.crumbs li:last-child { flex: 1 1 12ch; }
 /* A crumb link is a control that stands alone, not in a sentence, so on a phone it takes the 44 px floor. */
 @media (max-width: 760px) {
   .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -499,7 +524,19 @@ kbd { padding: 2px calc(var(--s4) + 2px); border-radius: var(--r-chip); backgrou
 .page-head h1, .page-head .lead, .page-head .no-start { margin-bottom: 0; }
 /* DESIGN.md, Long titles: a title or a change name without spaces wraps rather than run off a phone, never clipped. */
 .page-head > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+/* The mock of the task page puts its actions at the top beside the title, so the title column takes the rest of the row and the actions wrap under it only when it would be narrower than 280 px. */
+.page-head:has(> .task-actions) { align-items: flex-start; }
+.page-head:has(> .task-actions) > div:first-child { flex: 1 1 280px; }
+/* The browser's own top margin of the title put Stop above the title text, so the title starts at the top of the row like the actions. */
+.page-head:has(> .task-actions) h1 { margin-top: 0; }
 .page-head .meta span { white-space: normal; overflow-wrap: anywhere; }
+/* DESIGN.md, Awkward data: a figure's kind label is one word, so it never breaks into letters beside a long cost on a phone. */
+.page-head .meta .figure-kind { white-space: nowrap; overflow-wrap: normal; }
+/* On a phone a shrinking label broke into letters beside a long cost, so the label keeps its width and the figure wraps. */
+.page-head .meta .fact-label { flex: none; white-space: nowrap; overflow-wrap: normal; }
+.page-head .meta .fact-label + span { min-width: 0; }
+/* DESIGN.md, Awkward data: as a flex row, a cost with its kind label and price date shrank to one narrow column per part on a phone, so it flows as one text that wraps between words. */
+.page-head .meta #review-summary-cost { display: inline; }
 /* The octopus stays beside the title on a phone: the head does not wrap and the title column takes the rest of the width. */
 .setup .page-head { align-items: center; flex-wrap: nowrap; }
 .setup .page-head > div { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
@@ -545,10 +582,14 @@ kbd { padding: 2px calc(var(--s4) + 2px); border-radius: var(--r-chip); backgrou
 .ledger td { padding: var(--s12) var(--s12) var(--s12) 0; border-bottom: 1px solid var(--hairline); vertical-align: top; overflow-wrap: anywhere; }
 .ledger .num { text-align: right; }
 .ledger .when { color: var(--muted); white-space: nowrap; }
+/* History's Change column, as the mock draws it: the value before muted, the value after it bold. */
+.ledger .change b { font-weight: 600; }
+.ledger .change b:first-of-type { font-weight: 400; color: var(--muted); }
+.ledger .change .arrow { color: var(--muted); }
 /* The review list: each row is one link of at least 44 px at every width (WCAG 2.2 asks for 24), and the round id sits outside it, so a click selects the whole id for copying instead of opening the round. */
 .review-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hairline); }
 .review-row { border-bottom: 1px solid var(--hairline); }
-.review-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s12); min-height: 44px; padding: var(--s8) var(--s4) var(--s4); color: inherit; text-decoration: none; }
+.review-link, .review-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s12); min-height: 44px; padding: var(--s8) var(--s4) var(--s4); color: inherit; text-decoration: none; }
 .review-link:hover .review-title { text-decoration: underline; }
 .review-title { flex: 1 1 16rem; font: 600 var(--t15)/1.3 var(--f-head); overflow-wrap: anywhere; }
 .review-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s12); color: var(--muted); font-size: var(--t13); }
@@ -575,7 +616,7 @@ kbd { padding: 2px calc(var(--s4) + 2px); border-radius: var(--r-chip); backgrou
 .live-calls { margin: 0 0 var(--s8); padding-left: var(--s16); color: var(--muted); font-family: var(--f-mono); font-size: var(--t13); overflow-wrap: anywhere; }
 .live-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .live-text .asked-again { margin: 0 0 var(--s8); color: var(--muted); font-size: var(--t13); white-space: normal; }
-/* The first-run page (mock setup.html): its 760 px text column, the step markers and one section per step. */
+/* The setup wizard (mock setup.html): its 760 px text column, the step markers and one section per step. */
 /* The mock's column pads 48 px above and 80 px below (24 px and 48 px on a phone, with 16 px gutters) and has no shell around it. Here .content already pads 32 px (16 px on a phone), so the column adds only the rest. */
 .setup { max-width: 760px; margin: 0 auto; padding: var(--s16) var(--s24) var(--s48); }
 .steps { display: flex; gap: var(--s8); margin: 0 0 var(--s8); padding: 0; list-style: none; }
@@ -598,6 +639,58 @@ kbd { padding: 2px calc(var(--s4) + 2px); border-radius: var(--r-chip); backgrou
 .step .address { overflow-wrap: anywhere; }
 .choice h3 { margin: var(--s16) 0 var(--s8); font-size: var(--t15); }
 .step .command { margin: 0 0 var(--s16); padding: var(--s12); border-radius: var(--r-btn); background: var(--tint); font-family: var(--f-mono); font-size: var(--t13); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The setup wizard (mock setup.html): one step per page, the progress links above it, its errors in red under the field they name. */
+.wizard .steps { margin-bottom: calc(var(--s32) + var(--s8)); }
+.wizard .steps a { color: inherit; text-decoration: none; }
+.wizard .steps a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--r-btn); }
+.wizard .step-count { display: none; }
+.wizard .step { padding: 0; border-top: 0; }
+.wizard .step h1 { margin: 0 0 var(--s8); }
+.wizard .field { display: grid; gap: calc(var(--s4) + 2px); margin-bottom: calc(var(--s16) + var(--s4)); }
+.wizard .field label { font: 600 var(--t15)/1.3 var(--f-head); }
+.wizard .field .input { width: 100%; }
+.wizard .field .hint { color: var(--muted); font-size: var(--t13); }
+.wizard .field .field-error { margin-left: 0; }
+.wizard .step-error { color: var(--red); }
+.wizard .detected { display: flex; gap: calc(var(--s8) + 2px); align-items: center; margin: calc(var(--s16) + var(--s4)) 0; padding: var(--s12) calc(var(--s12) + 2px); border-radius: var(--r-card); background: var(--tint); }
+.wizard .detected p { margin: 0; overflow-wrap: anywhere; }
+.wizard .detected .i { color: var(--primary); }
+.wizard .not-wired { margin: var(--s16) 0 0; color: var(--muted); }
+.wizard .app-permissions { margin: var(--s12) 0 0; font-size: var(--t13); }
+.wizard .step-nav .grow { flex: 1; }
+/* The Add project flow (mock add-project.html): short values keep a short field, and only the failed part of a check is red (DESIGN.md, Errors). */
+.wizard .field .input.narrow { max-width: 240px; }
+.add-project .checks li[data-boot="failed"] strong { color: var(--red); }
+.checks { margin: 0; padding: 0; list-style: none; }
+.checks li { display: flex; gap: var(--s12); align-items: flex-start; padding: var(--s12) 0; border-bottom: 1px solid var(--hairline); }
+.checks li:first-child { border-top: 1px solid var(--hairline); }
+.checks li p { margin: var(--s4) 0 0; font-size: var(--t13); overflow-wrap: anywhere; }
+.checks .i.ok { color: var(--primary); }
+.checks .i.info { color: var(--muted); }
+.checks .i.broken-i { color: var(--red); }
+.checks + .step-nav { margin-top: var(--s16); border-top: 0; }
+.wizard .first-review { margin-top: var(--s24); }
+.wizard .first-review .next { margin: var(--s4) 0 0; color: var(--muted); font-size: var(--t13); }
+@media (max-width: 760px) {
+  /* The progress keeps only its bars, each a 44 px tall link, and the step count says where the reader is (DESIGN.md, Phone patterns). */
+  .wizard .steps { margin-bottom: var(--s8); }
+  .wizard .steps li { position: relative; gap: 0; }
+  .wizard .steps a { position: absolute; top: -20px; right: 0; left: 0; height: 44px; }
+  .wizard .steps a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .wizard .step-count { display: block; margin-bottom: var(--s24); font-size: var(--t15); }
+  .wizard .step-nav { flex-wrap: wrap; }
+}
+/* The Add project flow shows its step count at every width, under the progress (mock add-project.html, .flow .step-count), and its weekly share is a slider with its percent beside it. */
+.add-project .step-count { display: block; margin: calc(-1 * var(--s24)) 0 var(--s24); }
+.share-row { display: flex; align-items: center; gap: var(--s16); max-width: 420px; }
+.share-row input[type="range"] { flex: 1; height: 24px; accent-color: var(--deep); }
+.share-row output { min-width: 48px; font-weight: 600; }
+@media (max-width: 760px) {
+  /* The progress links reach 20 px above their bars, so this margin alone keeps the bars 20 px under the breadcrumb (it collapses with the breadcrumb's smaller bottom margin) and no link covers the Projects link. */
+  .add-project .steps { margin-top: calc(var(--s16) + var(--s4)); }
+  .add-project .step-count { margin: 0 0 calc(var(--s16) + var(--s4)); }
+  .share-row input[type="range"] { height: 44px; }
+}
 .comp-nav { display: flex; flex-wrap: wrap; gap: var(--s8); margin-bottom: var(--s24); }
 .comp-nav a { padding: var(--s4) var(--s12); border-radius: var(--r-chip); background: var(--tint); color: var(--ink); font-size: var(--t13); text-decoration: none; }
 .comp-sec { margin-bottom: var(--s48); }
@@ -725,6 +818,21 @@ details.ev > summary time { margin-left: auto; color: var(--muted); font-size: v
   .ttabs ~ .task-grid .timeline-title { display: none; }
   .log { margin-top: 0; }
 }
+/* At 390 wide the reviewers table measured 567 px in a 358 px box and hid the count and Stop past the edge, so a phone stacks each reviewer: role and outcome, model, findings, then Stop across the row. */
+/* The outcome track is capped and its text may break anywhere, because a blocked reviewer's unbroken note in an `auto` track pushed the row offscreen again. */
+/* Only the Findings heading stays in view, and only when it carries the newest round's "counted" label, because that label and its source tooltip live nowhere else. */
+@media (max-width: 760px) {
+  .round .ledger.reviewers thead, .round .ledger.reviewers thead tr { display: block; }
+  .round .ledger.reviewers th:not(.num), .round .ledger.reviewers th.num:not(:has(.figure-kind)) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .round .ledger.reviewers th.num { display: block; padding: 0 0 var(--s8); border-bottom: 0; text-align: left; }
+  .round .ledger.reviewers tr { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); column-gap: var(--s12); padding: var(--s12) 0; border-bottom: 1px solid var(--hairline); }
+  .round .ledger.reviewers td { padding: 0 0 var(--s4); border-bottom: 0; text-align: left; overflow-wrap: anywhere; }
+  .round .ledger.reviewers .reviewer-outcome { flex-wrap: wrap; }
+  .round .ledger.reviewers td:nth-child(3) { grid-row: 1; grid-column: 2; }
+  .round .ledger.reviewers td:nth-child(2), .round .ledger.reviewers td:nth-child(n+4) { grid-column: 1 / -1; }
+  .round .ledger.reviewers td.num::before { content: "Findings: "; color: var(--muted); }
+  .round .ledger.reviewers .stop-reviewer .btn { width: 100%; }
+}
 
 /* Status line and the Status page's lanes */
 .working { margin: var(--s24) 0 var(--s32); }
@@ -734,6 +842,13 @@ details.ev > summary time { margin-left: auto; color: var(--muted); font-size: v
 .status-line .grow { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .status-line > .i:first-child { color: var(--primary); }
 .status-line .go { transform: rotate(-90deg); }
+/* Infrastructure row: muted like the status line, so only a down source or an unhealthy hub draws the eye; it wraps, so a long reason never widens the page. */
+.infra-figures { display: flex; flex-wrap: wrap; gap: var(--s8) var(--s24); margin: var(--s24) 0 0; padding: 0 var(--s16); color: var(--muted); }
+.infra-figure { display: flex; gap: var(--s8); min-width: 0; }
+.infra-figure dt::after { content: ":"; }
+.infra-figure dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.infra-figure.down dd, .infra-figure.unhealthy dd { color: var(--red); }
+.infra-reason { color: var(--muted); }
 /* No tint and no hover, so a line with nothing to open does not look like a strip that opens. */
 .working-none { display: flex; align-items: center; min-height: 44px; padding: 0 var(--s16); color: var(--muted); }
 .lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s8); }
@@ -883,6 +998,8 @@ a.lane:hover { background: var(--tint-2); }
 .multiples.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .multiple { margin: 0; min-width: 0; }
 .multiple .sub-h { margin: 0 0 var(--s4); font: 600 var(--t15)/1.3 var(--f-head); }
+/* Trends Up next: DESIGN.md list rows, the board's review rows, under one small heading per group (D6 of issue 2864). */
+.up-next h3 { margin: var(--s16) 0 var(--s4); color: var(--muted); font: 600 var(--t13)/1.3 var(--f-body); }
 .chart-svg { display: block; overflow: visible; width: 100%; max-width: 360px; height: auto; }
 .c-grid { stroke: var(--hairline); stroke-width: 1; }
 .c-base { stroke: var(--muted); stroke-width: 1; opacity: .6; }
@@ -906,6 +1023,8 @@ a.lane:hover { background: var(--tint-2); }
 @media (max-width: 760px) {
   .charts, .multiples, .multiples.two { grid-template-columns: 1fr; }
   .c-table summary { min-height: 44px; }
+  /* The drawing shrinks to the column (358 units at most on a 390 wide phone), so a label drawn at 15 px would show smaller than 15 px. */
+  .c-axis, .c-label { font-size: calc(var(--t15) * 1.07); }
 }
 
 /* Waiting on you (UX2): the waiting octopus once at the top, then one card per item with the role who waits, what needs the owner and one tap with a line saying what happens next. Only this page's rules; the frame owns the header and nav. */
@@ -959,3 +1078,90 @@ a.lane:hover { background: var(--tint-2); }
   .split > .side li { align-items: center; min-height: 48px; padding: 0; }
   .split > .side li a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+/* DESIGN.md, Account names and List row: each account a full-width row between hairlines, no box; its kind is secondary text. Below 1101 px the roles it serves go under its name, as in the mock. */
+.acct { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s32); align-items: start; padding: var(--s24) 0; border-bottom: 1px solid var(--hairline); }
+.acct:first-of-type { border-top: 1px solid var(--hairline); }
+.acct-name { margin: 0; font-size: var(--t17); overflow-wrap: anywhere; }
+.acct-kind { margin: var(--s4) 0 calc(var(--s8) + 2px); color: var(--muted); font-size: var(--t13); overflow-wrap: anywhere; }
+.acct-roles { margin: 0; overflow-wrap: anywhere; }
+#accounts-h { margin-bottom: var(--s16); }
+.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s8); }
+.role { padding: calc(var(--s12) + 2px) var(--s16); border-radius: var(--r-card); background: var(--tint); }
+.role h3 { margin: 0 0 var(--s4); font-size: var(--t15); overflow-wrap: anywhere; }
+.role .meta span { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .acct { grid-template-columns: minmax(0, 1fr); gap: var(--s16); }
+}
+@media (min-width: 1500px) {
+  .split > .side .roles { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .acct { gap: var(--s12); }
+}
+/* The line beside a button the connection controller holds: what it waits for, then why and what to do. */
+.held-note { margin: var(--s8) 0 0; color: var(--muted); font-size: var(--t15); }
+
+/* Projects page: one block per project, three columns that stack on a phone (docs/design/mocks/projects.html). */
+.pblock { padding: var(--s24) 0; border-bottom: 1px solid var(--hairline); display: grid; grid-template-columns: minmax(0, 260px) 1fr 1fr; gap: var(--s32); }
+#project-cards > .pblock:first-child { border-top: 1px solid var(--hairline); }
+.pblock > div { min-width: 0; }
+.pblock h2 { display: flex; align-items: center; gap: var(--s8); min-width: 0; }
+.pblock .plink { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pblock .plink:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pblock .failing { color: var(--red); overflow-wrap: anywhere; }
+.pblock .stat { font: 600 var(--t21)/1.1 var(--f-body); overflow-wrap: anywhere; }
+.pblock dl { display: grid; grid-template-columns: auto 1fr; gap: var(--s8) var(--s16); margin: var(--s12) 0 0; font-size: var(--t15); }
+.pblock dt { color: var(--muted); }
+.pblock dd { margin: 0; }
+.pblock .tiers, .pblock .now { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s8); font-size: var(--t15); overflow-wrap: anywhere; }
+.pblock .now a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.pblock .now a:hover { text-decoration: underline; }
+.waits { display: inline-flex; align-items: center; gap: var(--s8); color: var(--ink); text-decoration: none; font-size: var(--t15); }
+.waits:hover span:last-child { text-decoration: underline; }
+.label-sm { font: 500 var(--t13)/1.3 var(--f-head); color: var(--muted); margin-bottom: var(--s8); }
+.pblock .state { margin: var(--s4) 0 var(--s12); }
+.pblock .label-sm.after { margin-top: var(--s12); }
+.pblock .asks { margin-top: var(--s12); }
+@media (max-width: 1100px) {
+  .pblock { grid-template-columns: 1fr 1fr; }
+  .pblock > :first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .pblock { grid-template-columns: 1fr; gap: var(--s24); }
+  .pblock .now a, .waits { display: inline-flex; align-items: center; min-height: 44px; }
+  /* A line of 44 px and no flex box, because text-overflow cuts a long name with an ellipsis only in a block. */
+  .pblock .plink { display: block; line-height: 44px; }
+  .pblock .label-sm { font-size: var(--t15); }
+  .pblock .pdetail { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Project page: a summary of three columns that stack below 1100 px (docs/design/mocks/project.html). */
+.psum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s32); padding: var(--s24) 0; border-bottom: 1px solid var(--hairline); margin-top: var(--s8); }
+.psum .stat { font: 600 var(--t21)/1.1 var(--f-body); overflow-wrap: anywhere; }
+.status-row { display: flex; gap: var(--s8); align-items: baseline; margin-bottom: var(--s8); overflow-wrap: anywhere; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--s4) var(--s16); margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.psum .tiers, .section .now { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s8); font-size: var(--t15); overflow-wrap: anywhere; }
+.section .now a { color: var(--ink); text-decoration: none; }
+.section .now a:hover { text-decoration: underline; }
+@media (max-width: 1100px) {
+  .psum { grid-template-columns: 1fr; gap: var(--s24); }
+}
+@media (max-width: 760px) {
+  .psum .label-sm { font-size: var(--t15); }
+  .section .now a, .section .all-reviews { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Health page: one row per piece of Intakt's own machinery (docs/design/mocks/health.html). */
+.red { color: var(--red); }
+.health-count { margin-left: var(--s8); }
+.health-sum { display: flex; align-items: center; gap: var(--s8); margin-bottom: var(--s16); }
+.hrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s16); padding: var(--s16) var(--s4); border-bottom: 1px solid var(--hairline); align-items: start; }
+.hrow > .dot { margin-top: var(--s8); }
+.hrow h2 { font-size: var(--t17); margin-bottom: var(--s8); display: flex; gap: var(--s8); flex-wrap: wrap; align-items: baseline; }
+.hrow h2 .red { font: 500 var(--t15)/1.3 var(--f-body); }
+.hrow .kv { max-width: 760px; overflow-wrap: anywhere; }
+.hrow p { margin: 0; overflow-wrap: anywhere; }
+.hrow-actions { display: flex; flex-direction: column; gap: var(--s8); align-items: stretch; }
+@media (max-width: 760px) { .hrow { grid-template-columns: auto minmax(0, 1fr); } .hrow-actions { grid-column: 1 / -1; } .hrow-actions .btn { width: 100%; } .hrow .kv { grid-template-columns: 1fr; gap: var(--s4); } .hrow .kv dd { margin-bottom: var(--s8); } }

@@ -60,8 +60,8 @@ use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamedAnswer;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
+use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
 use Intakt\Core\Review\Infrastructure\StrictVerdictStreamListener;
-use Intakt\Core\Review\Infrastructure\StrictVerdictSubscriber;
 use Intakt\Core\Review\Infrastructure\ToolsOfRound;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
 use Intakt\Kernel;
@@ -168,7 +168,7 @@ use Throwable;
 #[UsesClass(VerdictUnreadable::class)]
 #[UsesClass(Finding::class)]
 #[UsesClass(Evidence::class)]
-#[UsesClass(StrictVerdictSubscriber::class)]
+#[UsesClass(StrictVerdictListener::class)]
 #[UsesClass(StrictVerdictConverter::class)]
 #[UsesClass(StrictVerdictStreamListener::class)]
 #[UsesClass(StreamedAnswer::class)]
@@ -1147,6 +1147,7 @@ final class SymfonyAiVendorTest extends KernelTestCase
 
     public function testTheServicesResetterForgetsTheListenersAReviewCalled(): void
     {
+        $this->bootTheDebugKernel();
         self::assertInstanceOf(TraceableEventDispatcher::class, $this->dispatcher);
         // A review calls the listeners the container declares, because the compiled dispatcher takes no listener at runtime since Symfony 8.2.
         $this->vendor(static fn (): TextResult => self::withUsage(VerdictDocument::fromTheDesign()->json()))->review('alpha', Tier::Strong, $this->request());
@@ -1173,6 +1174,15 @@ final class SymfonyAiVendorTest extends KernelTestCase
     {
         $this->platformKernel->shutdown();
         parent::tearDown();
+    }
+
+    // Because the suite runs without debug, and only a debug kernel traces the listeners it called.
+    private function bootTheDebugKernel(): void
+    {
+        $this->platformKernel->shutdown();
+        $this->platformKernel = self::createKernel(['debug' => true]);
+        $this->platformKernel->boot();
+        $this->dispatcher = ScriptedReviewer::in($this->platformKernel->getContainer())->dispatcher;
     }
 
     private function vendorAnswering(string $output): SymfonyAiVendor

@@ -24,6 +24,18 @@ framework:
             # On this host's filesystem, so every worker and the scheduler read one installation's latest forge budget; a cleared cache only forgets a reading, and the next answer records it again.
             !php/const Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices::RATE_LIMITS:
                 adapter: cache.app
+            # On this host's filesystem, so every worker knows the board last pushed on the shell topic; a cleared cache only pushes an unchanged board once more.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::BOARD_HEADLINES:
+                adapter: cache.app
+            # On this host's filesystem, so every worker shows the board the one forge verdict of the last minute; a cleared cache only runs the forge check once more.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::FORGE_VERDICTS:
+                adapter: cache.app
+            # On this host's filesystem, so every worker shows the moment a piece was first seen failing; a cleared cache only restarts that clock.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_SINCE:
+                adapter: cache.app
+            # On this host's filesystem, so the consumers of every schedule share one push of the health page a minute and the Projects page shows the broken count of the last reading.
+            !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -34,4 +46,16 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no reading outlives the test that recorded it.
                 !php/const Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices::RATE_LIMITS:
+                    adapter: cache.adapter.array
+                # In memory, so no forge verdict outlives the test that read it.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::FORGE_VERDICTS:
+                    adapter: cache.adapter.array
+                # In memory, so no pushed board outlives the test that pushed it.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::BOARD_HEADLINES:
+                    adapter: cache.adapter.array
+                # In memory, so no first sighting outlives the test that made it.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_SINCE:
+                    adapter: cache.adapter.array
+                # In memory, so no push of the health page silences the next test.
+                !php/const Intakt\Core\Dashboard\Contract\DashboardServices::HEALTH_PUSHES:
                     adapter: cache.adapter.array

@@ -6,12 +6,14 @@ namespace Intakt\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AiServices;
+use Intakt\Core\Ai\Contract\CodexLoginState;
+use Override;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 
 // Each account's login is kept here and only here; a call gets a read-only copy in a home of its own, so nothing a call writes reaches the kept login.
-final readonly class CodexLogins
+final readonly class CodexLogins implements CodexLoginState
 {
     private const string LOGIN_FILE = 'auth.json';
 
@@ -44,6 +46,21 @@ final readonly class CodexLogins
         $this->assertAccountName($account);
 
         return $this->directory.'/logins/'.$account.'/'.self::LOGIN_FILE;
+    }
+
+    // Read the way a call reads it, so a file a call would reject counts as no login.
+    #[Override]
+    public function hasLogin(string $account): bool
+    {
+        $this->assertAccountName($account);
+
+        try {
+            $this->stored($account);
+        } catch (CodexLoginUnusable) {
+            return false;
+        }
+
+        return true;
     }
 
     // The name becomes a path and a lock key, so only a name an account can have is accepted.

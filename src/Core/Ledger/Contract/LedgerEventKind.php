@@ -17,6 +17,8 @@ enum LedgerEventKind: string
     case UsageRecorded = 'usage_recorded';
     case AccountCooledDown = 'account_cooled_down';
     case AccountErrorReported = 'account_error_reported';
+    case AccountPicked = 'account_picked';
+    case AccountHandedOff = 'account_handed_off';
     case HeadPending = 'head_pending';
     case HeadRed = 'head_red';
     case RoundQueued = 'round_queued';
@@ -37,6 +39,9 @@ enum LedgerEventKind: string
     case HandBackAccepted = 'hand_back_accepted';
     case HandBackSentBack = 'hand_back_sent_back';
     case HandBackHandedOver = 'hand_back_handed_over';
+    case PullRequestTextPassed = 'pull_request_text_passed';
+    case PullRequestTextSentBack = 'pull_request_text_sent_back';
+    case PullRequestTextToReviewers = 'pull_request_text_to_reviewers';
     case ModelChosen = 'model_chosen';
     case PushIntended = 'push_intended';
     case BranchPushed = 'branch_pushed';
@@ -57,4 +62,9 @@ enum LedgerEventKind: string
     case MainHalted = 'main_halted';
     case HaltCleared = 'halt_cleared';
     case OwnerPushNoticed = 'owner_push_noticed';
+    case TaskParked = 'task_parked';
+    case TaskSized = 'task_sized';
+    case PartIssueCreated = 'part_issue_created';
+    case TaskSplitPlanned = 'task_split_planned';
+    case TaskSplit = 'task_split';
 }

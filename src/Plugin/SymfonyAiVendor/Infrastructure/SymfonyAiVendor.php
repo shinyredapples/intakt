@@ -156,7 +156,14 @@ final readonly class SymfonyAiVendor implements Vendor
     private function inNewConversation(ReviewRequest $request): ReviewRequest
     {
         $stopped = $request->conversation;
-        $conversation = new ReviewerConversation($stopped->rolePrompt, new UuidV7(UuidV7::generate($this->clock->now())), $stopped->round, $stopped->reviewerId, askedAgain: true);
+        $conversation = new ReviewerConversation(
+            $stopped->rolePrompt,
+            new UuidV7(UuidV7::generate($this->clock->now())),
+            $stopped->round,
+            $stopped->reviewerId,
+            askedAgain: true,
+            lane: $stopped->lane,
+        );
 
         return new ReviewRequest($request->checkout, $request->brief, $conversation);
     }
@@ -172,6 +179,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $refused->reviewerId,
             askedAgain: true,
             askedToNameFindings: true,
+            lane: $refused->lane,
         );
 
         return new ReviewRequest($request->checkout, $request->brief, $conversation);
@@ -244,7 +252,7 @@ final readonly class SymfonyAiVendor implements Vendor
     private function verdictThrough(TierRoutedPlatform $platform, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         try {
-            $verdict = $this->reviewer->review($request, $platform, $platform->answering->model);
+            $verdict = $this->reviewer->review($request, $platform, $platform->answering);
         } catch (VerdictUnreadable $unreadable) {
             // Settled, because the call ended with an answer and its usage is known.
             $this->usage->settle($reservation, ...$platform->rounds());

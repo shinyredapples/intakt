@@ -34,7 +34,7 @@ The verdict itself comes from plain code, never from a reviewer's wording. Your 
 
 Reviewers like to talk. The owl's job is to keep only what matters for this change:
 
-- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check stays on the list, whatever the owl thinks of it.
+- **P1** must be fixed, **P2** should be. Every P1 and P2 finding that passed the quote check stays on the list, whatever the owl thinks of it, also when a reviewer marked it as a gap in a `bin/check` gate. A P3 marked that way goes to the follow-ups instead.
 - **P3** is a small remark. It stays only when the owl marks it to fix now.
 - When two reviewers report the same problem at the same place, the list shows it once.
 
@@ -46,6 +46,6 @@ Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a
 
 ## What Intakt is not, yet
 
-Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. Reviewing pull requests on GitHub and building tasks on its own are planned. This guide sticks to what works now.
+Today Intakt reviews branches of a local git repository, from the dashboard, the command line or your agent. It also watches pull requests on GitHub, reviews each new head once its CI passes, and lets you steer that review with labels ([Steering Intakt](../guide/steering-intakt.md#labels-on-a-reviewed-pull-request)). It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only: a changed one is put back by the next watcher pass that writes it successfully. Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)

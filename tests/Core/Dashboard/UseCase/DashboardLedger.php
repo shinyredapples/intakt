@@ -19,26 +19,78 @@ final class DashboardLedger implements Ledger
     /** @var list<RecordedEvent> */
     private array $recorded = [];
 
+    private bool $failNextAppend = false;
+
+    /** @var array<string, int> */
+    private array $readsOfKind = [];
+
+    private int $fullReads = 0;
+
+    public function failNextAppend(): void
+    {
+        $this->failNextAppend = true;
+    }
+
     public function append(LedgerEvent $event): AppendResult
     {
+        if ($this->failNextAppend) {
+            $this->failNextAppend = false;
+
+            return AppendResult::failed('disk full');
+        }
+
         $this->recorded[] = new RecordedEvent(Uuid::v7(), $event, new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
 
         return AppendResult::appended(Uuid::v7());
     }
 
+    public function fullReads(): int
+    {
+        return $this->fullReads;
+    }
+
     public function readInOrder(): RecordedEvents
     {
+        ++$this->fullReads;
+
         return new RecordedEvents($this->recorded);
+    }
+
+    public function readsOfKind(LedgerEventKind $kind): int
+    {
+        return $this->readsOfKind[$kind->value] ?? 0;
     }
 
     public function readOfKind(LedgerEventKind $kind): RecordedEvents
     {
+        $this->readsOfKind[$kind->value] = $this->readsOfKind($kind) + 1;
+
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind)));
+    }
+
+    public function readOfKindAbout(LedgerEventKind $kind, string $subject): RecordedEvents
+    {
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && $subject === $recorded->event->subject)));
+    }
+
+    public function newestOfKindAbout(LedgerEventKind $kind, string $subject): ?RecordedEvent
+    {
+        return array_last([...$this->readOfKindAbout($kind, $subject)]);
+    }
+
+    public function readOfKindWithoutSubject(LedgerEventKind $kind): RecordedEvents
+    {
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => $kind === $recorded->event->kind && null === $recorded->event->subject)));
     }
 
     public function readMentioning(Mentions $texts): RecordedEvents
     {
         return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => array_any([...$texts], static fn (string $text): bool => str_contains($recorded->event->payload, $text)))));
+    }
+
+    public function readOfKindsMentioning(Mentions $texts, LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return new RecordedEvents(array_values(array_filter($this->recorded, static fn (RecordedEvent $recorded): bool => in_array($recorded->event->kind, $kinds, true) && array_any([...$texts], static fn (string $text): bool => str_contains($recorded->event->payload, $text)))));
     }
 
     public function startRound(string $round, string $project): void
@@ -88,12 +140,12 @@ final class DashboardLedger implements Ledger
 
     public function startReviewer(string $round, string $role): void
     {
-        $this->add(LedgerEventKind::ReviewerStarted, $this->reviewer($round, $role));
+        $this->recordReviewerStart($round, $this->reviewer($round, $role));
     }
 
     public function startReviewerOn(string $round, string $role, string $model): void
     {
-        $this->add(LedgerEventKind::ReviewerStarted, $this->reviewer($round, $role) + ['model' => $model]);
+        $this->recordReviewerStart($round, $this->reviewer($round, $role) + ['model' => $model]);
     }
 
     public function answer(string $round, string $role, int $findings): void
@@ -157,6 +209,22 @@ final class DashboardLedger implements Ledger
         ]);
     }
 
+    // Every finding marked act, each at its own line so none folds into another; a null severity leaves the key out, as a row written without one.
+    /**
+     * @param array<string, ?string> $severities
+     */
+    public function judgeRatedFindings(string $round, array $severities): void
+    {
+        $line = 0;
+        $findings = [];
+
+        foreach ($severities as $id => $severity) {
+            $findings[] = ['id' => $id, 'text' => 'Text of '.$id.'.', 'merged' => [], 'file' => 'src/A.php', 'line' => ++$line, ...(null === $severity ? [] : ['severity' => $severity])];
+        }
+
+        $this->add(LedgerEventKind::JudgeDone, ['round' => $round, 'act' => array_keys($severities), 'follow_ups' => [], 'findings' => $findings, 'fallback' => false]);
+    }
+
     // Written as RoundLedger records two act findings at one place, because the page must fold the second into the first.
     public function judgeOneEntryOf(string $round, string $entry, string $merged): void
     {
@@ -192,6 +260,26 @@ final class DashboardLedger implements Ledger
             'act' => ['F1'],
             'follow_ups' => [],
             'findings' => [['id' => 'F1', 'severity' => 'P1', 'text' => $text, 'merged' => [], 'file' => 'src/A.php', 'line' => 7]],
+        ]);
+    }
+
+    public function judgeToFixWithTitleAndKind(string $round, string $title, string $kind): void
+    {
+        $this->add(LedgerEventKind::JudgeDone, [
+            'round' => $round,
+            'act' => ['F1'],
+            'follow_ups' => [],
+            'findings' => [['id' => 'F1', 'severity' => 'P1', 'text' => 'The total is off by one. It drops the last item.', 'merged' => [], 'file' => 'src/A.php', 'line' => 7, 'title' => $title, 'kind' => $kind]],
+        ]);
+    }
+
+    public function judgeToFixWithoutPlace(string $round, string $text): void
+    {
+        $this->add(LedgerEventKind::JudgeDone, [
+            'round' => $round,
+            'act' => ['F1'],
+            'follow_ups' => [],
+            'findings' => [['id' => 'F1', 'severity' => 'P2', 'text' => $text, 'merged' => []]],
         ]);
     }
 
@@ -297,9 +385,12 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::HeadRed, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => null]);
     }
 
-    public function queueRoundOf(string $project, string $change, string $head): void
+    public function queueRoundOf(string $project, string $change, string $head): string
     {
-        $this->add(LedgerEventKind::RoundQueued, ['project' => $project, 'change' => $change, 'head' => $head, 'round' => Uuid::v7()->toRfc4122()]);
+        $round = Uuid::v7()->toRfc4122();
+        $this->add(LedgerEventKind::RoundQueued, ['project' => $project, 'change' => $change, 'head' => $head, 'round' => $round]);
+
+        return $round;
     }
 
     public function forgetHead(string $project, string $change, string $head): void
@@ -332,9 +423,26 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::BootResultComputed, ['project' => $project, 'main' => $main, 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => $reason]);
     }
 
+    public function computeMain(string $project, string $main, string $state): void
+    {
+        $this->add(LedgerEventKind::BootResultComputed, ['project' => $project, 'main' => $main, 'tool_fingerprint' => 'tools-1', 'state' => $state, 'reason' => '']);
+    }
+
+    public function failHeadRetryingAt(string $project, string $change, string $retryAt): void
+    {
+        $this->add(LedgerEventKind::HeadFailed, ['failures' => 1, 'retry_at' => $retryAt] + $this->headFailure($project, $change, 'a'));
+    }
+
     public function failHeadWithoutCause(string $project, string $change): void
     {
         $this->add(LedgerEventKind::HeadFailed, ['project' => $project, 'change' => $change, 'head' => 'a', 'failures' => 1, 'retry_at' => '2026-10-28T12:01:00+00:00']);
+    }
+
+    public function failHeadWithoutRetryAt(string $project, string $change): void
+    {
+        $failure = $this->headFailure($project, $change, 'a');
+        unset($failure['retry_at']);
+        $this->add(LedgerEventKind::HeadFailed, ['failures' => 1] + $failure);
     }
 
     public function passBuildStep(string $project, string $task, string $step): void
@@ -385,5 +493,14 @@ final class DashboardLedger implements Ledger
     private function add(LedgerEventKind $kind, array $payload, ?DateTimeImmutable $at = null): void
     {
         $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)), $at ?? new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
+    }
+
+    // Under the round as its subject, as RoundLedger appends it, so readOfKindAbout() finds it.
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function recordReviewerStart(string $round, array $payload): void
+    {
+        $this->recorded[] = new RecordedEvent(Uuid::v7(), new LedgerEvent(LedgerEventKind::ReviewerStarted, json_encode($payload, JSON_THROW_ON_ERROR), $round), new DateTimeImmutable('2026-10-28T12:00:00+00:00'));
     }
 }

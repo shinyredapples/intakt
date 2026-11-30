@@ -50,6 +50,12 @@ class FakeNode {
         this.page.activeElement = this;
     }
 
+    blur() {
+        if (this.page.activeElement === this) {
+            this.page.activeElement = this.page.body;
+        }
+    }
+
     click() {
         return this.page.click(this);
     }
@@ -128,6 +134,8 @@ class FakePage {
         this.results = new FakeResults(this, 'div');
         this.cancel = Object.assign(new FakeNode(this, 'button', { 'data-search-cancel': '' }), { hidden: !cancelShown });
         this.themeToggle = Object.assign(new FakeNode(this, 'button'), { click: () => this.themeClicks++ });
+        // As in a browser, the body is the active element when no control has focus, and focusing it does nothing.
+        this.body = Object.assign(new FakeNode(this, 'body'), { focus: () => {} });
         this.trigger.focus();
     }
 
@@ -253,6 +261,26 @@ test('another shortcut with ctrl is left to the browser', async () => {
     const key = page.press('l', { ctrlKey: true });
 
     assert.ok(!page.isOpen());
+    assert.ok(!key.defaultPrevented);
+});
+
+test('a keydown without a key and with ctrl is left to the browser', async () => {
+    const { page } = await openPage();
+
+    const key = page.press(undefined, { ctrlKey: true });
+
+    assert.ok(!page.isOpen());
+    assert.ok(!key.defaultPrevented);
+});
+
+test('a keydown without a key while the search is open does nothing', async () => {
+    const { page } = await openWithRecent();
+    const selected = page.selected();
+
+    const key = page.press(undefined, { metaKey: true });
+
+    assert.ok(page.isOpen());
+    assert.equal(page.selected(), selected);
     assert.ok(!key.defaultPrevented);
 });
 
@@ -637,6 +665,18 @@ test('escape closes the search and gives the focus back to where it was', async 
     assert.ok(!page.isOpen());
     assert.ok(key.defaultPrevented);
     assert.equal(page.activeElement, page.trigger);
+});
+
+test('escape after ctrl k on a page where nothing had focus leaves the hidden field without focus', async () => {
+    const { page, net } = await openPage();
+    page.activeElement = page.body;
+    page.press('k', { ctrlKey: true });
+    await net.answer(0, RECENT);
+
+    page.press('Escape');
+
+    assert.ok(!page.isOpen());
+    assert.equal(page.activeElement, page.body);
 });
 
 test('ctrl k closes an open search', async () => {

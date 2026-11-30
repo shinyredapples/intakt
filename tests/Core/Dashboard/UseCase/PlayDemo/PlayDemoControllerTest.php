@@ -7,12 +7,13 @@ namespace Intakt\Tests\Core\Dashboard\UseCase\PlayDemo;
 use Intakt\Core\Dashboard\Domain\TourCaption;
 use Intakt\Core\Dashboard\Domain\TourStage;
 use Intakt\Core\Dashboard\Infrastructure\DemoTour;
+use Intakt\Core\Dashboard\Infrastructure\FormIsRefused;
 use Intakt\Core\Dashboard\UseCase\CreateDemoProject\CreateDemoProjectCommand;
 use Intakt\Core\Dashboard\UseCase\PlayDemo\DemoReadiness;
 use Intakt\Core\Dashboard\UseCase\PlayDemo\DemoRuns;
 use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoController;
 use Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun;
-use Intakt\Core\Dashboard\UseCase\PlayDemo\ShowDemoController;
+use Intakt\Core\Dashboard\UseCase\ShowDemo\ShowDemoController;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardPageTestCase;
@@ -23,7 +24,6 @@ use Psr\Log\LogLevel;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Messenger\Envelope;
 
@@ -137,8 +137,10 @@ final class PlayDemoControllerTest extends DashboardPageTestCase
 
         self::assertResponseStatusCodeSame(303);
         self::assertMatchesRegularExpression('~^/demo\?play=[0-9a-f]{32}$~', (string) $this->browser->getResponse()->headers->get('Location'));
-        self::assertEquals([new PlayDemoRun()], array_map(static fn (Envelope $sent): object => $sent->getMessage(), $this->queued()));
-        $this->browser->followRedirect();
+        $play = substr((string) $this->browser->getResponse()->headers->get('Location'), -32);
+        self::assertEquals([new PlayDemoRun($play)], array_map(static fn (Envelope $sent): object => $sent->getMessage(), $this->queued()));
+        $page = $this->browser->followRedirect();
+        self::assertCount(1, $page->filter('#demo-play-'.$play.' .flash-success'));
         self::assertSelectorTextContains('.flash-success', 'The demo run is starting');
     }
 
@@ -211,11 +213,24 @@ final class PlayDemoControllerTest extends DashboardPageTestCase
     {
         $this->demoPage();
 
-        $this->browser->request('POST', '/demo', ['_token' => 'wrong']);
+        $page = $this->browser->request('POST', '/demo', ['_token' => 'wrong']);
 
         self::assertResponseStatusCodeSame(400);
         self::assertSame([], $this->queued());
-        self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "The form token is missing or wrong, so the demo run was not started."', BadRequestHttpException::class));
+        self::assertSame('The form token is missing or wrong, so the demo run was not started. Go back, reload the page and press the button again.', $page->filter('.page-head .lead')->text());
+        self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "The form token is missing or wrong, so the demo run was not started."', FormIsRefused::class));
+    }
+
+    public function testPressingPlayWithATokenThatIsNoTextStartsNothingAndShowsTheSameRefusal(): void
+    {
+        $this->demoPage();
+
+        $page = $this->browser->request('POST', '/demo', ['_token' => ['wrong']]);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame([], $this->queued());
+        self::assertSame('The form token is missing or wrong, so the demo run was not started. Go back, reload the page and press the button again.', $page->filter('.page-head .lead')->text());
+        self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "The form token is missing or wrong, so the demo run was not started."', FormIsRefused::class));
     }
 
     public function testPressingPlayOutsideTheComposeDemoStartsNothingAndSaysWhy(): void
@@ -396,9 +411,9 @@ final class PlayDemoControllerTest extends DashboardPageTestCase
         self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "No route found for "GET http://localhost:7780/no-such-page""', NotFoundHttpException::class));
     }
 
-    public function testTheFirstRunPageOffersPlayTheDemoRunAsItsOnePrimaryButton(): void
+    public function testTheSetupWizardsReadyStepOffersPlayTheDemoRunAsItsOnePrimaryButton(): void
     {
-        $page = $this->browser->request('GET', '/setup');
+        $page = $this->browser->request('GET', '/setup?step=5');
 
         self::assertResponseIsSuccessful();
         self::assertSame('/demo', $page->filter('form.play-demo')->attr('action'));
@@ -406,26 +421,26 @@ final class PlayDemoControllerTest extends DashboardPageTestCase
         self::assertNotSame('', $page->filter('form.play-demo input[name=_token]')->attr('value'));
     }
 
-    public function testTheFirstRunPageSaysPlayNeedsNoKeyAndWhatItShows(): void
+    public function testTheSetupWizardsReadyStepSaysPlayNeedsNoKeyAndWhatItShows(): void
     {
-        $page = $this->browser->request('GET', '/setup');
+        $page = $this->browser->request('GET', '/setup?step=5');
 
         self::assertSame('1 minute · no key', $page->filter('#see-review .fr-when')->text());
         self::assertSame('Two AI labs read a change, then the owl decides what to fix.', $page->filter('#see-review .next')->text());
     }
 
-    public function testTheFirstRunPageOffersNoDemoRunOnceItIsInTheLedger(): void
+    public function testTheSetupWizardsReadyStepOffersNoDemoRunOnceItIsInTheLedger(): void
     {
         $this->demoRunAt(1);
 
-        $page = $this->browser->request('GET', '/setup');
+        $page = $this->browser->request('GET', '/setup?step=5');
 
         self::assertCount(0, $page->filter('form.play-demo'));
     }
 
-    public function testTheFirstRunPagesDemoButtonQueuesTheRun(): void
+    public function testTheReadyStepsDemoButtonQueuesTheRun(): void
     {
-        $token = $this->browser->request('GET', '/setup')->filter('form.play-demo input[name=_token]')->attr('value') ?? '';
+        $token = $this->browser->request('GET', '/setup?step=5')->filter('form.play-demo input[name=_token]')->attr('value') ?? '';
 
         $this->browser->request('POST', '/demo', ['_token' => $token]);
 

@@ -9,7 +9,6 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
@@ -144,13 +143,20 @@ final readonly class RoundFixture
         $this->ledger = new DoctrineLedger($registry, $this->clock);
         $this->events->addListener(RoundJudged::class, new PublishJudgedRound($this->liveProgress($this->entities)));
 
-        EmptyDatabase::in($container);
-        new SchemaTool($entities)->createSchema($entities->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn($container);
     }
 
     public function start(int $reviewers): ReviewRound
     {
         return $this->round($this->startOn($this->bus, $reviewers));
+    }
+
+    // On a panel the test hands in, so a round can run the reviewers a real configuration names.
+    public function startOnPanel(Panel $panel): ReviewRound
+    {
+        $command = new RunReviewRound(new ReviewTarget($this->subject(), SampleIdentity::of(self::TASK, $panel)), $panel, new RequestedRound(self::CHANGE));
+
+        return $this->round($this->startWith($command, $this->bus));
     }
 
     public function startOn(MessageBusInterface $queue, int $reviewers): string
@@ -280,7 +286,7 @@ final readonly class RoundFixture
     // A new handler on every delivery, because a restarted worker has one too and a redelivery must find the kept verdict in the database, not in the handler; other locks stand for a key lock that expired.
     public function escalate(EscalateRecurringP1 $message, EscalationReviews $reviews, ?LockFactory $locks = null): void
     {
-        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new ScriptedVendor(), $reviews, $this->container->get(Redactor::class));
+        $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
         $rounds = $this->rounds($this->entities);
 
         new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $this->escalationsOfChange(), $locks ?? $this->locks)($message);
@@ -368,6 +374,12 @@ final readonly class RoundFixture
         return $this->rounds($this->entities);
     }
 
+    // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
+    public function anotherWorkersRounds(): ReviewRounds
+    {
+        return $this->rounds(new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration()), new InMemoryLedger());
+    }
+
     public function transactionsOn(EntityManagerInterface $entities): ReviewRounds
     {
         return $this->rounds($entities);
@@ -440,6 +452,11 @@ final readonly class RoundFixture
         return new ReviewerLeases($entities, $moves, $this->clock);
     }
 
+    private function subject(): ReviewSubject
+    {
+        return new ReviewSubject('alpha', $this->checkoutRoot, self::TASK, self::DIFF);
+    }
+
     private function startWith(RunReviewRound $command, MessageBusInterface $queue): string
     {
         return $this->startHandlerOn($queue)($command);
@@ -448,11 +465,6 @@ final readonly class RoundFixture
     private function commandAt(string $change, string $head, int $reviewers): RunReviewRound
     {
         return new RunReviewRound(new ReviewTarget($this->subject(), $this->identityAt($head, $reviewers)), $this->panelOf($reviewers), new RequestedRound($change));
-    }
-
-    private function subject(): ReviewSubject
-    {
-        return new ReviewSubject('alpha', $this->checkoutRoot, self::TASK, self::DIFF);
     }
 
     private function rounds(EntityManagerInterface $entities, ?Ledger $ledger = null): ReviewRounds

@@ -1,0 +1,53 @@
+{#- The page's body and the push that replaces it share this partial, so a pushed page never differs from one loaded after it. Only what the ledger and the tier settings hold is shown. -#}
+{%- set reviews = path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_REVIEWS'), {project: project.name}) -%}
+<div id="{{ project.elementId }}-detail" data-project="{{ project.name }}">
+<section class="psum" aria-label="Summary">
+    <div>
+        <h2 class="label-sm">Now</h2>
+        <p class="status-row"><span class="dot {{ project.status.dot }}"></span><span class="state{{ project.failing ? ' failing' : '' }}">{{ project.status.words }}{% if project.problem is not null %}: {{ project.problem }}{% endif %}</span></p>
+        <dl class="kv">
+            <dt>Running</dt><dd>{{ project.running }}</dd>
+            <dt>Judged</dt><dd>{{ project.judged }}</dd>
+            <dt>Failing</dt><dd>{{ project.failing }}</dd>
+        </dl>
+    </div>
+    <div>
+        <h2 class="label-sm">Used so far</h2>
+        <p><span class="stat">{{ include('dashboard/components/cost.html.twig', {cost: project.cost, at: project.elementId ~ '-detail'}, with_context = false) }}</span></p>
+        <p class="small muted">{{ project.tokens.total|number_format }} tokens</p>
+    </div>
+    <div>
+        <h2 class="label-sm">Models by tier</h2>
+        <ul class="tiers">
+            {% for tier in project.tiers %}
+            <li><span class="muted">{{ tier.tier|capitalize }}</span> {{ tier.provider == '-' ? tier.modelOrProblem : tier.provider ~ ' ' ~ tier.modelOrProblem }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+</section>
+<section class="section" aria-labelledby="pw-h">
+    <h2 id="pw-h">Working on now</h2>
+    {% if project.working is empty %}
+    <p class="muted">Nothing is running.</p>
+    {% else %}
+    <ul class="now">
+        {% for card in project.working %}
+        <li><a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_REVIEW'), {round: card.round}) }}">{{ card.title }}</a> <span class="muted small">{{ card.state|lower }}</span></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</section>
+<section class="section" aria-labelledby="ph-h">
+    <h2 id="ph-h">Recently decided</h2>
+    {% if project.recent is empty %}
+    <p class="muted">No change has been judged yet.</p>
+    {% else %}
+    <ul class="now">
+        {% for outcome in project.recent %}
+        <li><a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_REVIEW'), {round: outcome.round}) }}">{{ outcome.change }}</a> <span class="muted small">{{ outcome.words|lower }}</span></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <p class="small"><a class="all-reviews" href="{{ reviews }}">All reviews of {{ project.name }}</a></p>
+</section>
+</div>
