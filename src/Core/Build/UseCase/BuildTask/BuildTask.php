@@ -10,32 +10,29 @@ use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
-use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
+use Intakt\Core\Build\Domain\RegressionEvidence;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuilderNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
-use Intakt\Core\Job\Contract\DockerEngineFailed;
-use Intakt\Core\Job\Contract\JobEventNotRecorded;
+use Intakt\Core\HandBack\Contract\RegressionRuns;
+use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
-use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
-use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
-use InvalidArgumentException;
 use LogicException;
 use NoDiscard;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -51,7 +48,7 @@ final readonly class BuildTask
     public const string START_BUSY = 'another run of this task is starting';
 
     public function __construct(
-        private IssueReads $issues,
+        private TaskAdmission $admission,
         private BuildCheckout $checkout,
         private BuildRouting $routing,
         private RunBuildJob $builds,
@@ -105,14 +102,14 @@ final readonly class BuildTask
         }
 
         if (null !== $failure) {
-            $this->record($run, BuildStep::Task, $failure);
+            $this->record($run, EndedStep::of(BuildStep::Task, $failure));
 
             return $failure;
         }
 
         try {
-            $task = $this->readTask($request);
-            $this->record($run, BuildStep::Task, $task instanceof ListedIssue ? null : $task);
+            $task = $this->admission->taskOf($request);
+            $this->record($run, EndedStep::of(BuildStep::Task, $task instanceof ListedIssue ? null : $task));
 
             return $task;
         } finally {
@@ -120,26 +117,13 @@ final readonly class BuildTask
         }
     }
 
-    private function record(BuildRun $run, BuildStep $step, ?string $failure): void
+    private function record(BuildRun $run, EndedStep $ended): void
     {
-        $payload = $run->stepPayload($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure);
-        $result = $this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload));
+        $result = $this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload($ended)));
 
         if (!$result->succeeded()) {
-            throw BuildStepNotRecorded::for($run, $step, (string) $result->failure);
+            throw BuildStepNotRecorded::for($run, $ended->step, (string) $result->failure);
         }
-    }
-
-    // The failure's text when the task cannot be read, because the caller names the issue and no other issue may stand in for it.
-    private function readTask(BuildTaskRequest $request): ListedIssue|string
-    {
-        try {
-            $issue = $this->issues->readOpen($request->project, $request->issue);
-        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
-            return $failure->getMessage();
-        }
-
-        return $issue ?? sprintf('project "%s" has no open issue %d', $request->project, $request->issue);
     }
 
     /**
@@ -154,28 +138,27 @@ final readonly class BuildTask
             $result = match ($step) {
                 BuildStep::Mirror => $this->updateMirror($request),
                 BuildStep::Clone => $this->makeClone($request),
-                BuildStep::BuildJob => $this->runBuildJob($request, $task),
+                BuildStep::BuildJob => $this->runBuildJob($request, $run, $task),
                 BuildStep::HandBackCheck => $this->handBacks->check($request, $this->bundleIn($results)),
-                // The mirror again first, because main can move while the build job runs and the check merges the branch with current main; the text last, so only a head that would otherwise be pushed counts toward its one go-back.
-                BuildStep::PrePushCheck => $this->updateMirror($request) ?? $this->prePushChecks->failureOf($request, $this->bundleIn($results), TaskKind::fromLabels(new Labels(...$task->labels))) ?? $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))),
+                BuildStep::PrePushCheck => $this->prePushCheck($request, $task, $results),
                 BuildStep::Push => $this->push($request, $results),
             };
 
             // A local of this run, never a property, because a worker keeps the service between runs.
             $results[$step->value] = $result;
 
-            $question = $this->questionIn($result);
+            $asked = AskedQuestion::in($result);
 
-            if ($question instanceof BuildQuestion) {
-                return $this->park($run, $task, $question);
+            if ($asked instanceof AskedQuestion) {
+                return $this->park($run, $task, $asked);
             }
 
-            $failure = $this->failureIn($result);
+            $ended = $this->endOf($step, $result);
 
-            $this->record($run, $step, $failure);
+            $this->record($run, $ended);
 
-            if (null !== $failure) {
-                return new BuildTaskOutcome($step, $failure, $task);
+            if (null !== $ended->failure) {
+                return new BuildTaskOutcome($step, $ended->failure, $task);
             }
         }
 
@@ -204,8 +187,8 @@ final readonly class BuildTask
         return null;
     }
 
-    // The outcome of a job that built, for the hand-back check, or of one that asked an accepted question, for the parking; otherwise the failure's text.
-    private function runBuildJob(BuildTaskRequest $request, ListedIssue $task): BuildJobOutcome|BuildQuestion|string
+    // The outcome of a job that built, for the hand-back check, or of one that asked an accepted question, for the parking; otherwise the failed step, with the job's stop cause once a job ran, or the failure's text.
+    private function runBuildJob(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJobOutcome|BuildQuestion|EndedStep|string
     {
         $incomplete = $this->incompleteBugQuestion($task);
 
@@ -215,16 +198,28 @@ final readonly class BuildTask
 
         try {
             $outcome = $this->builds->run($this->jobOf($request, $task));
-        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|InvalidArgumentException|DockerEngineFailed|JobEventNotRecorded|IOException $failure) {
+        } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
+        } catch (BuildJobEndFailed $failure) {
+            return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
         }
 
-        // What the job hands back stays untrusted until the hand-back check, so only its verdict reaches the ledger.
-        return $outcome->built() || $outcome->question instanceof BuildQuestion ? $outcome : $outcome->verdict->reason();
+        if ($outcome->question instanceof BuildQuestion) {
+            return $outcome;
+        }
+
+        // What the job hands back stays untrusted until the hand-back check, so only its verdict, its stop cause and the usage its isolated reader checked reach the ledger.
+        if (!$outcome->built()) {
+            return EndedStep::ofBuildJob($outcome->verdict->reason(), $outcome);
+        }
+
+        $notCleared = $this->unpark($run);
+
+        return null === $notCleared ? $outcome : EndedStep::ofBuildJob($notCleared, $outcome);
     }
 
     /**
-     * @param array<string, BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null> $results
+     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null> $results
      */
     private function bundleIn(array $results): string
     {
@@ -233,7 +228,7 @@ final readonly class BuildTask
     }
 
     /**
-     * @param array<string, BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null> $results
+     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null> $results
      */
     private function builtIn(array $results): BuildJobOutcome
     {
@@ -242,8 +237,36 @@ final readonly class BuildTask
         return $built instanceof BuildJobOutcome ? $built : throw new LogicException('the checks and the push run only after a build job that built');
     }
 
+    // The mirror again first, because main can move while the build job runs and the check merges the branch with current main; the text last, so only a head that would otherwise be pushed counts toward its one go-back. The regression runs of a passed check are the step's result, for the push.
     /**
-     * @param array<string, BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null> $results
+     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null> $results
+     */
+    private function prePushCheck(BuildTaskRequest $request, ListedIssue $task, array $results): RegressionRuns|string|null
+    {
+        $failure = $this->refreshMirror($request);
+
+        if (null !== $failure) {
+            return $failure;
+        }
+
+        $checked = $this->prePushChecks->resultOf($request, $this->bundleIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
+
+        return $checked->failure ?? $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))) ?? $checked->runs;
+    }
+
+    private function refreshMirror(BuildTaskRequest $request): ?string
+    {
+        try {
+            $this->checkout->refreshMirror($request->project, $request->remote);
+        } catch (BuildCheckoutFailed $failure) {
+            return $failure->getMessage();
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null> $results
      */
     private function textIn(array $results): string
     {
@@ -257,7 +280,7 @@ final readonly class BuildTask
     }
 
     /**
-     * @param array<string, BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null> $results
+     * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null> $results
      */
     private function push(BuildTaskRequest $request, array $results): ?string
     {
@@ -269,23 +292,19 @@ final readonly class BuildTask
             throw new LogicException('the push runs only after an accepted hand-back');
         }
 
-        $changeText = $this->changeTextOf($text);
+        $runs = $results[BuildStep::PrePushCheck->value] ?? null;
+        $changeText = $this->changeTextOf($text, $runs instanceof RegressionRuns ? $runs : null);
 
         return $changeText instanceof ChangeText ? $this->pushes->failureOf($request, $accepted, $changeText) : $changeText;
     }
 
-    private function questionIn(BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null $result): ?BuildQuestion
-    {
-        return $result instanceof BuildJobOutcome ? $result->question : ($result instanceof BuildQuestion ? $result : null);
-    }
-
     // The run ends at the build job without recording its step, because park() records it as asked in the transaction that stores the question.
-    private function park(BuildRun $run, ListedIssue $task, BuildQuestion $question): BuildTaskOutcome
+    private function park(BuildRun $run, ListedIssue $task, AskedQuestion $asked): BuildTaskOutcome
     {
         try {
-            $this->parkedTasks->park($run, $question);
+            $this->parkedTasks->park($run, $asked->question, $asked->job);
         } catch (TaskNotParked $notParked) {
-            $this->record($run, BuildStep::BuildJob, $notParked->getMessage());
+            $this->record($run, $asked->job instanceof BuildJobOutcome ? EndedStep::ofBuildJob($notParked->getMessage(), $asked->job) : EndedStep::of(BuildStep::BuildJob, $notParked->getMessage()));
 
             return new BuildTaskOutcome(BuildStep::BuildJob, $notParked->getMessage(), $task);
         }
@@ -293,18 +312,27 @@ final readonly class BuildTask
         return new BuildTaskOutcome(BuildStep::BuildJob, null, $task);
     }
 
-    // A job that built and a hand-back the check accepted give their result instead of a failure, so their step passed.
-    private function failureIn(BuildJobOutcome|BuildQuestion|AcceptedHandBack|string|null $result): ?string
+    // A job that built and a hand-back the check accepted give their result instead of a failure, so their step passed; a job that built after a stop still names its cause, and its usage.
+    private function endOf(BuildStep $step, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|RegressionRuns|string|null $result): EndedStep
     {
-        return is_string($result) ? $result : null;
+        if ($result instanceof EndedStep) {
+            return $result;
+        }
+
+        if ($result instanceof BuildJobOutcome) {
+            return EndedStep::ofBuildJob(null, $result);
+        }
+
+        return EndedStep::of($step, is_string($result) ? $result : null);
     }
 
     // The title on the first line and the body after it, as BuilderPrompt asks the builder to write them; fixed words for a text without a title, because the forge opens no pull request without one.
-    private function changeTextOf(string $text): ChangeText|string
+    private function changeTextOf(string $text, ?RegressionRuns $runs): ChangeText|string
     {
         $title = explode("\n", $text, 2)[0];
+        $body = $this->bodyOf($text);
 
-        return '' === trim($title) ? 'the pull request text has no title on its first line' : new ChangeText(trim($title), $this->bodyOf($text));
+        return '' === trim($title) ? 'the pull request text has no title on its first line' : new ChangeText(trim($title), $runs instanceof RegressionRuns ? new RegressionEvidence($runs)->addedTo($body) : $body);
     }
 
     // Asked before the build job runs, because a bug without its four parts has no failing test to write first and the builder would guess it.
@@ -327,5 +355,17 @@ final readonly class BuildTask
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), null, TaskKind::fromLabels($labels));
 
         return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image);
+    }
+
+    // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.
+    private function unpark(BuildRun $run): ?string
+    {
+        try {
+            $this->parkedTasks->clear($run);
+        } catch (ParkedTaskNotCleared $notCleared) {
+            return $notCleared->getMessage();
+        }
+
+        return null;
     }
 }

@@ -23,6 +23,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - `declare(strict_types=1)`: enforced by `bin/check` (`cs`).
 - No `else` after a jump: enforced by `bin/check` (`cs`).
 - No nested `try`: enforced by `bin/check` (`phpstan`).
+- A catch in `src/` names the failures it expects (a library's own exception base or a domain exception; one a user should read implements `ReportableFailure`), never `Exception`, `Error`, `RuntimeException`, `LogicException` or `InvalidArgumentException`; `Throwable` only at a failure boundary that rethrows or records the failure, with a `// Boundary: <what it protects>` line directly above the catch: enforced by `bin/check` (`phpstan`).
 - At most three parameters, unless a vendor method's signature fixes more; constructors are exempt (they hold dependencies or a value's fields): enforced by `bin/check` (`phpstan`).
 - No flag parameters: enforced by `bin/check` (`phpstan`).
 - Constructor first, then public, protected and private methods: enforced by `bin/check` (`cs`).
@@ -51,7 +52,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - Typed objects across module boundaries, never arrays; array shapes only inside a module.
 - `DateTimeImmutable` in UTC, `hrtime()` for elapsed time.
 - A handler that ignores its message names it with `handles:` and takes no parameter, because Rector removes an unused one.
-- Routes, commands, listeners and MCP tools use Symfony's attributes; route names are `<module>_<use_case>`.
+- Routes, commands, listeners and MCP tools use Symfony's attributes (the listener half is enforced by `bin/check` (`architecture`), which refuses `EventSubscriberInterface` in `src/`); route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
 - Logging, Doctrine mapping and the dependency policy: see [Conventions](docs/architecture/conventions.md).
 
 ## Tests
@@ -61,13 +62,15 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - A test that ends with an unasserted error log record fails: enforced by `bin/check` (`tests`).
 - Coverage metadata is `#[CoversClass]` on the test class (or `#[CoversNothing]`); strict coverage metadata waits until CI collects coverage.
 - An expected error log is asserted with `AssertsLoggedErrors`, never printed.
-- Every change brings tests named as sentences (`test...`), one behavior each, given/when/then, builders over long setup.
+- Test methods are named as sentences: `test` followed by at least three camel-case words; a data provider is excluded only when every concrete test class that runs it names it as a provider (a `#[Test]` method never is): enforced by `bin/check` (`phpstan`).
+- Every change brings tests, one behavior each, given/when/then, builders over long setup.
 - `#[UsesClass]` where a test exercises other classes. `createStub` by default; `createMock` only to assert a call on an outside boundary.
 - SQLite by default; persistence tests in the `persistence` group. Races proven by forced order, never repetition. No shipped config, real credentials or live providers in tests.
 
 ## Symfony AI
 
-- Use every component fully, behind Intakt's small vendor contract, at exactly pinned versions.
+- Use every component fully, behind Intakt's small vendor contract.
+- Symfony AI packages (`symfony/ai-*`) are required at exact versions in `composer.json` (no `^`, `~`, `*` or ranges): enforced by `bin/check` (`ai-pins`).
 - Test doubles: `MockPlatformFactory` with `ScriptedResponse`, or `RecordingProvider` with a redacted `HttpCassette`; the in-memory Store for retrieval. Message stores come from the Agent component (there is no Chat component).
 - A likely library bug becomes a minimal reproduction and draft report in `upstream/<name>/`; never posted without the owner.
 
@@ -81,7 +84,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 ## Docs, pull requests, commits
 
 - User-visible changes update the reference (`docs/reference/`), the story chapters in `docs/user/` they make untrue, and `docs/architecture/` in the same change; docs state only what the code does.
-- Write for people. A user chapter is a short scene, then numbered steps; paragraphs of at most about 60 words, one idea per section. A change rewrites the section it touches and keeps it short; it never extends a paragraph or appends its rules to a page. Detail only contributors need goes to `docs/reference/` or `docs/architecture/`, never into `docs/user/`. A technical page over about 1,500 words opens with an "In short" section of at most about 120 words, which every change keeps true. The `docs` gate will enforce this (#3409); until then reviewers apply it.
+- Write for people. A user chapter is a short scene, then numbered steps; paragraphs of at most about 60 words, one idea per section. A change rewrites the section it touches and keeps it short; it never extends a paragraph or appends its rules to a page. Detail only contributors need goes to `docs/reference/` or `docs/architecture/`, never into `docs/user/`. A technical page over about 1,500 words opens with an "In short" section of at most about 120 words, which every change keeps true. The `docs` gate enforces at most 80 words per paragraph and, in `docs/user/` and `docs/guide/`, at most 1,500 words per page; reviewers apply the rest of this line.
 - `docs/architecture/` has one page per topic, listed in its `README.md`: a change updates the page of the topic it touches (`quality-gates.md` for a gate, `ai-providers.md` for a provider, `review-flow.md` for the path of a review), and a new topic gets its own page and one line in that index, never a section in the index itself.
 - A change that starts using, or stops using, a Symfony or Symfony AI feature updates its row of `docs/highlights.md` (status, task and issue, path; never the pull request number) in the same change, always as a new fragment `docs/highlights.d/<issue>-<slug>.md` holding the whole row under its `## <section>` heading, never as an edit of `docs/highlights.md` or of another change's fragment; `bin/highlights` assembles the page, which git ignores and no change commits.
 - A change that adds, removes or changes an external command Intakt or its gates call updates `docs/architecture/requirements.md` in the same change.

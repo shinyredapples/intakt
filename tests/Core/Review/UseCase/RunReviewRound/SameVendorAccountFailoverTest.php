@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
+use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\Fence;
@@ -32,7 +33,6 @@ use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMovesToAnotherAccount;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AccountLimitedVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
@@ -44,6 +44,8 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Tests\Core\Ai\Infrastructure\FailingWhenRead;
 use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -97,6 +99,7 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
 {
     private RoundFixture $fixture;
     private AccountCooldownWindows $cooldowns;
+    private PicksInMemory $picks;
 
     public function testAReviewerWhoseAccountIsOutIsQueuedAgainForAnImmediateRetry(): void
     {
@@ -126,13 +129,13 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         self::assertFalse($this->fixture->reviewer($message->reviewerId)->hasRestarted());
     }
 
-    public function testARoundWithOneOfTwoAccountsOutMovesTheReviewerToTheOtherAccountAndOwesNoCatchUp(): void
+    public function testARoundWithOneOfTwoAccountsLimitedMidCallContinuesOnTheOtherAccountInTheSameDeliveryAndOwesNoCatchUp(): void
     {
         $round = $this->fixture->start(1);
         $message = $this->fixture->bus->messages[0];
         $vendor = $this->vendorOnTwoAccounts();
 
-        $this->deliverUntilItStays($message, $vendor);
+        $this->fixture->deliver($message, $vendor);
 
         $stored = $this->fixture->round($round->id()->toRfc4122());
         self::assertSame(RoundState::Complete, $stored->state());
@@ -144,14 +147,29 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
             LedgerEventKind::UsageRecorded,
             LedgerEventKind::AccountCooledDown,
             LedgerEventKind::UsageRecorded,
-            LedgerEventKind::ReviewerStarted,
-            LedgerEventKind::UsageRecorded,
-            LedgerEventKind::UsageRecorded,
             LedgerEventKind::VerdictReceived,
             LedgerEventKind::ReviewerFindingsRecorded,
         ], $this->fixture->ledgerKinds());
         self::assertSame(['anthropic.default'], $this->payloadValues(LedgerEventKind::AccountCooledDown, 'account'));
         self::assertSame(['anthropic.team'], $this->usageAccounts());
+        self::assertSame([['anthropic.default', 'limit', 'anthropic.team']], array_map(static fn (AccountHandOff $handOff): array => [$handOff->left->key(), $handOff->cause->value, $handOff->took->key()], $this->picks->handOffs));
+    }
+
+    public function testAReviewLimitedOnEveryAccountOfItsVendorWaitsForTheVendorAndRecordsNoHandOff(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+
+        try {
+            $this->fixture->deliver($message, $this->vendorOnTwoAccounts(new FailingWhenRead(new RateLimitExceededException(600))));
+            self::fail('A review limited on every account of its vendor gave a verdict.');
+        } catch (ReviewerRateLimited $wait) {
+            self::assertGreaterThan(0, $wait->getRetryDelay());
+        }
+
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($message->reviewerId)->state());
+        self::assertSame(['anthropic.default', 'anthropic.team'], $this->payloadValues(LedgerEventKind::AccountCooledDown, 'account'));
+        self::assertSame([], $this->picks->handOffs);
     }
 
     public function testAReviewerWhoseLastFreeAccountFailsTransientlyWaitsForTheSharedCooldownInsteadOfFailing(): void
@@ -179,7 +197,7 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
         [$first, $second] = $this->fixture->bus->messages;
         $vendor = $this->vendorOnTwoAccounts();
 
-        $this->deliverUntilItStays($first, $vendor);
+        $this->fixture->deliver($first, $vendor);
         $this->fixture->deliver($second, $vendor);
 
         self::assertSame(ReviewerState::Verdict, $this->fixture->reviewer($second->reviewerId)->state());
@@ -190,10 +208,11 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
+        $this->picks = new PicksInMemory();
         $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), new ArrayAdapter(), new LockFactory(new InMemoryStore()), new NativeClock(), $this->fixture->ledger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::Anthropic->value => [Account::DEFAULT, 'team']]);
     }
 
-    private function vendorOnTwoAccounts(): Vendor
+    private function vendorOnTwoAccounts(?PlatformInterface $limitedTeam = null): Vendor
     {
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'big']]]], []);
         $team = MockPlatformFactory::createPlatform(static function (): TextResult {
@@ -207,26 +226,14 @@ final class SameVendorAccountFailoverTest extends KernelTestCase
 
             return $answer;
         }, eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
-        $platforms = [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(300)), 'team' => $team];
-        $accounts = new AccountFailoverPlatform(Provider::Anthropic, $platforms, $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns());
+        $platforms = [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(300)), 'team' => $limitedTeam ?? $team];
+        $accounts = new AccountFailoverPlatform(Provider::Anthropic, $platforms, $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), $this->picks);
         $tiers = new TierPlatform($resolver, new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]), $this->cooldowns, new NullLogger());
         $reviewer = new ReviewerAgent(RemembersNothing::prompt(), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 3);
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger($this->fixture->ledger(), $this->fixture->clock, new NullLogger(), StoredSerializerFactory::create()), $limit, $this->fixture->clock, self::createStub(ReviewServerAccesses::class));
 
         return new AccountLimitedVendor($vendor, $resolver, $this->cooldowns);
-    }
-
-    // Delivered again as Messenger does after the recoverable move, so the retry runs on the next account.
-    private function deliverUntilItStays(ReviewWithReviewer $message, Vendor $vendor): void
-    {
-        try {
-            $this->fixture->deliver($message, $vendor);
-            self::fail('The limited account gave a verdict.');
-        } catch (ReviewerMovesToAnotherAccount) {
-        }
-
-        $this->fixture->deliver($message, $vendor);
     }
 
     /**

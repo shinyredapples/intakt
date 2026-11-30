@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\HandBack\UseCase\CheckPullRequestText;
 use Intakt\Core\HandBack\Contract\FailedPullRequestText;
 use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
 use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
+use Intakt\Core\HandBack\Contract\PullRequestTextRound;
 use Intakt\Core\HandBack\Contract\PullRequestTextRoundNotRecorded;
 use Intakt\Core\HandBack\Contract\PullRequestTextRoute;
 use Intakt\Core\HandBack\Contract\PullRequestTextTask;
@@ -26,6 +27,8 @@ use Intakt\Core\HandBack\UseCase\CheckPullRequestText\PullRequestTextRoutes;
 use Intakt\Core\HandBack\UseCase\CheckPullRequestText\RoutePullRequestText;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\HandBack\RecordingLedger;
+use Intakt\Tests\Support\ConsoleDisplay;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -56,6 +59,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PullRequestTextOutcome::class)]
 #[UsesClass(MissingEvidenceItems::class)]
 #[UsesClass(PullRequestTextVerdict::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class CheckPullRequestTextCommandTest extends TestCase
 {
     private const string TASK = "Build it.\n\nEvidence:\n- E1. A red check.\n- E2. A green check.\n";
@@ -114,7 +118,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester->execute(['task' => $this->folder.'/missing.md', 'pull-request-text' => $this->folder.'/missing.md', 'repository' => $this->folder, 'branch' => 'task']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing.md', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing.md'));
         self::assertSame([], $this->ledger->kinds());
     }
 
@@ -126,7 +130,7 @@ final class CheckPullRequestTextCommandTest extends TestCase
         $tester->execute(['task' => $this->folder.'/task.md', 'pull-request-text' => $this->folder.'/PR.md', 'repository' => $this->folder.'/gone', 'branch' => 'task']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('/gone" cannot be found', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/gone" cannot be found'));
         self::assertSame([], $this->ledger->kinds());
     }
 
@@ -204,6 +208,20 @@ final class CheckPullRequestTextCommandTest extends TestCase
         self::assertStringContainsString('failed, sent back to the builder', $first);
         self::assertStringContainsString('missing: E2, E3', $first);
         self::assertStringContainsString('failed, handed to the reviewers', $this->flat($tester));
+    }
+
+    public function testAnUnexpectedExceptionWhileRoutingTheTextPassesThrough(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/task.md', self::TASK);
+        new Filesystem()->dumpFile($this->folder.'/PR.md', "feat: check it\n\n- E1: red\n");
+        $round = self::createStub(PullRequestTextRound::class);
+        $round->method('route')->willThrowException(new InvalidArgumentException('a bug in the round'));
+        $application = new Application();
+        $application->addCommand(new CheckPullRequestTextCommand(new Filesystem(), $round));
+
+        $this->expectExceptionObject(new InvalidArgumentException('a bug in the round'));
+
+        new CommandTester($application->find('intakt:check:pull-request-text'))->execute(['task' => $this->folder.'/task.md', 'pull-request-text' => $this->folder.'/PR.md', 'repository' => $this->folder, 'branch' => 'task']);
     }
 
     protected function setUp(): void

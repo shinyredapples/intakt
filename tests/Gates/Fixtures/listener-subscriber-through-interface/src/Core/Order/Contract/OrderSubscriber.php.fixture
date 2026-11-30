@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Order\Contract;
+
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+
+interface OrderSubscriber extends EventSubscriberInterface
+{
+}

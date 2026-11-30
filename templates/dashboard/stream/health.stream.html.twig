@@ -1,0 +1,3 @@
+{#- The pieces and the sub-tab's count, replaced from the partials the pages include. Morphed, so a push that carries what the page already shows keeps the keyboard focus. -#}
+<turbo-stream action="replace" method="morph" target="health-pieces"><template>{{ include('dashboard/_health_pieces.html.twig', {health: health}, with_context = false) }}</template></turbo-stream>
+<turbo-stream action="replace" method="morph" target="health-count"><template>{{ include('dashboard/_health_count.html.twig', {broken: health.brokenCount}, with_context = false) }}</template></turbo-stream>
