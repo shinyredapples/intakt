@@ -25,12 +25,6 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->fixture = new RoundFixture(self::getContainer());
-    }
-
     public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadReusesNoKeptVerdict(): void
     {
         $b = $this->handedOverOnC();
@@ -52,6 +46,12 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
 
         self::assertCount($queued, $this->fixture->escalations->messages);
         self::assertNotContains(LedgerEventKind::EscalationVerdictReused, $this->fixture->ledgerKinds());
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->fixture = new RoundFixture(self::getContainer());
     }
 
     // Returns head B's round, the one that also flagged the second key.
