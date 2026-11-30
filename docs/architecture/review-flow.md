@@ -169,7 +169,7 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 `HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
-It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review.
+It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
 
 Such a rejection is an `escalation_reviewed` with outcome rejected, or an `escalation_verdict_reused` with outcome rejected and `settled_queued`. An ordinary earlier round and a rejection the judging reused do not count.
 Any other failure of the start reaches the queue, which tries the message again.
