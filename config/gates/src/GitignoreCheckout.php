@@ -25,11 +25,11 @@ final readonly class GitignoreCheckout
 
     /**
      * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
-     * @param list<Closure(): string>                                                                                     $attributeSources
+     * @param iterable<Closure(): string>                                                                                 $attributeSources
      *
      * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
      */
-    public function withAmbiguousValues(array $attributes, array $attributeSources): array
+    public function withAmbiguousValues(array $attributes, iterable $attributeSources): array
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
         $needed = [];
