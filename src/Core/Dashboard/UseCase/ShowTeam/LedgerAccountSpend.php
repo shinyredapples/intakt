@@ -111,12 +111,6 @@ final readonly class LedgerAccountSpend
         }
     }
 
-    // Unknown for an unsettled call, because its row keeps only the rounds whose usage could be read, so their sum would read as the whole call's cost.
-    private function shortfallOf(UsageSettled|UsageUnsettled $ended): Cost
-    {
-        return $ended instanceof UsageUnsettled ? Cost::unknown() : Cost::none();
-    }
-
     // Tried as settled first, because an unsettled row also reads into UsageSettled and only its phase tells the two apart.
     private function endingOf(RecordedEvent $row): UsageSettled|UsageUnsettled|null
     {
@@ -145,5 +139,11 @@ final readonly class LedgerAccountSpend
         $cost = $this->prices->costOf($model, $usage->figures());
 
         return null === $usage->prompt || null === $usage->completion ? $cost->plus(Cost::unknown()) : $cost;
+    }
+
+    // Unknown for an unsettled call, because its row keeps only the rounds whose usage could be read, so their sum would read as the whole call's cost.
+    private function shortfallOf(UsageSettled|UsageUnsettled $ended): Cost
+    {
+        return $ended instanceof UsageUnsettled ? Cost::unknown() : Cost::none();
     }
 }

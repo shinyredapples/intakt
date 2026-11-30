@@ -68,6 +68,9 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(WindowReading::class)]
 final class ShowTeamControllerTest extends DashboardPageTestCase
 {
+    // Empty unless a test records usage, because most tests show no spend.
+    private ?UsageLedger $usage = null;
+
     public function testTheTeamPageListsEveryAccountOnceWithItsKindStateAndRoles(): void
     {
         $this->givenAccounts([Provider::ClaudeCode->value => ['default'], Provider::Anthropic->value => ['overflow']]);
@@ -185,7 +188,8 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
             ->recordedAt('2026-11-24T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [$this->usage(null)]])
             ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c2', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
             ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c2', 'phase' => 'settled', 'usages' => [$this->usage(10_000)]]);
-        $this->givenAccounts([Provider::Anthropic->value => ['overflow']], [], null, $usage);
+        $this->usage = $usage;
+        $this->givenAccounts([Provider::Anthropic->value => ['overflow']]);
 
         self::assertSame(
             'Paid API spend: today 0.4500 USD (estimated, prices of 2026-11-01), this week unknown',
@@ -216,7 +220,7 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
      * @param array<string, AccountState> $states
      */
     // States are keyed by the account key, and an account not named is ready, because most tests need only ready accounts.
-    private function givenAccounts(array $accounts, array $states = [], ?ReadingsInMemory $readings = null, UsageLedger $usage = new UsageLedger()): void
+    private function givenAccounts(array $accounts, array $states = [], ?ReadingsInMemory $readings = null): void
     {
         $clock = new MockClock('2026-11-25T12:00:00Z');
         $listed = self::createStub(ListedAccounts::class);
@@ -235,6 +239,6 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willThrowException(new PanelNotConfigured('alpha'));
 
-        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory(), $readings ?? new ReadingsInMemory($clock), UsageLedger::spendOf($usage, $clock)));
+        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory(), $readings ?? new ReadingsInMemory($clock), UsageLedger::spendOf($this->usage ?? new UsageLedger(), $clock)));
     }
 }
