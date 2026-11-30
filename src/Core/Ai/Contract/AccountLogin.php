@@ -24,8 +24,6 @@ final readonly class AccountLogin
 
     public function token(): string
     {
-        $token = $this->held->getValue();
-
-        return is_string($token) ? $token : '';
+        return $this->held->getValue();
     }
 }
