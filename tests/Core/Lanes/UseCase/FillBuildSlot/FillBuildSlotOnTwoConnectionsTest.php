@@ -367,11 +367,15 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
      */
     private function projectsAndTasksInSlots(): array
     {
+        $slots = [];
         // Joined here, because the engines disagree on what || means.
-        return array_map(
-            static fn (array $row): string => implode('#', $row),
-            $this->first->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
-        );
+        foreach ($this->first->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number') as [$project, $task]) {
+            self::assertIsString($project);
+            self::assertIsNumeric($task);
+            $slots[] = $project.'#'.$task;
+        }
+
+        return $slots;
     }
 
     private function alwaysPicking(Task $task): WorkSource

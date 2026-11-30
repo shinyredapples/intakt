@@ -307,7 +307,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame(['beta#9', 'alpha#7'], $this->projectsAndTasksInSlots());
     }
 
-    // Forced order: slot 2 fills after slot 1 counted the starts again and before slot 1 recorded its start, as two slots' row locks allow on PostgreSQL and MySQL. Slot 2 finds the admission busy; delivered again after slot 1 committed, it counts alpha's start and takes beta's task.
+    // Forced order, because the row locks of PostgreSQL and MySQL on two different slots let slot 2 fill after slot 1 counted the starts again and before slot 1 recorded its start; only the admission lock keeps both slots from going to alpha.
     public function testASlotThatFillsWhileAnotherSlotClaimsIsRefusedAndThenGivesTheSlotToTheOtherProject(): void
     {
         $tasksOf = ['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(9)];
@@ -320,7 +320,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             }
         };
 
-        $this->fillFrom(1, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50], $slotTwoFills);
+        $this->handler($this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50], $slotTwoFills)(new FillBuildSlot(1));
         $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
 
         self::assertSame(['alpha#7', 'beta#9'], $this->projectsAndTasksInSlots());
@@ -434,7 +434,16 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     /**
      * @param array<string, int> $shares
      */
-    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 20], ?Closure $beforeTheStartIsChecked = null): void
+    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 20]): void
+    {
+        $this->handler($source, $shares)(new FillBuildSlot($slot));
+    }
+
+    // The hook runs once, inside the claim's transaction after the starts were counted again, because that is the gap a second slot can fill on an engine with row locks.
+    /**
+     * @param array<string, int> $shares
+     */
+    private function handler(WorkSource $source, array $shares, ?Closure $beforeTheStartIsChecked = null): FillBuildSlotHandler
     {
         $workflow = self::getContainer()->get('state_machine.lane_task');
         self::assertInstanceOf(WorkflowInterface::class, $workflow);
@@ -450,8 +459,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        $handler = new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), $this->starts(), $this->manager(), $this->locks, $interleaved, 2, $shares);
-        $handler(new FillBuildSlot($slot));
+        return new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), $this->starts(), $this->manager(), $this->locks, $interleaved, 2, $shares);
     }
 
     private function startedThisWeek(string $project, int $builds): void
@@ -488,11 +496,15 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function projectsAndTasksInSlots(): array
     {
+        $slots = [];
         // Joined here, because the engines disagree on what || means.
-        return array_map(
-            static fn (array $row): string => implode('#', $row),
-            $this->connection()->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
-        );
+        foreach ($this->connection()->fetchAllNumeric('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number') as [$project, $task]) {
+            self::assertIsString($project);
+            self::assertIsNumeric($task);
+            $slots[] = $project.'#'.$task;
+        }
+
+        return $slots;
     }
 
     private function starts(): BuildStarts
