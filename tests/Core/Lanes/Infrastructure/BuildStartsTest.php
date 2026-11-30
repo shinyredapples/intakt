@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Infrastructure;
 
-use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -15,6 +14,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(BuildStarts::class)]
@@ -83,7 +83,7 @@ final class BuildStartsTest extends KernelTestCase
     {
         $starts = new BuildStarts($this->connection());
         foreach ($projects as $project) {
-            $starts->record($project, new DateTimeImmutable($now));
+            $starts->record($project, new MockClock($now)->now());
         }
     }
 
@@ -92,7 +92,7 @@ final class BuildStartsTest extends KernelTestCase
      */
     private function startsAt(string $now): array
     {
-        $starts = new BuildStarts($this->connection())->thisWeek(new DateTimeImmutable($now));
+        $starts = new BuildStarts($this->connection())->thisWeek(new MockClock($now)->now());
         // Sorted by name, because a server returns the rows in no promised order.
         ksort($starts, SORT_STRING);
 

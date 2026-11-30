@@ -335,14 +335,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertSame([], $this->startsThisWeek());
     }
 
-    // Forced order: the clock passes midnight from Sunday to Monday (UTC) right after the pick read the standing, before the claim checks it again and records the start.
+    // Forced order: the clock passes midnight from Sunday to Monday (UTC) right after the pick, because a claim that read the clock again there would charge its start to a week whose standing never admitted it.
     public function testAClaimAdmittedInTheLastSecondOfTheWeekIsChargedToTheWeekWhoseStandingAdmittedIt(): void
     {
-        $this->fillAt($this->clockCrossingMidnightAfterTheFirstRead(), 1, $this->source($this->tasksNumbered(7)), ['demo' => 100]);
+        $this->handlerAt($this->clockCrossingMidnightAfterTheFirstRead(), $this->source($this->tasksNumbered(7)), ['demo' => 100])(new FillBuildSlot('demo', 1));
 
         self::assertEquals([7], $this->heldBySlots());
-        self::assertSame(['demo' => 1], $this->starts()->thisWeek(new DateTimeImmutable(self::SUNDAY_NIGHT)));
-        self::assertSame([], $this->starts()->thisWeek(new DateTimeImmutable(self::MONDAY_MORNING)));
+        self::assertSame(['demo' => 1], $this->starts()->thisWeek(new MockClock(self::SUNDAY_NIGHT)->now()));
+        self::assertSame([], $this->starts()->thisWeek(new MockClock(self::MONDAY_MORNING)->now()));
     }
 
     protected function setUp(): void
@@ -393,33 +393,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 100]): void
     {
-        $this->fillAt(new MockClock(self::NOW), $slot, $source, $shares);
-    }
-
-    /**
-     * @param array<string, int> $shares
-     */
-    private function fillAt(ClockInterface $clock, int $slot, WorkSource $source, array $shares): void
-    {
-        $handler = new FillBuildSlotHandler(
-            $source,
-            $this->slots(),
-            $this->tasks(),
-            $this->starts(),
-            $clock,
-            $this->manager(),
-            self::getContainer()->get('state_machine.lane_task'),
-            2,
-            $shares,
-        );
-        $handler(new FillBuildSlot('demo', $slot));
-    }
-
-    private function startedThisWeek(string $project, int $times): void
-    {
-        for ($start = 0; $start < $times; ++$start) {
-            $this->starts()->record($project, new DateTimeImmutable(self::NOW));
-        }
+        $this->handlerAt(new MockClock(self::NOW), $source, $shares)(new FillBuildSlot('demo', $slot));
     }
 
     // The first read is the last second of Sunday in UTC and every later read is Monday's first, so a second read of the clock during the claim would land in the next week.
@@ -430,10 +404,35 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $clock->method('now')->willReturnCallback(static function () use (&$reads): DateTimeImmutable {
             ++$reads;
 
-            return new DateTimeImmutable(1 === $reads ? self::SUNDAY_NIGHT : self::MONDAY_MORNING);
+            return new MockClock(1 === $reads ? self::SUNDAY_NIGHT : self::MONDAY_MORNING)->now();
         });
 
         return $clock;
+    }
+
+    /**
+     * @param array<string, int> $shares
+     */
+    private function handlerAt(ClockInterface $clock, WorkSource $source, array $shares): FillBuildSlotHandler
+    {
+        return new FillBuildSlotHandler(
+            $source,
+            $this->slots(),
+            $this->tasks(),
+            $this->starts(),
+            $clock,
+            $this->manager(),
+            self::getContainer()->get('state_machine.lane_task'),
+            2,
+            $shares,
+        );
+    }
+
+    private function startedThisWeek(string $project, int $times): void
+    {
+        for ($start = 0; $start < $times; ++$start) {
+            $this->starts()->record($project, new MockClock(self::NOW)->now());
+        }
     }
 
     // Each project's tasks in its own order, because a pick never crosses projects; the hook runs once, after the first pick of the first project asked.
@@ -462,7 +461,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function startsThisWeek(): array
     {
-        return $this->starts()->thisWeek(new DateTimeImmutable(self::NOW));
+        return $this->starts()->thisWeek(new MockClock(self::NOW)->now());
     }
 
     private function starts(): BuildStarts
