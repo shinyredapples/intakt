@@ -60,7 +60,7 @@
 
   The model only suggests which findings share a cause; plain code keeps such a link only when both findings sit in one hunk of one file, a few lines apart, before it merges their act-list entries.
 
-  Today plain code ends the step when every reviewer agrees (the same decision and the same P1 and P2 findings, none dropped by the quote check, no P3 or follow-up); any other round sends every finding the quote check kept to one model call, and keeping shared blocking findings out of that call is planned.
+  Today a reviewer's follow-up item is not sent to the model, so a round whose only deferrable item is a follow-up needs no model call.
 
   A P3 finding that is a local edit in a file the change already touches and needs no new design (docs or guide wording, a name, a comment, a missing assertion or test case for behavior the change adds) is act; defer is only for a finding that needs its own design or tests, or files outside the change. The Developer only sees what to act on.
 
