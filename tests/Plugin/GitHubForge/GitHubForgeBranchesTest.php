@@ -4,8 +4,22 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Core\Git\Contract\ArchivedHead;
+use Intakt\Core\Git\Contract\ArchivedHeadPush;
+use Intakt\Core\Git\Contract\BranchHead;
+use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\Contract\RemoteCredential;
+use Intakt\Core\Git\Contract\RemoteWrite;
+use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\UseCase\PushBranch\BranchGit;
+use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
+use Intakt\Core\Git\UseCase\PushBranch\PushArchivedHead;
+use Intakt\Core\Git\UseCase\PushBranch\PushLockName;
 use Intakt\Plugin\Forge\Contract\BranchChange;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\BranchRestore;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -25,20 +39,38 @@ use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
 use Symfony\Component\HttpClient\RetryableHttpClient;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Process;
 use Symfony\Contracts\HttpClient\ResponseInterface;
+use Throwable;
 
 // Recorded GitHub answers keyed by method and URL (a body, or three digits for an HTTP status), with every request kept, because a test must see which pages were read and that no delete was sent.
 #[CoversClass(GitHubForgeBranches::class)]
 #[CoversClass(GitHubBranchCalls::class)]
-#[UsesClass(RepositoryAddress::class)]
+#[CoversClass(RepositoryAddress::class)]
+#[UsesClass(ArchivedHead::class)]
+#[UsesClass(BranchHead::class)]
+#[UsesClass(BranchNotPushed::class)]
+#[UsesClass(BranchRestore::class)]
+#[UsesClass(BranchGit::class)]
+#[UsesClass(GitCall::class)]
+#[UsesClass(GuardedRun::class)]
+#[UsesClass(HardenedGit::class)]
+#[UsesClass(Mirrors::class)]
+#[UsesClass(PushArchivedHead::class)]
+#[UsesClass(PushLockName::class)]
+#[UsesClass(RemoteCredential::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
 #[UsesClass(ForgeBranch::class)]
@@ -567,6 +599,200 @@ final class GitHubForgeBranchesTest extends TestCase
         $this->forge()->delete($this->branch());
     }
 
+    public function testAMissingBranchIsRestoredByARealGitPushIntoARepositoryWithoutItsCommitAndNoRefWriteThroughTheApi(): void
+    {
+        $root = sys_get_temp_dir().'/intakt-github-restore-'.bin2hex(random_bytes(6));
+        $git = static fn (string ...$arguments): string => trim(new Process(['git', ...$arguments], null, ['GIT_DIR' => false, 'GIT_WORK_TREE' => false])->mustRun()->getOutput());
+        $git('init', '--quiet', '--bare', $root.'/archive/alpha.git');
+        $git('init', '--quiet', '--bare', $root.'/github.git');
+        $head = $git('-C', $root.'/archive/alpha.git', '-c', 'user.name=Archive', '-c', 'user.email=archive@example.com', 'commit-tree', $git('-C', $root.'/archive/alpha.git', 'mktree'), '-m', 'archived');
+        $push = new PushArchivedHead(new BranchGit(new HardenedGit(), new GuardedRun()), new LockFactory(new InMemoryStore()), new Mirrors($root.'/archive'));
+
+        try {
+            self::assertSame(1, new Process(['git', '-C', $root.'/github.git', 'cat-file', '-e', $head])->run());
+            $this->forge(new GitHubAddressOnDisk($push, 'https://github.com/acme/widgets.git', 'installation-secret', $root.'/github.git'))->restore(new BranchRestore('alpha', 'intakt/7-old', new CommitId($head)));
+
+            self::assertSame($head, $git('-C', $root.'/github.git', 'rev-parse', 'refs/heads/intakt/7-old'));
+            self::assertSame(['GET '.self::REPOSITORY.'/branches/intakt/7-old'], $this->requests);
+        } finally {
+            new Filesystem()->remove($root);
+        }
+    }
+
+    public function testABranchThatExistsIsNotRestoredAndNothingIsPushed(): void
+    {
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::OLDER, 'false');
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+
+        $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: it exists, and a restore never overwrites a branch.'));
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    public function testABranchGitHubCannotSayExistsIsNotRestoredAndNothingIsPushed(): void
+    {
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = '403';
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+
+        $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: GitHub answered 403 to a read.'));
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    public function testARateLimitedReadBeforeTheRestoreFailsAsRateLimitedAndPushesNothing(): void
+    {
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = 'limited';
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+
+        $this->expectException(ForgeRateLimited::class);
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    public function testNoInstallationTokenIsInTheTraceOfARateLimitedReadBeforeTheRestore(): void
+    {
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = 'limited';
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->forge()->restore($this->restore());
+            self::fail('A rate-limited read must not count as a restore.');
+        } catch (ForgeRateLimited $limited) {
+            self::assertStringNotContainsString('installation-secret', print_r($limited->getTrace(), true));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{list<array{string, int}>}>
+     */
+    public static function callsThatFailBeforeTheRestore(): iterable
+    {
+        $minted = ['{"token":"token-marker","expires_at":"2026-11-25T11:00:00Z"}', 201];
+        $granted = ['{"permissions":{"contents":"write","pull_requests":"write","workflows":"write"}}', 200];
+        $listed = ['{"total_count":2,"repositories":[{"full_name":"acme/widget"},{"full_name":"acme/gadget"}]}', 200];
+
+        yield 'the exchange is refused' => [[['', 401]]];
+        yield 'the exchange is unreachable' => [[['', 0]]];
+        yield 'the exchange answers no expiry' => [[['{"token":"token-marker"}', 201]]];
+        yield 'the minted token lapses too soon' => [[['{"token":"token-marker","expires_at":"2026-11-25T10:00:10Z"}', 201]]];
+        foreach (['the permissions read' => [$minted], 'the repositories read' => [$minted, $granted], 'the branch read' => [$minted, $granted, $listed]] as $call => $before) {
+            yield $call.' is rate-limited' => [[...$before, ['', 429]]];
+            yield $call.' is refused' => [[...$before, ['', 401]]];
+            yield $call.' is unreachable' => [[...$before, ['', 0]]];
+        }
+        yield 'the permissions are not JSON' => [[$minted, ['no JSON', 200]]];
+        yield 'the permissions are invalid' => [[$minted, ['{"permissions":{"contents":1}}', 200]]];
+        yield 'the repositories are not JSON' => [[$minted, $granted, ['no JSON', 200]]];
+        yield 'a repository has no name' => [[$minted, $granted, ['{"total_count":1,"repositories":[{}]}', 200]]];
+        yield 'the listing is short' => [[$minted, $granted, ['{"total_count":2,"repositories":[]}', 200]]];
+        yield 'the installation differs' => [[$minted, ['{"permissions":{"contents":"read"}}', 200], $listed]];
+    }
+
+    /**
+     * @param list<array{string, int}> $answers
+     */
+    #[DataProvider('callsThatFailBeforeTheRestore')]
+    public function testNoCredentialIsInATraceOfACallThatFailsBeforeTheRestore(array $answers): void
+    {
+        $clock = new MockClock('2026-11-25 10:00:00 UTC');
+        $proofs = [];
+        // Made here, because the data provider's values are in the frames of the test runner.
+        $token = 'token-'.bin2hex(random_bytes(8));
+        $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$answers, &$proofs, $token): MockResponse {
+            $proofs[] = preg_replace('/^.* /', '', self::authorizationIn($options));
+            [$body, $status] = array_shift($answers) ?? self::fail('A call was sent after the one that failed: '.$url);
+
+            return new MockResponse(str_replace('token-marker', $token, $body), 0 === $status ? ['error' => 'unreachable'] : ['http_code' => $status, 'response_headers' => ['Retry-After: 60']]);
+        });
+        $key = AppKey::generate()->private;
+        $jwt = new AppJwt('12345', $key, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $http, new NullLogger()), '678', $clock);
+        $calls = new GitHubCalls($http, FreshReadings::at($clock), $tokens);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, $calls), ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget'), new NullLogger());
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+        $ignored = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            new GitHubForgeBranches(new RepositoryAddress('acme', 'widget'), new GitHubBranchCalls($calls, new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $push)->restore($this->restore());
+            self::fail('A restore whose call failed must not land.');
+        } catch (ForgeRateLimited|ForgeWriteFailed $failure) {
+            $this->assertNoneInTheTracesOf($failure, substr($key, 40, 40), $token, ...array_filter($proofs, is_string(...)));
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignored);
+        }
+    }
+
+    public function testARestoreWhosePushIsRefusedFailsAsAWrite(): void
+    {
+        $push = self::createStub(ArchivedHeadPush::class);
+        $push->method('push')->willThrowException(BranchNotPushed::because('the remote refused the restore of intakt/7-old (git push exited with 1)'));
+
+        $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: The branch was not pushed: the remote refused the restore of intakt/7-old (git push exited with 1)'));
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    #[TestWith([RemoteWrite::Unknown, '. The push may have created the branch; nothing was removed.'])]
+    #[TestWith([RemoteWrite::Created, '. The push created the branch; nothing was removed.'])]
+    public function testARestoreThatFailsAfterItsPushRanSaysThatTheBranchMayBeLeft(RemoteWrite $write, string $left): void
+    {
+        $push = self::createStub(ArchivedHeadPush::class);
+        $push->method('push')->willThrowException(BranchNotPushed::because('git ls-remote timed out', write: $write));
+
+        $this->expectExceptionObject(new ForgeWriteFailed('The branch "intakt/7-old" was not restored: The branch was not pushed: git ls-remote timed out'.$left));
+
+        $this->forge($push)->restore($this->restore());
+    }
+
+    public function testARestoreOfABranchNameWithADotLedPartSendsNoCallAndPushesNothing(): void
+    {
+        $push = $this->createMock(ArchivedHeadPush::class);
+        $push->expects($this->never())->method('push');
+
+        try {
+            $this->forge($push)->restore(new BranchRestore('alpha', 'intakt/.hidden', new CommitId(self::HEAD)));
+            self::fail('A branch name git never gives was restored.');
+        } catch (ForgeWriteFailed) {
+            self::assertSame([], $this->requests);
+        }
+    }
+
+    /**
+     * @param array<mixed> $options
+     */
+    private static function authorizationIn(array $options): string
+    {
+        $headers = $options['normalized_headers'] ?? null;
+        $sent = is_array($headers) ? $headers['authorization'] ?? null : null;
+
+        return is_array($sent) && is_string($sent[0] ?? null) ? $sent[0] : self::fail('A call was sent without a credential.');
+    }
+
+    // Only the frames inside Intakt and the libraries it calls, because the test's own frames hold the answers of the data provider.
+    private function assertNoneInTheTracesOf(Throwable $failure, string ...$secrets): void
+    {
+        for ($shown = $failure; $shown instanceof Throwable; $shown = $shown->getPrevious()) {
+            $own = array_find_key($shown->getTrace(), static fn (array $frame): bool => self::class === ($frame['class'] ?? null));
+            self::assertIsInt($own);
+            $trace = print_r(array_slice($shown->getTrace(), 0, $own), true);
+            foreach ($secrets as $secret) {
+                // Not the string assertion, because its failure message would print the whole trace, which is megabytes.
+                self::assertFalse(str_contains($trace, $secret), $shown::class);
+            }
+        }
+    }
+
+    private function restore(): BranchRestore
+    {
+        return new BranchRestore('alpha', 'intakt/7-old', new CommitId(self::HEAD));
+    }
+
     private function defaultBranchIs(string $name): void
     {
         $this->answers['GET '.self::REPOSITORY] = sprintf('{"default_branch":"%s"}', $name);
@@ -577,7 +803,7 @@ final class GitHubForgeBranchesTest extends TestCase
         return self::REPOSITORY.'/branches?per_page=100&page='.$page;
     }
 
-    private function forge(): GitHubForgeBranches
+    private function forge(?ArchivedHeadPush $push = null): GitHubForgeBranches
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
         $identity = new RecordedInstallation($clock, 'installation-secret')->client();
@@ -589,7 +815,7 @@ final class GitHubForgeBranchesTest extends TestCase
         // Retrying as the scoped client is in the container, so a call that must not be retried shows it.
         $http = new RetryableHttpClient(new MockHttpClient($this->answer(...), 'https://api.github.com'), new GenericRetryStrategy(delayMs: 0), 2);
 
-        return new GitHubForgeBranches(new RepositoryAddress('acme', 'widgets'), new GitHubBranchCalls(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks()));
+        return new GitHubForgeBranches(new RepositoryAddress('acme', 'widgets'), new GitHubBranchCalls(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $push ?? self::createStub(ArchivedHeadPush::class));
     }
 
     private function pulls(int $page): string

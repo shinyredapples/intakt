@@ -22,6 +22,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\DocsPartOfDiff;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
+use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
@@ -39,6 +40,7 @@ final readonly class ReviewWithReviewerHandler
         private ReviewRounds $rounds,
         private GoalpostRule $goalposts,
         private LiveRoundProgress $progress,
+        private EscalationsOfChange $escalations,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -75,7 +77,10 @@ final readonly class ReviewWithReviewerHandler
         $lane = ReviewLane::ofRole($reviewer->roleName());
 
         try {
-            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $this->openFor($lane, $round), $round->number());
+            $open = $this->openFor($lane, $round);
+            // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
+            $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
+            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
             $request = new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
@@ -112,11 +117,6 @@ final readonly class ReviewWithReviewerHandler
         }
     }
 
-    private function diffFor(ReviewLane $lane, string $diff): string
-    {
-        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
-    }
-
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
     /**
      * @return list<Finding>
@@ -126,6 +126,11 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->rounds->openFindingsOf($round);
 
         return ReviewLane::Docs === $lane ? array_values(array_filter($open, fn (Finding $finding): bool => null !== $finding->file && $this->pages->contains($finding->file))) : $open;
+    }
+
+    private function diffFor(ReviewLane $lane, string $diff): string
+    {
+        return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
