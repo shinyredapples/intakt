@@ -1,0 +1,3 @@
+{#- Two actions, because the publisher does not know an open page's state: a listed page has the rows to prepend to, an empty one only its empty state, and Turbo skips the target a page lacks. -#}
+<turbo-stream action="prepend" target="history-rows"><template>{{ include('dashboard/_history_row.html.twig', {row: row}, with_context = false) }}</template></turbo-stream>
+<turbo-stream action="replace" target="history-empty"><template>{{ include('dashboard/_history_table.html.twig', {rows: [row], project_names: project_names, linked_project: null}, with_context = false) }}</template></turbo-stream>

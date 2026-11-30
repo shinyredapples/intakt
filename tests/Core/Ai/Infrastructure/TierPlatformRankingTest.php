@@ -9,11 +9,17 @@ use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierRequest;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
+use Intakt\Core\Ai\Infrastructure\AccountPlatform;
+use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
+use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
+use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -35,6 +41,11 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 
 #[CoversClass(TierPlatform::class)]
 #[UsesClass(AccountFailoverPlatform::class)]
+#[UsesClass(CoolingAccounts::class)]
+#[UsesClass(AccountPlatform::class)]
+#[UsesClass(SendFailures::class)]
+#[UsesClass(AccountPick::class)]
+#[UsesClass(TierRequest::class)]
 #[UsesClass(ModelWaits::class)]
 #[UsesClass(MeasuredRoomRanking::class)]
 #[UsesClass(CeilingStartGuard::class)]
@@ -54,6 +65,7 @@ final class TierPlatformRankingTest extends TestCase
 {
     private MockClock $clock;
     private ReadingsInMemory $readings;
+    private PicksInMemory $picks;
 
     public function testATierMovesToItsSubstituteWhenEveryAccountOfItsOwnProviderIsAtACeiling(): void
     {
@@ -79,10 +91,23 @@ final class TierPlatformRankingTest extends TestCase
         }
     }
 
+    public function testARefusedOwnProviderGetsOneNoPickRowAndTheStartedSubstituteOnePickRow(): void
+    {
+        $this->atWeeklyCeiling(Provider::ClaudeCode);
+        $platform = $this->tierPlatform(true);
+
+        self::assertSame('answer', $platform->invoke($platform->answering('project', Tier::Strong), TierRequest::of('review'))->asText());
+        self::assertEquals([
+            new AccountPick(Provider::ClaudeCode, null, [new LeftOutAccount(new Account(Provider::ClaudeCode, Account::DEFAULT), LeftOutCause::AtWeeklyCeiling, $this->clock->now()->modify('+2 hours'))], $this->clock->now()),
+            new AccountPick(Provider::Codex, new Account(Provider::Codex, Account::DEFAULT), [], $this->clock->now()),
+        ], $this->picks->recorded);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-03-02 10:00:00 UTC');
         $this->readings = new ReadingsInMemory($this->clock);
+        $this->picks = new PicksInMemory();
     }
 
     private function atWeeklyCeiling(Provider $provider): void
@@ -109,8 +134,8 @@ final class TierPlatformRankingTest extends TestCase
 
     private function accounts(Provider $provider): AccountFailoverPlatform
     {
-        $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new PicksInMemory(), $this->clock);
+        $ranking = new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
 
-        return new AccountFailoverPlatform($provider, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking);
+        return new AccountFailoverPlatform($provider, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], new NoCooldowns(), $this->clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
     }
 }
