@@ -1179,6 +1179,10 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
     {
         yield 'the alias in the second declaration' => ['ElseAlias', "if (false) { trait ElseAliasWrapper { use ElseAliasCandidate; } } else { trait ElseAliasWrapper { use ElseAliasCandidate { helper as testGo; } } }\n"];
         yield 'the alias in the first declaration' => ['IfAlias', "if (true) { trait IfAliasWrapper { use IfAliasCandidate { helper as testGo; } } } else { trait IfAliasWrapper { use IfAliasCandidate; } }\n"];
+        yield 'a method the declaration PHP does not load hides second' => ['IfHidden', "trait IfHiddenSource { public function testGo(): void {} }\nif (true) { trait IfHiddenWrapper { use IfHiddenSource; } } else { trait IfHiddenWrapper { use IfHiddenSource { testGo as protected; } } }\n"];
+        yield 'a method the declaration PHP does not load hides first' => ['ElseHidden', "trait ElseHiddenSource { public function testGo(): void {} }\nif (false) { trait ElseHiddenWrapper { use ElseHiddenSource { testGo as protected; } } } else { trait ElseHiddenWrapper { use ElseHiddenSource; } }\n"];
+        yield 'another trait in the declaration PHP does not load' => ['ElseOther', "trait ElseOtherUnrelated { public function unrelated(): void {} }\nif (false) { trait ElseOtherWrapper { use ElseOtherUnrelated; } } else { trait ElseOtherWrapper { use ElseOtherCandidate { helper as testGo; } } }\n"];
+        yield 'no trait in the declaration PHP does not load' => ['ElseBare', "if (false) { trait ElseBareWrapper { } } else { trait ElseBareWrapper { use ElseBareCandidate { helper as testGo; } } }\n"];
     }
 
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void

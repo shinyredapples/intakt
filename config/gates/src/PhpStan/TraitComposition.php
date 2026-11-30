@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\PhpStan;
 
+use PhpParser\Modifiers;
+
 // the methods one class takes from its traits are composed the way PHP composes them, each wrapper trait first and then the class, because a name must be followed along its route: the declaration it ends at cannot tell which wrapper supplied it
 /**
  * @phpstan-import-type UseBlock from TraitAliasCollector
@@ -62,14 +64,16 @@ final readonly class TraitComposition
         }
 
         $taken = [];
+        $brought = [];
 
         foreach ($uses['traits'] as $trait) {
             $methods = array_values($this->methodsIn($trait, [...$path, $key]));
             $copies = array_merge([], ...array_map(fn (ComposedTraitMethod $method): array => $this->copiesOf($method, $trait['name'], $uses), $methods));
             $taken = array_reduce($copies, fn (array $bound, ComposedTraitMethod $copy): array => $this->bound($bound, $copy, $uses['own']), $taken);
+            $brought = [...$brought, ...array_map(static fn (ComposedTraitMethod $method): array => [$trait['name'], $method->name()], $methods)];
         }
 
-        return $taken;
+        return $taken + $this->unresolved($brought, $uses);
     }
 
     // because a method the trait declares itself wins over one it takes from another trait
@@ -171,5 +175,30 @@ final readonly class TraitComposition
         $takesName = !$kept instanceof ComposedTraitMethod || ($kept->isAbstract() && !$copy->isAbstract());
 
         return in_array($name, $own, true) || !$takesName ? $taken : [...$taken, $name => $copy];
+    }
+
+    // because PHP refuses an alias of a method no used trait brings, one that finds none here names a method of a trait declaration the gate could not read, so the alias is judged instead of skipped
+    /**
+     * @param list<array{string, string}> $brought
+     * @param Uses                        $uses
+     *
+     * @return array<string, ComposedTraitMethod>
+     */
+    private function unresolved(array $brought, array $uses): array
+    {
+        $unresolved = [];
+
+        foreach (array_merge([], ...array_values($uses['aliases'])) as $alias) {
+            $name = $alias['name'];
+            $found = array_any($brought, static fn (array $method): bool => (null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $method[0])) && 0 === strcasecmp($alias['method'], $method[1]));
+
+            if (null !== $name && !$found && !in_array(strtolower($name), $uses['own'], true)) {
+                $place = [$uses['declarer'][0], $alias['line'], $uses['declarer'][1]];
+                $fact = ['name' => $name, 'line' => $alias['line'], 'visibility' => 0 === $alias['visibility'] ? Modifiers::PUBLIC : $alias['visibility'], 'abstract' => false, 'marked' => false, 'provider' => false];
+                $unresolved[strtolower($name)] = new ComposedTraitMethod($fact, $place, $place);
+            }
+        }
+
+        return $unresolved;
     }
 }

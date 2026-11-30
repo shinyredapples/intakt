@@ -166,27 +166,46 @@ final readonly class TraitAliasCollector implements Collector
      */
     private function takenBy(ClassReflection $wrapper, array $known): array
     {
-        $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $known)], $this->usesIn($wrapper));
+        $declarations = $this->declarationsOf($wrapper);
+        $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $known)], $this->usesIn($declarations));
+        $methods = new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper);
+
+        // because only one of two declarations on one line is loaded, and the other one may hide a method, each method of such a wrapper is judged as public
+        if (count($declarations) > 1) {
+            $methods = array_map(static fn (ComposedTraitMethod $method): ComposedTraitMethod => $method->withVisibility(Modifiers::PUBLIC), $methods);
+        }
 
         return array_map(
             static fn (ComposedTraitMethod $method): array => ['fact' => $method->fact, 'source' => $method->source, 'named' => $method->namedAt, 'aliased' => $method->aliasedAt],
-            array_values(new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper)),
+            array_values($methods),
         );
     }
 
-    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper; a declaration that is not found counts as a block without adaptations, so the names its traits bring are not lost
+    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper, so a wrapper declared in both branches of a condition is composed from both (intakt.traitDeclaredOnce refuses such a file on a full run)
     /**
-     * @return non-empty-list<TraitUse>
+     * @return list<Trait_>
      */
-    private function usesIn(ClassReflection $wrapper): array
+    private function declarationsOf(ClassReflection $wrapper): array
     {
         $file = $wrapper->getFileName();
         $line = $wrapper->getNativeReflection()->getStartLine();
-        $declarations = null === $file ? [] : new NodeFinder()->find(
-            $this->parser->parseFile($file),
-            static fn (Node $node): bool => $node instanceof Trait_ && $node->getStartLine() === $line && 0 === strcasecmp((string) $node->namespacedName?->toString(), $wrapper->getName()),
-        );
-        $uses = array_merge([], ...array_map(static fn (Node $declaration): array => $declaration instanceof Trait_ ? $declaration->getTraitUses() : [], array_values($declarations)));
+        $traits = null === $file ? [] : new NodeFinder()->findInstanceOf($this->parser->parseFile($file), Trait_::class);
+
+        return array_values(array_filter(
+            $traits,
+            static fn (Trait_ $trait): bool => $trait->getStartLine() === $line && 0 === strcasecmp((string) $trait->namespacedName?->toString(), $wrapper->getName()),
+        ));
+    }
+
+    // because the names a wrapper's traits bring must not be lost, a declaration that is not found counts as a block without adaptations
+    /**
+     * @param list<Trait_> $declarations
+     *
+     * @return non-empty-list<TraitUse>
+     */
+    private function usesIn(array $declarations): array
+    {
+        $uses = array_merge([], ...array_map(static fn (Trait_ $declaration): array => array_values($declaration->getTraitUses()), $declarations));
 
         return [] === $uses ? [new TraitUse([])] : $uses;
     }
