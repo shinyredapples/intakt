@@ -29,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(RunCheckJob::class)]
@@ -50,6 +51,23 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $result = $this->results()->ofHead($head);
         self::assertSame([CheckVerdict::Failed, ['cs'], null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
         self::assertGreaterThanOrEqual(0, $result?->milliseconds);
+    }
+
+    public function testTheRecordedDurationIsTheJobsTimeOnTheCheckClockInMilliseconds(): void
+    {
+        $head = $this->history->commitFile('feature.txt', "new\n", 'Add a feature');
+        $clock = new MockClock('2026-11-20 10:00:00 UTC');
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function () use ($clock): JobResult {
+            $clock->sleep(1.5);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n", 'check.log' => "ok\n"]));
+        });
+
+        $outcome = new CheckJobsFor($this->history->folder)->runCheckJob($runner, clock: $clock, results: $this->results())->run($this->job($this->history->bundle('main..task')));
+
+        self::assertInstanceOf(CheckJobOutcome::class, $outcome);
+        self::assertSame([1, 1500], [$outcome->jobSeconds, $this->results()->ofHead($head)?->milliseconds]);
     }
 
     public function testACheckJobWithoutAReadableResultLineRecordsVerdictAndDurationOnly(): void

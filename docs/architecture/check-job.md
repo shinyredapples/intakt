@@ -141,7 +141,7 @@ The tests run the real `docker/job/check.sh` with `sh -c` on a temporary mirror 
 
 ## The recorded result
 
-Once a check job returns, `RunCheckJob` stores its result under the accepted head's commit (#4309): the verdict and the job's duration in milliseconds, measured with `hrtime()`. A refused hand-back and lost content start no job and store nothing. A second check of the same head replaces the row.
+Once a check job returns, `RunCheckJob` stores its result under the accepted head's commit (#4309): the verdict and the job's duration in milliseconds, measured on the same monotonic clock as the job's seconds. A refused hand-back and lost content start no job and store nothing. A second check of the same head replaces the row.
 
 `Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it, since `bin/check` prints nothing between them; a gate line that another step printed earlier, before other output, does not count.
 
