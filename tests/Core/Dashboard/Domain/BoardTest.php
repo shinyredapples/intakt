@@ -240,7 +240,7 @@ final class BoardTest extends TestCase
     {
         $board = new Board($this->now(), [new Review([$this->round('r1', 'feat/a', 1)])]);
 
-        self::assertSame('Reviews appear here once the judge has decided them', $board->emptyLineOf(BoardColumn::Done));
+        self::assertSame("Reviews appear here once the Code reviewers' verdict step has decided them", $board->emptyLineOf(BoardColumn::Done));
     }
 
     public function testAColumnWithACardGivesNoEmptyLine(): void

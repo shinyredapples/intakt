@@ -16,7 +16,7 @@ enum JudgeCall: string
         return match ($this) {
             self::Act => 'Fix now',
             self::FollowUp => 'Dropped: deferred to a follow-up issue',
-            self::NotActedOn => 'Dropped: rejected or not marked by the judge',
+            self::NotActedOn => "Dropped: rejected or not marked by the Code reviewers' verdict step",
         };
     }
 }

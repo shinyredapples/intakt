@@ -715,7 +715,7 @@ final class RunSetupControllerTest extends WebTestCase
 
         $page = $this->onStep('5')->setupPage(self::PROJECTS, ['ANTHROPIC_API_KEY']);
 
-        self::assertSame('The first review, of the change sample-change of the alpha project, ended without a call of the judge.', $page->filter('#step-first-review .lead')->text());
+        self::assertSame('The first review, of the change sample-change of the alpha project, ended without a call of the Code reviewers\' verdict step.', $page->filter('#step-first-review .lead')->text());
     }
 
     public function testAJudgedFirstReviewNamesItsOutcome(): void
@@ -727,7 +727,7 @@ final class RunSetupControllerTest extends WebTestCase
 
         $page = $this->onStep('5')->setupPage(self::PROJECTS, ['ANTHROPIC_API_KEY']);
 
-        self::assertSame('The first review, of the change sample-change of the alpha project, is judged with the outcome approve.', $page->filter('#step-first-review .lead')->text());
+        self::assertSame('The first review, of the change sample-change of the alpha project, is checked with the outcome approve.', $page->filter('#step-first-review .lead')->text());
     }
 
     public function testAJudgedFirstReviewWithoutARecordedQuorumSaysItsOutcomeWasNotRecorded(): void
@@ -737,7 +737,7 @@ final class RunSetupControllerTest extends WebTestCase
 
         $page = $this->onStep('5')->setupPage(self::PROJECTS, ['ANTHROPIC_API_KEY']);
 
-        self::assertSame('The first review, of the change sample-change of the alpha project, is judged; its outcome was not recorded.', $page->filter('#step-first-review .lead')->text());
+        self::assertSame('The first review, of the change sample-change of the alpha project, is checked; its outcome was not recorded.', $page->filter('#step-first-review .lead')->text());
     }
 
     public function testTheReadyStepLinksToTheLatestRoundOfTheFirstReviewInTheLedger(): void
