@@ -121,8 +121,7 @@ final class ForgetSettledFindingControllerTest extends DashboardPageTestCase
         $this->embeddingsDown = false;
         self::getContainer()->set(EmbeddingsNotConfigured::class, MockPlatformFactory::createPlatform(
             fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
-                ? throw new TransportException('The embedding provider is down.')
-                : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
+                ? throw new TransportException('The embedding provider is down.') : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
         ));
         self::getContainer()->get('ai.store.sqlite.memory')->setup();
         $this->finding = new SettledFinding('alpha', 'run() catches every Throwable.', 'The worker boundary must survive any failure.', new CodeSnapshot('src/Thing.php', '', 'hash-1'));

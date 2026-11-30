@@ -90,8 +90,7 @@ final class StoreSettledFindingsTest extends TestCase
         $this->embeddingsDown = false;
         $vectorizer = new Vectorizer(MockPlatformFactory::createPlatform(
             fn (Model $model, array|string|object $input): VectorResult => $this->embeddingsDown
-                ? throw new TransportException('The embedding provider is down.')
-                : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
+                ? throw new TransportException('The embedding provider is down.') : new VectorResult(array_map(static fn (): Vector => new Vector([1.0, 0.0]), is_array($input) ? $input : [$input])),
         ), 'embedder');
         $documents = new MemoryDocuments();
 
