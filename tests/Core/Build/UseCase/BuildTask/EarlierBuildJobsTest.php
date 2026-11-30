@@ -135,7 +135,6 @@ final class EarlierBuildJobsTest extends TestCase
         return $this->payloadRow($run->stepPayload(EndedStep::of($step, null)), $second);
     }
 
-    // Stamped from a fixed moment on, as the ledger stamps each row with the orchestrator's clock.
     private function payloadRow(string $payload, int $second): RecordedEvent
     {
         return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new MockClock('2026-11-30 10:00:00 UTC')->now()->modify(sprintf('+%d seconds', $second)));
