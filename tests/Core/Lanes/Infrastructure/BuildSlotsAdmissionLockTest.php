@@ -30,7 +30,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(BuildSlot::class)]
 final class BuildSlotsAdmissionLockTest extends KernelTestCase
 {
-    // PostgreSQL's lock_not_available, which DBAL hands on as a plain driver exception.
+    // Compared by its code, because DBAL hands PostgreSQL's lock_not_available on as a plain driver exception.
     private const string POSTGRESQL_LOCK_NOT_AVAILABLE = '55P03';
 
     public function testOnAServerTheAdmissionLockIsAWriteLockedReadOfEverySlot(): void
@@ -96,12 +96,9 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         new SchemaTool($this->manager())->createSchema([$this->manager()->getClassMetadata(BuildSlot::class)]);
     }
 
-    // The claim's order: the admission lock first, then the claim's write of the claimer's own slot.
-    private function admit(Connection $connection, int $slot): void
+    private function connection(): Connection
     {
-        $connection->beginTransaction();
-        new BuildSlots($connection)->lockAdmission();
-        $connection->executeStatement('UPDATE build_slot SET task = NULL WHERE number = ?', [$slot]);
+        return $this->manager()->getConnection();
     }
 
     private function noWaitingOn(AbstractPlatform $platform): string
@@ -113,9 +110,12 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         };
     }
 
-    private function connection(): Connection
+    // In the claim's order, because on SQLite only the claim's write, not the admission lock, holds the other claimers off.
+    private function admit(Connection $connection, int $slot): void
     {
-        return $this->manager()->getConnection();
+        $connection->beginTransaction();
+        new BuildSlots($connection)->lockAdmission();
+        $connection->executeStatement('UPDATE build_slot SET task = NULL WHERE number = ?', [$slot]);
     }
 
     private function manager(): EntityManagerInterface
