@@ -48,6 +48,21 @@ final class TrendsPerDayIdentityTest extends KernelTestCase
         self::assertSame($ids, array_values(array_unique($ids)));
     }
 
+    // trends-per-day-push.browser.mjs pushes these files with the pinned Turbo, so they must stay what the part renders.
+    public function testTheBrowserChecksFilesAreThePartOfThreeAndOfFourDays(): void
+    {
+        self::assertSame($this->browserFixture('three-days.html'), $this->page(['2026-10-27', '2026-10-28', '2026-10-29'])->filter('#trends-with-demo')->outerHtml());
+        self::assertSame($this->browserFixture('four-days.html'), $this->page(['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29'])->filter('#trends-with-demo')->outerHtml());
+    }
+
+    private function browserFixture(string $name): string
+    {
+        $contents = file_get_contents(__DIR__.'/trends-per-day-push/'.$name);
+        self::assertIsString($contents);
+
+        return rtrim($contents, "\n");
+    }
+
     /**
      * @param list<string> $days
      */

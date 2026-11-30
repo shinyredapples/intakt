@@ -91,7 +91,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   **Identity across a morph:** each reviewer's `figure` in `#chart-catches` has the id `reviewer-catches-<role>`, the role percent-encoded with `url_encode`, which keeps distinct roles distinct; the prefix keeps a role named `title` apart from `chart-catches-title`. A push that adds a reviewer before a focused or hovered one so keeps focus and the tip on the same reviewer's bar (`TrendsChartIdentityTest`).
 
-  Each per-day hit mark (`rect.c-hit` in `#chart-per-day`) has the id `chart-per-day-passes-<Y-m-d>` or `chart-per-day-cost-<Y-m-d>`. `ReviewsPerDay` gives each `ChartBar` its UTC date as `key`, and `components/bar_chart.html.twig` writes `<idPrefix>-<key>` when the include passes an `idPrefix`; the other charts pass none (`TrendsPerDayIdentityTest`).
+  Each per-day hit mark (`rect.c-hit` in `#chart-per-day`) has the id `chart-per-day-passes-<Y-m-d>` or `chart-per-day-cost-<Y-m-d>`. `ReviewsPerDay` gives each `ChartBar` its UTC date as `key`, and `components/bar_chart.html.twig` writes `<idPrefix>-<key>` when the include passes an `idPrefix`; the other charts pass none (`TrendsPerDayIdentityTest`, `trends-per-day-push.browser.mjs`).
 
   **Tips:** `assets/term-dismiss.js` cancels the morph's `turbo:before-morph-attribute` event of the mutation type `remove` for a term's client-side `data-dismissed`, so a tile tip closed with Escape stays closed (`term-dismiss.test.mjs`). Each chart hears `turbo:morph-element` on its section (`chart#restore`): it shows a held bar's tip again with its new reading, drops a bar the morph removed and keeps a tip dismissed with Escape hidden (`chart.test.mjs`).
 
