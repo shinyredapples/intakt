@@ -75,14 +75,6 @@ final class LiveWaitingPageTest extends KernelTestCase
 
     private ArrayAdapter $marks;
 
-    protected function setUp(): void
-    {
-        $this->live = new PublishedLiveEvents();
-        $this->log = new BufferingLogger();
-        $this->locks = new LockFactory(new InMemoryStore());
-        $this->marks = new ArrayAdapter();
-    }
-
     public function testTheWaitingPageIsPublishedOnItsOwnTopic(): void
     {
         $this->waiting = [$this->noticeOf('main')];
@@ -188,6 +180,19 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertCount(1, new Crawler($this->live->events[1]->turboStream)->filter('.wait-item'));
     }
 
+    protected function setUp(): void
+    {
+        $this->live = new PublishedLiveEvents();
+        $this->log = new BufferingLogger();
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->marks = new ArrayAdapter();
+    }
+
+    private function noticeOf(string $account): OutageNotice
+    {
+        return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
+    }
+
     private function pageOn(LiveUpdates $live): LiveWaitingPage
     {
         $twig = self::getContainer()->get(Environment::class);
@@ -195,13 +200,8 @@ final class LiveWaitingPageTest extends KernelTestCase
         $clock = new MockClock('2026-11-02 12:00:00 UTC');
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturnCallback(fn (): OwnerNoticesOfTheDay => new OwnerNoticesOfTheDay($this->waiting, []));
-        $pages = new LedgerReviewPages(new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
+        $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
         return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks);
-    }
-
-    private function noticeOf(string $account): OutageNotice
-    {
-        return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
     }
 }

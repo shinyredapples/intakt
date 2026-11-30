@@ -31,6 +31,8 @@ final readonly class LiveWaitingPage
     // Set by a worker that found the lock taken, so the holder publishes once more after it lets go, also when its own render failed.
     private const string OUT_OF_DATE = 'waiting-page-out-of-date';
 
+    private const string NOT_PUBLISHED = 'The Waiting on you page was not published.';
+
     public function __construct(
         private WaitingPageReading $reading,
         private Environment $twig,
@@ -51,7 +53,7 @@ final readonly class LiveWaitingPage
             $this->publishedInTurn();
             // Boundary: logs a failed page and swallows it, because the page is a view and must never fail a reading or a round that changed it.
         } catch (Throwable $failure) {
-            $this->logger->warning('The Waiting on you page was not published.', ['exception' => $failure]);
+            $this->logger->warning(self::NOT_PUBLISHED, ['exception' => $failure]);
         }
     }
 
@@ -60,31 +62,14 @@ final readonly class LiveWaitingPage
         $lock = $this->locks->createLock(self::LOCK);
         $published = null;
 
-        while ($this->acquiredOrMarked($lock)) {
-            $this->marks->deleteItem(self::OUT_OF_DATE);
-            $failure = null;
-
-            try {
-                $published = $this->publishedOnce($published);
-            } catch (Throwable $thrown) {
-                $failure = $thrown;
-            } finally {
-                $lock->release();
-            }
-
-            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here.
-            if (!$this->marks->hasItem(self::OUT_OF_DATE)) {
-                if ($failure instanceof Throwable) {
-                    throw $failure;
-                }
-
+        do {
+            if (!$this->acquiredOrMarked($lock)) {
                 return;
             }
 
-            if ($failure instanceof Throwable) {
-                $this->logger->warning('The Waiting on you page was not published.', ['exception' => $failure]);
-            }
-        }
+            $published = $this->publishedHolding($lock, $published);
+            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here.
+        } while ($this->marks->hasItem(self::OUT_OF_DATE));
     }
 
     // Not waiting, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.
@@ -98,6 +83,22 @@ final readonly class LiveWaitingPage
         $this->marks->save($mark->set(true));
 
         return $lock->acquire(false);
+    }
+
+    private function publishedHolding(SharedLockInterface $lock, ?string $published): ?string
+    {
+        try {
+            $this->marks->deleteItem(self::OUT_OF_DATE);
+
+            return $this->publishedOnce($published);
+            // Boundary: logs a failed page and goes on, because a mark made meanwhile asks this holder for another try, and it alone may make it.
+        } catch (Throwable $failure) {
+            $this->logger->warning(self::NOT_PUBLISHED, ['exception' => $failure]);
+
+            return $published;
+        } finally {
+            $lock->release();
+        }
     }
 
     private function publishedOnce(?string $published): string

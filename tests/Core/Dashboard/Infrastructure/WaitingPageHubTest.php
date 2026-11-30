@@ -84,6 +84,28 @@ final class WaitingPageHubTest extends KernelTestCase
 
     private BufferingLogger $logger;
 
+    public function testThePublishedWaitingPageReachesASubscriberWithTheDashboardsGrants(): void
+    {
+        $stream = $this->subscribe(DashboardTopics::WAITING, LivePageRendering::listenerGrants());
+
+        $this->waitingPage()->publishTheWaitingPage();
+
+        $received = $this->receivedWithin($stream, 'target="waiting-side"', self::SECONDS_TO_WAIT);
+        self::assertStringContainsString('data: <turbo-stream action="replace" method="morph" target="waiting-head">', $received);
+        self::assertStringContainsString('target="waiting-list"', $received);
+        self::assertStringContainsString('target="waiting-side"', $received);
+        self::assertSame([], $this->logger->cleanLogs());
+    }
+
+    public function testACookieGrantingOnlyTheShellTopicGetsNoWaitingPageBecauseThePageIsPrivate(): void
+    {
+        $stream = $this->subscribe(DashboardTopics::WAITING, ['exact' => [DashboardTopics::SHELL]]);
+
+        $this->waitingPage()->publishTheWaitingPage();
+
+        self::assertStringNotContainsString('waiting-list', $this->receivedWithin($stream, 'waiting-list', 2));
+    }
+
     protected function setUp(): void
     {
         $frankenphp = new ExecutableFinder()->find('frankenphp');
@@ -124,41 +146,6 @@ final class WaitingPageHubTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testThePublishedWaitingPageReachesASubscriberWithTheDashboardsGrants(): void
-    {
-        $stream = $this->subscribe(DashboardTopics::WAITING, LivePageRendering::listenerGrants());
-
-        $this->waitingPage()->publishTheWaitingPage();
-
-        $received = $this->receivedWithin($stream, 'target="waiting-side"', self::SECONDS_TO_WAIT);
-        self::assertStringContainsString('data: <turbo-stream action="replace" method="morph" target="waiting-head">', $received);
-        self::assertStringContainsString('target="waiting-list"', $received);
-        self::assertStringContainsString('target="waiting-side"', $received);
-        self::assertSame([], $this->logger->cleanLogs());
-    }
-
-    public function testACookieGrantingOnlyTheShellTopicGetsNoWaitingPageBecauseThePageIsPrivate(): void
-    {
-        $stream = $this->subscribe(DashboardTopics::WAITING, ['exact' => [DashboardTopics::SHELL]]);
-
-        $this->waitingPage()->publishTheWaitingPage();
-
-        self::assertStringNotContainsString('waiting-list', $this->receivedWithin($stream, 'waiting-list', 2));
-    }
-
-    private function waitingPage(): LiveWaitingPage
-    {
-        $twig = self::getContainer()->get(Environment::class);
-        self::assertInstanceOf(Environment::class, $twig);
-        $clock = new MockClock('2026-11-02 12:00:00 UTC');
-        $notices = self::createStub(OwnerNotices::class);
-        $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
-        $pages = new LedgerReviewPages(new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
-        $hub = new Hub($this->url, new StaticTokenProvider($this->token()), httpClient: $this->client);
-
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter());
-    }
-
     /**
      * @param array<string, list<string>> $granted
      */
@@ -173,6 +160,24 @@ final class WaitingPageHubTest extends KernelTestCase
         self::assertSame(200, $response->getStatusCode());
 
         return $response;
+    }
+
+    private function waitingPage(): LiveWaitingPage
+    {
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+        $clock = new MockClock('2026-11-02 12:00:00 UTC');
+        $notices = self::createStub(OwnerNotices::class);
+        $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
+        $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
+        $hub = new Hub($this->url, new StaticTokenProvider($this->token()), httpClient: $this->client);
+
+        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter());
+    }
+
+    private function token(): string
+    {
+        return new LcobucciFactory(self::SECRET)->create([new Grant([Grant::ACTION_PUBLISH], ['*'])], ['iss' => $this->issuer, 'sub' => 'test', 'client_id' => 'test', 'aud' => $this->url]);
     }
 
     private function receivedWithin(ResponseInterface $stream, string $awaited, int $seconds): string
@@ -194,11 +199,6 @@ final class WaitingPageHubTest extends KernelTestCase
         $stream->cancel();
 
         return $received;
-    }
-
-    private function token(): string
-    {
-        return new LcobucciFactory(self::SECRET)->create([new Grant([Grant::ACTION_PUBLISH], ['*'])], ['iss' => $this->issuer, 'sub' => 'test', 'client_id' => 'test', 'aud' => $this->url]);
     }
 
     private function waitForTheHub(int $port): void

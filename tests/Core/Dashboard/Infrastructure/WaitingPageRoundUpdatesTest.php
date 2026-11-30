@@ -66,13 +66,6 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
 
     private PublishedLiveEvents $live;
 
-    protected function setUp(): void
-    {
-        $this->ledger = new DashboardLedger();
-        $this->round = new RecordedRoundUpdates();
-        $this->live = new PublishedLiveEvents();
-    }
-
     public function testAnOpenedRoundPublishesTheWaitingPageWithItsMeanwhileLine(): void
     {
         $this->ledger->startRoundOf('feat/a', self::ROUND, 1);
@@ -124,6 +117,13 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
         self::assertSame([], $this->live->events);
     }
 
+    protected function setUp(): void
+    {
+        $this->ledger = new DashboardLedger();
+        $this->round = new RecordedRoundUpdates();
+        $this->live = new PublishedLiveEvents();
+    }
+
     private function updates(): WaitingPageRoundUpdates
     {
         $twig = self::getContainer()->get(Environment::class);
@@ -131,7 +131,7 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
         $clock = new MockClock('2026-10-28 12:00:00 UTC');
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
-        $pages = new LedgerReviewPages($this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
+        $pages = new LedgerReviewPages($clock, $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
         $page = new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter());
 
         return new WaitingPageRoundUpdates($this->round, $page);

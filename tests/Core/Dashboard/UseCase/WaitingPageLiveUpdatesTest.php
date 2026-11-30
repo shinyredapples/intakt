@@ -85,32 +85,6 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
      */
     private array $published = [];
 
-    #[Override]
-    protected function setUp(): void
-    {
-        $before = $_SERVER['MERCURE_JWT_SECRET'] ?? null;
-        $this->secretBefore = is_string($before) ? $before : null;
-        // A fresh random key, because a committed one would be a secret; the page only signs a listener's token with it.
-        $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = bin2hex(random_bytes(16));
-        parent::setUp();
-        // One kernel for the whole test, because the page, the pushed update and the page loaded again read the same notices.
-        $this->browser->disableReboot();
-        $this->notices = new OwnerNoticesOfTheDay([], []);
-        $this->hubLog = new BufferingLogger();
-        $this->givenTheNoticesAreReadFromTheTest();
-        $this->givenTheHubRecordsWhatIsPublished();
-        $this->givenTheDownloadedScriptsExist();
-    }
-
-    #[Override]
-    protected function tearDown(): void
-    {
-        $secret = $this->secretBefore ?? '';
-        $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = $secret;
-        $this->removeTheStandIns();
-        parent::tearDown();
-    }
-
     public function testTheWaitingPageListensToItsOwnTopicBesideTheShellTopic(): void
     {
         $source = $this->browser->request('GET', '/waiting')->filter('turbo-mercure-stream-source');
@@ -210,6 +184,76 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertCount(1, $page->filter('#waiting-list .wait-item'));
     }
 
+    #[Override]
+    protected function setUp(): void
+    {
+        $before = $_SERVER['MERCURE_JWT_SECRET'] ?? null;
+        $this->secretBefore = is_string($before) ? $before : null;
+        // A fresh random key, because a committed one would be a secret; the page only signs a listener's token with it.
+        $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = bin2hex(random_bytes(16));
+        parent::setUp();
+        // One kernel for the whole test, because the page, the pushed update and the page loaded again read the same notices.
+        $this->browser->disableReboot();
+        $this->notices = new OwnerNoticesOfTheDay([], []);
+        $this->hubLog = new BufferingLogger();
+        $this->givenTheNoticesAreReadFromTheTest();
+        $this->givenTheHubRecordsWhatIsPublished();
+        $this->givenTheDownloadedScriptsExist();
+    }
+
+    #[Override]
+    protected function tearDown(): void
+    {
+        $secret = $this->secretBefore ?? '';
+        $_SERVER['MERCURE_JWT_SECRET'] = $_ENV['MERCURE_JWT_SECRET'] = $secret;
+        $this->removeTheStandIns();
+        parent::tearDown();
+    }
+
+    private function noticeOf(string $account): OutageNotice
+    {
+        return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-10-28T08:00:00+00:00'), new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+    }
+
+    private function noticesChanged(): void
+    {
+        $events = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $events->dispatch(new OwnerNoticesChanged());
+    }
+
+    private function lastWaitingUpdate(): string
+    {
+        $waiting = array_filter($this->published, static fn (Update $update): bool => [DashboardTopics::WAITING] === $update->getTopics());
+        $last = array_last($waiting);
+        self::assertNotNull($last, 'Nothing was published on the Waiting on you topic.');
+
+        return $last->getData();
+    }
+
+    // Done by hand on the parsed page, because no browser runs Turbo in the tests; like Turbo's replace, a morph too, it puts the template's children where the target was.
+    private function replaced(Crawler $page, string $streams): Crawler
+    {
+        foreach (new Crawler($streams)->filter('turbo-stream[action="replace"]')->each(static fn (Crawler $stream): Crawler => $stream) as $stream) {
+            $template = $stream->filter('template')->getNode(0);
+            $target = $page->filter('[id="'.$stream->attr('target').'"]')->getNode(0);
+            self::assertNotNull($template);
+            self::assertNotNull($target, 'The page holds no element #'.$stream->attr('target').'.');
+            $parent = $target->parentNode;
+            $document = $target->ownerDocument;
+            self::assertNotNull($parent);
+            self::assertNotNull($document);
+
+            foreach ($template->childNodes as $child) {
+                $parent->insertBefore($document->importNode($child, true), $target);
+            }
+
+            $parent->removeChild($target);
+        }
+
+        return $page;
+    }
+
     // Without a hub key no listener can be authorized, as when the hub is not set up; read when the kernel boots, so it takes a new one.
     private function givenLiveUpdatesAreOff(): void
     {
@@ -238,49 +282,5 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
             return 'id-'.count($this->published);
         });
         self::getContainer()->set(LiveUpdates::class, new MercureLiveUpdates($hub, $this->hubLog));
-    }
-
-    private function noticesChanged(): void
-    {
-        $events = self::getContainer()->get(EventDispatcherInterface::class);
-        self::assertInstanceOf(EventDispatcherInterface::class, $events);
-        $events->dispatch(new OwnerNoticesChanged());
-    }
-
-    private function lastWaitingUpdate(): string
-    {
-        $waiting = array_filter($this->published, static fn (Update $update): bool => [DashboardTopics::WAITING] === $update->getTopics());
-        $last = array_last($waiting);
-        self::assertNotNull($last, 'Nothing was published on the Waiting on you topic.');
-
-        return $last->getData();
-    }
-
-    private function noticeOf(string $account): OutageNotice
-    {
-        return new OutageNotice(new Account(Provider::ClaudeCode, $account), new DateTimeImmutable('2026-10-28T08:00:00+00:00'), new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
-    }
-
-    // Done by hand on the parsed page, because no browser runs Turbo in the tests; like Turbo's replace, a morph too, it puts the template's children where the target was.
-    private function replaced(Crawler $page, string $streams): Crawler
-    {
-        foreach (new Crawler($streams)->filter('turbo-stream[action="replace"]')->each(static fn (Crawler $stream): Crawler => $stream) as $stream) {
-            $template = $stream->filter('template')->getNode(0);
-            $target = $page->filter('[id="'.$stream->attr('target').'"]')->getNode(0);
-            self::assertNotNull($template);
-            self::assertNotNull($target, 'The page holds no element #'.$stream->attr('target').'.');
-            $parent = $target->parentNode;
-            $document = $target->ownerDocument;
-            self::assertNotNull($parent);
-            self::assertNotNull($document);
-
-            foreach ($template->childNodes as $child) {
-                $parent->insertBefore($document->importNode($child, true), $target);
-            }
-
-            $parent->removeChild($target);
-        }
-
-        return $page;
     }
 }
