@@ -25,12 +25,12 @@ use Symfony\Component\Clock\NativeClock;
 #[UsesClass(JsonNode::class)]
 final class CheckReuseTest extends SandboxTestCase
 {
-    private const string REUSED = '{"result":"pass","failed":[],"reused":"'.PassedTree::RECORD.'"}';
+    private const string REUSED = '{"result":"pass","failed":[],"reused":true}';
 
     // Because the audit fixture serves its own advisories, a proxy nobody listens on turns any request to Packagist into a failed test.
     private const array OFFLINE = ['http_proxy' => 'http://127.0.0.1:9', 'https_proxy' => 'http://127.0.0.1:9', 'HTTP_PROXY' => 'http://127.0.0.1:9', 'HTTPS_PROXY' => 'http://127.0.0.1:9', 'no_proxy' => '', 'NO_PROXY' => ''];
 
-    public function testASecondCheckOfAnIdenticalTreeThatAsksForReusePrintsAPassingSummaryNamingTheRecordAndStartsNoGate(): void
+    public function testASecondCheckOfAnIdenticalTreeThatAsksForReusePrintsAPassingSummaryThatSaysSoAndStartsNoGate(): void
     {
         $sandbox = $this->committedSandbox("clean\n");
         $first = $this->check($sandbox);
@@ -49,7 +49,7 @@ final class CheckReuseTest extends SandboxTestCase
 
         $run = $this->check($sandbox);
 
-        self::assertFileExists($sandbox->root.'/'.PassedTree::RECORD);
+        self::assertFileExists($sandbox->root.'/.git/'.PassedTree::RECORD);
         self::assertTrue($run->passed('dashes'), $run->output());
         self::assertStringNotContainsString('"reused"', $run->output());
     }
@@ -96,7 +96,7 @@ final class CheckReuseTest extends SandboxTestCase
         $sandbox->commitAll('feat: start');
         $this->waitForTheNextSecond();
         $first = $this->check($sandbox);
-        $recorded = is_file($sandbox->root.'/'.PassedTree::RECORD);
+        $recorded = is_file($sandbox->root.'/.git/'.PassedTree::RECORD);
         $sandbox->write($path, "a long dash \u{2014} here\n");
 
         $reused = $this->check($sandbox, '--reuse');
@@ -143,12 +143,12 @@ final class CheckReuseTest extends SandboxTestCase
         $this->waitForTheNextSecond();
 
         $this->check($sandbox);
-        $afterTheFirst = is_file($sandbox->root.'/'.PassedTree::RECORD);
+        $afterTheFirst = is_file($sandbox->root.'/.git/'.PassedTree::RECORD);
         $this->waitForTheNextSecond();
         $this->check($sandbox);
 
         self::assertFalse($afterTheFirst);
-        self::assertFileExists($sandbox->root.'/'.PassedTree::RECORD);
+        self::assertFileExists($sandbox->root.'/.git/'.PassedTree::RECORD);
     }
 
     // Because many links to one folder each count what is behind them, a few hundred files make a tree past the limit of the fingerprint.
@@ -173,7 +173,7 @@ final class CheckReuseTest extends SandboxTestCase
         self::assertSame([0, 0], [$first->exitCode(), $second->exitCode()], $first->output().$second->output());
         self::assertTrue($second->passed('dashes'), $second->output());
         self::assertStringNotContainsString('"reused"', $second->output());
-        self::assertFileDoesNotExist($sandbox->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($sandbox->root.'/.git/'.PassedTree::RECORD);
     }
 
     public function testAFailedCheckIsNeverReused(): void
@@ -185,7 +185,7 @@ final class CheckReuseTest extends SandboxTestCase
 
         self::assertSame(1, $run->exitCode(), $run->output());
         self::assertTrue($run->failed('dashes'), $run->output());
-        self::assertFileDoesNotExist($sandbox->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($sandbox->root.'/.git/'.PassedTree::RECORD);
     }
 
     public function testAReusedPassStillAuditsTheUnchangedLockFileAgainstTheAdvisoriesOfNow(): void
@@ -207,11 +207,11 @@ final class CheckReuseTest extends SandboxTestCase
         $second = $sandbox->checkWith([GateSlots::VARIABLE => '1', ...self::OFFLINE], '--only=dashes,audit', '--reuse');
 
         self::assertSame(0, $first->exitCode(), $first->output());
-        self::assertFileExists($sandbox->root.'/'.PassedTree::RECORD, $first->output());
+        self::assertFileExists($sandbox->root.'/.git/'.PassedTree::RECORD, $first->output());
         self::assertSame(1, $second->exitCode(), $second->output());
         self::assertTrue($second->failed('audit'), $second->output());
         self::assertStringNotContainsString('"gate":"dashes"', $second->output());
-        self::assertStringContainsString('"reused":"'.PassedTree::RECORD.'"', $second->output());
+        self::assertStringContainsString('"reused":true', $second->output());
     }
 
     public function testAGitCallOfTheFingerprintThatTimesOutStillRunsTheSelectedGate(): void
@@ -242,7 +242,7 @@ final class CheckReuseTest extends SandboxTestCase
         self::assertSame(0, $run->exitCode, $run->output.$run->errors);
         self::assertStringStartsWith("NULL\n", $run->output);
         self::assertStringContainsString('{"gate":"dashes","ok":true', $run->output);
-        self::assertFileDoesNotExist($sandbox->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($sandbox->root.'/.git/'.PassedTree::RECORD);
     }
 
     #[DataProvider('withAndWithoutReuse')]
@@ -267,15 +267,15 @@ final class CheckReuseTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('journeys-passing');
         $sandbox->write('.gitignore', "/var/\n");
-        $sandbox->write(PassedTree::RECORD, "an earlier pass\n");
         $sandbox->startRepository();
+        $sandbox->write('.git/'.PassedTree::RECORD, "an earlier pass\n");
         $sandbox->commitAll('feat: start');
         $this->waitForTheNextSecond();
 
         $calls = $this->gitCallsOf($sandbox, '--journeys');
 
         self::assertStringNotContainsString('ls-files --stage', $calls);
-        self::assertSame("an earlier pass\n", file_get_contents($sandbox->root.'/'.PassedTree::RECORD));
+        self::assertSame("an earlier pass\n", file_get_contents($sandbox->root.'/.git/'.PassedTree::RECORD));
     }
 
     public function testTheJourneysRefuseToReuseAPass(): void

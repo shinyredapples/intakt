@@ -340,10 +340,10 @@ A run that reuses a pass writes a report for its `audit` gate only, or none.
 
 ## Running `bin/check` again on an unchanged tree
 
-When every gate passed and the report was written, `bin/check` also notes that pass in `var/check/passed.json`. Run it again with the same options plus `--reuse` on a tree where nothing has changed, and it runs no gate except `audit`, which always runs again because a new advisory can hit an unchanged `composer.lock`. Without `audit` (for example with `--only=dashes` or `--skip=audit`), it prints only
+When every gate passed and the report was written, `bin/check` also notes that pass in `.git/intakt-passed-check.json` (a linked worktree has its own), never among the project's files. Run it again with the same options plus `--reuse` on a tree where nothing has changed, and it runs no gate except `audit`, which always runs again because a new advisory can hit an unchanged `composer.lock`. Without `audit` (for example with `--only=dashes` or `--skip=audit`), it prints only
 
 ```
-{"result":"pass","failed":[],"reused":"var/check/passed.json"}
+{"result":"pass","failed":[],"reused":true}
 ```
 
 and exits with 0, and it writes no report. With `audit`, it prints the `audit` line first, and the result line also names the report of that run, which holds only the `audit` gate.
@@ -365,7 +365,7 @@ Nothing is noted, and the next run notes its pass, when:
 - a file or folder that counts, or a folder or link on the way of a committed link under what the check writes, changed while the gates ran, even when it was changed back (a change elsewhere that is undone before the run ends may go unseen, so after such work run without `--reuse`);
 - the run starts in the same second as a file's last change, or first creates `var/`, `.phpunit.cache/` or `config/reference.php` (or `var/check`, when a file under `var/` is committed).
 
-Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, does not ignore `var/check/`, has a `var/` or `var/check` that is a link, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
+Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, does not ignore `var/check/`, has a `var/` or `var/check` that is a link, has a git folder that cannot be written or is another folder of the tree than `.git`, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
 
 A failed run is never reused, only the latest pass is kept, and a pass counts only on the UTC day it was recorded, because a gate may judge a date against today. A `--journeys` run leaves the note alone.
 

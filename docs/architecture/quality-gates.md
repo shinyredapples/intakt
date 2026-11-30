@@ -20,7 +20,7 @@ Each selected gate runs in a child process of its own (`GateChildren`, started t
 
 ### Reusing a passed result
 
-A run with `--reuse` (`Options::$reuse`, refused beside `--journeys`) may stand on the recorded pass of an identical tree (`PassedTree`, `TreeFingerprint`). Any other run, as in CI and every gating step, never reads the record and runs every selected gate: the checked code and the caller can write that file too, so it proves nothing.
+A run with `--reuse` (`Options::$reuse`, refused beside `--journeys`) may stand on the recorded pass of an identical tree (`PassedTree`, `TreeFingerprint`). Only `--reuse` reads the record. Any other run, as in CI and every gating step, runs every selected gate and only writes one: the checked code and the caller can write that file too, so it proves nothing.
 
 #### The fingerprint
 
@@ -48,19 +48,17 @@ Any `RuntimeException` while it is taken does the same; every selected gate then
 
 #### Reusing and recording a pass
 
-The record is `var/check/passed.json` (`PassedTree::RECORD`): the fingerprint and the UTC day the run started on.
+The record holds the fingerprint and the UTC day the run started on. It is the file `intakt-passed-check.json` (`PassedTree::RECORD`) in the checkout's own git folder (`PassedTree::gitFolder()`: `git rev-parse --absolute-git-dir`, so a linked worktree has its own). Git tracks nothing there and the gates are handed nothing from there, so no file of the project is ever written or deleted for it. When that folder is another folder of the checked tree than `.git`, nothing is recorded or reused.
 
 Only a run whose gates all passed and whose full report was written records one (written under a temporary name, then renamed), when the fingerprint is still the same and nothing in it changed in or after the second the run started. So a file edited and restored, or a path moved away and back, while the gates ran records nothing, and neither does a run that first creates `var/` or another counted folder.
 
-A `--reuse` run stands on a record that holds exactly its own fingerprint and today's UTC day (the `reproductions` gate judges dates against today), both still true once the record is read. It starts only the `audit` gate, when selected, since a new advisory can hit an unchanged lock file, records nothing, and adds `"reused":"var/check/passed.json"` to its result line. A record, `var/` or `var/check` that is a link is refused.
-
-Before it writes, `PassedTree::recordPass()` asks `TreeFingerprint::mayName()` whether the gates' listing names the record's path (tracked, or not ignored); if so, or if git cannot tell, it records nothing. It replaces only a missing file or one that reads as an earlier record, so a project's own file there stays.
+A `--reuse` run stands on a record that holds exactly its own fingerprint and today's UTC day (the `reproductions` gate judges dates against today), both still true once the record is read. It starts only the `audit` gate, when selected, since a new advisory can hit an unchanged lock file, records nothing, and adds `"reused":true` to its result line.
 
 A gate child (`CheckCommand::runGate()`) never reads or writes the record.
 
 #### Tests
 
-`PassedTreeTest` covers what changes the fingerprint, what records nothing, the limits and the UTC day; `OutputInPartsTest` the reading in parts and the deadline; `CheckReuseTest` the whole command, including a fingerprint whose git call times out, an empty selection and a `--journeys` run.
+`PassedTreeTest` covers what changes the fingerprint, where the record lies, what records nothing, the limits and the UTC day; `OutputInPartsTest` the reading in parts and the deadline; `CheckReuseTest` the whole command, including a fingerprint whose git call times out, an empty selection and a `--journeys` run.
 
 ### The gates
 

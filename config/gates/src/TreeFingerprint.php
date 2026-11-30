@@ -69,16 +69,6 @@ final readonly class TreeFingerprint
         }
     }
 
-    // Because the gates take their files from this listing (a tracked file, ignored or not, or an untracked one the committed .gitignore leaves in), a path it names is the project's; one that cannot be asked about counts as named.
-    public function mayName(string $path): bool
-    {
-        try {
-            return '' !== implode('', iterator_to_array($this->listed(['ls-files', '-z', '--cached', '--others', self::GITIGNORE_ONLY, '--', $path]), false));
-        } catch (RuntimeException|ExceptionInterface) {
-            return true;
-        }
-    }
-
     /**
      * @return list<?string>
      *

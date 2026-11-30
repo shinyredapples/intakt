@@ -39,7 +39,7 @@ The project's own checks run again in a **separate, fresh container**, then agai
 
 A check only means something if it runs on the same PHP every time. So the PHP the project needs is written down once, in the project itself: the PHP version and the list of PHP extensions in `composer.json`, and the few settings the checks rely on (for example that PHP's internal self-checks are switched on) in `config/gates/php/check.ini`. It is the one setup for the Developers, the reviewers and CI: CI's container loads those settings, and refuses to be built when it lacks an extension from the list.
 
-Nobody has to take that on trust. The first thing `bin/check` (the [checks](glossary.md)) does is compare the PHP it runs on with that setup. When they differ, it fails and names each difference, such as a missing extension, together with how to load the right settings. One exception: with `--reuse`, a reused pass skips this comparison, so leave it out after you change PHP. So no change passes on a PHP more forgiving than everyone else's.
+Nobody has to take that on trust. The first thing `bin/check` (the [checks](glossary.md)) does is compare the PHP it runs on with that setup. When they differ, it fails and names each difference, such as a missing extension, together with how to load the right settings. With `--reuse`, a reused pass skips this comparison, because a pass counts only on the very same PHP. So no change passes on a PHP more forgiving than everyone else's.
 
 The checks also scan the project's CI workflows for known security mistakes, such as text from a pull request run as a command or an action not pinned to an exact version. A change that weakens the CI that way fails before any reviewer sees it.
 

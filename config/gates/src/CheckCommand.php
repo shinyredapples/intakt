@@ -229,7 +229,7 @@ final readonly class CheckCommand
         $toRun = $reused ? array_values(array_filter($selected, static fn (Gate $gate): bool => $gate instanceof ComposerAuditGate)) : $selected;
 
         if ($reused && [] === $toRun) {
-            $this->print(['result' => 'pass', 'failed' => [], 'reused' => PassedTree::RECORD]);
+            $this->print(['result' => 'pass', 'failed' => [], 'reused' => true]);
 
             return 0;
         }
@@ -259,13 +259,13 @@ final readonly class CheckCommand
         return PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
     }
 
-    // Because a run that reused a pass ran only some gates, it records nothing and names the record it stood on.
+    // Because a run that reused a pass ran only some gates, it records nothing and says so.
     /**
      * @param list<GateReport> $reports
      */
     private function reusedRun(array $reports, ?FullReport $fullReport): int
     {
-        return $this->printed([...$this->summaryOf($reports, $fullReport, null), 'reused' => PassedTree::RECORD]);
+        return $this->printed([...$this->summaryOf($reports, $fullReport, null), 'reused' => true]);
     }
 
     /**
@@ -296,7 +296,7 @@ final readonly class CheckCommand
     }
 
     /**
-     * @param array{result: string, failed: list<string>, report?: string, reused?: string} $summary
+     * @param array{result: string, failed: list<string>, report?: string, reused?: true} $summary
      */
     private function printed(array $summary): int
     {

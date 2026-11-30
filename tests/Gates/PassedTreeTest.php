@@ -216,69 +216,120 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertTrue($this->tree($root, $home)->hasPassed());
     }
 
+    // Because such a tree hands the report to its gates as a file to judge, the report each run writes before its record is a change.
     public function testATreeThatDoesNotIgnoreTheFolderOfTheCheckKeepsNoRecord(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
         $root->write('.gitignore', "/vendor/\n");
         $root->commitAll('chore: stop ignoring var');
+        $tree = $this->tree($root, $home);
 
-        self::assertFalse($this->tree($root, $home)->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        $root->write(FullReport::FOLDER.'/report-0123456789abcdef.json', "{}\n");
+
+        self::assertFalse($tree->recordPass());
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
+    }
+
+    // Because the record lies in git's own folder, no file under var/check is ever written or deleted for it: not a tracked one, one of a nested checkout, nor one of an earlier version's name.
+    #[DataProvider('filesUnderTheFolderOfTheCheck')]
+    public function testAPassIsRecordedAndReusedWithoutTouchingTheFolderOfTheCheck(bool $tracked, bool $nested): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $file = FullReport::FOLDER.'/passed.json';
+        $record = '{"fingerprint":"'.str_repeat('0', 64).'","day":"2026-01-01"}'."\n";
+        $root->write($file, $record);
+        if ($tracked) {
+            $root->git('add', '--force', $file);
+            $root->commitAll('docs: track a file');
+        }
+        if ($nested) {
+            $root->git('init', '--quiet', FullReport::FOLDER);
+        }
+        $before = scandir($root->root.'/'.FullReport::FOLDER);
+
+        $this->pass($root, $home);
+
+        self::assertTrue($this->tree($root, $home)->hasPassed());
+        self::assertSame($record, file_get_contents($root->root.'/'.$file));
+        self::assertSame($before, scandir($root->root.'/'.FullReport::FOLDER));
+        self::assertSame([$root->root.'/.git/'.PassedTree::RECORD], glob($root->root.'/.git/'.PassedTree::RECORD.'*'));
     }
 
     /**
-     * @param Closure(Sandbox): mixed $layOut
+     * @return iterable<string, array{bool, bool}>
      */
-    #[DataProvider('filesOfTheProjectAtThePathOfTheRecord')]
-    public function testAFileOfTheProjectAtThePathOfTheRecordIsLeftAlone(Closure $layOut): void
+    public static function filesUnderTheFolderOfTheCheck(): iterable
+    {
+        yield 'ignored' => [false, false];
+        yield 'tracked' => [true, false];
+        yield 'in a nested checkout' => [false, true];
+    }
+
+    public function testALinkedWorktreeKeepsItsRecordInItsOwnGitFolder(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
-        $layOut($root);
-        $before = $this->lookOf($root->root.'/'.PassedTree::RECORD);
+        $worktree = $this->emptySandbox();
+        $root->git('worktree', 'add', '--quiet', '--detach', $worktree->root);
+
+        $this->pass($worktree, $home);
+
+        self::assertTrue($this->tree($worktree, $home)->hasPassed());
+        self::assertFileExists($root->root.'/.git/worktrees/'.basename($worktree->root).'/'.PassedTree::RECORD);
+        self::assertFalse($this->tree($root, $home)->hasPassed());
+    }
+
+    /**
+     * @param Closure(Sandbox): mixed $point
+     */
+    #[DataProvider('waysToAGitFolderInTheTree')]
+    public function testAGitFolderElsewhereInTheCheckedTreeKeepsNoRecord(Closure $point): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        rename($root->root.'/.git', $root->root.'/repository');
+        $point($root);
 
         self::assertNotNull($this->fingerprint($root, $home)->taken());
         self::assertFalse($this->tree($root, $home)->recordPass());
-        self::assertFalse($this->tree($root, $home)->hasPassed());
-
-        self::assertSame($before, $this->lookOf($root->root.'/'.PassedTree::RECORD));
-        self::assertSame([], glob($root->root.'/'.FullReport::FOLDER.'/passed-*'));
+        self::assertFileDoesNotExist($root->root.'/repository/'.PassedTree::RECORD);
     }
 
     /**
      * @return iterable<string, array{Closure(Sandbox): mixed}>
      */
-    public static function filesOfTheProjectAtThePathOfTheRecord(): iterable
+    public static function waysToAGitFolderInTheTree(): iterable
     {
-        $record = '{"fingerprint":"'.str_repeat('0', 64).'","day":"2026-01-01"}'."\n";
+        yield 'a link' => [static fn (Sandbox $root) => $root->symlink('.git', 'repository')];
+        yield 'a file that names it' => [static fn (Sandbox $root) => $root->write('.git', "gitdir: repository\n")];
+    }
 
-        yield 'tracked and ignored' => [static fn (Sandbox $root) => self::track($root, PassedTree::RECORD)];
-        yield 'a tracked earlier record' => [static function (Sandbox $root) use ($record): void {
-            self::track($root, PassedTree::RECORD);
-            $root->write(PassedTree::RECORD, $record);
-        }];
-        yield 'tracked and gone from the folder' => [static function (Sandbox $root): void {
-            self::track($root, PassedTree::RECORD);
-            unlink($root->root.'/'.PassedTree::RECORD);
-        }];
-        yield 'an untracked earlier record that is not ignored' => [static function (Sandbox $root) use ($record): void {
-            $root->write('.gitignore', "/vendor/\n");
-            $root->commitAll('chore: stop ignoring var');
-            $root->write(PassedTree::RECORD, $record);
-        }];
-        yield 'ignored and no record' => [static fn (Sandbox $root) => $root->write(PassedTree::RECORD, "notes of the project\n")];
-        yield 'ignored and longer than a record' => [static fn (Sandbox $root) => $root->write(PassedTree::RECORD, $record."more\n")];
-        yield 'an ignored link to a file' => [static function (Sandbox $root) use ($record): void {
-            $root->write('var/elsewhere.json', $record);
-            $root->symlink(PassedTree::RECORD, '../elsewhere.json');
-        }];
-        yield 'an ignored link that leads nowhere' => [static fn (Sandbox $root) => $root->symlink(PassedTree::RECORD, '../missing.json')];
-        yield 'a tracked link' => [static function (Sandbox $root): void {
-            $root->write('var/elsewhere.json', "{}\n");
-            $root->symlink(PassedTree::RECORD, '../elsewhere.json');
-            $root->git('add', '--force', PassedTree::RECORD);
-            $root->commitAll('docs: track a link at the path of the record');
-        }];
-        yield 'a folder' => [static fn (Sandbox $root) => mkdir($root->root.'/'.PassedTree::RECORD)];
+    #[DataProvider('whatTheRecordCannotReplace')]
+    public function testAGitFolderThatTakesNoRecordKeepsNone(bool $isFolder): void
+    {
+        [$root, $home] = $this->checkedTreeAndHome();
+        $record = $root->root.'/.git/'.PassedTree::RECORD;
+        if ($isFolder) {
+            mkdir($record);
+        } else {
+            $this->skipWhenPermissionsAreIgnored();
+            chmod($root->root.'/.git', 0o555);
+        }
+
+        try {
+            self::assertFalse($this->tree($root, $home)->recordPass());
+            self::assertFalse($this->tree($root, $home)->hasPassed());
+            self::assertSame($isFolder ? [$record] : [], glob($record.'*'));
+        } finally {
+            chmod($root->root.'/.git', 0o755);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function whatTheRecordCannotReplace(): iterable
+    {
+        yield 'a folder at its path' => [true];
+        yield 'a folder that cannot be written' => [false];
     }
 
     public function testARecordOfAnEarlierPassIsReplaced(): void
@@ -356,7 +407,7 @@ final class PassedTreeTest extends SandboxTestCase
         rename($path.'-aside', $path);
 
         self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     /**
@@ -412,7 +463,7 @@ final class PassedTreeTest extends SandboxTestCase
         $remove();
 
         self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     /**
@@ -471,14 +522,14 @@ final class PassedTreeTest extends SandboxTestCase
         unlink($root->root.'/src/Extra.php');
 
         self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     // Because reading a record of any size whole would exhaust the memory before a gate starts, a process with little memory still has to answer.
     public function testARecordFarLargerThanAFingerprintIsNotReusedAndNotReadWhole(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
-        $record = fopen($root->root.'/'.PassedTree::RECORD, 'w');
+        $record = fopen($root->root.'/.git/'.PassedTree::RECORD, 'w');
         self::assertIsResource($record);
         ftruncate($record, 256 * 1024 * 1024);
         fclose($record);
@@ -552,29 +603,6 @@ final class PassedTreeTest extends SandboxTestCase
         }
     }
 
-    public function testALinkedVarCheckIsRefusedForRecords(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $elsewhere = $this->emptySandbox();
-        rmdir($root->root.'/'.FullReport::FOLDER);
-        $root->symlink(FullReport::FOLDER, $elsewhere->root);
-
-        self::assertFalse($this->tree($root, $home)->recordPass());
-        self::assertFileDoesNotExist($elsewhere->root.'/passed.json');
-    }
-
-    public function testARecordReadThroughALinkedVarCheckIsNotReused(): void
-    {
-        [$root, $home] = $this->checkedTreeAndHome();
-        $this->pass($root, $home);
-        $elsewhere = $this->emptySandbox();
-        rename($root->root.'/'.PassedTree::RECORD, $elsewhere->root.'/passed.json');
-        rmdir($root->root.'/'.FullReport::FOLDER);
-        $root->symlink(FullReport::FOLDER, $elsewhere->root);
-
-        self::assertFalse($this->tree($root, $home)->hasPassed());
-    }
-
     public function testATreeEditedAfterTheFingerprintWasTakenRecordsNoPass(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
@@ -583,7 +611,7 @@ final class PassedTreeTest extends SandboxTestCase
         $root->write('README.md', "edited while the gates ran\n");
 
         self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     // Because the gates may have read the edited bytes, a file back as it was by the end of the run still records nothing.
@@ -596,7 +624,7 @@ final class PassedTreeTest extends SandboxTestCase
         $root->write('README.md', "base\n");
 
         self::assertFalse($tree->recordPass());
-        self::assertFileDoesNotExist($root->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($root->root.'/.git/'.PassedTree::RECORD);
     }
 
     public function testATreeWithMoreEntriesThanTheFingerprintHoldsGivesNoFingerprintAndRecordsNoPass(): void
@@ -711,7 +739,7 @@ final class PassedTreeTest extends SandboxTestCase
     public function testARecordOfAnotherFingerprintIsNotReused(): void
     {
         [$root, $home] = $this->checkedTreeAndHome();
-        $root->write(PassedTree::RECORD, '{"fingerprint":"'.str_repeat('0', 64).'","day":"'.$this->settledClock()->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d').'"}'."\n");
+        $root->write('.git/'.PassedTree::RECORD, '{"fingerprint":"'.str_repeat('0', 64).'","day":"'.$this->settledClock()->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d').'"}'."\n");
 
         self::assertFalse($this->tree($root, $home)->hasPassed());
     }
@@ -729,16 +757,6 @@ final class PassedTreeTest extends SandboxTestCase
         mkdir($root->root.'/'.FullReport::FOLDER, 0o777, true);
 
         return [$root, $this->home()];
-    }
-
-    private function lookOf(string $path): string|false
-    {
-        return match (true) {
-            is_link($path) => 'a link to '.readlink($path),
-            is_dir($path) => 'a folder',
-            is_file($path) => file_get_contents($path),
-            default => 'nothing',
-        };
     }
 
     private static function track(Sandbox $root, string $path): void
@@ -811,7 +829,7 @@ final class PassedTreeTest extends SandboxTestCase
         self::assertNull($fingerprint->taken());
         self::assertFalse($tree->recordPass());
         self::assertFalse($tree->hasPassed());
-        self::assertFileDoesNotExist($fingerprint->root.'/'.PassedTree::RECORD);
+        self::assertFileDoesNotExist($fingerprint->root.'/.git/'.PassedTree::RECORD);
     }
 
     private function fingerprintOfAtMostBytes(int $bytes, Sandbox $root): TreeFingerprint
