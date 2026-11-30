@@ -56,6 +56,10 @@ $cases = [
         new Verdict(Decision::Changes, [$sharedAt('A', 3)], [], []),
         new Verdict(Decision::Changes, [$sharedAt('B', 9)], [], []),
     ],
+    'agreeing (the same P1 cited at lines 1 and 7, and at line 9 by the other reviewer)' => [
+        new Verdict(Decision::Changes, [$sharedAt('A', 1), $sharedAt('B', 7)], [], []),
+        new Verdict(Decision::Changes, [$sharedAt('C', 9)], [], []),
+    ],
 ];
 
 foreach ($cases as $name => [$first, $second]) {
