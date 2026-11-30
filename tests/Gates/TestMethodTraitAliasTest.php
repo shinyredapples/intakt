@@ -23,6 +23,7 @@ use PHPStan\Collectors\Collector;
 use PHPStan\Parser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use ReflectionMethod;
 
 /**
@@ -1199,6 +1200,54 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 
         self::assertSame('', $this->ruleFindingsIn($sandbox));
         self::assertSame(1, $this->methodListReads);
+    }
+
+    // because PHP binds an unqualified call to a function of its namespace, the sandbox counts every name the classes of that namespace compare
+    #[RunInSeparateProcess]
+    #[DataProvider('wrappersOfManyMethods')]
+    public function testTheNamesComparedForAWrapperThatIsNotAnalyzedGrowWithItsMethodsAndNotWithTheirSquare(string $traits): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/Gates/Fixtures/Compared.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Gates\PhpStan;
+
+        final class Compared { public static int $names = 0; }
+
+        function isCounted(mixed ...$names): bool { return array_any($names, static fn (mixed $name): bool => is_string($name) && 0 === \stripos($name, 'cost')); }
+
+        function strtolower(string $name): string { Compared::$names += (int) isCounted($name); return \strtolower($name); }
+
+        function strcasecmp(string $one, string $other): int { Compared::$names += (int) isCounted($one, $other); return \strcasecmp($one, $other); }
+
+        function in_array(mixed $needle, array $haystack, bool $strict = false): bool { Compared::$names += isCounted($needle) ? \count($haystack) : 0; return \in_array($needle, $haystack, $strict); }
+
+        return static fn (): int => Compared::$names;
+        PHP_WRAP);
+        $compared = require_once $sandbox->root.'/tests/Gates/Fixtures/Compared.php';
+        $sandbox->write('tests/Gates/Fixtures/CostWrapper.php', "<?php\n".$traits);
+        require_once $sandbox->root.'/tests/Gates/Fixtures/CostWrapper.php';
+        $sandbox->write('tests/CostCase.php', "<?php\nfinal class CostCase extends \\PHPUnit\\Framework\\TestCase { use CostWrapper; }\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+        self::assertIsCallable($compared);
+        self::assertGreaterThan(200, $compared());
+        self::assertLessThan(200 * 50, $compared());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function wrappersOfManyMethods(): iterable
+    {
+        $each = static fn (string $template): string => implode(' ', array_map(static fn (int $number): string => str_replace('#', (string) $number, $template), range(1, 200)));
+        $leaf = 'trait CostLeaf { '.$each('public function costHelper#(): void {}')." }\n";
+
+        yield 'methods it takes' => [$leaf.'trait CostWrapper { use CostLeaf; }'];
+        yield 'methods it takes beside its own' => [$leaf.'trait CostWrapper { use CostLeaf; '.$each('public function costOwn#(): void {}').' }'];
+        yield 'methods it takes under an alias' => [$leaf.'trait CostWrapper { use CostLeaf { '.$each('costHelper# as costAlias#;').' } }'];
+        yield 'methods insteadof picks' => [$leaf.'trait CostOther { '.$each('public function costHelper#(): void {}')." }\ntrait CostWrapper { use CostLeaf, CostOther { ".$each('CostLeaf::costHelper# insteadof CostOther;').' } }'];
     }
 
     #[DataProvider('conditionalWrappers')]
