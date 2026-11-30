@@ -101,7 +101,7 @@ final readonly class JudgeRoundHandler
     {
         // Nothing to mark, so the model is not paid for an empty answer.
         if ([] === $findings) {
-            return new Judgement([]);
+            return Judgement::agreed([], []);
         }
 
         $verdicts = $this->everyVerdictOf($round);

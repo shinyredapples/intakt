@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\GitHubWorkSource;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\WrittenComment;
@@ -37,7 +38,7 @@ final readonly class RecordedFlowAnswers implements IssueCommentReads, Milestone
 
             $due = null === $milestone['due_on'] ? null : $this->moment($milestone['due_on']);
             $before = $milestones[$milestone['number']]->openItems ?? [];
-            $milestones[$milestone['number']] = new OpenMilestone($milestone['number'], $milestone['title'], $due, [...$before, $item['number']]);
+            $milestones[$milestone['number']] = new OpenMilestone($milestone['number'], $milestone['title'], $due, [...$before, new MilestoneItem($item['number'])]);
         }
 
         return array_values($milestones);
