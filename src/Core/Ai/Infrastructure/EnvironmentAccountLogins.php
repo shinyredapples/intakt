@@ -90,7 +90,13 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     // Until the first left-out account can start again, however far its reset is, because a shorter wait would only be refused again; an unknown end stands for the longest cooldown, and an account free again by now for a second.
     private function secondsUntilStartable(RankedAccounts $decision): int
     {
-        return [] === $decision->inOrder ? min(array_map($this->secondsUntilReset(...), $decision->leftOut)) : 1;
+        if ([] !== $decision->inOrder) {
+            return 1;
+        }
+
+        $waits = array_map($this->secondsUntilReset(...), $decision->leftOut);
+
+        return [] === $waits ? AccountCooldowns::LONGEST_SECONDS : min($waits);
     }
 
     // Rounded up, because a wait that ends a fraction of a second before the reset is refused once more.

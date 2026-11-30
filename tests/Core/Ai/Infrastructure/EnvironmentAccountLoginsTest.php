@@ -149,7 +149,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame('PLANT-second', $this->logins(tokens: ['default' => ' ', 'team' => 'PLANT-second'])->claudeCode()->token());
     }
 
-    // The forced order of another worker's limit landing between the decision and the login.
+    // Cooled while the pick is recorded, because another worker's limit can land between the decision and the login.
     public function testAnAccountThatCoolsDownAfterTheDecisionIsPassedOver(): void
     {
         $ranking = $this->rankingThatCoolsDown(['default' => 60]);
@@ -194,7 +194,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     public function testAnUnknownResetIsWaitedForTheLongestCooldown(): void
     {
         $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts([], array_map(static fn (Account $account): LeftOutAccount => new LeftOutAccount($account, LeftOutCause::AtWeeklyCeiling, null), $accounts)));
+        $ranking->method('rank')->willReturn(new RankedAccounts([], [new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::AtWeeklyCeiling, null)]));
 
         self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitOf($this->logins(ranking: $ranking)));
     }
@@ -245,7 +245,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     private function rankingThatCoolsDown(array $seconds): AccountRanking
     {
         $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts($accounts, []));
+        $ranking->method('rank')->willReturnOnConsecutiveCalls(new RankedAccounts(array_map(static fn (string $name): Account => new Account(Provider::ClaudeCode, $name), array_keys(self::TOKENS)), []), new RankedAccounts([], []), new RankedAccounts([], []));
         $ranking->method('record')->willReturnCallback(function () use ($seconds): void {
             foreach ($seconds as $name => $wait) {
                 $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, $name), $wait);
