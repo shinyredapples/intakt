@@ -375,7 +375,7 @@ final class ReviewersAgreeTest extends TestCase
     {
         self::assertTrue($this->agree([
             $this->changes($this->finding("The cart loses its discount.\n\nThe total is wrong.")),
-            $this->changes($this->finding("  The cart loses its discount. \t\n \n\t The total is wrong. \n")),
+            $this->changes($this->finding("  The cart loses its discount. \t\n \n  The total\tis    wrong. \n")),
         ]));
     }
 
@@ -461,6 +461,49 @@ final class ReviewersAgreeTest extends TestCase
         $finding = $this->finding('The cart loses its discount.');
 
         self::assertFalse($this->agree([new Verdict(Decision::Approve, [$finding], [], []), $this->changes($finding)]));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function codeLineStarts(): iterable
+    {
+        yield 'tilde fence' => ["\n~~~php\n"];
+        yield 'tilde fence after three spaces' => ["\n   ~~~~\n"];
+        yield 'tilde fence after a carriage return' => ["\r~~~\r"];
+        yield 'tilde fence in a list item' => ["\n- ~~~\n  "];
+        yield 'tilde fence in a block quote' => ["\n> ~~~\n> "];
+        yield 'line indented by four spaces' => ["\n\n    "];
+        yield 'line indented by a tab' => ["\n\n\t"];
+        yield 'line indented by two spaces and a tab' => ["\n\n  \t"];
+        yield 'indented code in a list item' => ["\n-     "];
+        yield 'indented code in an ordered list item' => ["\n12)     "];
+        yield 'indented code in a block quote' => ["\n>     "];
+    }
+
+    #[DataProvider('codeLineStarts')]
+    public function testFindingsThatDifferOnlyInWhiteSpaceInsideACodeBlockWithoutBackticksAreNotShared(string $start): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding("The call is wrong.{$start}total(\"A B\");")),
+            $this->changes($this->finding("The call is wrong.{$start}total(\"A  B\");")),
+        ], self::LITERALS));
+    }
+
+    #[DataProvider('codeLineStarts')]
+    public function testTheSameFindingWithACodeBlockWithoutBackticksAgreesWithItself(string $start): void
+    {
+        $text = "The call is wrong.{$start}total(\"A B\");";
+
+        self::assertTrue($this->agree([$this->changes($this->finding($text)), $this->changes($this->finding($text))], self::LITERALS));
+    }
+
+    public function testAFindingThatStartsWithAnIndentedCodeLineIsComparedExactly(): void
+    {
+        self::assertFalse($this->agree([
+            $this->changes($this->finding('    total("A B");')),
+            $this->changes($this->finding('    total("A  B");')),
+        ], self::LITERALS));
     }
 
     public function testAReviewerWhoNamesTheSameFindingTwiceAgreesWithOneWhoNamesItOnce(): void
