@@ -450,7 +450,8 @@ final class ReviewerMemoryTest extends TestCase
     {
         if (!$this->repository instanceof TemporaryRepository) {
             $this->repository = new TemporaryRepository();
-            $this->repository->commitFile('src/Cart.php', "<?php\n// rounds twice\n");        }
+            $this->repository->commitFile('src/Cart.php', "<?php\n// rounds twice\n");
+        }
 
         return $this->repository;
     }
