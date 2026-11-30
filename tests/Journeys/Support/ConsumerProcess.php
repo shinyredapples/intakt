@@ -20,15 +20,23 @@ final class ConsumerProcess
     // Room for a shell between a consumer and its worker, so a worker started through one still counts while a far descendant does not.
     private const int WORKER_DEPTH = 4;
 
+    // A second, because a stop lands within milliseconds even on a busy machine while a journey step must stay far below its 120 seconds.
+    private const float STOP_WAIT_SECONDS = 1.0;
+
+    // Stopped or a zombie, because neither can exit and free its PID before its parent reaps it, so a kill sent in that state reaches no other process.
+    private const array HOLDS_ITS_PID = ['T', 'Z'];
+
     private ?float $signalledAt = null;
 
     /**
      * @param Closure(int): ?ProcessEntry $entryOf
+     * @param Closure(int, int): bool     $send
      */
     public function __construct(
         private readonly Process $process,
         private readonly ClockInterface $clock,
         private readonly Closure $entryOf,
+        private readonly Closure $send = posix_kill(...),
     ) {
     }
 
@@ -75,34 +83,147 @@ final class ConsumerProcess
     // Asked before a journey kills a recorded worker (its PID and start time from its call record), so a PID the system gave to another process after the worker ended is never killed, also not a replacement worker of the same consumer.
     public function isWorker(int $pid, int $processStart): bool
     {
+        return [] !== $this->chainOf($pid, $processStart);
+    }
+
+    // Stops the shells between the consumer and the worker and then the worker, top first, each only once the one above reads as stopped, and kills them, worker first, only once every one does, so none can exit, respawn or free its PID between the check and the kill. Returns false, and resumes what it stopped, when a stop or kill cannot be sent, a process does not read as stopped within about a second, or a process no longer reads as the recorded one: the PID may have gone to another process between isWorker() and the signal.
+    public function killWorker(int $pid, int $processStart): bool
+    {
+        $chain = $this->chainOf($pid, $processStart);
+
+        return [] !== $chain && $this->stopped($chain) && $this->killed($chain);
+    }
+
+    /**
+     * @return list<RecordedProcess> the consumer's descendants from its child down to the worker, or none when the PID is not the recorded worker
+     */
+    private function chainOf(int $pid, int $processStart): array
+    {
         $consumer = $this->process->getPid();
         // One read for the start time and the parent, because a PID reused between two reads would pair the recorded worker's start with the parent of the process that took its PID.
         $worker = ($this->entryOf)($pid);
 
         if (null === $consumer || !$this->process->isRunning() || null === $worker || $worker->start !== $processStart) {
-            return false;
+            return [];
         }
 
+        $chain = [new RecordedProcess($pid, $worker->start)];
         $parent = $worker->parent;
         $childStart = $worker->start;
 
         for ($depth = 1; $depth <= self::WORKER_DEPTH; ++$depth) {
             if ($consumer === $parent) {
-                return true;
+                return $chain;
             }
 
             $entry = ($this->entryOf)($parent);
 
             // A parent always started before its child, so an entry that started later is a process that took a vanished parent's PID, not an ancestor.
             if (null === $entry || $entry->start > $childStart) {
-                return false;
+                return [];
             }
 
+            array_unshift($chain, new RecordedProcess($parent, $entry->start));
             $parent = $entry->parent;
             $childStart = $entry->start;
         }
 
+        return [];
+    }
+
+    /**
+     * @param non-empty-list<RecordedProcess> $chain
+     */
+    private function stopped(array $chain): bool
+    {
+        $stopped = [];
+
+        foreach ($chain as $level) {
+            if (!($this->send)($level->pid, SIGSTOP)) {
+                $this->resume($stopped);
+
+                return false;
+            }
+
+            $stopped[] = $level;
+
+            if (!$this->readsAsStopped($level)) {
+                $this->resume($stopped);
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param list<RecordedProcess> $stopped
+     */
+    private function resume(array $stopped): void
+    {
+        foreach ($stopped as $level) {
+            ($this->send)($level->pid, SIGCONT);
+        }
+    }
+
+    private function readsAsStopped(RecordedProcess $level): bool
+    {
+        $until = $this->now() + self::STOP_WAIT_SECONDS;
+
+        do {
+            $entry = ($this->entryOf)($level->pid);
+
+            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
+            if (null === $entry || $entry->start !== $level->started) {
+                return false;
+            }
+
+            if ('T' === $entry->state) {
+                return true;
+            }
+
+            $this->clock->sleep(self::POLL_SECONDS);
+        } while ($this->now() < $until);
+
         return false;
+    }
+
+    /**
+     * @param non-empty-list<RecordedProcess> $chain
+     */
+    private function killed(array $chain): bool
+    {
+        $left = array_reverse($chain);
+
+        while ([] !== $left) {
+            // Read again right before each kill, because a stopped process can still be killed from outside and reaped while the levels below it are killed, and its PID then goes to another process.
+            if (!$this->holdsItsPid($left[0]) || !($this->send)($left[0]->pid, SIGKILL)) {
+                $this->resumeTheRecorded(array_reverse($left));
+
+                return false;
+            }
+
+            array_shift($left);
+        }
+
+        return true;
+    }
+
+    private function holdsItsPid(RecordedProcess $level): bool
+    {
+        $entry = ($this->entryOf)($level->pid);
+
+        return null !== $entry && $entry->start === $level->started && in_array($entry->state, self::HOLDS_ITS_PID, true);
+    }
+
+    // Only those that still read as the recorded process, so a process that took the PID of a stopped one is never resumed in its place.
+    /**
+     * @param list<RecordedProcess> $stopped
+     */
+    private function resumeTheRecorded(array $stopped): void
+    {
+        $this->resume(array_values(array_filter($stopped, fn (RecordedProcess $level): bool => ($this->entryOf)($level->pid)?->start === $level->started)));
     }
 
     private function now(): float

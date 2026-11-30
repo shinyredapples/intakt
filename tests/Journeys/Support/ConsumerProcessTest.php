@@ -5,15 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
+use Intakt\Tests\Journeys\Support\Fixtures\ProcessTable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Process\Process;
 
 #[CoversClass(ConsumerProcess::class)]
 #[UsesClass(ProcParents::class)]
 #[UsesClass(ProcessEntry::class)]
+#[UsesClass(RecordedProcess::class)]
 final class ConsumerProcessTest extends TestCase
 {
     private const int CONSUMER = 100;
@@ -155,9 +158,130 @@ final class ConsumerProcessTest extends TestCase
         self::assertFalse($consumer->isWorker(200, self::START));
     }
 
+    public function testAWorkerAndItsShellAreKilledOnlyOnceBothReadAsStopped(): void
+    {
+        $table = $this->table();
+
+        self::assertTrue($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGKILL]], $table->signals());
+    }
+
+    public function testASigstopWhoseSendFailsEndsTheKillWithoutAnySigkill(): void
+    {
+        $table = $this->table(failsFor: [200 => SIGSTOP]);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT]], $table->signals());
+    }
+
+    public function testAfterAFailedFirstSigstopNoProcessGetsSigcont(): void
+    {
+        $table = $this->table(failsFor: [150 => SIGSTOP]);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP]], $table->signals());
+    }
+
+    public function testAProcessThatNeverReadsAsStoppedEndsTheKillWithinAboutASecondAndSendsNoSigkill(): void
+    {
+        $table = $this->table(stopsAfter: 1000.0);
+        $clock = $table->clock;
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [150, SIGCONT]], $table->signals());
+        self::assertEqualsWithDelta(1.0, (float) $clock->now()->format('U.u') - 1000.0, 0.1);
+    }
+
+    public function testTheWorkerIsNotStoppedUntilItsShellReadsAsStopped(): void
+    {
+        $table = $this->table(stopsAfter: 0.3);
+
+        self::assertTrue($this->killing($table)->killWorker(200, self::START));
+        // Just under the delay, because the mock clock adds the polls up in floating point.
+        self::assertGreaterThanOrEqual(0.299, $table->sentAt(200, SIGSTOP) - $table->sentAt(150, SIGSTOP));
+        self::assertGreaterThanOrEqual(0.299, $table->sentAt(200, SIGKILL) - $table->sentAt(200, SIGSTOP));
+    }
+
+    public function testAWorkerWhosePidWentToAnotherProcessBeforeTheStopLandedIsNeverKilled(): void
+    {
+        $table = $this->table();
+        // Reused right as the stop is sent, because a worker that ended and was reaped after the walk frees its PID before the stop lands.
+        $table->reuseAfter(200, SIGSTOP, 200);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [150, SIGCONT], [200, SIGCONT]], $table->signals());
+    }
+
+    public function testAShellWhosePidWentToAnotherProcessBeforeItsKillIsNeitherKilledNorResumed(): void
+    {
+        $table = $this->table();
+        // Reused once the worker is killed, because a stopped shell killed from outside and reaped frees its PID between two kills.
+        $table->reuseAfter(200, SIGKILL, 150);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL]], $table->signals());
+    }
+
+    public function testAKillThatCannotBeSentResumesTheProcessesNotYetKilled(): void
+    {
+        $table = $this->table(failsFor: [200 => SIGKILL]);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([[150, SIGSTOP], [200, SIGSTOP], [200, SIGKILL], [150, SIGCONT], [200, SIGCONT]], $table->signals());
+    }
+
+    public function testAProcessOutsideTheConsumersTreeIsNeverSignalled(): void
+    {
+        $table = $this->table();
+        $table->reparent(150, 1);
+
+        self::assertFalse($this->killing($table)->killWorker(200, self::START));
+        self::assertSame([], $table->signals());
+    }
+
+    public function testAChildOfThisProcessIsKilledThroughTheSystemsProcessTable(): void
+    {
+        $child = new Process(['sleep', '30']);
+        $child->start();
+
+        try {
+            $proc = new ProcParents();
+            $pid = (int) $child->getPid();
+            $consumer = new ConsumerProcess($this->runningAs((int) getmypid()), new MonotonicClock(), $proc->entryOf(...));
+
+            self::assertTrue($consumer->killWorker($pid, (int) $proc->startOf($pid)));
+
+            for ($tries = 0; $tries < 100 && $child->isRunning(); ++$tries) {
+                new MonotonicClock()->sleep(0.01);
+            }
+
+            self::assertSame(SIGKILL, $child->getTermSignal());
+        } finally {
+            $child->stop(0);
+        }
+    }
+
     private function running(Closure $entryOf): ConsumerProcess
     {
         return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), new MockClock(), $entryOf);
+    }
+
+    // A worker (200) started through a shell (150) of the consumer, both running.
+    /**
+     * @param array<int, int> $failsFor
+     */
+    private function table(array $failsFor = [], float $stopsAfter = 0.0): ProcessTable
+    {
+        $table = new ProcessTable(new MockClock('@1000'), $failsFor, $stopsAfter);
+        $table->add(200, new ProcessEntry(150, self::START, 'S'));
+        $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'S'));
+
+        return $table;
+    }
+
+    private function killing(ProcessTable $table): ConsumerProcess
+    {
+        return new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), $table->clock, $table->entryOf(...), $table->send(...));
     }
 
     private function runningUntil(MockClock $clock, float $end): Process

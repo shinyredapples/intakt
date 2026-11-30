@@ -1,0 +1,3 @@
+## Symfony components
+
+| Process 8 `Process` with `posix_kill()` for a concurrent consumer's worker | the journey support kills one worker of a `messenger:consume async --concurrency=<n>` consumer without reaching a process that reused its PID: it stops the worker and the shells above it, waits until each reads as stopped in `/proc`, and only then kills them; `amphp/parallel`, which a concurrency above 1 needs, is a dev dependency, so journeys have it, while the image (installed with `--no-dev`) does not; the journey that uses it is planned (#3019) | in progress | #4287 (part of #4236), `tests/Journeys/Support/ConsumerProcess.php` |
