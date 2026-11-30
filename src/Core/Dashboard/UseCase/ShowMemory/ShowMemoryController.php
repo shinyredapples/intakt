@@ -6,8 +6,6 @@ namespace Intakt\Core\Dashboard\UseCase\ShowMemory;
 
 use Intakt\Core\Dashboard\Contract\DashboardRoutes;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
-use Intakt\Core\Memory\Contract\ProjectMemoryNeedsEmbeddingModel;
-use Intakt\Core\Memory\Contract\SettledEntry;
 use Intakt\Core\Memory\Contract\SettledFindings;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -32,19 +30,6 @@ final readonly class ShowMemoryController
             throw new NotFoundHttpException('Name a project to see its memory.');
         }
 
-        return new Response($this->pages->render($request, 'dashboard/memory.html.twig', ['project' => $project, ...$this->settledOf($project)]));
-    }
-
-    /**
-     * @return array{entries: list<SettledEntry>, unavailable: ?string}
-     */
-    private function settledOf(string $project): array
-    {
-        try {
-            return ['entries' => $this->settled->of($project), 'unavailable' => null];
-        } catch (ProjectMemoryNeedsEmbeddingModel $missing) {
-            // Nothing can have been settled without an embedding model either, so the page says why it is empty instead of failing.
-            return ['entries' => [], 'unavailable' => $missing->getMessage()];
-        }
+        return new Response($this->pages->render($request, 'dashboard/memory.html.twig', ['project' => $project, 'entries' => $this->settled->of($project)]));
     }
 }

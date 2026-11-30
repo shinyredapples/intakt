@@ -931,7 +931,7 @@ A reviewer may raise it again only to show its reason no longer holds, citing th
 
 A finding settled again after its file changed is kept as a separate entry, so a late or repeated settlement never replaces the reason given for the current code. When the notes cannot be read (no OpenAI account, or the table was not created) the review goes on without them and a warning is logged. Reviewers can only read the notes, never change them.
 
-The dashboard lists a project's settled findings at `/memory?project=<name>`, linked from the project's page as **Settled findings of <name>**: each with its file, text and reason. **Delete** (pressed twice) removes one from the store, so the next reviewer's briefing no longer lists it. Without an OpenAI account the page shows the missing-model message instead of a list.
+The dashboard lists a project's settled findings at `/memory?project=<name>`, linked from the project's page as **Settled findings of <name>**: each with its file, text and reason. **Delete** (pressed twice) removes one from the store, so the next reviewer's briefing no longer lists it. The page needs no OpenAI account: it lists and deletes while the embedding provider is down, and on an install where nothing was ever stored (the table was not created) it says that no settled finding is kept.
 
 ## The ledger
 

@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 use Intakt\Core\Dashboard\Infrastructure\ProjectPaths;
 use Intakt\Core\Dashboard\UseCase\ShowMemory\ShowMemoryController;
 use Intakt\Core\Memory\Contract\CodeSnapshot;
-use Intakt\Core\Memory\Contract\ProjectMemoryNeedsEmbeddingModel;
 use Intakt\Core\Memory\Contract\SettledEntry;
 use Intakt\Core\Memory\Contract\SettledFinding;
 use Intakt\Core\Memory\Contract\SettledFindings;
@@ -62,18 +61,6 @@ final class ShowMemoryControllerTest extends DashboardPageTestCase
         $this->browser->request('GET', '/memory?project=alpha');
 
         self::assertSelectorTextSame('.settled-empty', 'No settled finding is kept for this project.');
-    }
-
-    public function testAnInstallWithoutAnEmbeddingModelSaysWhyTheListIsEmpty(): void
-    {
-        $missing = self::createStub(SettledFindings::class);
-        $missing->method('of')->willThrowException(new ProjectMemoryNeedsEmbeddingModel());
-        self::getContainer()->set(SettledFindings::class, $missing);
-
-        $this->browser->request('GET', '/memory?project=alpha');
-
-        self::assertResponseIsSuccessful();
-        self::assertSelectorTextContains('.settled-unavailable', 'Project memory needs an embedding model');
     }
 
     public function testTheViewWithoutAProjectAnswersNotFound(): void

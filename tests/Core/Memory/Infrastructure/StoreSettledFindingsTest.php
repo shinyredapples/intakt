@@ -12,6 +12,7 @@ use Intakt\Core\Memory\Contract\SettledFinding;
 use Intakt\Core\Memory\Infrastructure\MemoryDocuments;
 use Intakt\Core\Memory\Infrastructure\StoreMemoryIndex;
 use Intakt\Core\Memory\Infrastructure\StoreSettledFindings;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +24,7 @@ use Symfony\AI\Store\Document\Vectorizer;
 use Symfony\AI\Store\Indexer\DocumentIndexer;
 use Symfony\AI\Store\Indexer\DocumentProcessor;
 use Symfony\AI\Store\InMemory\Store;
+use Symfony\AI\Store\StoreInterface;
 use Symfony\Component\HttpClient\Exception\TransportException;
 
 #[CoversClass(StoreSettledFindings::class)]
@@ -82,6 +84,31 @@ final class StoreSettledFindingsTest extends TestCase
         $this->embeddingsDown = true;
 
         self::assertCount(1, $this->settled->of('alpha'));
+    }
+
+    public function testAStoreWhoseTableWasNeverCreatedListsNothing(): void
+    {
+        $settled = new StoreSettledFindings($this->storeFailingWith('SQLSTATE[HY000]: General error: 1 no such table: project_memory'), new MemoryDocuments());
+
+        self::assertSame([], $settled->of('alpha'));
+    }
+
+    public function testAnotherFailureOfTheStoreIsNotReadAsAnEmptyList(): void
+    {
+        $settled = new StoreSettledFindings($this->storeFailingWith('SQLSTATE[HY000]: General error: 5 database is locked'), new MemoryDocuments());
+
+        $this->expectException(PDOException::class);
+        $this->expectExceptionMessage('database is locked');
+
+        $settled->of('alpha');
+    }
+
+    private function storeFailingWith(string $message): StoreInterface
+    {
+        $store = self::createStub(StoreInterface::class);
+        $store->method('query')->willThrowException(new PDOException($message));
+
+        return $store;
     }
 
     protected function setUp(): void

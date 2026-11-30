@@ -18,9 +18,7 @@
 </div>
 <section class="section" aria-labelledby="settled-h">
     <h2 id="settled-h">Settled findings</h2>
-    {% if unavailable is not null %}
-    <p class="muted settled-unavailable">{{ unavailable }}</p>
-    {% elseif entries is empty %}
+    {% if entries is empty %}
     <p class="muted settled-empty">No settled finding is kept for this project.</p>
     {% else %}
     <ul class="settled">
