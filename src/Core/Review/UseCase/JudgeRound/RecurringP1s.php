@@ -50,6 +50,29 @@ final readonly class RecurringP1s
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
+    // The first round of each earlier head that flagged the key, in round-number order, and only when the found round is the first one on its own head; so the third head to flag a key sees two, and a second round on a head already seen, or an earlier round judged later, sees none.
+    /**
+     * @return list<string>
+     */
+    public function earlierHeadsOf(ReviewRound $round, RecurringP1Found $found): array
+    {
+        $rounds = $this->headsOf($this->rounds->ofChange($round));
+        $flagged = $this->flagged($rounds);
+        $earlier = [];
+
+        foreach ($rounds as $id => $head) {
+            if (isset($flagged[$id][$found->key]) && $id === $found->round) {
+                return isset($earlier[$head]) ? [] : array_values($earlier);
+            }
+
+            if (isset($flagged[$id][$found->key])) {
+                $earlier[$head] ??= $id;
+            }
+        }
+
+        return [];
+    }
+
     // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
     /**
      * @param list<ReviewRound> $rounds
