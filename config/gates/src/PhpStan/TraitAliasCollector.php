@@ -7,6 +7,7 @@ namespace Intakt\Gates\PhpStan;
 use PhpParser\Modifiers;
 use PhpParser\Node;
 use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
@@ -135,22 +136,39 @@ final readonly class TraitAliasCollector implements Collector
      */
     private function usedTrait(ClassReflection $trait, array $known): array
     {
+        $methods = $this->ownMethods($trait);
+        // because only the place of a test method whose name is no sentence is ever reported, a trait that takes no method and declares no such one is not parsed
+        $isParsed = [] !== $trait->getTraits() || array_any($methods, fn (ReflectionMethod $method): bool => PhpUnitTestMethod::isNamedOrMarked($method) && !$this->names->isSentence($method->getName()));
+        $declarations = $isParsed ? $this->declarationsOf($trait) : [];
+
         return [
             'name' => $trait->getName(),
             'file' => (string) $trait->getFileName(),
-            'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method), $this->ownMethods($trait)),
-            'taken' => [] === $trait->getTraits() ? [] : $this->takenBy($trait, $known),
+            'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method, $this->nameLine($method, $declarations)), $methods),
+            'taken' => [] === $trait->getTraits() ? [] : $this->takenBy($trait, $declarations, $known),
         ];
+    }
+
+    // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name
+    /**
+     * @param list<Trait_> $declarations
+     */
+    private function nameLine(ReflectionMethod $method, array $declarations): int
+    {
+        $start = (int) $method->getStartLine();
+        $written = array_merge([], ...array_map(static fn (Trait_ $declaration): array => $declaration->getMethods(), $declarations));
+
+        return array_find($written, static fn (ClassMethod $candidate): bool => $candidate->getStartLine() === $start && $candidate->name->toString() === $method->getName())?->name->getStartLine() ?? $start;
     }
 
     /**
      * @return MethodFact
      */
-    private function fact(ClassReflection $trait, ReflectionMethod $method): array
+    private function fact(ClassReflection $trait, ReflectionMethod $method, int $line): array
     {
         return [
             'name' => $method->getName(),
-            'line' => (int) $method->getStartLine(),
+            'line' => $line,
             'visibility' => $method->isPublic() ? Modifiers::PUBLIC : Modifiers::PRIVATE,
             'abstract' => $method->isAbstract(),
             'marked' => PhpUnitTestMethod::isMarked($method),
@@ -160,15 +178,15 @@ final readonly class TraitAliasCollector implements Collector
 
     // because a changed-files run may leave out a wrapper trait's file, and so collect no block of it, the wrapper's `use` blocks are read from its file as written and composed as an analyzed wrapper's are, so both runs judge the same names at the same places
     /**
+     * @param list<Trait_>             $declarations
      * @param array<string, UsedTrait> $known
      *
      * @return list<TakenMethod>
      */
-    private function takenBy(ClassReflection $wrapper, array $known): array
+    private function takenBy(ClassReflection $wrapper, array $declarations, array $known): array
     {
-        $declarations = $this->declarationsOf($wrapper);
         $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $known)], $this->usesIn($declarations));
-        $methods = new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper);
+        $methods = new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper, $known);
 
         // because only one of two declarations on one line is loaded, and the other one may hide a method, each method of such a wrapper is judged as public
         if (count($declarations) > 1) {
@@ -212,9 +230,11 @@ final readonly class TraitAliasCollector implements Collector
 
     // because a name PHP gives the wrapper must not be lost when its declaration is not found as written, the methods reflection shows are kept beside the composed ones
     /**
+     * @param array<string, UsedTrait> $known
+     *
      * @return array<string, ComposedTraitMethod>
      */
-    private function reflected(ClassReflection $wrapper): array
+    private function reflected(ClassReflection $wrapper, array $known): array
     {
         $own = $this->ownNames($wrapper);
         $methods = [];
@@ -224,7 +244,8 @@ final readonly class TraitAliasCollector implements Collector
             $declarer = $method->getBetterReflection()->getDeclaringClass();
 
             if (!in_array($name, $own, true)) {
-                $methods[$name] = new ComposedTraitMethod($this->fact($wrapper, $method), [(string) $declarer->getFileName(), (int) $method->getStartLine(), $declarer->getName()]);
+                $line = array_find($known[$declarer->getName()]['methods'] ?? [], static fn (array $fact): bool => strtolower($fact['name']) === $name)['line'] ?? (int) $method->getStartLine();
+                $methods[$name] = new ComposedTraitMethod($this->fact($wrapper, $method, $line), [(string) $declarer->getFileName(), $line, $declarer->getName()]);
             }
         }
 

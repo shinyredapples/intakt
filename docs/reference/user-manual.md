@@ -545,7 +545,7 @@ Declaring your own method under the name of an alias does not hide the trait's m
 
 When one trait declares a method as abstract and another brings a concrete one of that name, PHP runs the concrete one, so that one is judged, with its own visibility. This also holds inside a wrapper trait. A changed-files run that leaves the wrapper's file out still judges the wrapper's aliases, and the names they keep beside them, at the same lines as a run with it.
 
-A file that declares one trait name twice, such as in both branches of an `if`, is a finding of its own (`intakt.traitDeclaredOnce`), because static analysis cannot tell which one PHP loads. Declare the trait once, or under two names.
+A file that declares one trait name twice, such as in both branches of an `if`, is a finding of its own (`intakt.traitDeclaredOnce`), because static analysis cannot tell which one PHP loads. This checks the PHP files static analysis reads, so not those in excluded folders such as `tests/Gates/Fixtures/`. Declare the trait once, or under two names.
 
 ## When `bin/check` reports a route name
 
