@@ -322,6 +322,50 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
     }
 
+    public function testARefusedLookAfterARunningCheckNeverResetsTheIdleTime(): void
+    {
+        $watch = $this->startWatching($this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ));
+
+        $this->clock->sleep(60);
+        $watch = $this->rule->observe($watch, $this->checking(1_300));
+        $this->clock->sleep(30);
+        $watch = $this->rule->observeNothing($watch);
+        $this->clock->sleep(self::IDLE_SECONDS - 31);
+        $watch = $this->rule->observeNothing($watch);
+        $justBeforeTheLimit = $this->rule->stopCause($watch);
+        $this->clock->sleep(1);
+        $watch = $this->rule->observeNothing($watch);
+
+        self::assertNull($justBeforeTheLimit);
+        self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
+    }
+
+    public function testAReadableLookAfterARefusedOneCountsAsProgressOnlyWhenItsContentChanged(): void
+    {
+        $watch = $this->startWatching($this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ));
+
+        $this->clock->sleep(self::IDLE_SECONDS - 1);
+        $watch = $this->rule->observeNothing($watch);
+        $this->clock->sleep(1);
+        $same = $this->rule->observe($watch, $this->progress(
+            tokens: 1_300,
+            content: 'a',
+        ));
+        $changed = $this->rule->observe($watch, $this->progress(
+            tokens: 1_300,
+            content: 'b',
+        ));
+
+        self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($same));
+        self::assertNull($this->rule->stopCause($changed));
+    }
+
     public function testThePerTaskTotalWinsOverTheCeilingAndNoProgress(): void
     {
         $watch = $this->startWatching($this->progress(

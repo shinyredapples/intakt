@@ -38,10 +38,10 @@ final class RunningBuildWatch implements JobWatcher
         $this->watch = $rule->startWatching($limits, new BuildProgress(0, $job->earlier->tokens, '', [], false), $job->earlier);
     }
 
-    // The first cause is kept, because the session is signalled at that look and a later look must not rename why it was stopped; an output the runner refuses shows nothing new and no check running, so the limits on the clock still hold and nothing the builder spoiled, not even a check it reported running before, keeps it going.
+    // The first cause is kept, because the session is signalled at that look and a later look must not rename why it was stopped; an output the runner refuses is never progress and shows no check running, so the limits on the clock still hold and nothing the builder spoiled, not even a check it reported running before, keeps it going.
     public function shouldWindDown(?JobOutput $soFar): bool
     {
-        $this->watch = $this->rule->observe($this->watch, $soFar instanceof JobOutput ? $this->progressIn($soFar) : $this->nothingNew());
+        $this->watch = $soFar instanceof JobOutput ? $this->rule->observe($this->watch, $this->progressIn($soFar)) : $this->rule->observeNothing($this->watch);
         $this->cause ??= $this->rule->stopCause($this->watch);
 
         return $this->cause instanceof BuildStopCause;
@@ -67,12 +67,5 @@ final class RunningBuildWatch implements JobWatcher
         $tokens = $usage->usage?->total() ?? 0;
 
         return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $this->job->earlier->tokens + $tokens);
-    }
-
-    private function nothingNew(): BuildProgress
-    {
-        $latest = $this->watch->latest;
-
-        return new BuildProgress($latest->tokensUsed, $latest->taskTokensUsed, $latest->contentFingerprint, $latest->failingTests, false);
     }
 }

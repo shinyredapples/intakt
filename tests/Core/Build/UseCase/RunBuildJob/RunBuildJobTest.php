@@ -633,9 +633,9 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[60, null], [2939, null], [1, null]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[0, null], [60, null], [2939, null], [1, null]]);
 
-        self::assertSame([false, false, true], $looks);
+        self::assertSame([false, false, false, true], $looks);
         self::assertSame(BuildStopCause::RunawayCeiling, $outcome->stopCause);
     }
 
@@ -667,6 +667,16 @@ final class RunBuildJobTest extends TestCase
         [$outcome, $looks] = $this->whenTheWatchLooks([[60, [...$this->usageOf(500), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nrunning\n"]], [30, null], [600, null]]);
 
         self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testARefusedOutputAfterARunningCheckLeavesTheIdleTimeCountingFromThatCheck(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, [...$this->usageOf(500), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nrunning\n"]], [30, null], [570, null], [30, null]]);
+
+        self::assertSame([false, false, true, true], $looks);
         self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
     }
 

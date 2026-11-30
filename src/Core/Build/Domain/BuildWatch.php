@@ -31,4 +31,13 @@ final readonly class BuildWatch
 
         return clone($this, ['latest' => $progress]);
     }
+
+    // A look that showed nothing never moves the last progress, because the builder can make its output unreadable; the check it reported running before is no longer taken as running, because that report can no longer be confirmed.
+    #[NoDiscard]
+    public function seeingNothing(): self
+    {
+        $latest = $this->latest;
+
+        return clone($this, ['latest' => new BuildProgress($latest->tokensUsed, $latest->taskTokensUsed, $latest->contentFingerprint, $latest->failingTests, false)]);
+    }
 }
