@@ -568,8 +568,8 @@ final class BuildScriptTest extends TestCase
     public function testTheProgressReportFingerprintsACommitThatOnlyMovesALineWithinAFile(): void
     {
         // Long, because the CLI waits for two reports of 10 seconds each for every step it records.
-        // On a file the branch held before the session, because then the diff of both commits holds the same added line.
         $this->timeout = 90;
+        // On a file the branch held before the session, because then the diff of both commits holds the same added line.
         $this->history->commitFile('notes.txt', "first\nsecond\nthird\n", 'docs: add notes');
         $this->givenTheCliRecordsTheProgressReportAfter(<<<'SH'
             printf 'first\nadded\nsecond\nthird\n' > notes.txt
