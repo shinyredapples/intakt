@@ -54,24 +54,47 @@ final readonly class BuildSlots
         return 1 === $changed;
     }
 
-    // Committed only when the claim answers true, so a slot written before its task was read is given back when the task cannot start. The claim's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.
+    // Frees the slot only while it holds this task, so a release delivered again after the slot took its next task leaves that task in place. The task's id is read by the statement itself, so this write can be the first statement of its transaction, as the claim is.
+    public function release(int $number, string $project, int $task): bool
+    {
+        $changed = $this->connection->executeStatement(
+            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            [$number, $project, $task],
+            [Types::BIGINT, Types::STRING, Types::INTEGER],
+        );
+
+        return 1 === $changed;
+    }
+
+    public function holding(string $project, int $task): ?int
+    {
+        $number = $this->connection->fetchOne(
+            'SELECT b.number FROM build_slot b JOIN lane_task l ON l.id = b.task WHERE l.project = ? AND l.task = ?',
+            [$project, $task],
+            [Types::STRING, Types::INTEGER],
+        );
+
+        return is_numeric($number) ? (int) $number : null;
+    }
+
+    // Committed only when the change answers true, so a slot written before its task was read is given back when the task cannot move. The change's own failure is what the caller gets, also when the engine already ended the transaction (InnoDB rolls back a deadlock victim) and refuses the rollback, because the caller retries only on that failure.
     /**
-     * @param callable(): bool $claim
+     * @param callable(): bool $change
      */
-    public function inOneTransaction(callable $claim): bool
+    public function inOneTransaction(callable $change): bool
     {
         $outer = $this->connection->getTransactionNestingLevel();
         $this->connection->beginTransaction();
         try {
-            $claimed = $claim();
-            // Boundary: the slot's transaction, rolled back whatever the claim throws, because a claim left open would hold the slot.
+            $changed = $change();
+            // Boundary: the slot's transaction, rolled back whatever the change throws, because a change left open would hold the slot.
         } catch (Throwable $failure) {
             $this->rollBackKeepingTheFailure();
 
             throw $failure;
         }
 
-        if (!$claimed) {
+        if (!$changed) {
             $this->connection->rollBack();
 
             return false;

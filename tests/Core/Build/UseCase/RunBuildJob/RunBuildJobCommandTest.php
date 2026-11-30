@@ -32,6 +32,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -57,6 +58,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
+use Intakt\Tests\Support\ConsoleDisplay;
 use IntlChar;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -79,6 +81,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
 #[UsesClass(BundleTrees::class)]
+#[UsesClass(GitStream::class)]
 #[UsesClass(ChangedFiles::class)]
 #[UsesClass(StrippedBlobs::class)]
 #[UsesClass(BuildObservation::class)]
@@ -112,6 +115,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(SessionUsage::class)]
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class RunBuildJobCommandTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
@@ -317,7 +321,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), ['task' => $this->folder.'/missing.md']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing.md', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing.md'));
         self::assertNull($this->ran);
     }
 
@@ -326,7 +330,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), ['clone' => $this->folder.'/missing']);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('missing" is no folder.', $this->flat($tester));
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows($this->folder.'/missing" is no folder.'));
         self::assertNull($this->ran);
     }
 
@@ -392,7 +396,7 @@ final class RunBuildJobCommandTest extends TestCase
             new RecordedBuildStops(),
             new BuildLimits(1, 1, 1, 1),
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
-            new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs())),
+            new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
