@@ -31,7 +31,7 @@ final class SettledCodeTest extends TestCase
         self::assertNotFalse($handle);
         ftruncate($handle, 96 * self::MEGABYTE);
         fclose($handle);
-        $limit = (string) ini_get('memory_limit');
+        $limit = ini_get('memory_limit');
         ini_set('memory_limit', (string) (memory_get_usage(true) + 32 * self::MEGABYTE));
 
         try {
