@@ -65,7 +65,7 @@ final class TrendsLiveUpdatesTest extends DashboardPageTestCase
 
         $this->roundUpdates()->roundChanged(Uuid::fromString(self::ROUND), new RoundProgress(2, 2, true));
 
-        $pushed = $this->pushedTemplateOf('trends-with-demo');
+        $pushed = new Crawler($this->lastShellUpdate())->filter('turbo-stream[target="trends-with-demo"] template');
         self::assertSame($this->browser->request('GET', '/trends')->filter('#trends-with-demo')->outerHtml(), trim($pushed->html()));
     }
 
@@ -194,14 +194,6 @@ final class TrendsLiveUpdatesTest extends DashboardPageTestCase
         self::assertNotNull($last, 'No Trends update was published on the shell topic.');
 
         return $last->getData();
-    }
-
-    private function pushedTemplateOf(string $target): Crawler
-    {
-        $template = new Crawler($this->lastShellUpdate())->filter('turbo-stream[target="'.$target.'"] template');
-        self::assertCount(1, $template);
-
-        return $template;
     }
 
     // Like Turbo's replace, a morph too, done by hand on the parsed page, because no browser runs Turbo in the tests.

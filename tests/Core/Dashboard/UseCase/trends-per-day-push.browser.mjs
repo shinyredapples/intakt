@@ -1,6 +1,5 @@
-// A focused per-day bar of Trends keeps the keyboard focus and the tip of its date when a push adds or drops an earlier day:
-// walked by keyboard in a headless browser with the Turbo and Stimulus versions importmap.php pins, because only the real morph shows it.
-// TrendsPerDayIdentityTest keeps the two files in trends-per-day-push/ equal to the whole figures part, which trends.stream.html.twig morphs into this target.
+// A focused per-day bar keeps focus and its day's tip when a push adds or drops a day, walked in a browser with the pinned Turbo and Stimulus, because only the real morph shows it.
+// TrendsPerDayIdentityTest keeps the two files equal to the figures part trends.stream.html.twig morphs.
 // Usage: node --test tests/Core/Dashboard/UseCase/*.browser.mjs, after bin/console importmap:install.
 // Needs Node.js 22 and Playwright (NODE_PATH names where it is installed); CHROME_PATH names a system Chrome or Chromium.
 import assert from 'node:assert/strict';

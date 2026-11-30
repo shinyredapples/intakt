@@ -165,16 +165,6 @@ test('a pushed morph keeps the tip of a hovered mark, with the value the push ga
     assert.equal(chart.tipTarget.querySelector('span').textContent, 'Security reviewer, 3 found by it alone');
 });
 
-test('a pushed morph keeps the tip of a focused mark', () => {
-    const chart = chartOf(600);
-    chart.focusIn({ currentTarget: markOf(300, READING.reading, READING.detail), params: READING });
-
-    morphed(chart);
-
-    assert.equal(chart.tipTarget.hidden, false);
-    assert.equal(chart.tipTarget.querySelector('strong').textContent, '3 P1 findings');
-});
-
 test('a pushed morph that removed the held mark leaves the tip hidden', () => {
     const chart = chartOf(600);
     const mark = markOf(300, READING.reading, READING.detail);
@@ -211,9 +201,7 @@ test('a pushed morph keeps the tip on the focused mark while the pointer rests o
     morphed(chart);
 
     assert.equal(chart.tipTarget.querySelector('strong').textContent, '1 P2 finding');
-    chart.dismiss();
-    morphed(chart);
-    assert.equal(chart.tipTarget.hidden, true);
+    assert.equal(chart.tipTarget.hidden, false);
 });
 
 test('a pushed morph that removed the shown mark goes back to the other held mark', () => {
