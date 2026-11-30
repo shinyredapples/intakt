@@ -1069,7 +1069,7 @@ final class PushBranchTest extends TestCase
         return $second;
     }
 
-    // Both calls of a build's push and pull request steps, because these tests are about what the pair leaves on the forge and in the ledger.
+    // Because these tests look only at the forge, the ledger or the pull request.
     private function pushAndOpen(PushBranch $push, BranchPushRequest $request): ChangeId
     {
         return $push->openChange($request, $this->branchOf($push->push($request)));

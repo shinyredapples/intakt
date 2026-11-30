@@ -65,6 +65,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 ### Dashboard
 
 - [Dashboard](dashboard.md): the web pages and the few buttons that act.
+- [Board column map and phone switcher](board-column-map.md): how a board wider than its window, and a phone's board, name and reach their columns.
 - [Live updates](live-updates.md): how a running review reaches the open page without a reload.
 - [Status read model](status.md): the status JSON per project.
 - [Server status](server-status.md): reading the web server's own state from inside the container.
