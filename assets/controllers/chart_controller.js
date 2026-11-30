@@ -49,20 +49,9 @@ export default class extends Controller {
 
         this.pointed = this.stillHeld(this.pointed);
         this.focused = this.stillHeld(this.focused);
-        this.showAgain();
-    }
-
-    // The mark shown before the push first, because settle() would move the tip to a resting pointer after Tab had moved it to another mark.
-    showAgain() {
+        // The mark that showed comes first, because settle() would move the tip to a resting pointer after Tab had left it.
         const held = [this.pointed, this.focused].find((held) => null !== held && held.mark === this.shown);
-
-        if (undefined === held) {
-            this.settle();
-
-            return;
-        }
-
-        this.show(held);
+        undefined === held ? this.settle() : this.show(held);
     }
 
     // Dropped when the morph removed the mark, as when its bar went away.
