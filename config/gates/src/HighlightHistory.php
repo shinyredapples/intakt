@@ -7,8 +7,6 @@ namespace Intakt\Gates;
 // A later change replaces an earlier one's row whatever their issue numbers, so the fragments need the order they reached the branch.
 final readonly class HighlightHistory
 {
-    private const string COMMIT = '/^[0-9a-f]{40,64}$/';
-
     private const int UNBORN_HEAD = 1;
 
     private const array REGULAR_FILES = ['100644 blob ', '100755 blob '];
@@ -20,7 +18,7 @@ final readonly class HighlightHistory
 
     public function orderOn(string $root): HighlightOrder|string
     {
-        // First-parent history only, because on the main branch a merge or squash commit adds a change's fragment when it is merged, and the order inside a merge is not reconstructed from its topology.
+        // First-parent history, because on the main branch a merge or squash commit adds a change's fragment when it is merged; a merge that adds several is read further, along its merged parent's own first-parent history.
         $head = file_exists($root.'/.git') ? $this->runner->git(['rev-parse', '--verify', '--quiet', 'HEAD'], $root) : null;
 
         // With --quiet, exit status 1 is a branch without commits; any other failure is history git cannot read.
@@ -37,28 +35,70 @@ final readonly class HighlightHistory
         // Every later read names the commit HEAD resolved to, so a branch moved between two reads cannot mix two heads.
         $commit = trim($head->output);
 
-        if (1 !== preg_match(self::COMMIT, $commit)) {
+        if (1 !== preg_match(HighlightLog::COMMIT, $commit)) {
             return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-parse gave no commit ID for HEAD';
         }
 
-        $committed = $this->runner->git(['ls-tree', '--full-name', '--format=%(objectmode) %(objecttype) %(path)', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+        $files = $this->filesAt($root, $commit);
 
-        if (!$committed->succeeded()) {
-            return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$committed->firstErrorLine();
+        if (is_string($files)) {
+            return $files;
         }
 
-        $log = $this->runner->git(['log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--reverse', '--diff-filter=AT', '--name-only', '--format=%H', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+        $lines = $this->linesOf($root, $commit);
 
-        return $log->succeeded() ? new HighlightOrder($this->placesIn($log->output, $this->committedFilesIn($committed->output))) : 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$log->firstErrorLine();
+        return is_string($lines) ? $lines : HighlightOrder::ofGroups($lines->groupsUpTo($commit, $files));
     }
 
     private function unreadableHistoryFinding(string $root, ProcessResult $head): ?string
     {
         if (!$head->succeeded()) {
-            return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$head->firstErrorLine();
+            return $this->unreadableFinding($head);
         }
 
         return $this->shallowHistoryFinding($root);
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function filesAt(string $root, string $commit): array|string
+    {
+        $committed = $this->runner->git(['ls-tree', '--full-name', '--format=%(objectmode) %(objecttype) %(path)', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+
+        return $committed->succeeded() ? $this->committedFilesIn($committed->output) : $this->unreadableFinding($committed);
+    }
+
+    private function linesOf(string $root, string $commit): HighlightLines|string
+    {
+        $parents = $this->runner->git(['rev-list', '--parents', $commit], $root);
+        $graph = $parents->succeeded() ? HighlightGraph::fromRevList($parents->output) : $this->unreadableFinding($parents);
+
+        if (!$graph instanceof HighlightGraph) {
+            return $graph ?? 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: git rev-list gave no commit IDs for the parents of '.$commit;
+        }
+
+        // Without --first-parent, because the merged parents' lines are walked too; --full-history --sparse, because git's default simplification drops a merge whose tree its second parent already had, and with it the fragment that merge added to its first-parent line.
+        $log = $this->runner->git(['log', '--full-history', '--sparse', '--diff-merges=first-parent', '--no-renames', '--diff-filter=ATD', '--raw', '--no-abbrev', '--format=%H', $commit, '--', HighlightFragments::DIRECTORY.'/'], $root);
+
+        return $log->succeeded() ? new HighlightLines($graph, HighlightLog::fromRaw($log->output)) : $this->unreadableFinding($log);
+    }
+
+    private function unreadableFinding(ProcessResult $result): string
+    {
+        return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$result->firstErrorLine();
+    }
+
+    // A shallow clone hides the commits that added the older fragments, which would quietly reorder them.
+    private function shallowHistoryFinding(string $root): ?string
+    {
+        $shallow = $this->runner->git(['rev-parse', '--is-shallow-repository'], $root);
+
+        if (!$shallow->succeeded()) {
+            return $this->unreadableFinding($shallow);
+        }
+
+        return 'false' === trim($shallow->output) ? null : 'the history of '.HighlightFragments::DIRECTORY.'/ is shallow, so the order its fragments were merged in is unknown: fetch the full history (git fetch --unshallow)';
     }
 
     /**
@@ -78,42 +118,5 @@ final readonly class HighlightHistory
         }
 
         return $files;
-    }
-
-    /**
-     * @param list<string> $committedPaths
-     *
-     * @return array<string, int>
-     */
-    private function placesIn(string $log, array $committedPaths): array
-    {
-        $places = [];
-        $position = -1;
-
-        // The log runs oldest first, so a fragment deleted and added again keeps the place of its last addition, and a path that became a file by a type change (a gitlink or a symlink before) takes the place of that change.
-        foreach (explode("\n", $log) as $line) {
-            if (1 === preg_match(self::COMMIT, rtrim($line))) {
-                ++$position;
-            } elseif ('' !== $line && $position >= 0) {
-                $places[$line] = $position;
-            }
-        }
-
-        // A fragment deleted and written again would otherwise keep its old commit's place, and a file in a subfolder would lend its commit to a fragment of the same name, because the log names every path ever added.
-        $places = array_intersect_key($places, array_flip($committedPaths));
-
-        return array_combine(array_map(basename(...), array_keys($places)), array_values($places));
-    }
-
-    // A shallow clone hides the commits that added the older fragments, which would quietly reorder them.
-    private function shallowHistoryFinding(string $root): ?string
-    {
-        $shallow = $this->runner->git(['rev-parse', '--is-shallow-repository'], $root);
-
-        if (!$shallow->succeeded()) {
-            return 'cannot read the history of '.HighlightFragments::DIRECTORY.'/: '.$shallow->firstErrorLine();
-        }
-
-        return 'false' === trim($shallow->output) ? null : 'the history of '.HighlightFragments::DIRECTORY.'/ is shallow, so the order its fragments were merged in is unknown: fetch the full history (git fetch --unshallow)';
     }
 }
