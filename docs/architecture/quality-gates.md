@@ -250,8 +250,8 @@ A config route that repeats an attribute route's name, path and method exactly p
 These fail the gate:
 
 - a tree without `bin/console`, or a temporary folder that cannot be created;
-- a console that does not boot, named by its exit code and first error line;
-- output that is no JSON route or service list, named with the console's first error line;
+- a console that does not boot, named by its exit code alone;
+- output that is no JSON route or service list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
 - a service run that fails, such as a factory that throws, named by the service and the error's class and never by a message, which may hold a password, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or writes no `routes` object.
 
@@ -262,7 +262,7 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
 - passing: attribute routes only, a numeric attribute route name `123`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
 - passing: a function that shares no name;
-- failing: no console, a console that does not boot, one that prints no JSON, one whose attributes cannot be read, one whose attribute run fails, with its first error line, and a route service whose factory throws.
+- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws.
 
 ## The test time budget (planned)
 

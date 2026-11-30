@@ -497,7 +497,7 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringNotContainsString('fixture error', $run->findingsOf('registration'));
     }
 
-    public function testAConsoleThatDoesNotBootFailsTheGateWithItsFirstErrorLine(): void
+    public function testAConsoleThatDoesNotBootFailsTheGateByItsExitCodeAlone(): void
     {
         $sandbox = $this->attributeSandbox();
         $sandbox->write('src/Kernel.php', "<?php\nfwrite(STDERR, \"kernel broke: no bundle\\n\");\nexit(1);\n");
@@ -505,10 +505,11 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router exited with 1: kernel broke: no bundle', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:router exited with 1', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('kernel broke', $run->findingsOf('registration'));
     }
 
-    public function testAConsoleThatPrintsNoJsonFailsTheGateWithItsErrorLine(): void
+    public function testAConsoleThatPrintsNoJsonFailsTheGateWithoutItsErrorLine(): void
     {
         $sandbox = $this->attributeSandbox();
         $sandbox->write('bin/console', "<?php\nfwrite(STDERR, \"boom: kernel broke\\n\");\necho 'not json';\n");
@@ -516,7 +517,32 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read: boom: kernel broke', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:router printed no route list in JSON, so the routes cannot be read', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('boom', $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, int, string}>
+     */
+    public static function failingListings(): iterable
+    {
+        yield 'a route listing that fails' => ['debug:router', 1, 'debug:router exited with 1'];
+        yield 'a service listing that prints no JSON' => ['debug:container', 0, 'debug:container printed no service list in JSON, so the services cannot be read'];
+    }
+
+    #[DataProvider('failingListings')]
+    public function testAListingThatFailsRepeatsNothingTheChangesCodeWroteToTheErrorOutput(string $command, int $exit, string $finding): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $failure = "if (in_array('{$command}', \$argv, true)) {\n    fwrite(STDERR, \"configuration value: fixture-sensitive-value\\n\");\n    exit({$exit});\n}\n\$input = new ArgvInput();";
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString($finding, $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
     }
 
     public function testAnAttributeScanThatFailsRepeatsNothingTheChangesCodeWroteToTheErrorOutput(): void
