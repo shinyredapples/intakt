@@ -87,7 +87,7 @@ When a review starts or finishes while the board is open, the column it lands in
 
 A long title wraps to at most three lines, and a long project name or change number on a card is cut short with "…" (point at it to read it whole).
 
-**Done**, and **Backlog** once it is shown, start folded up into a small strip with just their name and count, so the columns in between get the room: click the strip to open the column and see its cards, and **Hide** at its top, or Escape in a column you opened, folds it up again.
+**Done**, and **Backlog** once shown, start folded into a strip with their name and count, giving the columns between them room: click the strip to open it, and **Hide** at its top, or Escape in a column you opened, folds it again (on a glossary term, Escape only closes its tip).
 
 When nothing is in any other column, as after the demo, **Done** starts open instead and the board starts scrolled over to it, so the finished review is the first thing you see.
 
