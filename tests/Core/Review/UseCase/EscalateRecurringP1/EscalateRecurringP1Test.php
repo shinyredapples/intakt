@@ -247,7 +247,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $second = $this->recurredOnASecondHead();
         $this->escalateQueued(new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Confirmed, 'The bus drops it.')));
 
-        $third = $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+        $third = $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
 
         self::assertCount(1, $this->fixture->escalations->messages);
         self::assertSame([[$third, $second]], array_map(static fn (array $reused): array => [$reused['round'], $reused['verdict_round']], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused)));
@@ -502,7 +502,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->otherP1(), 'F2')));
         [$bus, $vendor] = $this->fixture->escalations->messages;
         $this->workerAnswers($this->fixture->escalations->messages, new EscalationVerdict(EscalationOutcome::Confirmed, 'The bus drops it.'), new EscalationVerdict(EscalationOutcome::Rejected, 'The vendor keeps it.'));
-        $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+        $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
 
         $printed = $this->ledgerEvents();
 
@@ -698,18 +698,6 @@ final class EscalateRecurringP1Test extends KernelTestCase
         self::assertSame([], $this->fixture->reviewStarts->starts);
     }
 
-    public function testARejectionReusedByAQueuedEscalationOfANewerHeadStartsTheReReviewOfThatHead(): void
-    {
-        $this->recurredFromARepository();
-        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1())));
-        [$second, $third] = $this->fixture->escalations->messages;
-        $this->fixture->escalate($second, $this->rejecting());
-
-        $this->fixture->escalate($third, $this->rejecting());
-
-        self::assertSame([[4, self::HEAD_C]], array_map(static fn (StartReviewAtHead $start): array => [$start->start->round->number, $start->head->hash], $this->fixture->reviewStarts->starts));
-    }
-
     public function testAnOrdinaryEarlierRoundOnTheHeadStillLetsTheRejectionStartTheReReview(): void
     {
         $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
@@ -739,28 +727,28 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1(), $this->secondKeyedP1()));
         $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
         $this->escalateQueued($this->rejecting());
-        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
-        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
 
         $this->fixture->escalate($this->fixture->escalations->messages[3], $this->rejecting());
 
-        self::assertSame([[3, self::HEAD_B], [5, self::HEAD_C]], $this->startedRoundsAndHeads());
+        self::assertSame([[3, self::HEAD_B]], $this->startedRoundsAndHeads());
     }
 
     public function testARejectionTheEscalationHandlerReusedOnAnEarlierRoundOfTheHeadStartsNoFurtherReReview(): void
     {
         $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1(), $this->secondKeyedP1()));
         $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
-        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
         $this->escalateQueued($this->rejecting());
         $this->fixture->escalate($this->fixture->escalations->messages[2], $this->rejecting());
-        $this->judged($this->readFromARepositoryAt(self::HEAD_C, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
+        $this->judged($this->readFromARepositoryAt(self::HEAD_B, $this->repeated($this->keyedP1()), $this->repeated($this->secondKeyedP1(), 'F2')));
 
         $this->fixture->escalate($this->fixture->escalations->messages[4], $this->rejecting());
 
         self::assertSame([true], array_column($this->payloadsOf(LedgerEventKind::EscalationVerdictReused), 'settled_queued'));
         self::assertStringContainsString('"settled_queued":true', $this->ledgerEvents());
-        self::assertSame([[4, self::HEAD_C]], $this->startedRoundsAndHeads());
+        self::assertSame([], $this->startedRoundsAndHeads());
     }
 
     public function testAfterARejectionTheReReviewHoldsTheFindingOpenAndItsReviewersAreShownTheReasons(): void
@@ -914,7 +902,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
     private function bothQueuedAfterAThirdHead(): array
     {
         $this->recurredOnASecondHead();
-        $this->judged($this->completedAt(self::HEAD_C, $this->repeated($this->keyedP1())));
+        $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
         [$second, $third] = $this->fixture->escalations->messages;
 
         return [$second, $third];

@@ -58,19 +58,14 @@ final readonly class RecurringP1s
     {
         $rounds = $this->headsOf($this->rounds->ofChange($round));
         $flagged = $this->flagged($rounds);
-        $earlier = [];
+        $flagging = array_filter($rounds, static fn (string $id): bool => isset($flagged[$id][$found->key]), ARRAY_FILTER_USE_KEY);
+        $before = array_slice($flagging, 0, (int) array_search($found->round, array_keys($flagging), true), true);
 
-        foreach ($rounds as $id => $head) {
-            if (isset($flagged[$id][$found->key]) && $id === $found->round) {
-                return isset($earlier[$head]) ? [] : array_values($earlier);
-            }
-
-            if (isset($flagged[$id][$found->key])) {
-                $earlier[$head] ??= $id;
-            }
+        if (in_array($flagging[$found->round] ?? null, $before, true)) {
+            return [];
         }
 
-        return [];
+        return array_keys(array_unique($before));
     }
 
     // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
