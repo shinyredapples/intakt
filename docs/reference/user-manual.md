@@ -172,6 +172,7 @@ It walks one journey, **First run without a key**, in five steps:
    The demo page follows the run to its review page as soon as the run started, so a page that already moved on passes this step only when it went to a review page (`/reviews/<round>`) of the checked dashboard.
 
    A page that went anywhere else since it reached `/demo`, before or after a review page, also to a page below a review (such as its full record, however the address spells the slash), fails this step, and the report names where it went (address and path only).
+
    A failure that any address reported since the press fails this step, even when another address worked and the page goes on to a working review page. Only a later success at the same address clears it. The same rule applies in steps 4 and 5, until the end of the journey.
 4. `wait for the verdict of the demo run`: the review page must first be shown with a success status (its own page load, or a render of its own answer since the page last arrived there); a page that leaves it before that fails at once.
 
