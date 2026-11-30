@@ -6,13 +6,10 @@ namespace Intakt\Gates\Routing;
 
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
-use Symfony\Component\String\UnicodeString;
 
 final readonly class RouteNamesFollowUseCases
 {
-    private const string CONTROLLER = '/^Intakt\\\\(?:Core|Plugin)\\\\(\w+)\\\\UseCase\\\\(\w+)\\\\/';
-
-    private const string OWN_NAMESPACE = 'intakt\\';
+    private UseCaseRouteNames $useCases;
 
     /**
      * @var array<string, string>
@@ -26,13 +23,23 @@ final readonly class RouteNamesFollowUseCases
 
     /**
      * @param array<int|string, string> $classOfService
-     * @param list<string>              $reflectedClasses
+     * @param array<array-key, string>  $reflectedClasses
      * @param list<string>              $reflectedFunctions
      */
     public function __construct(private array $classOfService, array $reflectedClasses, array $reflectedFunctions)
     {
-        // Because a service definition or a route may spell its class in another case than the class declares, and may name a class that cannot be loaded, only the reflected spelling counts.
-        $this->declaredClasses = array_combine(array_map(strtolower(...), $reflectedClasses), $reflectedClasses);
+        $declaredClasses = [];
+
+        // Because a service definition or a route may spell its class in another case than the class declares, or name it through a class alias, and may name a class that cannot be loaded, only the reflected name counts; PHP keeps a numeric name such as "123" as an integer key, so it is cast back.
+        foreach ($reflectedClasses as $used => $declared) {
+            // Because PHP loads a class under a name with a leading backslash too, the hook resolves one the gate keeps unresolved: a name still starting with a backslash after the one dropped is not canonical.
+            if (!str_starts_with((string) $used, '\\')) {
+                $declaredClasses[strtolower((string) $used)] = $declared;
+            }
+        }
+
+        $this->declaredClasses = $declaredClasses;
+        $this->useCases = new UseCaseRouteNames();
         $this->declaredFunctions = array_combine(array_map(strtolower(...), $reflectedFunctions), $reflectedFunctions);
     }
 
@@ -105,7 +112,8 @@ final readonly class RouteNamesFollowUseCases
         }
 
         $declaredFunction = $this->declaredFunctions[strtolower($this->functionOf($route) ?? '')] ?? null;
-        $declaredClass = $this->declaredClasses[strtolower($this->classOf($controller))] ?? null;
+        $usedClass = $this->classOf($controller);
+        $declaredClass = $this->declaredClasses[strtolower($usedClass)] ?? null;
         // Because a function the console declares may be missing from the HTTP front controller, which then serves the service or class of that name, a function never excuses a service ID; a Class::method or [class, method] controller names no function at all.
         $excusingFunction = $this->isServiceId($controller) ? null : $declaredFunction;
 
@@ -115,15 +123,13 @@ final readonly class RouteNamesFollowUseCases
         }
 
         // Because Symfony may serve the route from either where both resolve, the route must fit both.
-        foreach (array_filter([$declaredFunction, $declaredClass], is_string(...)) as $candidate) {
-            $finding = $this->ownFindingFor($name, $candidate);
+        $finding = null === $declaredFunction ? null : $this->ownFindingFor($name, $declaredFunction);
 
-            if (null !== $finding) {
-                return $finding;
-            }
+        if (null !== $finding || null === $declaredClass) {
+            return $finding;
         }
 
-        return null;
+        return $this->useCases->classFindingFor($name, $usedClass, $declaredClass);
     }
 
     // Because a numeric name is no <module>_<use_case> name and reaches every reader as an integer key, it is refused whatever serves the route.
@@ -211,31 +217,6 @@ final readonly class RouteNamesFollowUseCases
 
     private function ownFindingFor(string $name, string $candidate): ?string
     {
-        // Because PHP class names ignore case, Symfony serves intakt\... just like Intakt\...
-        if (0 !== strncasecmp($candidate, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
-            return null;
-        }
-
-        return $this->useCaseFindingFor($name, $candidate);
-    }
-
-    private function useCaseFindingFor(string $name, string $class): ?string
-    {
-        if (1 !== preg_match(self::CONTROLLER, $class, $parts)) {
-            return sprintf('Route "%s" is served by %s, which is not in a UseCase/<Name>/ folder directly inside its module (src/Core/<Module>/ or src/Plugin/<Module>/): move the controller into one, so the route name can be <module>_<use_case>.', $name, $class);
-        }
-
-        $expected = $this->snake($parts[1]).'_'.$this->snake($parts[2]);
-
-        if ($expected === $name) {
-            return null;
-        }
-
-        return sprintf('Route "%s" is served by %s, so it must be named "%s" (<module>_<use_case>): rename the route, or move the controller into the UseCase/<Name>/ folder the name says.', $name, $class, $expected);
-    }
-
-    private function snake(string $word): string
-    {
-        return new UnicodeString($word)->snake()->toString();
+        return $this->useCases->isOwn($candidate) ? $this->useCases->findingFor($name, $candidate) : null;
     }
 }
