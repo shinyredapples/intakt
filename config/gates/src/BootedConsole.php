@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use JsonException;
+use stdClass;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -14,7 +14,7 @@ final readonly class BootedConsole
     // Because the shipped routes and services are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
 
-    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service.
+    // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service; classes are read only after every name was autoloaded, since loading a later route's class may declare an earlier route's under another spelling.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
         <?php
 
@@ -24,8 +24,9 @@ final readonly class BootedConsole
             foreach (array_filter($names, function_exists(...)) as $name) {
                 $declared['functions'][] = new ReflectionFunction($name)->getName();
             }
-            foreach (array_filter($names, class_exists(...)) as $name) {
-                $declared['classes'][] = new ReflectionClass($name)->getName();
+            array_map(class_exists(...), $names);
+            foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $name) {
+                $declared['classes'][] = [$name, new ReflectionClass($name)->getName()];
             }
             file_put_contents(%s, json_encode($declared, JSON_THROW_ON_ERROR));
         });
@@ -88,25 +89,9 @@ final readonly class BootedConsole
     }
 
     /**
-     * @return array<int|string, string>|string
-     */
-    public function classOfService(): array|string
-    {
-        // Because a route may name its controller by service ID, the services' classes say which class serves it.
-        $listings = $this->containerListing();
-
-        if (is_string($listings)) {
-            return $listings;
-        }
-
-        return RouteNamesFollowUseCases::classOfServiceFrom(...$listings)
-            ?? 'debug:container printed no service list in JSON, so controllers named by service ID cannot be read';
-    }
-
-    /**
      * @param list<string> $names
      *
-     * @return array{classes: list<string>, functions: list<string>}|null
+     * @return array{classes: array<array-key, string>, functions: list<string>}|null
      */
     public function reflectedNamesOf(array $names): ?array
     {
@@ -114,13 +99,9 @@ final readonly class BootedConsole
             return ['classes' => [], 'functions' => []];
         }
 
-        $declared = $this->answerAtShutdown(self::REFLECT_AT_SHUTDOWN, $names);
-
-        if (is_string($declared)) {
-            return null;
-        }
-
-        $classes = $this->namesIn($declared, 'classes');
+        $answer = $this->answerAtShutdown(self::REFLECT_AT_SHUTDOWN, $names);
+        $declared = is_string($answer) ? null : $answer;
+        $classes = $this->declaredClassesIn($declared);
         $functions = $this->namesIn($declared, 'functions');
 
         return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
@@ -128,10 +109,8 @@ final readonly class BootedConsole
 
     /**
      * @param list<string> $names
-     *
-     * @return array<mixed>|string
      */
-    public function answerAtShutdown(string $hook, array $names): array|string
+    public function answerAtShutdown(string $hook, array $names): stdClass|string
     {
         $scratch = ScratchDirectory::create('intakt-route-classes');
 
@@ -153,9 +132,9 @@ final readonly class BootedConsole
                 return 'debug:router exited with '.$booted->exitCode.': '.$booted->firstErrorLine();
             }
 
-            $decoded = is_file($answer) ? $this->decoded((string) file_get_contents($answer)) : null;
+            $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
 
-            return is_array($decoded) ? $decoded : $this->unreadable('the booted console wrote no answer in JSON', $booted);
+            return $read ?? $this->unreadable('the booted console wrote no answer in JSON', $booted);
         } finally {
             $scratch->discard();
         }
@@ -234,12 +213,49 @@ final readonly class BootedConsole
         return is_array($decoded) ? $decoded : $this->unreadable(sprintf('%s printed no %s in JSON, so %s cannot be read', $arguments[0], $listed, $subject), $result);
     }
 
+    // Because decoding JSON objects as arrays turns {"0": a, "1": b} into the list [a, b], the answer keeps its objects, so only a JSON array counts as a pair.
+    private function answerFrom(string $json): ?stdClass
+    {
+        try {
+            $answer = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+
+        return $answer instanceof stdClass ? $answer : null;
+    }
+
+    /**
+     * @return array<array-key, string>|null
+     */
+    private function declaredClassesIn(?stdClass $declared): ?array
+    {
+        $pairs = $declared->classes ?? null;
+
+        if (!is_array($pairs) || !array_is_list($pairs)) {
+            return null;
+        }
+
+        $classes = [];
+
+        // Because the hook sends [used name, declared name] pairs, a numeric class alias such as "123" never becomes a JSON object key; PHP still keys it as an integer here, and RouteNamesFollowUseCases casts it back.
+        foreach ($pairs as $pair) {
+            if (!is_array($pair) || !array_is_list($pair) || 2 !== count($pair) || !is_string($pair[0]) || !is_string($pair[1])) {
+                return null;
+            }
+
+            $classes[$pair[0]] = $pair[1];
+        }
+
+        return $classes;
+    }
+
     /**
      * @return list<string>|null
      */
-    private function namesIn(mixed $declared, string $kind): ?array
+    private function namesIn(?stdClass $declared, string $kind): ?array
     {
-        $names = is_array($declared) ? ($declared[$kind] ?? null) : null;
+        $names = $declared->{$kind} ?? null;
 
         if (!is_array($names) || !array_is_list($names)) {
             return null;

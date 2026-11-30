@@ -15,10 +15,11 @@ use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\GitHubForge\Contract\PullRequestBranches;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 
-// Answers the reads intakt:queue:show makes after the listing from the recording the test environment's IssueReads serves, so the command runs on an install without GitHub: every account has write access, every item was last edited and labeled by its author, and a pull request is on the branch its recorded `head.ref` names, or on no task branch when it has none, so the labels, the waits, the closing keywords and those branches steer the queue.
+// Answers the reads intakt:queue:show makes after the listing from the recording the test environment's IssueReads serves, so the command runs on an install without GitHub: every account has write access except one whose login starts with `outsider`, every item was last edited and labeled by its author, and a pull request is on the branch its recorded `head.ref` names, or on no task branch when it has none, so the labels, the waits, the closing keywords and those branches steer the queue.
 final readonly class RecordedQueueAnswers implements IssueHistories, SteeringAccounts, PullRequestBranches
 {
     private const string NO_TASK_BRANCH = 'recorded/no-task';
+    private const string OUTSIDER = 'outsider';
 
     public function __construct(
         private IssueReads $issues,
@@ -34,7 +35,7 @@ final readonly class RecordedQueueAnswers implements IssueHistories, SteeringAcc
 
     public function steers(string $project, string $account): bool
     {
-        return true;
+        return !str_starts_with($account, self::OUTSIDER);
     }
 
     public function openOf(string $project): array
