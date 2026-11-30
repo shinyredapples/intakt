@@ -390,7 +390,9 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
 
     public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
     {
-        // The CLI breaks git only once the report says its command runs, so the order is forced: a report kept from then on would show the ended command as running for good, and the runner's first look waits for one with no command running.
+        // The CLI breaks git only once a report shows its commit's fingerprint with a command running, so the order is forced: a report kept from then on would show the ended command as running for good, and the runner's first look waits for one with that fingerprint and no command running.
+        // The first report is taken before the commit, with an empty fingerprint and the CLI itself running, so a running report alone does not show the commit was seen.
+        // The CLI then waits far past the looks, because only the watch's stop may end it; a script that ends first fails the runner.
         $this->limits = new BuildLimits(10, 600, 1000, 10000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
@@ -401,10 +403,10 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
             printf 'feat: build the task\n' > PR.md
             sleep 300 &
             check=$!
-            until [ "$(sed -n 2p "$INTAKT_JOB_OUTPUT/progress" 2> /dev/null)" = running ]; do sleep 0.1; done
+            until cp "$INTAKT_JOB_OUTPUT/progress" "$TMPDIR/seen" 2> /dev/null && [ -n "$(sed -n 1p "$TMPDIR/seen")" ] && [ "$(sed -n 2p "$TMPDIR/seen")" = running ]; do sleep 0.1; done
             printf '\n[invalid config\n' >> .git/config
             kill "$check"
-            exec sleep 90
+            exec sleep 600
             SH, $this->clock, 300);
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
