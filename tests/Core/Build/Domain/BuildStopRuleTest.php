@@ -431,6 +431,22 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
     }
 
+    public function testTheClockLimitIsTheCeilingWhenTheTaskTotalLeavesMoreThanASession(): void
+    {
+        $started = $this->clock->now();
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(tokens: 0), new TaskSoFar(0, 0));
+
+        self::assertEquals($started->modify(sprintf('+%d seconds', BuildLimits::SESSION_SECONDS)), $this->rule->clockLimitOf($watch));
+    }
+
+    public function testTheClockLimitIsTheTaskTotalWhenItLeavesLessThanASession(): void
+    {
+        $started = $this->clock->now();
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(tokens: 0), new TaskSoFar(self::TASK_TOTAL_SECONDS - 100, 0));
+
+        self::assertEquals($started->modify('+100 seconds'), $this->rule->clockLimitOf($watch));
+    }
+
     public function testEarlierJobsPastTheTaskTotalStopTheBuildAtItsFirstLook(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(tokens: 0), new TaskSoFar(self::TASK_TOTAL_SECONDS + 1, 0));

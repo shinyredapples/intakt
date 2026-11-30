@@ -153,6 +153,9 @@ final class RunBuildJobTest extends TestCase
 
     private TaskSoFar $earlier;
 
+    /** @var list<?DateTimeImmutable> */
+    private array $lookAgainBy = [];
+
     private ?string $promptFolder = null;
 
     private ?Gate $gate = null;
@@ -629,6 +632,58 @@ final class RunBuildJobTest extends TestCase
         self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::PerTaskTotal], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
     }
 
+    public function testABuildWhoseRunningOutputTheRunnerRefusesIsStillStoppedAtTheRunawayCeilingWhenTheClockReachesIt(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, $this->committed('a', 5)], [2939, null], [1, null]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::RunawayCeiling, $outcome->stopCause);
+    }
+
+    public function testABuildWhoseRunningOutputTheRunnerRefusesIsStillStoppedAtTheTaskTotalWhenTheClockReachesIt(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $this->earlier = new TaskSoFar(8000, 0);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[999, null], [1, null]]);
+
+        self::assertSame([false, true], $looks);
+        self::assertSame(BuildStopCause::PerTaskTotal, $outcome->stopCause);
+    }
+
+    public function testARefusedOutputAfterARunningCheckDoesNotCountAsProgress(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+
+        [$outcome, $looks] = $this->whenTheWatchLooks([[60, [...$this->usageOf(500), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nrunning\n"]], [60, $this->committed('a', 500)], [600, null]]);
+
+        self::assertSame([false, false, true], $looks);
+        self::assertSame(BuildStopCause::NoProgress, $outcome->stopCause);
+    }
+
+    public function testTheWatchAsksToBeLookedAtWhenTheEarlierOfItsClockLimitsFallsDueAndNoLongerOnceItHasACause(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $this->earlier = new TaskSoFar(7000, 0);
+        $started = $this->clock->now();
+
+        (void) $this->whenTheWatchLooks([[30, $this->committed('a', 42)], [1970, $this->committed('b', 42)]]);
+
+        self::assertEquals([$started->modify('+2000 seconds'), $started->modify('+2000 seconds'), null], $this->lookAgainBy);
+    }
+
+    public function testWithoutEarlierJobsTheWatchAsksToBeLookedAtWhenTheSessionAllowanceEnds(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $started = $this->clock->now();
+
+        (void) $this->whenTheWatchLooks([[30, $this->committed('a', 42)]]);
+
+        self::assertEquals([$started->modify('+3000 seconds'), $started->modify('+3000 seconds')], $this->lookAgainBy);
+    }
+
     public function testASessionTokenCountAtTheCeilingBringsTheRunawayStopForward(): void
     {
         $this->limits = new BuildLimits(10, 600, 42, 10000, 9000);
@@ -1068,8 +1123,9 @@ final class RunBuildJobTest extends TestCase
     }
 
     // Each look comes after the clock moved on by its seconds, so the order of time and output is forced; a look that asks to wind down is signalled as the runner does once the engine took the signal, and the job then ends with its commits bundled and, as build.sh logs a session its trap ended, the stop line, unless $log says what the job logged instead.
+    // A look without files is one at an output the runner refused; after each look the time the watch asks to be looked at again by is kept in $lookAgainBy.
     /**
-     * @param list<array{int, array<string, string>}> $looks
+     * @param list<array{int, array<string, string>|null}> $looks
      *
      * @return array{BuildJobOutcome, list<bool>}
      */
@@ -1080,9 +1136,11 @@ final class RunBuildJobTest extends TestCase
         $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($looks, $signalTaken, $log, &$answers): JobResult {
             self::assertInstanceOf(JobWatcher::class, $watcher);
             $stopped = false;
+            $this->lookAgainBy = [$watcher->lookAgainBy()];
             foreach ($looks as [$seconds, $files]) {
                 $this->clock->sleep($seconds);
-                $answers[] = $windDown = $watcher->shouldWindDown(OutputFiles::of($files));
+                $answers[] = $windDown = $watcher->shouldWindDown(null === $files ? null : OutputFiles::of($files));
+                $this->lookAgainBy[] = $watcher->lookAgainBy();
                 if ($windDown && $signalTaken) {
                     $watcher->signalled();
                     $stopped = true;

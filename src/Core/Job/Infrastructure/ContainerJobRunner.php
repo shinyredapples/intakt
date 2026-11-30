@@ -50,9 +50,10 @@ final readonly class ContainerJobRunner implements JobRunner
         $look = $watcher instanceof JobWatcher ? function (Closure $signal) use ($watcher, $directory): void {
             $this->lookAt($watcher, $directory, $signal);
         } : null;
+        $lookAgainBy = $watcher instanceof JobWatcher ? $watcher->lookAgainBy(...) : null;
 
         try {
-            $ended = $this->containers->runToEnd($spec, $directory, $look);
+            $ended = $this->containers->runToEnd($spec, $directory, $look, $lookAgainBy);
             $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
@@ -62,7 +63,7 @@ final readonly class ContainerJobRunner implements JobRunner
         }
     }
 
-    // A running job's output that the runner would refuse is no look at all, because the job writes it and the refusal at its end still applies.
+    // A running job's output that the runner would refuse reaches the watcher as none, because the job writes it and the refusal at its end still applies, while a limit the watcher holds on its own figures must still be able to stop the job.
     /**
      * @param Closure(): bool $signal
      */
@@ -71,7 +72,7 @@ final readonly class ContainerJobRunner implements JobRunner
         try {
             $soFar = $this->outputs->read($directory);
         } catch (JobOutputRefused) {
-            return;
+            $soFar = null;
         }
 
         if ($watcher->shouldWindDown($soFar) && $signal()) {

@@ -77,7 +77,7 @@ final class EarlierBuildJobsTest extends TestCase
         self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 10), $soFar);
     }
 
-    public function testAnEarlierBuildJobRowWithoutARunCountsAsOneFullSession(): void
+    public function testAnEarlierBuildJobRowWithoutARunCountsAsOneFullSessionAndEndsNoOtherRun(): void
     {
         $payload = json_encode(['project' => 'alpha', 'task' => '7', 'step' => 'build_job', 'outcome' => 'passed'], JSON_THROW_ON_ERROR);
 
@@ -86,7 +86,7 @@ final class EarlierBuildJobsTest extends TestCase
             $this->payloadRow($payload, 60),
         ]);
 
-        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), $soFar);
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), $soFar);
     }
 
     public function testACloneRowRecordedAfterTheBuildJobRowCountsTheJobAsOneFullSession(): void
@@ -123,6 +123,73 @@ final class EarlierBuildJobsTest extends TestCase
         ]);
 
         self::assertEquals(new TaskSoFar(900, 0), $soFar);
+    }
+
+    public function testAnEarlierRunWhoseClonePassedAndThatRecordedNoBuildJobRowCountsAsOneFullSession(): void
+    {
+        $soFar = $this->soFarWith([$this->stepRow($this->runOf('alpha', 7, 'run-1'), BuildStep::Clone, 0)]);
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), $soFar);
+    }
+
+    public function testAnOverlappingRunOfTheTaskThatClonedBeforeThisRunReadsCountsAsOneFullSessionBesideTheEndedOnes(): void
+    {
+        $ended = $this->runOf('alpha', 7, 'run-1');
+
+        $soFar = $this->soFarWith([
+            $this->stepRow($ended, BuildStep::Clone, 0),
+            $this->jobRow($ended, 1000, 100),
+            $this->stepRow($this->runOf('alpha', 7, 'run-2'), BuildStep::Clone, 2000),
+        ]);
+
+        self::assertEquals(new TaskSoFar(1000 + BuildLimits::SESSION_SECONDS, 100), $soFar);
+    }
+
+    public function testAnEarlierRunWhoseCloneFailedStartedNoJobAndCountsNothing(): void
+    {
+        $failed = $this->runOf('alpha', 7, 'run-1');
+
+        $soFar = $this->soFarWith([$this->payloadRow($failed->stepPayload(EndedStep::of(BuildStep::Clone, 'the clone failed')), 0)]);
+
+        self::assertEquals(new TaskSoFar(0, 0), $soFar);
+    }
+
+    public function testABugParkedForMissingPartsBeforeItsJobStartedCountsNoTime(): void
+    {
+        $parked = $this->runOf('alpha', 7, 'run-1');
+
+        $soFar = $this->soFarWith([
+            $this->stepRow($parked, BuildStep::Clone, 0),
+            $this->payloadRow($parked->stepPayload(new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, null)), 1),
+        ]);
+
+        self::assertEquals(new TaskSoFar(0, 0), $soFar);
+    }
+
+    public function testAQuestionAskedByAJobThatRanCountsTheJobsTime(): void
+    {
+        $asked = $this->runOf('alpha', 7, 'run-1');
+        $ended = new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, null, SessionUsage::withoutUsage(UsageReading::NotReported));
+
+        $soFar = $this->soFarWith([
+            $this->stepRow($asked, BuildStep::Clone, 0),
+            $this->payloadRow($asked->stepPayload($ended), 600),
+        ]);
+
+        self::assertEquals(new TaskSoFar(600, 0), $soFar);
+    }
+
+    public function testAnAskedRowWithoutAUsageFieldCountsItsTime(): void
+    {
+        $asked = $this->runOf('alpha', 7, 'run-1');
+        $payload = json_encode(['project' => 'alpha', 'task' => '7', 'run' => 'run-1', 'step' => 'build_job', 'outcome' => 'asked'], JSON_THROW_ON_ERROR);
+
+        $soFar = $this->soFarWith([
+            $this->stepRow($asked, BuildStep::Clone, 0),
+            $this->payloadRow($payload, 600),
+        ]);
+
+        self::assertEquals(new TaskSoFar(600, 0), $soFar);
     }
 
     private function runOf(string $project, int $task, string $id): BuildRun

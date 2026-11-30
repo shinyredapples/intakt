@@ -43,16 +43,33 @@ final readonly class BuildStopRule
         };
     }
 
+    // The earlier of the two limits on the clock, so the watcher can be looked at when it falls due and not only at the next interval.
+    #[NoDiscard]
+    public function clockLimitOf(BuildWatch $watch): DateTimeImmutable
+    {
+        return min($this->taskTotalAt($watch), $this->ceilingAt($watch));
+    }
+
     private function reachedTheTaskTotal(BuildWatch $watch): bool
     {
-        return $this->isPast($watch->startedAt, $watch->limits->taskTotalSeconds - $watch->earlier->seconds)
+        return $this->clock->now() >= $this->taskTotalAt($watch)
             || $watch->latest->taskTokensUsed >= $watch->limits->taskTotalTokens;
     }
 
     private function reachedTheCeiling(BuildWatch $watch): bool
     {
-        return $this->isPast($watch->startedAt, BuildLimits::SESSION_SECONDS)
+        return $this->clock->now() >= $this->ceilingAt($watch)
             || $watch->latest->tokensUsed >= $watch->limits->ceilingTokens;
+    }
+
+    private function taskTotalAt(BuildWatch $watch): DateTimeImmutable
+    {
+        return $this->deadline($watch->startedAt, $watch->limits->taskTotalSeconds - $watch->earlier->seconds);
+    }
+
+    private function ceilingAt(BuildWatch $watch): DateTimeImmutable
+    {
+        return $this->deadline($watch->startedAt, BuildLimits::SESSION_SECONDS);
     }
 
     private function isUnderItsAllowance(BuildWatch $watch): bool
@@ -62,9 +79,12 @@ final readonly class BuildStopRule
 
     private function isPast(DateTimeImmutable $since, int $seconds): bool
     {
-        // UTC, because adding seconds in a zone's local time can gain an hour when daylight saving time ends.
-        $deadline = $since->setTimezone(new DateTimeZone('UTC'))->modify(sprintf('%+d seconds', $seconds));
+        return $this->clock->now() >= $this->deadline($since, $seconds);
+    }
 
-        return $this->clock->now() >= $deadline;
+    private function deadline(DateTimeImmutable $since, int $seconds): DateTimeImmutable
+    {
+        // UTC, because adding seconds in a zone's local time can gain an hour when daylight saving time ends.
+        return $since->setTimezone(new DateTimeZone('UTC'))->modify(sprintf('%+d seconds', $seconds));
     }
 }

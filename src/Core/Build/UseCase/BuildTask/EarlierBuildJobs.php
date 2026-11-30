@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\TaskSoFar;
@@ -23,6 +24,7 @@ final readonly class EarlierBuildJobs
     {
     }
 
+    // Read after this run's clone row is recorded, so of two runs of the task that overlap, the one that reads last sees the other's clone row and counts it as a whole session: they cannot both spend the same remaining time.
     #[NoDiscard]
     public function of(BuildRun $run): TaskSoFar
     {
@@ -36,7 +38,7 @@ final readonly class EarlierBuildJobs
                 continue;
             }
 
-            if (BuildStep::Clone->value === $fields->text('step')) {
+            if (BuildStep::Clone->value === $fields->text('step') && BuildStepOutcome::Passed->value === $fields->text('outcome')) {
                 $clonedAt[$fields->text('run') ?? ''] ??= $recorded->recordedAt;
             }
 
@@ -55,6 +57,7 @@ final readonly class EarlierBuildJobs
             && $run->id !== $fields->text('run');
     }
 
+    // A run whose clone passed and that recorded no build_job row counts as a whole session, because its job may still run, or ran until the orchestrator stopped before recording its end.
     /**
      * @param list<array{?string, RecordedEvent}> $jobs
      * @param array<string, DateTimeImmutable>    $clonedAt
@@ -63,31 +66,48 @@ final readonly class EarlierBuildJobs
     {
         $seconds = 0;
         $tokens = 0;
+        $ended = [];
 
         foreach ($jobs as [$of, $recorded]) {
-            $seconds += $this->secondsOf($recorded->recordedAt, null === $of ? null : $clonedAt[$of] ?? null);
+            $seconds += $this->secondsOf($recorded, null === $of ? null : $clonedAt[$of] ?? null);
             $tokens += $this->tokensOf($recorded);
+            $ended[$of ?? ''] = true;
         }
 
-        return new TaskSoFar($seconds, $tokens);
+        return new TaskSoFar($seconds + BuildLimits::SESSION_SECONDS * count(array_diff_key($clonedAt, $ended)), $tokens);
     }
 
-    // A whole session when its run has no clone row before it, because a job whose start the orchestrator did not record must not count as shorter than it may have run.
-    private function secondsOf(DateTimeImmutable $endedAt, ?DateTimeImmutable $clonedAt): int
+    // None for a question asked before the job ran, the only asked row without usage, because a job that ran always hands back its usage reading; a whole session when its run has no clone row before it, because a job whose start the orchestrator did not record must not count as shorter than it may have run.
+    private function secondsOf(RecordedEvent $job, ?DateTimeImmutable $clonedAt): int
     {
-        if (!$clonedAt instanceof DateTimeImmutable || $clonedAt > $endedAt) {
+        $fields = PayloadFields::of($job);
+
+        if (BuildStepOutcome::Asked->value === $fields->text('outcome') && null === $this->payloadOf($job)['usage']) {
+            return 0;
+        }
+
+        if (!$clonedAt instanceof DateTimeImmutable || $clonedAt > $job->recordedAt) {
             return BuildLimits::SESSION_SECONDS;
         }
 
-        return (int) ceil((float) $endedAt->format('U.u') - (float) $clonedAt->format('U.u'));
+        return (int) ceil((float) $job->recordedAt->format('U.u') - (float) $clonedAt->format('U.u'));
     }
 
     // Zero for a row without readable counts, because a token count may only bring the per-task total forward and its time already counts.
     private function tokensOf(RecordedEvent $recorded): int
     {
-        $payload = json_decode($recorded->event->payload, true, 8);
-        $usage = is_array($payload) && is_array($payload['usage'] ?? null) ? BuildUsage::fromCounts($payload['usage']) : null;
+        $usage = $this->payloadOf($recorded)['usage'];
 
-        return $usage?->total() ?? 0;
+        return (is_array($usage) ? BuildUsage::fromCounts($usage) : null)?->total() ?? 0;
+    }
+
+    /**
+     * @return array{usage: mixed}
+     */
+    private function payloadOf(RecordedEvent $recorded): array
+    {
+        $payload = json_decode($recorded->event->payload, true, 8);
+
+        return ['usage' => is_array($payload) && array_key_exists('usage', $payload) ? $payload['usage'] : false];
     }
 }
