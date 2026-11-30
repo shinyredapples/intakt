@@ -315,16 +315,44 @@ final class ReviewerMemoryTest extends TestCase
         self::assertStringContainsString('notes earlier reviews left', (string) $briefing[1]->asText());
     }
 
-    public function testSettledFindingsThatFillTheCapLeaveNoRoomForNotes(): void
+    public function testASettledFindingWhoseReasonAloneDoesNotFitIsLeftOutAndTheNotesTakeTheRoom(): void
     {
         $this->settle('Totals are rounded once.', str_repeat('r', 3_900));
         $this->remember('Cart totals were rounded twice.', 'src/Cart.php');
 
-        $briefing = $this->memory->briefingOn($this->brief(self::DIFF), $this->checkout);
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
 
-        self::assertCount(1, $briefing);
-        self::assertLessThanOrEqual(4_000, strlen($this->textOf($briefing)));
-        self::assertStringContainsString('[note shortened]', $this->textOf($briefing));
+        self::assertLessThanOrEqual(4_000, strlen($text));
+        self::assertStringNotContainsString('Totals are rounded once.', $text);
+        self::assertStringNotContainsString('Reason:', $text);
+        self::assertStringContainsString('Cart totals were rounded twice.', $text);
+    }
+
+    // Measured on a one-byte reason with an empty text, so the test finds the reason length that leaves no byte for finding text.
+    public function testASettledReasonThatFillsTheCapExactlyIsGivenWholeAndOneByteMoreLeavesTheEntryOut(): void
+    {
+        $probe = $this->settle('', 'r');
+        $overhead = strlen($this->briefing(self::DIFF)) - 1;
+        $this->index->forget($probe);
+        $reason = str_repeat('r', 4_000 - $overhead - strlen(' [note shortened]'));
+        $fits = $this->settle(str_repeat('ä', 1_950), $reason);
+        $atTheCap = $this->briefing(self::DIFF);
+        $this->index->forget($fits);
+        $this->settle(str_repeat('ä', 1_950), $reason.'r');
+
+        self::assertSame([4_000, true, ''], [strlen($atTheCap), str_contains($atTheCap, 'Reason: '.$reason), $this->briefing(self::DIFF)]);
+    }
+
+    public function testALongSettledFindingWithALongReasonGivesUpFindingTextAndKeepsTheWholeReason(): void
+    {
+        $reason = str_repeat('Kept on purpose. ', 198).'The caller holds the lock.';
+        $this->settle(str_repeat('ä', 1_950), $reason);
+
+        $text = $this->textOf($this->memory->briefingOn($this->brief(self::DIFF), $this->checkout));
+
+        self::assertLessThanOrEqual(4_000, strlen($text));
+        self::assertTrue(mb_check_encoding($text, 'UTF-8'));
+        self::assertStringContainsString('Reason: '.$reason, $text);
     }
 
     public function testALongSettledFindingIsCutAheadOfItsReasonSoTheReasonIsAlwaysGiven(): void

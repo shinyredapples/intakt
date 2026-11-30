@@ -50,11 +50,10 @@ final readonly class ReviewerMemory
     public function briefingOn(ReviewBrief $brief, ?Checkout $checkout = null): array
     {
         $files = $this->paths->in($brief->change->diff);
-        $settledTexts = $checkout instanceof Checkout ? $this->settledOn($brief->change->project, $files, $checkout) : [];
-        $settled = $this->messageWithin(self::SETTLED_LEAD, $settledTexts, self::MAX_BYTES);
+        $settled = $this->settledMessage($checkout instanceof Checkout ? $this->settledOn($brief->change->project, $files, $checkout) : []);
         $room = self::MAX_BYTES - strlen($settled?->asText() ?? '');
         $noteTexts = $this->notesOn($brief->change->project, $files, $room);
-        $notes = $this->messageWithin(self::LEAD, $noteTexts, $room);
+        $notes = $this->notesMessage($noteTexts, $room);
 
         return array_values(array_filter([$settled, $notes]));
     }
@@ -62,7 +61,7 @@ final readonly class ReviewerMemory
     /**
      * @param list<string> $files
      *
-     * @return list<string>
+     * @return list<SettledFinding>
      */
     private function settledOn(string $project, array $files, Checkout $checkout): array
     {
@@ -72,30 +71,79 @@ final readonly class ReviewerMemory
             return [];
         }
 
-        return array_map(fn (SettledFinding $finding): string => sprintf("%s: %s\nReason: %s", $finding->code->file, $this->findingTextOf($finding), $finding->reason), $this->memory->settledOn(new SettledQuery($project, ...$current))->settled);
+        return $this->memory->settledOn(new SettledQuery($project, ...$current))->settled;
     }
 
-    // Cut ahead of the reason, so shortening a lone long entry to the cap takes its finding text and never the reason a reviewer must check before leaving the finding settled.
-    private function findingTextOf(SettledFinding $finding): string
+    /**
+     * @param list<SettledFinding> $findings
+     */
+    private function settledMessage(array $findings): ?UserMessage
     {
-        if (strlen($finding->text) <= self::MAX_SETTLED_TEXT_BYTES) {
-            return $finding->text;
+        $settled = $this->settledWithin($findings);
+
+        return $settled instanceof FencedText ? $this->assembly->user(self::SETTLED_LEAD, $settled) : null;
+    }
+
+    // The last entries are dropped until the whole message fits; a lone entry still over the cap gives up finding text and never its reason, because a reviewer told to leave a finding settled must be able to check why.
+    /**
+     * @param list<SettledFinding> $findings
+     */
+    private function settledWithin(array $findings): ?FencedText
+    {
+        while ([] !== $findings) {
+            $settled = $this->fenced(implode("\n\n", array_map(fn (SettledFinding $finding): string => $this->settledEntry($finding, $this->findingTextOf($finding)), $findings)));
+
+            if ($this->bytesOf(self::SETTLED_LEAD, $settled) <= self::MAX_BYTES) {
+                return $settled;
+            }
+
+            if (1 === count($findings)) {
+                return $this->shortenedSettled($findings[0]);
+            }
+
+            array_pop($findings);
         }
 
+        return null;
+    }
+
+    private function fenced(string $notes): FencedText
+    {
+        return $this->fence->wrap(UntrustedSource::ProjectMemory, $notes);
+    }
+
+    private function settledEntry(SettledFinding $finding, string $text): string
+    {
+        return sprintf("%s: %s\nReason: %s", $finding->code->file, $text, $finding->reason);
+    }
+
+    // Well under the cap, so one long finding text leaves room for its reason and for other settled findings.
+    private function findingTextOf(SettledFinding $finding): string
+    {
+        return strlen($finding->text) <= self::MAX_SETTLED_TEXT_BYTES ? $finding->text : $this->cut($finding->text, self::MAX_SETTLED_TEXT_BYTES);
+    }
+
+    private function cut(string $text, int $bytes): string
+    {
         // mb_strcut cuts at a character boundary, so the text stays valid UTF-8.
-        return mb_strcut($finding->text, 0, self::MAX_SETTLED_TEXT_BYTES, 'UTF-8').self::SHORTENED;
+        return mb_strcut($text, 0, $bytes, 'UTF-8').self::SHORTENED;
     }
 
     // Measured as the whole message, introduction included, because the cap holds for what the model receives.
     /**
      * @param literal-string $lead
-     * @param list<string>   $texts
      */
-    private function messageWithin(string $lead, array $texts, int $cap): ?UserMessage
+    private function bytesOf(string $lead, FencedText $notes): int
     {
-        $notes = $this->notesWithin($lead, $texts, $cap);
+        return strlen($this->assembly->userText($lead, $notes));
+    }
 
-        return $notes instanceof FencedText ? $this->assembly->user($lead, $notes) : null;
+    // Nothing when the file and the whole reason alone do not fit, because an entry without its full reason would ask the reviewer to trust a judgement it cannot check.
+    private function shortenedSettled(SettledFinding $finding): ?FencedText
+    {
+        $room = self::MAX_BYTES - $this->bytesOf(self::SETTLED_LEAD, $this->fenced($this->settledEntry($finding, self::SHORTENED)));
+
+        return $room < 0 ? null : $this->fenced($this->settledEntry($finding, $this->cut($finding->text, $room)));
     }
 
     /**
@@ -110,14 +158,23 @@ final readonly class ReviewerMemory
         return array_map(static fn (MemoryEntry $entry): string => $entry->text, $entries);
     }
 
+    /**
+     * @param list<string> $texts
+     */
+    private function notesMessage(array $texts, int $cap): ?UserMessage
+    {
+        $notes = $this->notesWithin($texts, $cap);
+
+        return $notes instanceof FencedText ? $this->assembly->user(self::LEAD, $notes) : null;
+    }
+
     // The separators still add bytes the memory does not count, so the last entries are dropped until the whole message fits; a lone top entry is shortened instead, because the most relevant note is worth more than none.
     /**
-     * @param literal-string $lead
-     * @param list<string>   $texts
+     * @param list<string> $texts
      */
-    private function notesWithin(string $lead, array $texts, int $cap): ?FencedText
+    private function notesWithin(array $texts, int $cap): ?FencedText
     {
-        $room = $cap - $this->bytesOf($lead, $this->fenced('')) - strlen(self::SHORTENED);
+        $room = $cap - $this->bytesOf(self::LEAD, $this->fenced('')) - strlen(self::SHORTENED);
 
         // Nothing, because not even a shortened note fits in what the settled findings left.
         if ($room <= 0) {
@@ -127,7 +184,7 @@ final readonly class ReviewerMemory
         while ([] !== $texts) {
             $notes = $this->fenced(implode("\n\n", $texts));
 
-            if ($this->bytesOf($lead, $notes) <= $cap) {
+            if ($this->bytesOf(self::LEAD, $notes) <= $cap) {
                 return $notes;
             }
 
@@ -140,18 +197,5 @@ final readonly class ReviewerMemory
         }
 
         return null;
-    }
-
-    private function fenced(string $notes): FencedText
-    {
-        return $this->fence->wrap(UntrustedSource::ProjectMemory, $notes);
-    }
-
-    /**
-     * @param literal-string $lead
-     */
-    private function bytesOf(string $lead, FencedText $notes): int
-    {
-        return strlen($this->assembly->userText($lead, $notes));
     }
 }
