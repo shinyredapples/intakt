@@ -32,7 +32,7 @@ final readonly class StoreMemoryIndex implements MemoryIndex
     #[Override]
     public function settle(SettledFinding $finding): void
     {
-        // Embedded before anything is removed, so a failing embedder leaves the earlier entry in place.
+        // Embedded before anything is removed, so a failing embedder leaves an entry of the same id in place.
         $settled = $this->vectorizer->vectorize($this->documents->toSettledDocument($finding));
         // Only the in-memory store appends a second copy under the same id; the SQLite store replaces the row inside its own transaction, so a separate delete there could commit before a failing insert and lose the entry.
         if ($this->store instanceof Store) {
