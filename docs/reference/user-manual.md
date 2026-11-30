@@ -1743,6 +1743,12 @@ The bundle file is not kept (an accepted bundle's commits and their signed copie
 
 Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
+### Counting the full check runs of a task
+
+`php bin/console intakt:build:check-runs <project> <issue number>` reads the ledger and prints how many full check runs the pre-push check of `intakt:build:task` started for that task over all its runs (`check runs <n>`) and how long they took together (`check seconds <s>`). It stores nothing and calls no model or forge. A task with no such run prints `check runs 0` and `check seconds 0`.
+
+Each `pre_push_check` step counts as one run, passed or failed, also one that failed before its check job started. Its time runs from the end of the run's `hand_back_check` step to the end of the `pre_push_check` step, so it includes the mirror refresh before the job and, for a bug, the regression tests after it. Checks a builder runs inside its build job, and CI, are not counted. See [Full check runs per task](../architecture/check-runs.md).
+
 ## Sizing a new task
 
 `php bin/console intakt:build:size <project> <issue number>` reads one open issue and asks a model once (twice for the small-pool split below), with no tools, whether the task is ready (it states an observable result, an acceptance condition and a single outcome) and how big the change is: `small`, `medium`, `large`, or `split` for a task that is too big for one build. Only an issue intake would take is sized: it carries the project's eligibility label, applied by an account with write access, it does not carry the `idea` label, and its author and last editor have write access; any other issue fails the command before a call, and so does one whose labels or body changed while it was read.
