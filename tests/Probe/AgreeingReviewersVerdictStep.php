@@ -80,6 +80,6 @@ foreach ($cases as $name => [$first, $second]) {
     echo $name.PHP_EOL;
     echo '  model calls: '.$model->calls.', asked about: '.json_encode(array_map(static fn (Finding $asked): string => $asked->id, $model->asked->findings ?? [])).PHP_EOL;
     echo '  round state: '.$fixture->round($round->id()->toRfc4122())->state()->value.PHP_EOL;
-    echo '  judge_done act: '.json_encode($payload['act']).', follow_ups: '.json_encode($payload['follow_ups']).', votes: '.json_encode(array_values($payload['votes'])).', fallback: '.json_encode($payload['fallback']).PHP_EOL;
+    echo '  judge_done act: '.json_encode($payload['act']).', follow_ups: '.json_encode($payload['follow_ups']).', votes: '.json_encode(array_values($payload['votes'])).', fallback: '.json_encode($payload['fallback']).', path: '.json_encode($payload['path']).PHP_EOL;
     echo '  same cause: '.json_encode((object) $payload['same_cause']).', merged: '.json_encode(array_column($payload['findings'], 'merged', 'id')).PHP_EOL;
 }

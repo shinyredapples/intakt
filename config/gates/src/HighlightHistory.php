@@ -46,8 +46,9 @@ final readonly class HighlightHistory
         }
 
         $lines = $this->linesOf($root, $commit);
+        $groups = is_string($lines) ? $lines : $lines->groupsUpTo($commit, $files);
 
-        return is_string($lines) ? $lines : HighlightOrder::ofGroups($lines->groupsUpTo($commit, $files));
+        return is_string($groups) ? $groups : HighlightOrder::ofGroups($groups);
     }
 
     private function unreadableHistoryFinding(string $root, ProcessResult $head): ?string

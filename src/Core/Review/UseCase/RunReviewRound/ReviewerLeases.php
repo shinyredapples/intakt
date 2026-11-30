@@ -67,7 +67,8 @@ final readonly class ReviewerLeases
     // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.
     public function recordInterrupted(RoundReviewer $reviewer): void
     {
-        $interrupt = fn (RoundReviewer $stored) => $this->moves->interrupt($stored);
+        $now = $this->clock->now();
+        $interrupt = fn (RoundReviewer $stored) => $this->moves->interrupt($stored, $now);
         $this->record($reviewer, $interrupt, afterTheCeiling: $interrupt);
     }
 
@@ -121,7 +122,7 @@ final readonly class ReviewerLeases
             try {
                 return $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...));
             } catch (ReviewEventNotRecorded|RetryableException $refused) {
-                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed; a move without a ledger event, such as an interruption, meets the refusal at the claim of its row.
+                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
                 if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
                     continue;
                 }
