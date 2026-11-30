@@ -231,7 +231,7 @@ final readonly class ContractArrayTypeRule implements Rule
         return $findings;
     }
 
-    // the PHPDoc is resolved in the file and under the class or trait that declares it, by their declared names, since PHP accepts both in any case; through the using class's file PHPStan finds a trait's PHPDoc only when the `use` line spells the trait's name exactly as declared
+    // a trait's PHPDoc is read through the class that uses it, which puts the `@use` arguments in place of the trait's templates; PHPStan finds it there only when the `use` line spells the trait's name exactly as declared, so it is otherwise read in the trait's own file, as a class's own PHPDoc is
     /**
      * @return array<string, Type>
      */
@@ -243,7 +243,10 @@ final readonly class ContractArrayTypeRule implements Rule
             return [];
         }
 
-        $tags = $this->typeMapper->getResolvedPhpDoc($file, $declaring->getName(), null, $constructor->getName(), $comment)->getParamTags();
+        $user = $constructor->getDeclaringClass();
+        $usingFile = $user->getFileName();
+        $used = $declaring->isTrait() && is_string($usingFile) ? $this->typeMapper->getResolvedPhpDoc($usingFile, $user->getName(), $declaring->getName(), $constructor->getName(), $comment)->getParamTags() : [];
+        $tags = [] === $used ? $this->typeMapper->getResolvedPhpDoc($file, $declaring->getName(), null, $constructor->getName(), $comment)->getParamTags() : $used;
 
         return array_map(static fn (ParamTag $tag): Type => $tag->getType(), $tags);
     }
