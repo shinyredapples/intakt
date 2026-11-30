@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Judgement;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
+use Intakt\Kernel;
+use Intakt\Tests\Core\Review\UseCase\JudgeRound\ScriptedJudgement;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Symfony\Component\Dotenv\Dotenv;
+
+// Run through bin/probe, because only a booted instance gives the install's scratch database the rounds and the judge_done rows are written to.
+require dirname(__DIR__, 2).'/vendor/autoload.php';
+
+new Dotenv()->bootEnv(dirname(__DIR__, 2).'/.env');
+$kernel = new Kernel('test', false);
+$kernel->boot();
+$container = $kernel->getContainer()->get('test.service_container');
+
+$finding = static fn (string $id, Severity $severity): Finding => new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+
+// Two reviewers answer per role prompt and a scripted model counts its calls, because the probe runs offline and must show whether the verdict step asked a model at all.
+$cases = [
+    'agreeing (both request changes with the same P1 and P2)' => [
+        new Verdict(Decision::Changes, [$finding('A', Severity::P1), $finding('B', Severity::P2)], [], []),
+        new Verdict(Decision::Changes, [$finding('A', Severity::P1), $finding('B', Severity::P2)], [], []),
+    ],
+    'disagreeing (one requests changes, one approves)' => [
+        new Verdict(Decision::Changes, [$finding('A', Severity::P1)], [], []),
+        new Verdict(Decision::Approve, [], [], []),
+    ],
+];
+
+foreach ($cases as $name => [$first, $second]) {
+    $fixture = new RoundFixture($container);
+    $round = $fixture->start(2);
+    $reviewers = new VerdictPerRole(['Look at part 1.' => $first, 'Look at part 2.' => $second]);
+    foreach ($fixture->bus->messages as $message) {
+        $fixture->deliver($message, $reviewers);
+    }
+
+    $model = new ScriptedJudgement(new Judgement([]));
+    $fixture->judge($model)(new JudgeRound($round->id()->toRfc4122()));
+
+    $done = array_values(array_filter(iterator_to_array($fixture->ledger()->readInOrder()), static fn (RecordedEvent $event): bool => LedgerEventKind::JudgeDone === $event->event->kind));
+    $payload = json_decode($done[0]->event->payload, true, 16, JSON_THROW_ON_ERROR);
+    assert(is_array($payload) && is_array($payload['votes']));
+
+    echo $name.PHP_EOL;
+    echo '  model calls: '.$model->calls.PHP_EOL;
+    echo '  round state: '.$fixture->round($round->id()->toRfc4122())->state()->value.PHP_EOL;
+    echo '  judge_done act: '.json_encode($payload['act']).', follow_ups: '.json_encode($payload['follow_ups']).', votes: '.json_encode(array_values($payload['votes'])).', fallback: '.json_encode($payload['fallback']).PHP_EOL;
+}
