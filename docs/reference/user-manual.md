@@ -836,7 +836,9 @@ projects:
         review_job: { image: intakt-job/alpha:review }
 ```
 
-A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only), with 4 GiB of memory, 2 CPUs and 30 minutes; a reviewer on another provider, Codex included, reviews inside Intakt. The job gets a read-only copy of the login of the Claude Code account it runs on (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and of no other account; Intakt removes that token from what the job hands back.
+A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only), with 4 GiB of memory, 2 CPUs and 30 minutes; a reviewer on another provider, Codex included, reviews inside Intakt.
+
+The job gets a read-only copy of the login of the Claude Code account it runs on (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and of no other account; Intakt removes that token from what the job hands back.
 
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 

@@ -2,7 +2,9 @@
 
 Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (#1862, part 2 of #1840; design: [overview](../design/05-architecture/01-overview.md), [reviews](../design/05-architecture/07-reviews.md)). A review job runs one reviewer in a [job container](job-containers.md) built from [the review job image](job-images.md#the-review-job-image), against a read-only checkout of the exact head, reaching only its vendor through the job's proxy ([Egress](job-containers.md#egress)).
 
-`ReviewerInJob` runs `ReviewJob` for each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, on a clone of the head of its own (#2017, part A of #2012). Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process. A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
+`ReviewerInJob` runs `ReviewJob` for each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, on a clone of the head of its own (#2017, part A of #2012). Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process.
+
+A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
 The job holds one credential: the login token of the account its call runs on (`AccountLogins::claudeCode()`, the first free account in the owner's order), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` reads into the CLI's environment only. Its value is redacted from the CLI's events and from the log before anything in them is parsed, stored or posted.
 
