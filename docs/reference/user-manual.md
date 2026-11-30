@@ -373,7 +373,7 @@ Nothing is noted, and the next run notes its pass, when:
 
 Nothing is ever noted in a folder that is not a git repository, has a file the check cannot read, has a `.gitignore` that leaves the check's reports in, has a `var/` or `var/check` that is a link, has a git folder that cannot be written, is named with a newline, or is the checked folder or one in it besides `.git`, or is very large (more than 100,000 files and folders, or 16 MiB of their paths and details).
 
-A failed run is never reused, only the latest pass is kept, and a pass counts only on the UTC day it was recorded, because a gate may judge a date against today. A `--journeys` run leaves the note alone.
+A failed run is never reused, only the latest pass is kept, and a pass counts only on the UTC day its run started, because a gate may judge a date against today. A `--journeys` run leaves the note alone.
 
 ## Listing the static gates and the gate order
 
