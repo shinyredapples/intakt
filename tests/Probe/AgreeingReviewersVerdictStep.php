@@ -27,6 +27,9 @@ $container = $kernel->getContainer()->get('test.service_container');
 
 $finding = static fn (string $id, Severity $severity): Finding => new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
 
+// One wording in the file the fixture's change touches (one hunk, lines 1 to 9), because reviewers who share a defect cite neighboring lines of it.
+$sharedAt = static fn (string $id, int $line): Finding => new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Builder, false, null, null);
+
 // Two reviewers answer per role prompt and a scripted model counts its calls, because the probe runs offline and must show whether the verdict step asked a model at all.
 $cases = [
     'agreeing (both request changes with the same P1 and P2)' => [
@@ -40,6 +43,18 @@ $cases = [
     'mixed (both request changes with the same P1, one adds a P3)' => [
         new Verdict(Decision::Changes, [$finding('A', Severity::P1), $finding('C', Severity::P3)], [], []),
         new Verdict(Decision::Changes, [$finding('A', Severity::P1)], [], []),
+    ],
+    'agreeing (the same P1 cited at lines 3 and 5 of one hunk)' => [
+        new Verdict(Decision::Changes, [$sharedAt('A', 3)], [], []),
+        new Verdict(Decision::Changes, [$sharedAt('B', 5)], [], []),
+    ],
+    'mixed (the same P1 cited at lines 3 and 5, one adds a P3)' => [
+        new Verdict(Decision::Changes, [$sharedAt('A', 3), $finding('C', Severity::P3)], [], []),
+        new Verdict(Decision::Changes, [$sharedAt('B', 5)], [], []),
+    ],
+    'agreeing (the same P1 cited at lines 3 and 9, too far apart to be one entry)' => [
+        new Verdict(Decision::Changes, [$sharedAt('A', 3)], [], []),
+        new Verdict(Decision::Changes, [$sharedAt('B', 9)], [], []),
     ],
 ];
 
@@ -62,4 +77,5 @@ foreach ($cases as $name => [$first, $second]) {
     echo '  model calls: '.$model->calls.', asked about: '.json_encode(array_map(static fn (Finding $asked): string => $asked->id, $model->asked->findings ?? [])).PHP_EOL;
     echo '  round state: '.$fixture->round($round->id()->toRfc4122())->state()->value.PHP_EOL;
     echo '  judge_done act: '.json_encode($payload['act']).', follow_ups: '.json_encode($payload['follow_ups']).', votes: '.json_encode(array_values($payload['votes'])).', fallback: '.json_encode($payload['fallback']).PHP_EOL;
+    echo '  same cause: '.json_encode((object) $payload['same_cause']).', merged: '.json_encode(array_column($payload['findings'], 'merged', 'id')).PHP_EOL;
 }

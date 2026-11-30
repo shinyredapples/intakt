@@ -12,6 +12,8 @@ Worth knowing:
 - `ReviewersAgree::sharedBlocking()` returns the P1 and P2 findings every reviewer raised under one decision. It returns none when a reviewer failed or requests changes without a finding.
 - `JudgeRoundHandler` asks `ReviewersAgree` once every reviewer of the round has a stored verdict. When they agree, `Judgement::agreed()` marks every finding `act` in plain code, with no model call, and the round records the same `judge_done` as a judged one.
 - Otherwise the shared blocking findings are `act` in plain code. One model call gets only the other findings the quote check kept (P3 findings and unshared ones); with none left, no call runs. Both sets of marks form one `Judgement`, which keeps the fallback flag of the model's answer.
+- Plain code links shared findings of one hunk: `ReviewersAgree::sameCauses()` gives each later one the first with its severity, file and words as `same_cause_as`, at most five lines apart.
+- A mark the model returns for a finding it was not asked about is ignored, and so is its link to one.
 - A reviewer's follow-up item is never sent to the model.
 - Every kept P1 and P2 reaches the act list, whatever the judge marked it, a gate gap too.
 - A gate-gap P3 never reaches the act list: marked `act` or `defer` it is a follow-up, marked `reject` it is rejected. An owner's proposal (a P3 the owner fixes, requirement starting with `Proposal:`) is routed the same way ([Technical writer lane](technical-writer.md)).

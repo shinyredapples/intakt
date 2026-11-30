@@ -9,6 +9,7 @@ use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\DroppedFinding;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\JudgedFinding;
 use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
@@ -106,20 +107,40 @@ final readonly class JudgeRoundHandler
 
         // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031).
         if ($agree->agree($verdicts, $this->rounds->changeOf($round))) {
-            return Judgement::agreed($findings);
+            return Judgement::agreed($findings, $agree->sameCauses($findings));
         }
 
         // A blocking finding every reviewer raised is act without the model, so a P3 or an unshared finding that still needs a mark is all the model is asked about.
         $shared = $agree->sharedBlocking($verdicts, $findings);
         $toMark = array_values(array_filter($findings, static fn (Finding $finding): bool => !in_array($finding, $shared, true)));
+        $inPlainCode = Judgement::agreed($shared, $agree->sameCauses($shared));
 
         if ([] === $toMark) {
-            return Judgement::agreed($shared);
+            return $inPlainCode;
         }
 
         $judgement = $this->judged($round, $toMark);
 
-        return $judgement->withMarks([...Judgement::agreed($shared)->marks, ...$judgement->marks]);
+        return $judgement->withMarks([...$inPlainCode->marks, ...$this->marksAbout($toMark, $judgement)]);
+    }
+
+    // Only the marks for the findings the model was asked about, and no link to another, because a shared blocking finding never goes through the model: an answer naming one must not put a note on it or fold a finding into its entry.
+    /**
+     * @param non-empty-list<Finding> $asked
+     *
+     * @return list<JudgedFinding>
+     */
+    private function marksAbout(array $asked, Judgement $judgement): array
+    {
+        $ids = array_map(static fn (Finding $finding): string => $finding->id, $asked);
+        $marks = array_filter($judgement->marks, static fn (JudgedFinding $judged): bool => in_array($judged->id, $ids, true));
+
+        return array_values(array_map(
+            static fn (JudgedFinding $judged): JudgedFinding => null === $judged->same_cause_as || in_array($judged->same_cause_as, $ids, true)
+                ? $judged
+                : new JudgedFinding($judged->id, $judged->mark, note: $judged->note),
+            $marks,
+        ));
     }
 
     // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.

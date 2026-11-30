@@ -579,6 +579,32 @@ final class ReviewersAgreeTest extends TestCase
         self::assertSame([], new ReviewersAgree()->sharedBlocking([], [$this->finding('The total skips the discount.')]));
     }
 
+    public function testALaterFindingWithTheWordsOfAnEarlierOneIsLinkedToTheFirst(): void
+    {
+        $findings = [$this->findingAt('F1', 3, 'The total skips the discount.'), $this->findingAt('F2', 5, 'The rounding is wrong.'), $this->findingAt('F3', 5, "The total  skips\nthe discount."), $this->findingAt('F4', 7, 'The total skips the discount.')];
+
+        self::assertSame(['F3' => 'F1', 'F4' => 'F1'], new ReviewersAgree()->sameCauses($findings));
+    }
+
+    public function testFindingsThatDifferInSeverityOrFileAreNotLinked(): void
+    {
+        $findings = [$this->findingAt('F1', 3, 'The total skips the discount.'), $this->findingAt('F2', 3, 'The total skips the discount.', Severity::P2), $this->findingAt('F3', 3, 'The total skips the discount.', Severity::P1, 'src/Order.php')];
+
+        self::assertSame([], new ReviewersAgree()->sameCauses($findings));
+    }
+
+    public function testAFindingStoredTwiceUnderOneIdIsNotLinkedToItself(): void
+    {
+        $finding = $this->findingAt('F1', 3, 'The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sameCauses([$finding, $finding]));
+    }
+
+    private function findingAt(string $id, int $line, string $text, Severity $severity = Severity::P1, string $file = 'src/Cart.php'): Finding
+    {
+        return new Finding($id, $severity, $file, $line, null, $text, FixableBy::Builder, false, null, null);
+    }
+
     private function approval(): Verdict
     {
         return new Verdict(Decision::Approve, [], [], []);

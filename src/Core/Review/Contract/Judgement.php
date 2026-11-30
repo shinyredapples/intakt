@@ -37,11 +37,12 @@ final readonly class Judgement
 
     // Every finding is act and the fallback flag stays off, because agreeing reviewers hand plain code only P1 and P2 findings the model would have nothing to sort in.
     /**
-     * @param list<Finding> $findings
+     * @param list<Finding>         $findings
+     * @param array<string, string> $sameCauses the id of the finding with the same cause, by finding id
      */
-    public static function agreed(array $findings): self
+    public static function agreed(array $findings, array $sameCauses): self
     {
-        return new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act), $findings));
+        return new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses[$finding->id] ?? null), $findings));
     }
 
     // True for the fallback for an answer that cannot be read, whatever it marks, because a fallback over P1 and P2 findings alone marks every one of them.

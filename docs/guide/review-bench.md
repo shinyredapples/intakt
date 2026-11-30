@@ -26,7 +26,7 @@ Each bench change is a pair: the **base**, the sample project before the change,
 
 ## Both commands call your paid models
 
-Each review of a bench change is a real review by your project's Code reviewers: every reviewer reads the change once, and their judge (the step that merges the reviewers' findings into one list and sorts the small ones, see the [glossary](glossary.md)) is asked when a finding is left that not every reviewer raised, or a small one.
+Each review of a bench change is a real review by your project's Code reviewers: every reviewer reads the change once, and their judge (the step that merges the reviewers' findings into one list and sorts the small ones, see the [glossary](glossary.md)) is asked when a small finding, or one not every reviewer raised, is left.
 
 Those calls are billed to your keys or token, like any review. That is why the bench never runs by itself: nothing in Intakt's checks or in CI starts it, only you do. Start Intakt's workers first, as for any review.
 

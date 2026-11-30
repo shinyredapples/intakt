@@ -55,6 +55,28 @@ final readonly class ReviewersAgree
         ));
     }
 
+    // Each later finding's id with the id of the first that has its severity, file and words, in the order given, so plain code records one act entry for a defect the reviewers cite at neighboring lines, as a model's same_cause_as does; CausesInOneHunk and OnePerPlace still bound every link.
+    /**
+     * @param list<Finding> $findings
+     *
+     * @return array<string, string>
+     */
+    public function sameCauses(array $findings): array
+    {
+        $first = [];
+        $causes = [];
+
+        foreach ($findings as $finding) {
+            $first[$this->keyOf($finding)] ??= $finding->id;
+
+            if ($first[$this->keyOf($finding)] !== $finding->id) {
+                $causes[$finding->id] = $first[$this->keyOf($finding)];
+            }
+        }
+
+        return $causes;
+    }
+
     // Sent to the model because a P3 or a follow-up may be deferred and only the model marks defer or reject, and because a failed review gave no verdict to agree with.
     private function needsTheModel(Verdict $verdict): bool
     {
