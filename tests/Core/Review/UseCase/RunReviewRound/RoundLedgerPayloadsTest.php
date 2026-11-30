@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\JudgeDoneFinding;
 use Intakt\Core\Review\Contract\Judgement;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\Mark;
 use Intakt\Core\Review\Contract\NearLine;
 use Intakt\Core\Review\Contract\P1Keys;
@@ -47,6 +48,7 @@ use Intakt\Core\Review\Domain\FindingKey;
 use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\StoredFindingIdsNormalizer;
+use Intakt\Core\Review\Infrastructure\StoredLabelsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredP1KeysNormalizer;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
@@ -60,6 +62,7 @@ use Symfony\Component\Serializer\Exception\UnexpectedValueException;
 use Symfony\Component\Serializer\SerializerInterface;
 
 #[CoversClass(ReviewStarted::class)]
+#[UsesClass(Labels::class)]
 #[CoversClass(ReviewerStarted::class)]
 #[CoversClass(VerdictReceived::class)]
 #[CoversClass(CatchUpOwed::class)]
@@ -86,6 +89,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[UsesClass(SameCause::class)]
 #[UsesClass(StoredFindingIdsNormalizer::class)]
 #[UsesClass(P1Keys::class)]
+#[UsesClass(StoredLabelsNormalizer::class)]
 #[UsesClass(StoredP1KeysNormalizer::class)]
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(ProjectNotConfigured::class)]
@@ -116,9 +120,10 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     public function testAStartWithLabelsIsWrittenWithThemAndReadBack(): void
     {
-        $started = new ReviewStarted(self::ROUND, 'alpha', 2, 'feat/x', 3, 'T7', labels: ['review:full']);
+        $started = new ReviewStarted(self::ROUND, 'alpha', 2, 'feat/x', 3, 'T7', labels: new Labels('review:full'));
 
         self::assertSame('{"round":"'.self::ROUND.'","project":"alpha","reviewers":2,"change":"feat\/x","number":3,"task":"T7","labels":["review:full"]}', $this->written($started));
+        self::assertEquals($started, StoredSerializerFactory::create()->deserialize($this->written($started), ReviewStarted::class, 'json'));
     }
 
     public function testAStartWithoutASourceHasNoRepositoryOrBaseKey(): void

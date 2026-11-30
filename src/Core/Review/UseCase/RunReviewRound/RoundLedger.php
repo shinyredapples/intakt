@@ -64,8 +64,6 @@ final readonly class RoundLedger
     // The repository, base, task, quorum and labels go with the start, because the dashboard starts the change's next round and shows its outcome from the ledger alone, and ledger rows are never back-filled.
     public function reviewStarted(ReviewRound $round, QuorumPolicy $quorum, RequestedRound $requested): void
     {
-        $labels = [...$requested->labels];
-
         $this->append(LedgerEventKind::ReviewStarted, new ReviewStarted(
             $round->id()->toRfc4122(),
             $round->project(),
@@ -76,7 +74,7 @@ final readonly class RoundLedger
             $requested->source?->repository,
             $requested->source?->base,
             $quorum,
-            [] === $labels ? null : $labels,
+            [] === [...$requested->labels] ? null : $requested->labels,
         ));
     }
 
