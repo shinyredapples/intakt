@@ -17,9 +17,6 @@ class FakeButton extends FakeElement {
         if (selector === '.col') {
             return this.column;
         }
-        if (selector === 'details.working') {
-            return null;
-        }
         assert.equal(selector, '.col-fold, .col-hide');
 
         return this;
@@ -66,17 +63,6 @@ class FakeKey {
 
     preventDefault() {
         this.defaultPrevented = true;
-    }
-}
-
-class FakeWorking {
-    open = true;
-    summary = { focused: false, focus() { this.focused = true; } };
-
-    querySelector(selector) {
-        assert.equal(selector, 'summary');
-
-        return this.summary;
     }
 }
 
@@ -182,18 +168,6 @@ test('Escape in a folded column, another key, or Escape on a phone changes nothi
     page.keydown(new FakeKey(column.hide));
 
     assert.equal(column.classList.contains('collapsed'), false);
-});
-
-test('Escape in an open Who is working closes it and hands the focus to its summary', () => {
-    const { page } = collapsedColumnOnABoard();
-    const working = new FakeWorking();
-    const key = new FakeKey({ closest: (selector) => (selector === 'details.working' ? working : null) });
-
-    page.keydown(key);
-
-    assert.equal(working.open, false);
-    assert.equal(working.summary.focused, true);
-    assert.equal(key.defaultPrevented, true);
 });
 
 test('Escape outside the board closes nothing', () => {

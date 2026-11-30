@@ -1,4 +1,7 @@
 const BOARD = '.board';
+const WRAP = '.board-wrap';
+// The phone shows the switcher instead of the column heads only on a board that carries it, so a board whose script failed to load keeps its titles (assets/styles/components.css).
+const MAPPED = 'data-mapped';
 const MAP = '.stagemap';
 const SWITCHER = '.colswitch';
 const JUMP = '.sm-seg, .colswitch button';
@@ -52,6 +55,7 @@ export function mapBoardColumns(page, view) {
         measure();
         const board = page.querySelector(BOARD);
         if (board) {
+            board.closest(WRAP).toggleAttribute(MAPPED, true);
             pressSettledColumn(page, board);
         }
     };

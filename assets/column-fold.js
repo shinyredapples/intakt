@@ -1,5 +1,4 @@
 const FOLD_BUTTON = '.col-fold, .col-hide';
-const WORKING = 'details.working';
 // Set on a column the reader opened from its strip, so Escape folds only that and leaves a Done the board opened by itself (Board::startsCollapsed) open.
 const OPENED = 'data-opened';
 
@@ -14,17 +13,9 @@ export function foldColumns(page) {
     page.addEventListener('keydown', foldOnEscape);
 }
 
-// Escape folds back what the board's keyboard walk-through opened (#1460, D6): Who is working, or a column that opened from its strip. The focus goes to the control that opens it again, so the next Tab goes on from there.
+// Escape folds back a column the reader opened from its strip (#1460, D6). The focus goes to the strip, so the next Tab goes on from there.
 function foldOnEscape(event) {
     if (event.key !== 'Escape') {
-        return;
-    }
-    const working = event.target?.closest?.(WORKING);
-    if (working?.open) {
-        event.preventDefault();
-        working.open = false;
-        working.querySelector('summary').focus();
-
         return;
     }
     const column = event.target?.closest?.('.col');

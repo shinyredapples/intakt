@@ -81,11 +81,32 @@ final class BoardStylesTest extends TestCase
     {
         $phone = $this->rulesOf($this->mediaBlock('max-width: 760px'));
 
-        self::assertMatchesRegularExpression('/display:\s*flex;.*position:\s*sticky;\s*top:\s*var\(--top\)/s', $phone['.colswitch'] ?? '');
+        self::assertMatchesRegularExpression('/display:\s*flex;.*position:\s*sticky;\s*top:\s*var\(--top\)/s', $phone['.colswitch:has(~ .board-wrap[data-mapped])'] ?? '');
         self::assertMatchesRegularExpression('/height:\s*44px/', $phone['.colswitch button'] ?? '');
         self::assertMatchesRegularExpression('/background:\s*var\(--selected\)/', $phone['.colswitch button[aria-pressed="true"]'] ?? '');
         self::assertMatchesRegularExpression('/^\s*display:\s*none;\s*$/', $this->rulesOf($this->sheetOutside('max-width: 760px'))['.colswitch'] ?? '');
         self::assertMatchesRegularExpression('/^\s*display:\s*none;\s*$/', $phone['.stagemap'] ?? '');
+    }
+
+    // Asserted, because the switcher answers only once assets/board-map.js runs, and a phone without it must still name its columns.
+    public function testOnAPhoneTheSwitcherReplacesTheColumnHeadsOnlyOnAMappedBoard(): void
+    {
+        $phone = $this->rulesOf($this->mediaBlock('max-width: 760px'));
+
+        self::assertMatchesRegularExpression('/^\s*display:\s*none;\s*$/', $phone['.board-wrap[data-mapped] .col-head'] ?? '');
+        self::assertArrayNotHasKey('.board .col-head', $phone);
+        self::assertArrayNotHasKey('.colswitch', $phone);
+    }
+
+    // Asserted on the bar, because the two button fills alone stand about 1.2:1 apart and the heads are hidden beside them.
+    public function testThePressedSwitcherButtonsBarStandsOutInTheLightTheme(): void
+    {
+        $this->assertPressedBarStandsOut(':root, [data-theme="light"]');
+    }
+
+    public function testThePressedSwitcherButtonsBarStandsOutInTheDarkTheme(): void
+    {
+        $this->assertPressedBarStandsOut('[data-theme="dark"]');
     }
 
     // No amber, because DESIGN.md keeps amber for what waits on the owner; the map marks the columns in view in green.
@@ -275,11 +296,18 @@ final class BoardStylesTest extends TestCase
         self::assertStringNotContainsString('mask-image', $this->sheetOutside('min-width: 761px'));
     }
 
+    private function assertPressedBarStandsOut(string $theme): void
+    {
+        $pressed = $this->rulesOf($this->mediaBlock('max-width: 760px'))['.colswitch button[aria-pressed="true"]'] ?? '';
+        preg_match('/background:\s*var\((--[\w-]+)\);\s*box-shadow:\s*inset 0 -3px 0 var\((--[\w-]+)\)/', $pressed, $tokens);
+        $colors = $this->colorsOf($theme);
+
+        self::assertGreaterThanOrEqual(3.0, $this->contrast($this->colorOf($colors, $tokens[2] ?? self::fail($pressed)), $this->colorOf($colors, $tokens[1])));
+    }
+
     private function assertMapBarsStandOutFromThePage(string $theme): void
     {
-        $tokens = file_get_contents(__DIR__.'/../../../../assets/styles/tokens.css');
-        self::assertIsString($tokens);
-        $colors = $this->rulesOf($tokens)[$theme] ?? '';
+        $colors = $this->colorsOf($theme);
         $rules = $this->rulesOf($this->sheetOutside('max-width: 760px'));
 
         foreach (['.sm-seg::before', '.sm-seg.in::before'] as $bar) {
@@ -287,6 +315,14 @@ final class BoardStylesTest extends TestCase
 
             self::assertGreaterThanOrEqual(3.0, $this->contrast($this->colorOf($colors, $token[1] ?? self::fail($bar)), $this->colorOf($colors, '--page')), $bar);
         }
+    }
+
+    private function colorsOf(string $theme): string
+    {
+        $tokens = file_get_contents(__DIR__.'/../../../../assets/styles/tokens.css');
+        self::assertIsString($tokens);
+
+        return $this->rulesOf($tokens)[$theme] ?? '';
     }
 
     private function colorOf(string $tokens, string $name): string

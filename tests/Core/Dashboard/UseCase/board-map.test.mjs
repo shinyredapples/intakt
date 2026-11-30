@@ -37,6 +37,7 @@ class FakeColumn extends FakeElement {
 // Nine columns 200 px apart, as wide as a laptop's board of 1,136 px shows about five of.
 class FakeBoard {
     isConnected = true;
+    wrap = new FakeElement();
     scrollLeft = 0;
     clientWidth = 1136;
     scrolledTo = null;
@@ -58,7 +59,7 @@ class FakeBoard {
     }
 
     closest(selector) {
-        return selector === '.board-wrap' ? {} : null;
+        return selector === '.board-wrap' ? this.wrap : null;
     }
 }
 
@@ -235,6 +236,21 @@ test('a board wider than its space shows the map, which marks the columns fully 
     assert.equal(map.hidden, false);
     assert.deepEqual(shownSegments(map), [true, true, true, true, true, false, false, false, false]);
     assert.equal(map.text.textContent, 'Columns 1 to 5 of 9');
+});
+
+test('starting marks the board as mapped, so the phone shows the switcher in place of the column heads', () => {
+    const { board } = boardOnAPage();
+
+    assert.equal(board.wrap.hasAttribute('data-mapped'), true);
+});
+
+test('a board a Turbo visit puts in is marked as mapped too', () => {
+    const { page } = boardOnAPage();
+    page.board = new FakeBoard(0);
+
+    page.dispatch('turbo:render');
+
+    assert.equal(page.board.wrap.hasAttribute('data-mapped'), true);
 });
 
 test('a board that fits its space hides the map', () => {

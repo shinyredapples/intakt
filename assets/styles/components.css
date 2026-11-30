@@ -324,9 +324,9 @@ html { scroll-padding-bottom: var(--s8); }
 @media (max-width: 760px) {
   .btn, .btn.sm, .linkbtn, .toast button { min-height: 44px; }
   .col-hide { display: none; }
-  /* The phone board (DESIGN.md, Phone patterns): one column at a time under a sticky switcher of every column, and a swipe snaps column by column. The switcher names the column, so its own head is not repeated. */
+  /* The phone board (DESIGN.md, Phone patterns): one column at a time under a sticky switcher of every column, and a swipe snaps column by column. The switcher names the column, so its own head is not repeated; until assets/board-map.js sets data-mapped the switcher answers nothing, so the heads stay and it does not show. */
   .stagemap { display: none; }
-  .colswitch {
+  .colswitch:has(~ .board-wrap[data-mapped]) {
     display: flex; gap: calc(var(--s4) + 2px); overflow-x: auto; position: sticky; top: var(--top); z-index: 10; margin: 0 calc(-1 * var(--s16)) var(--s12); padding: var(--s8) var(--s16);
     background: var(--page); scrollbar-width: none;
   }
@@ -334,10 +334,11 @@ html { scroll-padding-bottom: var(--s8); }
     flex: none; display: inline-flex; align-items: center; gap: var(--s8); height: 44px; padding: 0 calc(var(--s12) + 2px); border: 0; border-radius: var(--r-btn);
     background: var(--tint); color: var(--ink); font: 500 var(--t15)/1 var(--f-head); cursor: pointer;
   }
-  .colswitch button[aria-pressed="true"] { background: var(--selected); }
+  /* The bar tells the pressed button apart without color (DESIGN.md): the two fills alone stand only 1.13:1 and 1.25:1 apart. */
+  .colswitch button[aria-pressed="true"] { background: var(--selected); box-shadow: inset 0 -3px 0 var(--ink); }
   .board { margin: 0 calc(-1 * var(--s16)); padding: 0 var(--s16) var(--s16); scroll-snap-type: x mandatory; scroll-padding: 0 var(--s16); scrollbar-width: none; }
   .board .col, .board .col.col-needs { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
-  .board .col-head { display: none; }
+  .board-wrap[data-mapped] .col-head { display: none; }
   .icon-btn { width: 44px; height: 44px; }
   .fchip { flex: none; height: 44px; }
   .seg { display: flex; }
