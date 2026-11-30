@@ -53,7 +53,7 @@ final readonly class RecordFailedEscalationHandler
         $recorded = false;
 
         $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command, &$recorded): void {
-            if (null !== $this->recorded->recordedFor($command->round, $command->key) || $this->recorded->handedOver($locked, $command->key)) {
+            if (null !== $this->recorded->recordedFor($command->round, $command->key) || $this->recorded->handedOver($locked)) {
                 return;
             }
 

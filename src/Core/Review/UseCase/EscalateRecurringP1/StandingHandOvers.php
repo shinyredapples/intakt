@@ -35,16 +35,16 @@ final readonly class StandingHandOvers
         }
     }
 
-    // True when the round's head was handed over for the key, in any round of the change on that head, because the hand-over is written for the head's first flagging round and a queued escalation of the head must find it.
+    // True when the round's head was handed over for any key, in any round of the change on that head, because the hand-over is written for the head's first flagging round, a queued escalation of the head must find it, and a head handed over for one P1 gets no escalation work for another.
     /**
      * @param list<ReviewRound> $ofChange
      */
-    public function coverHeadOf(ReviewRound $round, array $ofChange, string $key): bool
+    public function coverHeadOf(ReviewRound $round, array $ofChange): bool
     {
         $heads = $this->headsOf([$round, ...$ofChange]);
         $onItsHead = $this->roundsOnTheHeadOf($round->id()->toRfc4122(), $heads);
 
-        return array_any($this->eventsOf($onItsHead), static fn (object $event): bool => $event instanceof RecurringP1HandedOver && $key === $event->key);
+        return array_any($this->eventsOf($onItsHead), static fn (object $event): bool => $event instanceof RecurringP1HandedOver);
     }
 
     // Null for a round stored before identities were recorded, so it shares no head with another round.

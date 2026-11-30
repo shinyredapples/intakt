@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
+use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\RecurringP1Found;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
@@ -43,6 +44,7 @@ final class EscalationAfterHandOverTest extends KernelTestCase
 {
     private const string CHANGE = 'handed-over-change';
     private const string KEY = 'k';
+    private const string OTHER_KEY = 'other';
     private const array OUTCOMES = [LedgerEventKind::EscalationReviewed, LedgerEventKind::EscalationVerdictReused, LedgerEventKind::EscalationFailed];
 
     private RoundFixture $fixture;
@@ -99,6 +101,29 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         self::assertContains(LedgerEventKind::EscalationVerdictReused, $this->fixture->ledgerKinds());
     }
 
+    public function testARedeliveredRejectionOfAnotherKeyOnAHeadHandedOverForTheFirstKeyStartsNoReReview(): void
+    {
+        [, $c, $other] = $this->otherKeyQueuedThenHeadHandedOver();
+        $kept = new EscalationVerdictKept($c, $other->finding, $other->key, EscalationOutcome::Rejected, 'Scripted rejection.');
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::EscalationReviewed, json_encode($kept, JSON_THROW_ON_ERROR)))->succeeded());
+
+        $this->fixture->escalate($other, self::createStub(EscalationReviews::class));
+
+        self::assertSame([], $this->fixture->reviewStarts->starts);
+    }
+
+    public function testAFirstDeliveryOfAnotherKeyOnAHeadHandedOverForTheFirstKeyRecordsNoOutcomeAndReusesNoVerdict(): void
+    {
+        [$b, , $other] = $this->otherKeyQueuedThenHeadHandedOver();
+        $this->fixture->keptVerdicts()->keep(self::OTHER_KEY, new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+        $reviews = $this->createMock(EscalationReviews::class);
+        $reviews->expects(self::never())->method(self::anything());
+
+        $this->fixture->escalate($other, $reviews);
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -119,14 +144,36 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         return [$b, $c, $queued];
     }
 
+    // Heads B and C flag both keys and A only the first, judged B, C, A: C is handed over for the first key while the second key's escalation of C is already queued.
+    /**
+     * @return array{string, string, EscalateRecurringP1}
+     */
+    private function otherKeyQueuedThenHeadHandedOver(): array
+    {
+        $both = ['F1' => self::KEY, 'F2' => self::OTHER_KEY];
+        $a = $this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat('a', 40));
+        $b = $this->judged($this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat('b', 40)), $both);
+        $c = $this->judged($this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat('c', 40)), $both);
+        $this->judged($a);
+        $other = array_find($this->fixture->escalations->messages, static fn (EscalateRecurringP1 $message): bool => self::OTHER_KEY === $message->key);
+        self::assertInstanceOf(EscalateRecurringP1::class, $other);
+        self::assertSame($c, $other->round);
+        self::assertSame([[$c, self::KEY]], array_map(static fn (array $handOver): array => [$handOver['round'], $handOver['key']], $this->handOvers()));
+
+        return [$b, $c, $other];
+    }
+
     private function judgedAt(string $head): string
     {
         return $this->judged($this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat($head, 40)));
     }
 
-    private function judged(string $round): string
+    /**
+     * @param array<string, string> $keys
+     */
+    private function judged(string $round, array $keys = ['F1' => self::KEY]): string
     {
-        $payload = ['round' => $round, 'act' => ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => ['F1' => self::KEY]];
+        $payload = ['round' => $round, 'act' => array_keys($keys), 'follow_ups' => [], 'findings' => [], 'p1_keys' => $keys];
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
         $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($round));
 

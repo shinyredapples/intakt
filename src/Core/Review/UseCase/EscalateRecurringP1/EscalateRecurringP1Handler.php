@@ -55,7 +55,7 @@ final readonly class EscalateRecurringP1Handler
         $this->settleWhileTheKeyIsHeld($command);
 
         // From the ledger and after the lock, so a redelivery whose first delivery stopped before the start still starts the re-review, and a round already started refuses a second one; never for a head handed over meanwhile, because its task waits for the Maintainer and gets no further review. Asked first without the round's locks, so a confirmation or a handed-over round takes none.
-        if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round), $command->key)) {
+        if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
             $this->startReReviewUnlessHandedOver($command);
         }
     }
@@ -91,7 +91,7 @@ final readonly class EscalateRecurringP1Handler
 
         $round = $this->rounds->stored($command->round);
 
-        if ($this->recorded->handedOver($round, $command->key)) {
+        if ($this->recorded->handedOver($round)) {
             return;
         }
 
@@ -120,7 +120,7 @@ final readonly class EscalateRecurringP1Handler
     private function settleOnce(ReviewRound $round, EscalateRecurringP1 $command, Closure $write): void
     {
         $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use ($command, $write): void {
-            if (null === $this->recorded->recordedFor($command->round, $command->key) && !$this->recorded->handedOver($locked, $command->key)) {
+            if (null === $this->recorded->recordedFor($command->round, $command->key) && !$this->recorded->handedOver($locked)) {
                 $write();
             }
         });
@@ -130,7 +130,7 @@ final readonly class EscalateRecurringP1Handler
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
         $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
-            if (!$this->recorded->handedOver($locked, $command->key)) {
+            if (!$this->recorded->handedOver($locked)) {
                 $this->reReviews->startAfterRejectionIn($command->round);
             }
         });
