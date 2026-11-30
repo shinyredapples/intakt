@@ -39,10 +39,8 @@ final class WeeklyShareConfigurationTest extends TestCase
 
     /**
      * @param array<string, mixed> $projects
-     *
-     * @return array<string, mixed>
      */
-    private function processed(array $projects): array
+    private function processed(array $projects): mixed
     {
         return new Processor()->processConfiguration(new WeeklyShareConfiguration(), [['projects' => $projects]])['projects'];
     }

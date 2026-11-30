@@ -409,7 +409,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $handler(new FillBuildSlot($slot));
     }
 
-    // Each project answers from its own order, and the hook runs once, inside the first pick any project makes.
+    private function startedThisWeek(string $project, int $builds): void
+    {
+        foreach (range(1, $builds) as $ignored) {
+            $this->starts()->record($project);
+        }
+    }
+
+    // The hook runs once, inside the first pick any project makes, so a test can force another slot's claim between a pick and its claim.
     /**
      * @param array<string, list<Task>> $tasksOf
      */
@@ -431,22 +438,12 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return $source;
     }
 
-    private function startedThisWeek(string $project, int $builds): void
-    {
-        foreach (range(1, $builds) as $ignored) {
-            $this->starts()->record($project);
-        }
-    }
-
     /**
-     * @return list<string>
+     * @return list<mixed>
      */
     private function projectsAndTasksInSlots(): array
     {
-        return array_map(
-            static fn (array $row): string => $row['project'].'#'.$row['task'],
-            $this->connection()->fetchAllAssociative('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
-        );
+        return $this->connection()->fetchFirstColumn("SELECT b.project || '#' || l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number");
     }
 
     private function starts(): BuildStarts

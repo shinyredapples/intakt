@@ -11,7 +11,7 @@ use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 final readonly class ProjectAdmission
 {
     /**
-     * @param array<string, int> $weeklyShares
+     * @param array<array-key, int> $weeklyShares
      */
     public function __construct(
         private array $weeklyShares,
@@ -54,8 +54,9 @@ final readonly class ProjectAdmission
         $usedByOne = ($startsThisWeek[$one->project] ?? 0) * $this->shareOf($other);
         $usedByOther = ($startsThisWeek[$other->project] ?? 0) * $this->shareOf($one);
 
-        return ([$this->groupOf($one->task), $usedByOne, $this->shareOf($other)] <=> [$this->groupOf($other->task), $usedByOther, $this->shareOf($one)])
-            ?: strcmp($one->project, $other->project);
+        $order = [$this->groupOf($one->task), $usedByOne, $this->shareOf($other)] <=> [$this->groupOf($other->task), $usedByOther, $this->shareOf($one)];
+
+        return 0 !== $order ? $order : strcmp($one->project, $other->project);
     }
 
     // The groups 2 to 5 of the design's order (docs/design/05-architecture/03-choosing-work.md, step 5): work in an earlier group goes first whatever the shares, so finishing an open pull request goes before an urgent new task, and an urgent task before the share order of the rest.

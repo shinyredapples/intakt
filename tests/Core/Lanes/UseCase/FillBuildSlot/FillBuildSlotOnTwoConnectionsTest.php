@@ -358,14 +358,11 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     }
 
     /**
-     * @return list<string>
+     * @return list<mixed>
      */
     private function projectsAndTasksInSlots(): array
     {
-        return array_map(
-            static fn (array $row): string => $row['project'].'#'.$row['task'],
-            $this->first->fetchAllAssociative('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
-        );
+        return $this->first->fetchFirstColumn("SELECT b.project || '#' || l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number");
     }
 
     private function alwaysPicking(Task $task): WorkSource
