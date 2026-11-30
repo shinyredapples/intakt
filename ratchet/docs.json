@@ -1509,7 +1509,6 @@
       "16c8290273a8739c": 270,
       "19fd49b5b25a8d4a": 93,
       "1c97c00780387a74": 886,
-      "28969fdbb9f3cc9b": 104,
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
       "383f7c5f9b249745": 435,
@@ -1574,7 +1573,6 @@
       "21648eab53f51e11": 183,
       "41b6b0c2f15e813d": 122,
       "6f63c8583df365c1": 114,
-      "7f0974c0dd8bb82d": 106,
       "92f560d9ee5990e0": 144
     },
     "docs/guide/containers-and-services.md": {
@@ -1960,7 +1958,6 @@
       "1e5af9ed94a783f2": 475,
       "1f99fe456ad81138": 182,
       "2009ee4203a6fc75": 105,
-      "211ee2ae9b9707d6": 163,
       "21911a6e338af7e1": 351,
       "219f8c616b1aa2e8": 103,
       "21da6c8d5864b745": 414,
@@ -1980,7 +1977,6 @@
       "297d8df74503ab7f": 252,
       "29aa52b046aefff5": 190,
       "2a68b7a71ee7d31c": 102,
-      "2aedf2e55e8cb48b": 109,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
       "2bfa2ffc36e99a7d": 237,
@@ -2302,10 +2298,10 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14814,
+    "docs/guide/a-tour-of-the-dashboard.md": 14813,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
-    "docs/guide/glossary.md": 2253,
+    "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2650,
