@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use DOMNode;
 use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Domain\Character;
 use Intakt\Core\Dashboard\Domain\GlossaryTerm;
@@ -1192,7 +1193,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
         self::assertCount(1, $crawler->filter('turbo-mercure-stream-source'));
-        self::assertSame(['dashboard/shell', 'dashboard/history', 'review/rounds/round-1', 'review/rounds/round-2', 'dashboard/projects'], $this->subscribedTopics());
+        self::assertSame([DashboardTopics::SHELL, DashboardTopics::WAITING, DashboardTopics::HISTORY, 'review/rounds/round-1', 'review/rounds/round-2', 'dashboard/projects'], $this->subscribedTopics());
     }
 
     public function testAReviewerThatStartsAfterThePageLoadedGetsItsPlaceFromItsFirstUpdate(): void

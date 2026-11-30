@@ -803,6 +803,26 @@ test('a History row pushed while one project is chosen shows when it is of that 
     assert.deepEqual(seen, [['alpha', 'alpha']]);
 });
 
+test('a pushed Meanwhile panel hides the reviews of the projects the filter hides', () => {
+    const page = new Browser('light', { address: 'http://localhost/waiting' }).open();
+    page.chooseProject('alpha');
+    const seen = page.listenForShownProjects();
+
+    page.pushWaitingPanel(['alpha', 'beta', 'beta']);
+
+    assert.deepEqual(page.shownRows(), ['alpha']);
+    assert.equal(seen.length, 1);
+});
+
+test('a pushed Waiting on you list hides the rows of the projects the filter hides', () => {
+    const page = new Browser('light', { address: 'http://localhost/waiting' }).open();
+    page.chooseProject('beta');
+
+    page.pushWaitingPanel(['alpha', 'beta'], 'waiting-list');
+
+    assert.deepEqual(page.shownRows(), ['beta']);
+});
+
 test('a card focused in Working now keeps focus when Working now is pushed', () => {
     const page = new Browser('light').open();
     page.workingNow().cards[1].focus();

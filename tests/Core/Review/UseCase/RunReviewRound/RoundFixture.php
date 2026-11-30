@@ -284,7 +284,7 @@ final readonly class RoundFixture
     // The fixture's one lock store, because the workers of one install share theirs and a worker on its own store would never find the publication taken.
     public function liveProgress(EntityManagerInterface $entities): LiveRoundProgress
     {
-        return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()));
+        return new LiveRoundProgress($this->rounds($entities), $this->updates, $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
     }
 
     // A test that stops here has a worker killed right after it took the reviewer, because that is the row a kill leaves behind.
@@ -360,7 +360,7 @@ final readonly class RoundFixture
 
     public function failedJudgingRecorder(MessageBusInterface $commands, LoggerInterface $logger): RecordFailedJudgingHandler
     {
-        return new RecordFailedJudgingHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger);
+        return new RecordFailedJudgingHandler($this->transactions(), $this->roundLedger($this->ledger), $this->noFailedJudgings(), $this->storedFindingsOn($this->entities), $this->recordRecurringP1s($this->ledger), $commands, $logger, $this->liveProgress($this->entities));
     }
 
     public function indexing(MemoryIndex $memory): IndexResolvedFindingsHandler
