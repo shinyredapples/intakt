@@ -43,17 +43,21 @@ final class SqliteSettledFindingsTest extends TestCase
     public function testAMissingMemoryTableListsNothingAndCreatesNoTable(): void
     {
         self::assertSame([], $this->settled()->of('alpha'));
-        self::assertSame([], $this->pdo->query('SELECT name FROM sqlite_master')->fetchAll());
+        $tables = $this->pdo->query('SELECT name FROM sqlite_master');
+        self::assertNotFalse($tables);
+        self::assertSame([], $tables->fetchAll());
     }
 
     public function testAMemoryViewOverAMissingTableIsReportedAsAnError(): void
     {
         $this->pdo->exec(sprintf('CREATE VIEW %s AS SELECT * FROM missing_source', StoreSettledFindings::TABLE));
 
-        $this->expectException(PDOException::class);
-        $this->expectExceptionMessage('no such table: main.missing_source');
-
-        $this->settled()->of('alpha');
+        try {
+            $this->settled()->of('alpha');
+            self::fail('A view over a missing table was read as an empty list.');
+        } catch (PDOException $failure) {
+            self::assertStringContainsString('no such table: main.missing_source', $failure->getMessage());
+        }
     }
 
     public function testAMissingTableWithALongerNameIsReportedAsAnError(): void
