@@ -30,6 +30,7 @@ final class SecretsDirectoryConfigTest extends TestCase
     public function testAnInstallOutsideTheTestEnvironmentKeepsItsVaultsInConfigSecretsWhateverTheVariableSays(): void
     {
         self::assertSame($this->install.'/config/secrets', $this->secretsDirectoryIn('prod'));
+        self::assertSame($this->install.'/var/data', $this->containerIn('prod')->getParameter(AiServices::KEPT_KEY_DIRECTORY));
     }
 
     public function testTheTestEnvironmentKeepsItsVaultsWhereTheVariableSays(): void
@@ -82,11 +83,16 @@ final class SecretsDirectoryConfigTest extends TestCase
     // Canonical, because the config names the folder relative to its own.
     private function secretsDirectoryIn(string $environment): string
     {
+        return Path::canonicalize($this->containerIn($environment)->getParameter(AiServices::SECRETS_DIRECTORY));
+    }
+
+    private function containerIn(string $environment): ContainerBuilder
+    {
         $container = new ContainerBuilder();
         $container->registerExtension(new AiBundle()->getContainerExtension() ?? throw new LogicException('The AI bundle has no extension.'));
         $container->registerExtension(new McpBundle()->getContainerExtension() ?? throw new LogicException('The MCP bundle has no extension.'));
         new PhpFileLoader($container, new FileLocator($this->install.'/config/packages'), $environment)->load('ai.php');
 
-        return Path::canonicalize($container->getParameter(AiServices::SECRETS_DIRECTORY));
+        return $container;
     }
 }
