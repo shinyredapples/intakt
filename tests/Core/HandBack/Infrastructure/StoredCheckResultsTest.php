@@ -39,7 +39,7 @@ final class StoredCheckResultsTest extends KernelTestCase
     {
         $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::TimedOut, 1800000));
 
-        self::assertEquals(new HeadCheckResult(CheckVerdict::TimedOut, 1800000, null, null), $this->results()->ofHead(self::HEAD));
+        self::assertEquals(new HeadCheckResult(CheckVerdict::TimedOut, 1800000), $this->results()->ofHead(self::HEAD));
     }
 
     public function testAReadForAnotherHeadReturnsNone(): void
