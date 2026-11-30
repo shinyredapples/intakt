@@ -22,6 +22,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -41,6 +42,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
 #[UsesClass(FillBuildSlot::class)]
@@ -96,12 +98,12 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42, 'feat/7-shared')));
         $picks = 0;
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, array $passedOver) use ($slotTwo, &$picks): WorkPick {
+        $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, PassedOverTasks $passedOver) use ($slotTwo, &$picks): WorkPick {
             if (1 === ++$picks) {
                 $slotTwo(new FillBuildSlot('demo', 2));
             }
 
-            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42, 'feat/7-shared') : new Task(9, 'Another branch', null, null));
+            return WorkPick::picked($passedOver->contains(7) ? new Task(9, 'Another branch', null, null) : new Task(7, 'Same branch', 42, 'feat/7-shared'));
         });
 
         $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
