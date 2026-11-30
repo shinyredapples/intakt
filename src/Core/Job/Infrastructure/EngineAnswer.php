@@ -32,6 +32,14 @@ final readonly class EngineAnswer
         return is_array($answer) ? $answer : throw DockerEngineFailed::unexpected($this->call);
     }
 
+    // True only for the wanted status, because some accepted answers mean different things, such as a signal the engine took (204) and a container that had stopped already (409).
+    public function acceptedAs(int $wanted, int ...$alsoAccepted): bool
+    {
+        $this->refuseOtherThan([$wanted, ...$alsoAccepted]);
+
+        return $wanted === $this->status;
+    }
+
     // A log of a container without a terminal comes in frames (one byte for the stream, three zero bytes and a big-endian length before each chunk), so the headers must go before the text is read.
     public function demultiplexed(int ...$statuses): string
     {
