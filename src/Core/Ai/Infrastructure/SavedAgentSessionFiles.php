@@ -50,7 +50,7 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
 
         return array_values(array_filter(
             [...$this->foldersMatching($var.'/claude-code{,-*}/.claude/projects'), ...$this->foldersMatching($var.'/codex/homes/*/sessions')],
-            self::hasNoLinkOnTheWay(...),
+            $this->hasNoLinkOnTheWay(...),
         ));
     }
 
@@ -72,7 +72,7 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
     {
         $parent = $file->getPath();
 
-        if (!self::hasNoLinkOnTheWay($parent)) {
+        if (!$this->hasNoLinkOnTheWay($parent)) {
             return;
         }
 
@@ -85,7 +85,7 @@ final readonly class SavedAgentSessionFiles implements SavedAgentSessions
         }
     }
 
-    private static function hasNoLinkOnTheWay(string $folder): bool
+    private function hasNoLinkOnTheWay(string $folder): bool
     {
         return realpath($folder) === $folder;
     }

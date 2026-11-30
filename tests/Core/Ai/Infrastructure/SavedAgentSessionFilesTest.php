@@ -69,7 +69,7 @@ final class SavedAgentSessionFilesTest extends TestCase
     public function testAVarFolderReachedThroughALinkStillHasItsSessionsExpired(): void
     {
         $old = $this->file('claude-code/.claude/projects/-work/0b9c.jsonl', '-1 day');
-        $linkedVar = \dirname($this->var).'/linked-var';
+        $linkedVar = dirname($this->var).'/linked-var';
         symlink($this->var, $linkedVar);
 
         new SavedAgentSessionFiles($linkedVar)->deleteLastChangedBefore($this->cutoff());
@@ -129,7 +129,7 @@ final class SavedAgentSessionFilesTest extends TestCase
 
     protected function tearDown(): void
     {
-        new Filesystem()->remove(\dirname($this->var));
+        new Filesystem()->remove(dirname($this->var));
     }
 
     private function outsideFile(string $path): string
@@ -144,7 +144,7 @@ final class SavedAgentSessionFilesTest extends TestCase
     private function link(string $path, string $target): string
     {
         $link = $this->var.'/'.$path;
-        new Filesystem()->mkdir(\dirname($link));
+        new Filesystem()->mkdir(dirname($link));
         symlink($target, $link);
 
         return $link;
