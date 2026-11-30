@@ -681,17 +681,24 @@ final class PinnedProviderCooldownTest extends TestCase
         $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
         $pins->coolDown($this->deepinfra('team'), 1);
         $pool->refuses = true;
-        $limited = $this->answering(function (): never {
+        $requests = 0;
+        $limited = $this->answering(function () use (&$requests): never {
+            ++$requests;
             $this->clock->sleep(2);
 
             throw new RateLimitExceededException(120);
         });
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $limited, 'team' => $this->answering('Looks fine.')], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
-        $out = $this->failureOf(static fn (): string => $platform->invoke(self::PINNED, 'Review.')->asText());
+        $call = static fn (): string => $platform->invoke(self::PINNED, 'Review.')->asText();
+        $out = $this->failureOf($call);
+        // As the vendor does, which starts a call again at once only for a wait a store holds.
+        if ($out instanceof EveryAccountCoolingDown && $out->isInAStore) {
+            $this->failureOf($call);
+        }
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        self::assertSame([1, 120, false], [$requests, $out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
     // Forced order: the account store throws on any write; a pinned 429 never writes it (issue #2861), so the pin cools for the 429's wait and the caller gets that wait.
