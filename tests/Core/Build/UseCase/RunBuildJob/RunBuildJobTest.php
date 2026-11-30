@@ -669,7 +669,7 @@ final class RunBuildJobTest extends TestCase
         $this->earlier = new TaskSoFar(7000, 0);
         $started = $this->clock->now();
 
-        (void) $this->whenTheWatchLooks([[30, $this->committed('a', 42)], [1970, $this->committed('b', 42)]]);
+        $this->whenTheWatchLooks([[30, $this->committed('a', 42)], [1970, $this->committed('b', 42)]]);
 
         self::assertEquals([$started->modify('+2000 seconds'), $started->modify('+2000 seconds'), null], $this->lookAgainBy);
     }
@@ -679,7 +679,7 @@ final class RunBuildJobTest extends TestCase
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $started = $this->clock->now();
 
-        (void) $this->whenTheWatchLooks([[30, $this->committed('a', 42)]]);
+        $this->whenTheWatchLooks([[30, $this->committed('a', 42)]]);
 
         self::assertEquals([$started->modify('+3000 seconds'), $started->modify('+3000 seconds')], $this->lookAgainBy);
     }

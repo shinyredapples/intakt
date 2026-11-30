@@ -38,8 +38,8 @@ final readonly class JobContainers
 
     // The proxy is closed after the job's container is gone, because the engine removes no network a container still uses; $look decides at each look whether to signal the running job to wind down, and $lookAgainBy when its next look is due at the latest, because only the caller can tell.
     /**
-     * @param (Closure(Closure(): bool): void)|null    $look
-     * @param (Closure(): ?DateTimeImmutable)|null      $lookAgainBy
+     * @param (Closure(Closure(): bool): void)|null $look
+     * @param (Closure(): ?DateTimeImmutable)|null  $lookAgainBy
      */
     public function runToEnd(JobSpec $spec, string $outputDirectory, ?Closure $look = null, ?Closure $lookAgainBy = null): ContainerEnd
     {
@@ -68,7 +68,7 @@ final readonly class JobContainers
     // The log is read before the container is removed, because the engine keeps it only as long as the container.
     /**
      * @param (Closure(Closure(): bool): void)|null $look
-     * @param (Closure(): ?DateTimeImmutable)|null   $lookAgainBy
+     * @param (Closure(): ?DateTimeImmutable)|null  $lookAgainBy
      */
     private function runInContainer(JobSpec $spec, JobContainerRequest $request, ?Closure $look, ?Closure $lookAgainBy): ContainerEnd
     {
@@ -87,7 +87,7 @@ final readonly class JobContainers
     // The state decides, never the wait's answer, because the engine answers a wait that failed on its side with 200 while the job still runs.
     /**
      * @param (Closure(Closure(): bool): void)|null $look
-     * @param (Closure(): ?DateTimeImmutable)|null   $lookAgainBy
+     * @param (Closure(): ?DateTimeImmutable)|null  $lookAgainBy
      */
     private function awaitEnd(string $container, DateTimeImmutable $deadline, ?Closure $look, ?Closure $lookAgainBy): JobEnd
     {
