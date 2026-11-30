@@ -2165,7 +2165,6 @@
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
       "58042bb451d462c1": 95,
-      "638637fbbd2174d0": 84,
       "657f84f099fbb19e": 99,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
@@ -2187,7 +2186,7 @@
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2649,
     "docs/guide/the-engine-room.md": 6199,
-    "docs/guide/the-journey-of-a-task.md": 5395,
+    "docs/guide/the-journey-of-a-task.md": 5389,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
