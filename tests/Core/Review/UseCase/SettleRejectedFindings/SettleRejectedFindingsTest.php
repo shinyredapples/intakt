@@ -183,6 +183,21 @@ final class SettleRejectedFindingsTest extends KernelTestCase
         self::assertEquals([new SettleRejectedFinding('alpha', 'The bus loses a message.', 'The retry in send() delivers it.', self::FILE, $this->hashOf(self::FILE))], $this->fixture->settlements->messages);
     }
 
+    // The later round judged first, because then the recurrence is found only by the earlier round's judging, for a round whose checkout another judging already passed.
+    public function testARecurrenceOfALaterRoundJudgedBeforeAnEarlierOneIsSettledOnceWithTheRejectionsReason(): void
+    {
+        $keyed = $this->keyedP1();
+        $earlier = $this->reviewedAt(self::HEAD_A, $keyed);
+        $later = $this->reviewedAt(self::HEAD_B, $this->recurrenceOf($keyed));
+        $this->judgedWithoutMarks($later);
+        $this->judgedWithoutMarks($earlier);
+
+        $this->fixture->escalate($this->fixture->escalations->messages[0], new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')));
+
+        self::assertSame($later, $this->fixture->escalations->messages[0]->round);
+        self::assertEquals([new SettleRejectedFinding('alpha', 'The bus loses a message.', 'The retry in send() delivers it.', self::FILE, $this->hashOf(self::FILE))], $this->fixture->settlements->messages);
+    }
+
     public function testAConfirmingEscalationReviewIsNotSettled(): void
     {
         $this->recurredOnASecondHead();
@@ -271,12 +286,17 @@ final class SettleRejectedFindingsTest extends KernelTestCase
 
     private function recurredOnASecondHead(): void
     {
-        $keyed = new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Builder, false, 'Every message is delivered.', null);
-        $this->completedAt(self::HEAD_A, $keyed);
-        $this->completedAt(self::HEAD_B, new Finding('F1', Severity::P1, self::FILE, 3, null, $keyed->text, FixableBy::Builder, true, $keyed->requirement, null));
+        $keyed = $this->keyedP1();
+        $this->judgedWithoutMarks($this->reviewedAt(self::HEAD_A, $keyed));
+        $this->judgedWithoutMarks($this->reviewedAt(self::HEAD_B, $this->recurrenceOf($keyed)));
     }
 
-    private function completedAt(string $head, Finding $finding): void
+    private function keyedP1(): Finding
+    {
+        return new Finding('A', Severity::P1, self::FILE, 3, null, 'The bus loses a message.', FixableBy::Builder, false, 'Every message is delivered.', null);
+    }
+
+    private function reviewedAt(string $head, Finding $finding): string
     {
         $round = $this->fixture->startWithDiffAtHead(self::CHANGE, $head, RoundFixture::DIFF_OF_RECORDING_BUS);
         $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]);
@@ -287,6 +307,16 @@ final class SettleRejectedFindingsTest extends KernelTestCase
             }
         }
 
+        return $round;
+    }
+
+    private function recurrenceOf(Finding $keyed): Finding
+    {
+        return new Finding('F1', Severity::P1, self::FILE, 3, null, $keyed->text, FixableBy::Builder, true, $keyed->requirement, null);
+    }
+
+    private function judgedWithoutMarks(string $round): void
+    {
         $this->fixture->judge(new ScriptedJudgement(new Judgement([])))(new JudgeRound($round));
     }
 
