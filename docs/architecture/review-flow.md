@@ -190,6 +190,7 @@ It takes the change's lock after the round's (`ReviewRounds::withLockedRoundAndC
 Once the key's lock is free again, the handler reads `EscalationsOfChange::outcomeFor(round, key)`; on `rejected` it calls `HolderReReviews::startAfterRejectionIn(round)` (issue #1759), so a redelivery whose first delivery stopped before the start still starts it. A round whose head was handed over starts none.
 
 It asks `handedOver()` first without locks, then again under the round's and the change's locks (`ReviewRounds::withLockedRoundAndChange()`), and starts the re-review while it holds them. The judging that writes a hand-over takes the change's lock, so a hand-over committed after the first check is seen, and none commits between the second check and the start.
+
 `HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`.
 
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
