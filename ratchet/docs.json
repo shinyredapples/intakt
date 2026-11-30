@@ -47,13 +47,11 @@
       "f2cbe9abea547044": 106
     },
     "docs/architecture/branch-cleanup.md": {
-      "5537574400c8ac31": 106,
       "85df1fb74568a89d": 193,
       "882a0fab3920f105": 181,
       "9ac26760d6238f3f": 88,
       "b067587663e9e8cc": 89,
       "bfef5467e16b2e9f": 114,
-      "d828e226f6e811c2": 93,
       "df0150c4d90442df": 176,
       "e285d4faa5ebad87": 117,
       "e418fd0f9c547b06": 95
@@ -61,7 +59,6 @@
     "docs/architecture/branch-push.md": {
       "1e22688fc9215595": 530,
       "411355050a599170": 134,
-      "49e7748f00515d90": 420,
       "53b53def7289691d": 186,
       "5d41b9dbd8f6cadf": 203,
       "5e0264399fbf251e": 117,
@@ -75,7 +72,6 @@
       "ffd8809c5fe7ffee": 225
     },
     "docs/architecture/build-allowance.md": {
-      "090bd42538836b0c": 93,
       "0c9d1a81b2469edf": 690,
       "1315cd0075d7a4da": 162,
       "28d1f16d2a8871ec": 95,
@@ -96,7 +92,6 @@
       "01c942f45c775f21": 345,
       "05bed1a7362e4b5d": 100,
       "0f2634d3d1e3f007": 239,
-      "28d95ad600d06983": 184,
       "340239a993926314": 196,
       "6c1284a572167cda": 1726,
       "71a9228a9a751467": 323,
@@ -241,7 +236,6 @@
       "3a25e369c63dd993": 145,
       "ae471be2556670b4": 85,
       "f624f021e29fbc3c": 486,
-      "f6bcbfcf960efe51": 510,
       "f9cbd21797af08c0": 178
     },
     "docs/architecture/dashboard.md": {
@@ -294,7 +288,6 @@
       "b192078f1de06376": 259,
       "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
-      "b47e8091378114c0": 390,
       "b5a4afdccf6dfd12": 2117,
       "b795eb2d09873c2e": 505,
       "b9e785d8734d7644": 341,
@@ -455,7 +448,6 @@
       "441af8668687212f": 823,
       "857e592636582ac6": 432,
       "8852ff491cd7bafe": 987,
-      "b3eb1e36d60e017e": 874,
       "cbc040a83d5f56a1": 665,
       "e375195cd25d3a59": 92,
       "e557ce73776696f6": 148
@@ -490,7 +482,6 @@
     "docs/architecture/highlights-page.md": {
       "031c0a6099f64d8b": 193,
       "831eb909fd52ce56": 104,
-      "b9b6a07a71ff7762": 114,
       "e0f5b2ba0554f910": 115
     },
     "docs/architecture/install-check.md": {
@@ -769,7 +760,6 @@
       "80cfe47008cf4622": 239,
       "8649a1c4ca4e8fd8": 239,
       "8b4197eabd2fa657": 95,
-      "8cc37a539cc56ae5": 604,
       "afce08a60e472c31": 1154,
       "c5da08fb154f4b70": 142,
       "cbb72789cced06cc": 638,
@@ -1555,7 +1545,6 @@
       "8bb35c025d39d38b": 257,
       "9cb2be99ca74e78e": 95,
       "bf477cd5f26fddc8": 278,
-      "cdfd16d3e3cf7a1b": 168,
       "d09df049d7c0bf1a": 95,
       "d6b7271db2820aa0": 95,
       "d974a56ce4b407c8": 138,
@@ -1670,7 +1659,6 @@
       "4b28ed82bd4f0f30": 106,
       "6632825e1fb31b2b": 130,
       "7039dd5cec9a5289": 90,
-      "9940656b88539670": 152,
       "afbd4f963eb18009": 153,
       "b2aaafd5fe76bcbf": 177,
       "ba2ca7faf786dcc0": 163,
@@ -1693,7 +1681,6 @@
       "6481bae610122245": 108,
       "6c1d3f831a0b4c90": 172,
       "72a3efe3041e40e9": 94,
-      "75810ab06d3aa0d2": 146,
       "7b4e63838ae1ae5f": 269,
       "7c9731da0f0f314f": 171,
       "8efbb250c681d9c5": 87,
@@ -1765,8 +1752,7 @@
       "ed8ea46ffaa6a803": 92
     },
     "docs/highlights.d/layout.md": {
-      "ba4eb4f1fa337cc2": 107,
-      "fc55d5e4b32250e6": 206
+      "ba4eb4f1fa337cc2": 107
     },
     "docs/journey.md": {
       "6c16ae11ff4c94fd": 90,
@@ -1774,7 +1760,6 @@
       "8b74c23580fd9543": 201,
       "c61fbbda341c29c8": 102,
       "cefea0a905f86cf0": 97,
-      "e1149ec12cc8c47a": 108,
       "e401e244f9ea2c62": 88
     },
     "docs/judges.md": {
@@ -2079,7 +2064,6 @@
       "734b577fb92c5329": 502,
       "74738ad0a6780841": 266,
       "769094450154f301": 111,
-      "7700156e25ed576a": 435,
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
       "7aad081053e458c4": 157,
@@ -2103,7 +2087,6 @@
       "863f1a4c70091506": 206,
       "86d95de375a58bb2": 278,
       "8732c6bc0d8cd5e5": 81,
-      "886570781faff67b": 263,
       "8936b1db5801377e": 118,
       "8968e6c0145e7002": 278,
       "8d4128528fc01d6b": 406,
@@ -2139,7 +2122,6 @@
       "a5d24bbe26af0b1b": 159,
       "a82f36bd6f6d751a": 236,
       "a87b0a6b9157f34d": 125,
-      "a8daa9eb0cded9d1": 341,
       "a945e930d7924b4b": 89,
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
@@ -2266,7 +2248,6 @@
     },
     "docs/user/07-keys-providers-and-costs.md": {
       "3d6c3da92f0992bd": 116,
-      "3f9733fa9253e7e1": 87,
       "602cf84fa3dff0c4": 89
     },
     "docs/user/08-when-something-goes-wrong.md": {
@@ -2305,8 +2286,8 @@
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2650,
-    "docs/guide/the-engine-room.md": 6210,
-    "docs/guide/the-journey-of-a-task.md": 5403,
+    "docs/guide/the-engine-room.md": 6209,
+    "docs/guide/the-journey-of-a-task.md": 5395,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4962,
     "docs/guide/writing-a-good-task.md": 2396,
