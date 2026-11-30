@@ -207,7 +207,8 @@ final readonly class TraitAliasCollector implements Collector
     private function takenBy(ClassReflection $wrapper, array $declarations, array $known): array
     {
         $blocks = array_map(fn (TraitUse $use): array => ['class' => $this->place($wrapper), ...$this->block($use, $wrapper, $known)], $this->usesIn($declarations));
-        $methods = new TraitComposition($blocks)->methodsOf($wrapper->getName()) + $this->reflected($wrapper, $known);
+        $composed = new TraitComposition($blocks)->methodsOf($wrapper->getName());
+        $methods = $composed + $this->reflected($wrapper, $known, $composed);
 
         // because only one of two declarations on one line is loaded, and the other one may hide a method, each method of such a wrapper is judged as public
         if (count($declarations) > 1) {
@@ -235,21 +236,24 @@ final readonly class TraitAliasCollector implements Collector
 
     // because a name PHP gives the wrapper must not be lost when its declaration is not found as written, the methods reflection shows are kept beside the composed ones
     /**
-     * @param array<string, UsedTrait> $known
+     * @param array<string, UsedTrait>           $known
+     * @param array<string, ComposedTraitMethod> $composed
      *
      * @return array<string, ComposedTraitMethod>
      */
-    private function reflected(ClassReflection $wrapper, array $known): array
+    private function reflected(ClassReflection $wrapper, array $known, array $composed): array
     {
-        $own = $this->ownNames($wrapper);
+        $present = $composed + array_flip($this->ownNames($wrapper));
+        $lines = [];
         $methods = [];
 
         foreach ($wrapper->getNativeReflection()->getMethods() as $method) {
             $name = strtolower($method->getName());
             $declarer = $method->getBetterReflection()->getDeclaringClass();
 
-            if (!in_array($name, $own, true)) {
-                $line = array_find($known[$declarer->getName()]['methods'] ?? [], static fn (array $fact): bool => strtolower($fact['name']) === $name)['line'] ?? (int) $method->getStartLine();
+            if (!isset($present[$name])) {
+                $lines[$declarer->getName()] ??= array_change_key_case(array_column($known[$declarer->getName()]['methods'] ?? [], 'line', 'name'));
+                $line = $lines[$declarer->getName()][$name] ?? (int) $method->getStartLine();
                 $methods[$name] = new ComposedTraitMethod($this->fact($wrapper, $method, $line), [(string) $declarer->getFileName(), $line, $declarer->getName()]);
             }
         }
@@ -289,10 +293,10 @@ final readonly class TraitAliasCollector implements Collector
 
         foreach ($use->adaptations as $adaptation) {
             if ($adaptation instanceof Precedence) {
-                $exclusions = [...$exclusions, ...array_map(static fn (Name $excluded): array => ['trait' => $excluded->toString(), 'method' => $adaptation->method->toString()], array_values($adaptation->insteadof))];
+                $exclusions[] = array_map(static fn (Name $excluded): array => ['trait' => $excluded->toString(), 'method' => $adaptation->method->toString()], array_values($adaptation->insteadof));
             }
         }
 
-        return $exclusions;
+        return array_merge([], ...$exclusions);
     }
 }
