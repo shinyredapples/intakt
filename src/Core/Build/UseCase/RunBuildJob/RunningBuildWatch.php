@@ -61,18 +61,18 @@ final class RunningBuildWatch implements JobWatcher
         }
     }
 
-    private function nothingNew(): BuildProgress
-    {
-        $latest = $this->watch->latest;
-
-        return new BuildProgress($latest->tokensUsed, $latest->taskTokensUsed, $latest->contentFingerprint, $latest->failingTests, false);
-    }
-
     private function progressIn(JobOutput $soFar): BuildProgress
     {
         $usage = $this->sessionLog->usageIn($soFar->contents(RunBuildJob::USAGE) ?? '');
         $tokens = $usage->usage?->total() ?? 0;
 
         return $this->observer->observeRunning($soFar, $usage, $this->watch->latest->contentFingerprint)->progress($tokens, $this->job->earlier->tokens + $tokens);
+    }
+
+    private function nothingNew(): BuildProgress
+    {
+        $latest = $this->watch->latest;
+
+        return new BuildProgress($latest->tokensUsed, $latest->taskTokensUsed, $latest->contentFingerprint, $latest->failingTests, false);
     }
 }
