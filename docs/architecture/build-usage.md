@@ -7,7 +7,7 @@ Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-ar
 - The build script filters the CLI's stream with `awk` into `usage.log`: the id and the four counts of each message, written as the session runs and again after it.
 - Intakt reads `usage.log` in a PHP child process with no environment, under byte, line, memory and time limits.
 - Each message counts once by its id. A log without counts reads as `not_reported`, `malformed`, `too_large`, `line_too_long` or `reader_failed`, never as zero.
-- The reading goes into the `usage` key of the build job's `build_step_ended` row. Nothing decides on it yet.
+- The reading goes into the `usage` key of the build job's `build_step_ended` row. The per-task total adds these counts, which can only bring that stop forward.
 
 ## What the job hands back
 
@@ -41,7 +41,7 @@ The child prints one JSON line. `Domain/SessionUsage::fromAnswer()` checks it li
 
 `RunBuildJob` reads `usage.log` (`RunBuildJob::USAGE`) for every job the runner ran, whatever the verdict, and puts the result on `BuildJobOutcome::$usage` as a `SessionUsage`: the `UsageReading` and, when read, the `BuildUsage` counts. A job without a `usage.log` is `not_reported`; usage records in `build.log` are not counted. A job whose output the runner refused carries none (null), because nothing was read.
 
-`BuildTask` writes it into the `usage` key of the build job step's `build_step_ended` row (`EndedStep::ofBuildJob()`); for a parked task, `ParkedTasks::park()` writes it into the `asked` row it appends instead, from the `?BuildJobOutcome` it gets. The key holds `reading` and the four counts; a reading without counts (`not_reported`, `malformed`, `too_large`, `line_too_long`, `reader_failed`) holds the reading and four nulls. The whole key is null when nothing was read: on every row of another step, on the row of a job that never ran or whose end failed, on the row of a job whose output the runner refused, and on an `asked` row without a job outcome. Nothing reads the key yet; the watch of a running build (#3965) will count it into the per-task total.
+`BuildTask` writes it into the `usage` key of the build job step's `build_step_ended` row (`EndedStep::ofBuildJob()`); for a parked task, `ParkedTasks::park()` writes it into the `asked` row it appends instead, from the `?BuildJobOutcome` it gets. The key holds `reading` and the four counts; a reading without counts (`not_reported`, `malformed`, `too_large`, `line_too_long`, `reader_failed`) holds the reading and four nulls. The whole key is null when nothing was read: on every row of another step, on the row of a job that never ran or whose end failed, on the row of a job whose output the runner refused, and on an `asked` row without a job outcome. `EarlierBuildJobs` adds the counts of the task's earlier `build_job` rows into the per-task total in tokens; a row without counts adds none, and its time still counts ([Build allowance, The task so far](build-allowance.md#the-task-so-far)).
 
 ## The console door
 
