@@ -464,7 +464,7 @@ final class JudgeRoundTest extends KernelTestCase
 
         self::assertSame(0, $model->calls);
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3', 'F4'], 'follow_ups' => []]], $this->judgeCalls());
-        self::assertSame(['changes', 'changes'], array_values($this->judgeDonePayloads()[0]['votes']));
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
         self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
         self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
     }
@@ -479,7 +479,7 @@ final class JudgeRoundTest extends KernelTestCase
 
         self::assertSame(0, $model->calls);
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => []]], $this->judgeCalls());
-        self::assertSame(['approve', 'approve'], array_values($this->judgeDonePayloads()[0]['votes']));
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
     }
 
     public function testWhenOneReviewerApprovesAndTheOtherRequestsChangesTheModelIsAsked(): void
@@ -949,5 +949,17 @@ final class JudgeRoundTest extends KernelTestCase
         }
 
         return $this->fixture->round($round->id()->toRfc4122());
+    }
+
+    // In panel order without the reviewer ids, because the ids are generated anew in every run.
+    /**
+     * @return list<mixed>
+     */
+    private function recordedVotes(): array
+    {
+        $votes = $this->judgeDonePayloads()[0]['votes'];
+        self::assertIsArray($votes);
+
+        return array_values($votes);
     }
 }
