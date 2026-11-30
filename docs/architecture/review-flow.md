@@ -136,7 +136,7 @@ The handler takes a Symfony Lock per key (`review-escalation-` and the key's SHA
 
 The lock has Symfony Lock's default time to live of 300 seconds, so a longer call can overlap a second delivery of the key; the round's lock then decides (see below).
 
-It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, changes nothing.
+It reads `EscalationsOfChange::recordedFor(round, key)`: when the ledger holds an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for that round and key, it asks no model and records nothing, so a redelivery, also after a failure, skips the model call and a second ledger write; after a rejection it can still start the re-review (see below).
 When a verdict is kept for the key, it records `escalation_verdict_reused` and asks no model.
 
 That `escalation_verdict_reused` also carries `settled_queued` `true` (it settled a queued escalation); the judging's reuse in `RecordRecurringP1s` leaves the field out, so a record without it is a judging-time reuse.
