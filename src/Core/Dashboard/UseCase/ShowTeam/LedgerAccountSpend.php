@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\UseCase\ShowTeam;
 
-use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Budget\Contract\Cost;
