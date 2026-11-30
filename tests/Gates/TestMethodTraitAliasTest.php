@@ -1119,6 +1119,30 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertTrue(array_all($found[3], static fn (string $name): bool => new ReflectionMethod('Intakt\Sample\\'.$class, $name)->isPublic()), 'PHP runs every reported name as a test.');
     }
 
+    #[DataProvider('foldersOfATrait')]
+    public function testANameOnALineOfItsOwnInAnotherFileThanTheWrapperIsReportedOnThatLine(string $folder, string $suffix): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write($folder.'/Provided.php', "<?php\ntrait OwnLineProvided{$suffix} {\n    public function\n        testGo(): void {}\n}\n");
+        $sandbox->write($folder.'/Wrapper.php', "<?php\ntrait OwnLineWrapper{$suffix} { use OwnLineProvided{$suffix} { testGo as testTheCheckRuns; } }\n");
+        $sandbox->write('tests/OwnLineCase.php', "<?php\nfinal class OwnLineCase{$suffix} extends \\PHPUnit\\Framework\\TestCase { use OwnLineWrapper{$suffix}; }\n");
+
+        foreach (['Provided', 'Wrapper'] as $trait) {
+            require_once $sandbox->root.'/'.$folder.'/'.$trait.'.php';
+        }
+
+        self::assertSame($folder.'/Provided.php:4 intakt.testMethodSentence Test method OwnLineProvided'.$suffix.'::testGo()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function foldersOfATrait(): iterable
+    {
+        yield 'analyzed' => ['tests/OwnLine', 'Analyzed'];
+        yield 'left out' => ['tests/Gates/Fixtures', 'LeftOut'];
+    }
+
     /**
      * @return iterable<string, array{string, string, string}>
      */
@@ -1260,6 +1284,12 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
             'a protected alias after a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PRequired, PProvided { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
             'a protected alias before a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PProvided, PRequired { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
             'an alias an inner wrapper gives' => [$provided('public function helper(): void {}'), 'trait PInner { use PProvided { helper as testGo; } } trait PWrapper { use PInner; }', $try, '', ['Wrapper.php:5 PInner::testGo', 'tests/ParityCase.php:7 P::testTry']],
+            'an original insteadof picks beside an alias' => ["trait PInner { protected function testGo(): void {} }\n".$provided($go), 'trait PWrapper { use PInner, PProvided { PProvided::testGo insteadof PInner; PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', '', ['Wrapper.php:5 PWrapper::testGo']],
+            'a name on the line after its modifiers' => ['', "trait PProvided {\n    public function\n        testGo(): void {}\n}\ntrait PWrapper { use PProvided { testGo as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::testGo']],
+            'a name on the line after its attribute' => ['', "trait PProvided {\n    #[\PHPUnit\Framework\Attributes\Test]\n    public function go(): void {}\n}\ntrait PWrapper { use PProvided { go as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::go']],
+            'a hidden name on a line of its own the wrapper makes public' => ['', "trait PProvided {\n    private function\n        testGo(): void {}\n}\ntrait PWrapper { use PProvided { testGo as public; testGo as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::testGo']],
+            "a wrapper's own name on a line of its own" => ['', "trait PProvided { public function helper(): void {} }\ntrait PWrapper\n{\n    use PProvided { helper as protected help; }\n    public function\n        testGo(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; }', '', ['Wrapper.php:10 PWrapper::testGo']],
+            'two names on one line of a trait without a wrapper' => ['', "trait PWrapper {\n    public function testGo(): void {} public function\n        testRuns(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; testRuns as testTheCheckEnds; }', '', ['Wrapper.php:6 PWrapper::testGo', 'Wrapper.php:7 PWrapper::testRuns']],
             'a wrapper that shares its line with its sources' => ['', 'trait PRequired { abstract protected function testGo(): void; } trait PProvided { public function helper(): void {} } trait PWrapper { use PProvided, PRequired { PProvided::helper as public testGo; } }', $try, '', $aliased],
         ];
     }
