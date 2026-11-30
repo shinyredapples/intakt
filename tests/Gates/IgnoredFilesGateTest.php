@@ -982,7 +982,7 @@ final class IgnoredFilesGateTest extends SandboxTestCase
         $checkout = new GitignoreCheckout();
 
         $start = hrtime(true);
-        $judged = $checkout->withAmbiguousValues($attributes, ".gitignore ident=set\n");
+        $judged = $checkout->withAmbiguousValues($attributes, [static fn (): string => ".gitignore ident=set\n"]);
         $seconds = (hrtime(true) - $start) / 1_000_000_000;
 
         self::assertSame(array_keys($attributes), array_keys($judged));

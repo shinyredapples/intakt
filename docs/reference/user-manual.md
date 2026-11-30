@@ -688,7 +688,7 @@ Some checkouts cannot be computed exactly, so these files count as differing eve
 - a non-empty file in a charset that starts with a byte order mark, such as plain `UTF-16` (an empty file passes, since checkout writes zero bytes, and `UTF-16LE-BOM` passes);
 - a non-empty file in a charset `iconv` does not know, or with a character its charset cannot write;
 - an encoded file whose last line has no line end;
-- a file in a charset that writes line ends as other bytes than CR and LF, such as IBM037, under `text=auto` and `eol=crlf`, or when your own git settings (`core.eol=crlf` or `core.autocrlf=true`) wrote it with CRLF.
+- a file in a charset that writes line ends as other bytes than CR and LF, such as IBM037, under `eol=crlf` with `text=auto` (or with `crlf=auto`, when `text` leaves the line ends to `crlf`), or when your own git settings (`core.eol=crlf` or `core.autocrlf=true`) wrote it with CRLF.
 
 Git reports the attribute `ident` and the text `ident=set` alike, and `-text` and `text=unset` alike. So the gate looks for such a text anywhere in the staged `.gitattributes`, outside a `#` comment line: `ident=set`, `text=set`, `text=unset`, `crlf=set`, `crlf=unset` or `working-tree-encoding=unspecified`. When it finds one, these files count as differing too:
 

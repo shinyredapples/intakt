@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Closure;
+
 // Because CI reads the bytes a checkout writes, not the staged blob, and the gate must not run git's filters to get them.
 final readonly class GitignoreCheckout
 {
@@ -23,10 +25,11 @@ final readonly class GitignoreCheckout
 
     /**
      * @param array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}> $attributes
+     * @param list<Closure(): string>                                                                                     $attributeSources
      *
      * @return array<string, array{working-tree-encoding: string, ident: string, text: string, eol: string, crlf: string}>
      */
-    public function withAmbiguousValues(array $attributes, string $attributeSources): array
+    public function withAmbiguousValues(array $attributes, array $attributeSources): array
     {
         // Because check-attr prints `ident` and the string `ident=set` both as "set", and `-text` and `text=unset` both as "unset", yet checkout expands only for the switch and converts line ends for the string, a printed value whose assignment as a string stands anywhere on a staged .gitattributes line counts as ambiguous. No boundary is asked for before or after it, since git has several (a blank, the closing quote of a pattern, a NUL) and a false hit only fails closed; only a line whose first non-blank character is `#` is left out, since git skips it.
         $needed = [];
@@ -38,7 +41,16 @@ final readonly class GitignoreCheckout
             }
         }
 
-        $found = $this->assignmentsIn($attributeSources, array_keys($needed));
+        $found = [];
+
+        // Because the attributes files of a large repository must not be held in memory together, each is read only when its turn comes, and none after the last needed assignment is found.
+        foreach ($attributeSources as $source) {
+            if (count($found) === count($needed)) {
+                break;
+            }
+
+            $found = [...$found, ...$this->assignmentsIn($source(), array_values(array_diff(array_keys($needed), $found)))];
+        }
 
         return array_map(
             fn (array $values): array => array_merge($values, array_fill_keys(array_keys(array_intersect($this->printedLookalikes($values), $found)), self::AMBIGUOUS)),

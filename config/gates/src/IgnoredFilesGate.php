@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Closure;
+
 // Refuses tracked files that the `.gitignore` files exclude; local excludes (.git/info/exclude, core.excludesFile) do not count, because they differ per clone.
 final readonly class IgnoredFilesGate implements Gate
 {
@@ -186,14 +188,16 @@ final readonly class IgnoredFilesGate implements Gate
 
     /**
      * @param list<array{mode: string, blob: string, stage: string, path: string}> $entries
+     *
+     * @return list<Closure(): string>
      */
-    private function attributeSources(Workspace $workspace, array $entries): string
+    private function attributeSources(Workspace $workspace, array $entries): array
     {
-        // Because check-attr --cached reads the .gitattributes of the index, every stage of each one is read as text; a gitlink has no blob to read, and a newline between them keeps one file's end and the next one's start from forming an assignment. Git skips a UTF-8 byte order mark at the start of an attributes file, so it is dropped there and a comment after it stays a comment.
-        return implode("\n", array_map(
-            fn (array $entry): string => (string) preg_replace('/\A\xEF\xBB\xBF/', '', $this->stagedText($workspace, $entry['blob'])),
-            array_filter($entries, static fn (array $entry): bool => '160000' !== $entry['mode'] && 1 === preg_match('/(?:\A|\/)\.gitattributes\z/', $entry['path'])),
-        ));
+        // Because check-attr --cached reads the .gitattributes of the index, every stage of each one is read as text; a gitlink has no blob to read, and each file is a text of its own, so one file's end and the next one's start form no assignment. Git skips a UTF-8 byte order mark at the start of an attributes file, so it is dropped there and a comment after it stays a comment.
+        return array_map(
+            fn (array $entry): Closure => fn (): string => (string) preg_replace('/\A\xEF\xBB\xBF/', '', $this->stagedText($workspace, $entry['blob'])),
+            array_values(array_filter($entries, static fn (array $entry): bool => '160000' !== $entry['mode'] && 1 === preg_match('/(?:\A|\/)\.gitattributes\z/', $entry['path']))),
+        );
     }
 
     private function stagedText(Workspace $workspace, string $blob): string
