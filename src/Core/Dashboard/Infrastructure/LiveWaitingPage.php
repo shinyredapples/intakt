@@ -126,7 +126,7 @@ final readonly class LiveWaitingPage
         return false;
     }
 
-    // Read again after each push, because a change that came during it may have reached the open pages first, and this push would then have put the older page back; bounded, because a page that keeps changing is pushed by the workers that change it.
+    // Read again after each push, and tried again after one the hub refused, because a change that came during it may have reached the open pages first, and this push would then have put the older page back; bounded, because a page that keeps changing is pushed by the workers that change it.
     private function publishOutOfTurn(): void
     {
         $published = null;
@@ -136,8 +136,9 @@ final readonly class LiveWaitingPage
                 return;
             }
 
-            $this->updates->publish(new LiveEvent(DashboardTopics::WAITING, $stream));
-            $published = $stream;
+            if ($this->updates->publish(new LiveEvent(DashboardTopics::WAITING, $stream))) {
+                $published = $stream;
+            }
         }
     }
 

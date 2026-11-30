@@ -314,6 +314,24 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
     }
 
+    public function testAChangedPageTheHubRefusesWithoutTheLockIsPushedAgain(): void
+    {
+        $this->marks->saves = false;
+        self::assertTrue($this->locks->createLock('dashboard-waiting-page', 300.0, false)->acquire(false));
+        $attempts = 0;
+        $refusingTheSecond = self::createStub(LiveUpdates::class);
+        $refusingTheSecond->method('publish')->willReturnCallback(function (LiveEvent $event) use (&$attempts): bool {
+            $this->waiting = [$this->noticeOf('main')];
+
+            return 2 !== ++$attempts && $this->live->publish($event);
+        });
+
+        $this->pageOn($refusingTheSecond)->publishTheWaitingPage();
+
+        self::assertSame([0, 1], $this->waitingItemsOfEachPush());
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+    }
+
     protected function setUp(): void
     {
         $this->live = new PublishedLiveEvents();

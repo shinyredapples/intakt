@@ -172,7 +172,7 @@ The reviewer table of a round that is not judged yet and has not ended is shown 
 
 Every dashboard page (the project list, the review list, the review page, History and the Waiting on you page) also opens one live connection that listens to the shell topic `dashboard/shell`. The Waiting on you page also listens to its own topic `dashboard/waiting`, and its items and panels change while it is open.
 
-Every page gets the same permission, which covers the shell, Waiting on you and History topics, every round's updates and every project's, so opening a list does not stop a review page in another tab from updating. Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the setup wizard's first review and, in the demo, the demo run's caption.
+Every page gets the same permission, which covers the shell, Waiting on you and History topics, every round's updates and every project's, so opening a list does not stop a review page in another tab from updating. Published on the shell topic are the project filter's list (when a project starts its first review round), the board, the project cards, the Health page's pieces and its broken count, the setup wizard's first review and, in the demo, the demo's caption.
 
 The board is sent each time a reviewer starts and each time a round's progress changes: its headline line, its **Set up Intakt** button, its first-day octopus, Working now, its In review and Done columns and its status line. It changes those parts to the pushed ones while the page is open, so a review that starts shows as a card in In review and in Working now, and the status line counts its reviewers, without a reload.
 
