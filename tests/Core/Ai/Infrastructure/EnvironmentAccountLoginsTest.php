@@ -32,6 +32,7 @@ use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -300,6 +301,22 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(60, $this->waitOf($this->logins($cooldowns)));
     }
 
+    /**
+     * @param 'isRejected'|'secondsUntilFree' $slowRead
+     */
+    #[TestWith(['isRejected', true], 'the check of a rejected key')]
+    #[TestWith(['isRejected', false], 'the check of a key that is not rejected')]
+    #[TestWith(['secondsUntilFree', false], 'the read of the other account')]
+    public function testTheWaitIsWhatIsLeftAfterTheLastRead(string $slowRead, bool $isRejected): void
+    {
+        self::assertSame(10, $this->waitOf($this->logins($this->cooldownsReadSlowly($slowRead, 50, $isRejected))));
+    }
+
+    public function testACooldownThatEndsDuringALaterReadGivesTheLogin(): void
+    {
+        self::assertSame('claude_code.default', $this->login($this->cooldownsReadSlowly('secondsUntilFree', 60))->account->key());
+    }
+
     public function testEveryKeyRejectedWhileThePickIsRecordedIsNothingToWaitFor(): void
     {
         $logins = $this->loginsRejectedWhileThePickIsRecorded(secondsBefore: 0);
@@ -401,6 +418,38 @@ final class EnvironmentAccountLoginsTest extends TestCase
             $windows[$account->name] = 60;
 
             return true;
+        });
+
+        return $cooldowns;
+    }
+
+    // Slow once the pick is recorded and after the first account's last cooldown read, because only a read behind it can make that one old.
+    /**
+     * @param 'isRejected'|'secondsUntilFree' $slowRead
+     */
+    private function cooldownsReadSlowly(string $slowRead, int $seconds, bool $isRejected = false): AccountCooldowns
+    {
+        $ends = ['default' => $this->clock->now()->modify('+60 seconds'), 'team' => $this->clock->now()->modify('+300 seconds')];
+        $reads = 0;
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(function (Account $account) use ($ends, &$reads, $slowRead, $seconds): int {
+            // The second read of the other account after the pick is its last one, the first is the decision's.
+            if ('secondsUntilFree' === $slowRead && 'team' === $account->name && [] !== $this->picks->recorded && 2 === ++$reads) {
+                $this->clock->sleep($seconds);
+            }
+
+            return max(0, $ends[$account->name]->getTimestamp() - $this->clock->now()->getTimestamp());
+        });
+        $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use ($slowRead, $seconds, $isRejected): bool {
+            if ([] === $this->picks->recorded || 'default' !== $account->name) {
+                return false;
+            }
+
+            if ('isRejected' === $slowRead) {
+                $this->clock->sleep($seconds);
+            }
+
+            return $isRejected;
         });
 
         return $cooldowns;
