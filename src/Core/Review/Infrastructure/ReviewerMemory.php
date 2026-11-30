@@ -107,16 +107,6 @@ final readonly class ReviewerMemory
         return null;
     }
 
-    private function fenced(string $notes): FencedText
-    {
-        return $this->fence->wrap(UntrustedSource::ProjectMemory, $notes);
-    }
-
-    private function settledEntry(SettledFinding $finding, string $text): string
-    {
-        return sprintf("%s: %s\nReason: %s", $finding->code->file, $text, $finding->reason);
-    }
-
     // Well under the cap, so one long finding text leaves room for its reason and for other settled findings.
     private function findingTextOf(SettledFinding $finding): string
     {
@@ -127,6 +117,16 @@ final readonly class ReviewerMemory
     {
         // mb_strcut cuts at a character boundary, so the text stays valid UTF-8.
         return mb_strcut($text, 0, $bytes, 'UTF-8').self::SHORTENED;
+    }
+
+    private function settledEntry(SettledFinding $finding, string $text): string
+    {
+        return sprintf("%s: %s\nReason: %s", $finding->code->file, $text, $finding->reason);
+    }
+
+    private function fenced(string $notes): FencedText
+    {
+        return $this->fence->wrap(UntrustedSource::ProjectMemory, $notes);
     }
 
     // Measured as the whole message, introduction included, because the cap holds for what the model receives.

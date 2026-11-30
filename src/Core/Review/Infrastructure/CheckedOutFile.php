@@ -52,6 +52,14 @@ final readonly class CheckedOutFile
         }
     }
 
+    /**
+     * @param resource $handle
+     */
+    private static function wholeContent($handle): string|false
+    {
+        return stream_get_contents($handle);
+    }
+
     // Warnings silenced, because a file that went or turned unreadable after it was resolved gives nothing rather than an error.
     /**
      * @param Closure(resource): (string|false) $read
@@ -65,14 +73,6 @@ final readonly class CheckedOutFile
         } finally {
             restore_error_handler();
         }
-    }
-
-    /**
-     * @param resource $handle
-     */
-    private static function wholeContent($handle): string|false
-    {
-        return stream_get_contents($handle);
     }
 
     // Nothing for a path that is a symbolic link or lies under one, because the link's target is another file, which the diff may not touch, and its text would be shown under the link's name.
