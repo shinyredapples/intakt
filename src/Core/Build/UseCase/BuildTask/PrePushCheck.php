@@ -8,6 +8,7 @@ use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\HandBack\Contract\CheckJob;
+use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\HandBack;
@@ -38,17 +39,25 @@ final readonly class PrePushCheck
     }
 
     // Fixed text for each way the check fails, never its log, because the log holds what model-written code printed.
+    // A bundle that cannot be removed after the check fails the step but keeps the check job's seconds, because that job still ran in full.
     public function resultOf(BuildTaskRequest $request, string $bundle, TaskKind $kind): PrePushResult
     {
-        $result = $this->files->check($request, $bundle, fn (HandBack $handBack): PrePushResult => $this->resultIn($request, $handBack, $kind));
+        $checked = null;
+        $result = $this->files->check($request, $bundle, function (HandBack $handBack) use ($request, $kind, &$checked): PrePushResult {
+            return $checked = $this->resultIn($request, $handBack, $kind);
+        });
 
-        return $result instanceof PrePushResult ? $result : new PrePushResult($result, null);
+        return $result instanceof PrePushResult ? $result : new PrePushResult($result, null, $checked?->checkSeconds);
     }
 
     // The regression tests' jobs never add to the check job's seconds, because only the check job is a full check run.
     private function resultIn(BuildTaskRequest $request, HandBack $handBack, TaskKind $kind): PrePushResult
     {
         $outcome = $this->outcomeIn($request, $handBack);
+
+        if ($outcome instanceof PrePushResult) {
+            return $outcome;
+        }
 
         if (!$outcome instanceof CheckJobOutcome) {
             return new PrePushResult($outcome, null);
@@ -60,7 +69,7 @@ final readonly class PrePushCheck
         return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds);
     }
 
-    private function outcomeIn(BuildTaskRequest $request, HandBack $handBack): CheckJobOutcome|string
+    private function outcomeIn(BuildTaskRequest $request, HandBack $handBack): CheckJobOutcome|PrePushResult|string
     {
         try {
             // The gate's own steps and no path named by the plan, because neither a project's check command nor plan approval is configured yet.
@@ -68,6 +77,8 @@ final readonly class PrePushCheck
         } catch (ExceptionInterface $stopped) {
             // Fixed text and never the process's message, because that message names the whole command line.
             return $this->stoppedBy($stopped);
+        } catch (CheckJobNotRecorded $failure) {
+            return new PrePushResult($failure->getMessage(), null, $failure->jobSeconds);
         } catch (HandBackBranchRefused|HandBackNotChecked|RepositoryAttributesRefused|JobRefused|DockerEngineFailed|JobEventNotRecorded $failure) {
             return $failure->getMessage();
         }

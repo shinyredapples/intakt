@@ -12,6 +12,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\HandBack\Contract\CheckJob;
+use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
@@ -21,6 +22,7 @@ use Intakt\Core\HandBack\Contract\HandBackNotChecked;
 use Intakt\Core\HandBack\Contract\RegressionRun;
 use Intakt\Core\HandBack\Contract\RegressionRuns;
 use Intakt\Core\HandBack\Contract\RegressionTests;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -46,6 +48,8 @@ use Throwable;
 #[UsesClass(HandBack::class)]
 #[UsesClass(HandBackBranchRefused::class)]
 #[UsesClass(JobCredentials::class)]
+#[UsesClass(CheckJobNotRecorded::class)]
+#[UsesClass(JobEventNotRecorded::class)]
 final class PrePushCheckTest extends TestCase
 {
     private string $folder = '';
@@ -127,6 +131,48 @@ final class PrePushCheckTest extends TestCase
         $result = $this->checkThrowing(HandBackBranchRefused::isMain('main'))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
 
         self::assertNull($result->checkSeconds);
+    }
+
+    public function testACheckJobWhoseEndTheLedgerDidNotRecordFailsAndKeepsItsSeconds(): void
+    {
+        $result = $this->checkThrowing(CheckJobNotRecorded::after(60, JobEventNotRecorded::for('job_ended', 'insert failed')))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame(['The ledger did not record the job event "job_ended": insert failed', 60], [$result->failure, $result->checkSeconds]);
+    }
+
+    public function testABundleThatCannotBeRemovedAfterTheCheckFailsAndKeepsTheSeconds(): void
+    {
+        $jobs = self::createStub(CheckJobs::class);
+        $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, jobSeconds: 60));
+        $checkout = self::createStub(BuildCheckout::class);
+        $checkout->method('mirrorOf')->willReturn($this->folder.'/mirror');
+        $files = new class extends Filesystem {
+            public function remove(string|iterable $files): void
+            {
+                throw new IOException('bundle cleanup failed');
+            }
+        };
+
+        $result = new PrePushCheck($jobs, new HandBackFile($checkout, $files, $this->folder.'/hand-backs'), new NoRegressionTests(), new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame(['bundle cleanup failed', 60], [$result->failure, $result->checkSeconds]);
+    }
+
+    public function testABundleThatCannotBeWrittenFailsWithNoSeconds(): void
+    {
+        $jobs = self::createStub(CheckJobs::class);
+        $jobs->method('run')->willReturn(new CheckJobOutcome(CheckVerdict::Passed, jobSeconds: 60));
+        $checkout = self::createStub(BuildCheckout::class);
+        $files = new class extends Filesystem {
+            public function dumpFile(string $filename, $content): void
+            {
+                throw new IOException('bundle write failed');
+            }
+        };
+
+        $result = new PrePushCheck($jobs, new HandBackFile($checkout, $files, $this->folder.'/hand-backs'), new NoRegressionTests(), new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame(['bundle write failed', null], [$result->failure, $result->checkSeconds]);
     }
 
     public function testTheRegressionRunsOfABugKeepOnlyTheCheckJobsSeconds(): void
