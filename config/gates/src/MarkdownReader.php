@@ -6,7 +6,7 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownReader
 {
-    private const string MEASURED_PAGE = '#^(?:README\.md|docs/.+\.md)$#';
+    private const string MEASURED_PAGE = '#\A(?:README\.md|docs/.+\.md)\z#s';
 
     public function __construct(private MarkdownCodeBlocks $codeBlocks)
     {
@@ -33,6 +33,11 @@ final readonly class MarkdownReader
         // A page that cannot be read must fail the reader, otherwise its paragraphs would silently go unmeasured.
         if (false === $contents) {
             throw new MarkdownReadFailure('cannot read '.$path);
+        }
+
+        // The word patterns match nothing in invalid UTF-8, so its paragraphs would count no words.
+        if (!mb_check_encoding($contents, 'UTF-8')) {
+            throw new MarkdownReadFailure($path.' is not valid UTF-8');
         }
 
         $lines = explode("\n", $contents);
