@@ -206,7 +206,7 @@ final class BuildScriptTest extends TestCase
         }
 
         $deadline = hrtime(true) + 20_000_000_000;
-        while ($this->processesNaming($this->output) !== [] && hrtime(true) < $deadline) {
+        while ([] !== $this->processesNaming($this->output) && hrtime(true) < $deadline) {
             usleep(100_000);
         }
         self::assertSame([], $this->processesNaming($this->output));
