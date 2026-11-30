@@ -151,9 +151,8 @@ final class BuilderPromptTest extends TestCase
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
             $prompt = $this->promptFor($brief);
 
-            self::assertStringContainsString('While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects', $prompt);
-            self::assertStringContainsString('not both', $prompt);
-            self::assertStringContainsString('Run the whole check once, at the end, before you hand the head over', $prompt);
+            self::assertStringContainsString('While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects (the test files of the code you change, one file at a time, and the gates it touches), not both.', $prompt);
+            self::assertStringContainsString('Run the whole check once, at the end, before you hand the head over.', $prompt);
         }
     }
 
@@ -162,9 +161,8 @@ final class BuilderPromptTest extends TestCase
         foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
             $prompt = $this->promptFor($brief);
 
-            self::assertStringContainsString('When a check names a report file, read that file', $prompt);
-            self::assertStringContainsString('Never pipe a check through tail, head or grep', $prompt);
-            self::assertStringContainsString('never run a check again only because you committed', $prompt);
+            self::assertStringContainsString('When a check names a report file, read that file for the details.', $prompt);
+            self::assertStringContainsString('Never pipe a check through tail, head or grep, and never run a check again only because you committed: a commit does not change what it checks.', $prompt);
         }
     }
 

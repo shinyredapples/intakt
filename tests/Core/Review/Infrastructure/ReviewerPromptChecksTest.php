@@ -56,22 +56,23 @@ final class ReviewerPromptChecksTest extends TestCase
     #[DataProvider('lanes')]
     public function testTheReviewerMayRunAProbeOrASingleTestFileToProveAFinding(ReviewLane $lane): void
     {
-        self::assertStringContainsString('To prove a finding you may run a probe you wrote or a single test file', $this->systemMessageOf($lane));
+        self::assertStringContainsString('To prove a finding you may run a probe you wrote or a single test file, when your tools can run commands.', $this->systemMessageOf($lane));
     }
 
     #[DataProvider('lanes')]
     public function testTheReviewerIsToldToReadTheReportAndNotToPipeOrRepeatACheck(ReviewLane $lane): void
     {
-        $system = $this->systemMessageOf($lane);
-
-        self::assertStringContainsString('When a check names a report file, read that file', $system);
-        self::assertStringContainsString('never pipe a check through tail, head or grep', $system);
-        self::assertStringContainsString('never run a check again only because of a commit', $system);
+        self::assertStringContainsString('When a check names a report file, read that file; never pipe a check through tail, head or grep, and never run a check again only because of a commit.', $this->systemMessageOf($lane));
     }
 
     public function testTheCodeReviewersAnswerRulesStillCloseItsInstructions(): void
     {
         self::assertStringEndsWith('Answer "approve" only when you found nothing that must change.', ReviewerPrompt::INSTRUCTIONS);
+    }
+
+    public function testTheDocsReviewersAnswerRulesStillCloseItsInstructions(): void
+    {
+        self::assertStringEndsWith('Answer "approve" only when you found nothing in the docs that must change.', ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS);
     }
 
     private function systemMessageOf(ReviewLane $lane): string
