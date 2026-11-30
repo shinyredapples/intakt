@@ -11,12 +11,12 @@ flowchart LR
   fail[A check keeps failing<br/>for the same reason] --> write
   write --> notebook[(Project memory)]
   notebook --> brief[A short briefing<br/>for every new job]
-  you([You]) -- "pin, edit, delete" --> notebook
+  you([You]) -- "delete settled findings<br/>(pin, edit: planned)" --> notebook
 ```
 
 - **Only Intakt writes it**, and only from things that really happened: a merged change's summary, a review finding that was fixed, a check that failed twice for the same cause. A Developer or reviewer can't write to it, so no AI can plant something misleading there.
 - **Every job reads it** as a short briefing at the start: what the project is, what is in flight, recent decisions, and the known pitfalls for the files it is about to touch. The briefing has a size limit, so it stays cheap.
-- **You can curate it** on the dashboard: pin what matters, edit what is wrong, delete what is no longer true.
+- **You can curate it** on the dashboard: today you can delete a settled finding on the project's memory page. Pinning what matters and editing what is wrong are planned.
 
 ## Notes that go out of date
 
@@ -24,7 +24,7 @@ The same goes for a **settled finding**: a review point the judge or a second, s
 
 A reviewer can still raise it, but must say why the reason no longer holds. You see a project's settled findings, each with its reason, on its memory page: open the project and choose **Settled findings of** its name. **Delete** removes one, and from then on no reviewer is told it is settled.
 
-A note like "the verdict parser refuses empty lists because ..." is only true while that code stays the same. So each note that explains code remembers **which files it describes**. When one of those files changes on main, the note is marked **stale**: the briefing says so, and the dashboard shows it, until a later job describes the code again. No job reads an outdated explanation as fact.
+A note like "the verdict parser refuses empty lists because ..." is only true while that code stays the same. So each note that explains code remembers **which files it describes**. When one of those files changes on main, the note is marked **stale**: the briefing says so until a later job describes the code again. A stale label on the dashboard is planned. No job reads an outdated explanation as fact.
 
 ```mermaid
 flowchart LR
