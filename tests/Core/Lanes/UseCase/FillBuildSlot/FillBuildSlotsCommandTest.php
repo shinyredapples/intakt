@@ -33,7 +33,7 @@ final class FillBuildSlotsCommandTest extends TestCase
         $exit = $this->queueSlots(2, ['alpha' => 20]);
 
         self::assertSame(Command::SUCCESS, $exit);
-        self::assertSame([1, 2], array_map(static fn (FillBuildSlot $fill): int => $fill->slot, $this->dispatched));
+        self::assertEquals([new FillBuildSlot(1, 'alpha'), new FillBuildSlot(2, 'alpha')], $this->dispatched);
         self::assertStringContainsString('Queued 2 build slot(s)', $this->output->fetch());
     }
 
