@@ -35,6 +35,8 @@ final readonly class LiveWaitingPage
     private const int TRIES = 50;
     private const float PAUSE_SECONDS = 0.1;
 
+    private const int PASSES = 3;
+
     private const string NOT_PUBLISHED = 'The Waiting on you page was not published.';
 
     public function __construct(
@@ -114,9 +116,29 @@ final readonly class LiveWaitingPage
             $this->clock->sleep(self::PAUSE_SECONDS);
         }
 
-        $this->publishThePage();
+        // Once more, because the holder may have let go during the last pause.
+        if ($lock->acquire(false)) {
+            return true;
+        }
+
+        $this->publishOutOfTurn();
 
         return false;
+    }
+
+    // Read again after each push, because a change that came during it may have reached the open pages first, and this push would then have put the older page back; bounded, because a page that keeps changing is pushed by the workers that change it.
+    private function publishOutOfTurn(): void
+    {
+        $published = null;
+        for ($pass = 0; $pass < self::PASSES; ++$pass) {
+            $stream = $this->streamOf($this->reading->read());
+            if ($stream === $published) {
+                return;
+            }
+
+            $this->updates->publish(new LiveEvent(DashboardTopics::WAITING, $stream));
+            $published = $stream;
+        }
     }
 
     private function publishedHolding(SharedLockInterface $lock): bool

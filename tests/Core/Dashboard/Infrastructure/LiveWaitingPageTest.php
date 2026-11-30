@@ -275,6 +275,45 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
     }
 
+    public function testAHolderThatLetsGoDuringTheLastPauseHandsItsLockOn(): void
+    {
+        $this->marks->saves = false;
+        $held = $this->locks->createLock('dashboard-waiting-page');
+        self::assertTrue($held->acquire(false));
+        $pauses = 0;
+        $clock = self::createStub(ClockInterface::class);
+        $clock->method('now')->willReturn(new DateTimeImmutable('2026-11-02T12:00:00+00:00'));
+        $clock->method('sleep')->willReturnCallback(static function () use (&$pauses, $held): void {
+            if (50 === ++$pauses) {
+                $held->release();
+            }
+        });
+        $free = null;
+        $live = new PublishingMeanwhile($this->live, function () use (&$free): void {
+            $free = $this->locks->createLock('dashboard-waiting-page')->acquire(false);
+        });
+
+        $this->pageOn($live, $clock)->publishTheWaitingPage();
+
+        self::assertCount(1, $this->live->events);
+        self::assertFalse($free);
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+    }
+
+    public function testAChangeDuringAPushWithoutTheLockIsPushedAfterIt(): void
+    {
+        $this->marks->saves = false;
+        self::assertTrue($this->locks->createLock('dashboard-waiting-page', 300.0, false)->acquire(false));
+        $live = new PublishingMeanwhile($this->live, function (): void {
+            $this->waiting = [$this->noticeOf('main')];
+        });
+
+        $this->pageOn($live)->publishTheWaitingPage();
+
+        self::assertSame([0, 1], $this->waitingItemsOfEachPush());
+        self::assertSame([['warning', 'The mark of an out-of-date Waiting on you page could not be saved.']], $this->logged());
+    }
+
     protected function setUp(): void
     {
         $this->live = new PublishedLiveEvents();
