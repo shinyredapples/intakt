@@ -342,7 +342,7 @@ The file lies in the checked folder (`--root`, else the repository), under `var/
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","workflows","left-undone","ignored","routes","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","ai-pins"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -532,6 +532,18 @@ Two more findings limit where the objects that carry a role prompt are built, be
 
 A new PHPStan rule can be switched on before the code is clean: the violations it finds that day go into a ratchet list, one file per rule outside `config/gates/`, included from `config/gates/phpstan.neon`. The `ratchet` gate of `bin/check` (also with `--fast`) makes sure such a list only gets shorter. It compares each list with the list on the target branch and fails when an entry was added, a `count` went up, or an entry's identifier, message pattern or path changed, for example `ratchet/loose-conditions.neon: count rose from 2 to 3: [...]`. To resolve it, fix the new violation in the code instead of listing it; deleting entries and lowering counts always pass. A list also needs a line `# Cleanup issue: #<number>` in its header, may hold nothing but `parameters:` with `ignoreErrors:` (`ignoreErrors: []` once its last entry is gone), and arrives only in the change that adds its include. A violation that is not on the list, or a list entry that no longer matches anything (for example after a fix or after moving the file), fails the `phpstan` gate: delete the entry in the same change as the fix. A tree without any list passes with the note `no ratchet lists`. The gate reads the includes of `config/gates/phpstan.neon` only as plain `- path` lines under an unindented `includes:` key (the lines may be indented or not); any other form, such as `includes: [...]` or a configuration file that is indented as a whole, fails with `cannot read the includes` rather than overlooking a list.
 
+## When `bin/check` reports a docs finding
+
+The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
+
+Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
+
+A paragraph is listed by a hash of its text after each run of whitespace is collapsed to one space. Rewrapping its lines or changing its spacing keeps its allowance. Changing its words makes it new, so it must then meet the limit, and so does a second copy of a listed paragraph on the same page.
+
+Cutting words from a listed paragraph changes its hash too: remove its old entry, which the gate then reports as no longer needed, and the shortened paragraph must meet the limit.
+
+When a listed entry is no longer needed, the gate asks you to remove it. A listed paragraph or page that got shorter than its listed count must have that count lowered to its current number of words. A page that got shorter but is still over the limit keeps its entry with the lower count.
+
 ## GitHub's test merge and the `commits` gate
 
 On a pull request, GitHub checks out a merge of the branch into the base branch, with a subject such as `Merge <sha> into <sha>`, which is not a Conventional Commit. CI names that merge and the pull request's head with `--test-merge=<merge>:<head>`, and the `commits` gate skips it when its second parent is the pull request's head and its first parent is on the base branch, also when the base branch moved after the pull request's last update. Every other commit, merges included, still needs a conforming subject.
@@ -681,6 +693,16 @@ To choose the model of a build and record it, run `php bin/console intakt:build:
 To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`). The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`), then the earliest milestone due date. So an `urgent` task not started yet comes after the work on an open pull request. A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
 
 When the list of open issues comes back incomplete, or the project has no `watch` section, the command prints no order and exits with an error; the log holds the reason as a warning.
+
+### Showing the flow report
+
+Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain-code figures of the Maintainer's weekly flow review, with no model. It reads the open issues like `intakt:queue:show`, then the comments of each umbrella (a task a split left open) and the project's open milestones from GitHub, and asks GitHub again whether each author of a counted line still has write access. It prints three lists under the heading `Flow report of project <project>:`.
+
+1. `Hand-overs by what they hold`: every open task that waits on a session (`parked on a question for a session`: a build of it asked a question Intakt stores) or on a person (`its review waits on you`: the stored review round of an open pull request that closes it has published its verdict). Labels are not read for this, so a `status:` label alone makes no hand-over. Each line gives the number of open tasks behind the task, counted through the whole chain of `Waits for` lines in task bodies and in umbrella comments; a line counts only when its author (and, for a body, its last editor) has write access now, or is Intakt's own App. A comment another App posted with a writer's account does not count. A wait on an open pull request counts for every task it is a pull request of, found as `intakt:queue:show` finds them (by closing keyword or by the task's branch, its author and last editor with write access now), also when a lower pull request closes the same task or the later read found the pull request open after the issues were listed (it may have opened or reopened since). A wait on a pull request of the waiting task itself, one that closes it by a closing keyword, counts for no task, also when that pull request closes other tasks too, as `intakt:queue:show` ignores that wait. A pull request that only sits on the waiting task's branch is not its own: a wait on it counts for the other tasks it closes, as `intakt:queue:show` holds that wait. Most-held first, then the lower number.
+2. `Overdue milestones with open work`: each milestone past its due date (UTC) with its title, number, due date and open tasks; two milestones due the same day are two lines. A past-due milestone with no open item (an open issue or an open pull request) ends in `no open item, one to close (the owner decides)`; closing it is yours.
+3. `Priority mix of the open tasks`: the count and share per priority. When the urgent share is above the `maintainer.urgent_share` setting (more than a third when left out, see [The Maintainer's urgent share](#the-maintainers-urgent-share)), a line names that share and says it is a finding for the session. No label is changed.
+
+When the list of open issues comes back incomplete, or a read of comments, milestones, pull requests or write access fails, no report is printed (also when GitHub counts open items in a milestone and then lists none, so a milestone is never offered to close on a read that contradicts itself): the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
 
 ### Closing finished umbrellas
 
@@ -1059,6 +1081,17 @@ retention:
 ```
 
 `conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer. A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire. The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. Developer conversations will follow the same setting once they are stored. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
+
+## The Maintainer's urgent share
+
+The `maintainer` setting in `config/intakt.yaml` sets when the flow report ([Showing the flow report](#showing-the-flow-report)) names too many urgent tasks as a finding:
+
+```yaml
+maintainer:
+    urgent_share: 0.5
+```
+
+`urgent_share` is a number from 0 to 1 (default one third). When the share of open tasks labeled `priority:urgent` is strictly above it, the report prints `finding for the session: more than <share> of the open tasks are urgent (maintainer.urgent_share)`, the share as a percent rounded down to four decimals, never up (`0.9999` prints `99.99%`, one third `33.3333%`). A value outside 0 to 1, or one that is no number, stops the application at start with a message naming the key.
 
 ## Disk floors
 

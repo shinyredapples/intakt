@@ -68,6 +68,15 @@ final class StoredParkedQuestionsTest extends TestCase
         self::assertSame([BuildQuestion::MAX_BYTES, $question], [strlen($handBack), new StoredParkedQuestions($this->connection)->of('alpha', 7)?->question]);
     }
 
+    public function testTheTasksParkedInAProjectComeLowestFirstAndNoneOfAnotherProject(): void
+    {
+        foreach ([['alpha', 12], ['beta', 3], ['alpha', 4]] as [$project, $task]) {
+            $this->park($project, $task, '{"question":"Keep?","choices":["a","b"],"recommendation":"a"}');
+        }
+
+        self::assertSame([4, 12], new StoredParkedQuestions($this->connection)->tasksOf('alpha'));
+    }
+
     /**
      * @return iterable<string, array{array<string, ?string>}>
      */
