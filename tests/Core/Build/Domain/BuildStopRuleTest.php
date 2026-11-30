@@ -535,14 +535,14 @@ final class BuildStopRuleTest extends TestCase
         return new BuildLimits(self::ALLOWANCE, self::IDLE_SECONDS, self::CEILING, self::TASK_TOTAL, self::TASK_TOTAL_SECONDS);
     }
 
-    private function nothingEarlier(): TaskSoFar
-    {
-        return new TaskSoFar(0, 0);
-    }
-
     private function progress(int $tokens, string $content = 'a'): BuildProgress
     {
         return new BuildProgress($tokens, $content, [], false);
+    }
+
+    private function nothingEarlier(): TaskSoFar
+    {
+        return new TaskSoFar(0, 0);
     }
 
     /**
