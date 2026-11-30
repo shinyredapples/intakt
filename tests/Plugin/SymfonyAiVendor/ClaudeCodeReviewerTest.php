@@ -298,10 +298,25 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
     {
         $cli = RecordedClaudeCodeCli::replaying('complete');
 
-        $this->vendor($cli)->review('alpha', Tier::Strong, $this->requestIn(AgentSession::resuming('session-1', static function (): void {})));
+        $this->vendor($cli)->review('alpha', Tier::Strong, $this->requestIn(AgentSession::resuming('session-1', 'claude_code.default', static function (): void {})));
 
         self::assertSame('session-1', $cli->options['resume'] ?? null);
         self::assertArrayNotHasKey('session_id', $cli->options);
+    }
+
+    // The reads of the cut-off call were never seen, so the continue prompt asks for the files again and only a read in the resumed call counts.
+    public function testAResumedApprovalCountsWhenTheResumedCallReadTheChangeAgain(): void
+    {
+        $review = $this->vendor(RecordedClaudeCodeCli::replaying('review-server-read'))->review('alpha', Tier::Strong, $this->requestIn($this->resumed()));
+
+        self::assertTrue($review->verdict->mayCountAsApproval());
+    }
+
+    public function testAResumedApprovalWithoutAReadInTheResumedCallIsAnUnreadApproval(): void
+    {
+        $review = $this->vendor(RecordedClaudeCodeCli::replaying('review-server-connected-unread'))->review('alpha', Tier::Strong, $this->requestIn($this->resumed()));
+
+        self::assertFalse($review->verdict->mayCountAsApproval());
     }
 
     public function testTheVerdictSchemaIsNoLongerAppendedToTheSystemPrompt(): void
@@ -609,6 +624,11 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         $request = $this->request();
 
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $session);
+    }
+
+    private function resumed(): AgentSession
+    {
+        return AgentSession::resuming('session-1', 'claude_code.default', static function (): void {});
     }
 
     private function openFinding(string $id): Finding

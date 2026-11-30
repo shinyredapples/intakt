@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ExpireConversations;
 
+use Intakt\Core\Ai\Contract\SavedAgentSessions;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\StoredConversations;
@@ -15,6 +16,7 @@ final readonly class ExpireConversationsHandler
 {
     public function __construct(
         private StoredConversations $conversations,
+        private SavedAgentSessions $sessions,
         private ClockInterface $clock,
         // Null keeps conversations forever.
         #[Autowire(param: ReviewServices::CONVERSATION_DAYS)]
@@ -28,6 +30,9 @@ final readonly class ExpireConversationsHandler
             return;
         }
 
-        $this->conversations->deleteLastChangedBefore($this->clock->now()->modify(sprintf('-%d days', $this->days)));
+        $cutoff = $this->clock->now()->modify(sprintf('-%d days', $this->days));
+        $this->conversations->deleteLastChangedBefore($cutoff);
+        // By the same cutoff, because a CLI's saved session is the same conversation in the CLI's own files.
+        $this->sessions->deleteLastChangedBefore($cutoff);
     }
 }

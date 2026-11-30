@@ -78,7 +78,8 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
         if (null !== $resumedId) {
             $resuming = new ResumingCodexClient($client, $resumedId, $home, $environment, self::TIMEOUT);
 
-            return new ResumedRun($resuming->request($model, $this->promptOf($payload), $kept), self::SESSION_NOT_FOUND);
+            // Only the continue prompt, because the session holds the first prompt and its instructions.
+            return new ResumedRun($resuming->start($model, AgentSession::CONTINUE, $kept), self::SESSION_NOT_FOUND);
         }
 
         $run = $client->request($model, $this->promptOf($payload), $kept);
@@ -160,6 +161,11 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
 
         $process->waitUntil(fn (): bool => null !== $this->threadStartedIn($process->getOutput()));
         $id = $this->threadStartedIn($process->getOutput());
+
+        // A failed CLI is left to the bridge's own failure and the account errors read from it; a turn that completed without the event fails, because its review could never be resumed.
+        if (null === $id && $process->isSuccessful()) {
+            throw CodexSessionIdUnreadable::missing();
+        }
 
         if (null === $id) {
             return;

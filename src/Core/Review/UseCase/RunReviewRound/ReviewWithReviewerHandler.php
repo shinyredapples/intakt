@@ -168,10 +168,11 @@ final readonly class ReviewWithReviewerHandler
     // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
     private function sessionOf(RoundReviewer $reviewer): AgentSession
     {
-        $record = fn (string $id) => $this->leases->recordAgentSession($reviewer, $id);
+        $record = fn (string $id, ?string $account) => $this->leases->recordAgentSession($reviewer, $id, $account);
         $stored = $reviewer->agentSessionId();
+        $account = $reviewer->agentSessionAccount();
 
-        return null === $stored ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $record);
+        return null === $stored || null === $account ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $account, $record);
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.

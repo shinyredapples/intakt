@@ -42,6 +42,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CodexTokenRefresh::class)]
 final class CodexSessionTest extends TestCase
 {
+    private const string ACCOUNT = 'codex.team';
+
     // Recorded from a real `codex exec --json` run of the pinned CLI 0.171.0 with Intakt's flags and no model reachable, because the session id's event and field names must never be guessed.
     private const string CASSETTE = __DIR__.'/../../../Fixtures/Codex/first-run.jsonl';
 
@@ -120,7 +122,7 @@ final class CodexSessionTest extends TestCase
     {
         $first = $this->runOf([AgentSession::OPTION => $this->firstRun()]);
 
-        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], $this->recording(...))]);
+        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], self::ACCOUNT, $this->recording(...))]);
 
         self::assertSame(['resume', $this->recorded[0], AgentSession::CONTINUE], array_slice($resumed['arguments'], -3));
         self::assertSame(array_slice($first['arguments'], 0, -1), array_slice($resumed['arguments'], 0, -3));
@@ -130,7 +132,7 @@ final class CodexSessionTest extends TestCase
     public function testNoCommandTheClientBuildsPicksTheNewestSessionOrForksOne(): void
     {
         $first = $this->runOf([AgentSession::OPTION => $this->firstRun()]);
-        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], $this->recording(...))]);
+        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], self::ACCOUNT, $this->recording(...))]);
         $without = $this->runOf();
 
         foreach ([$first, $resumed, $without] as $run) {
@@ -142,7 +144,7 @@ final class CodexSessionTest extends TestCase
     {
         $this->expectException(AgentSessionNotFound::class);
 
-        $this->runOf([AgentSession::OPTION => AgentSession::resuming('0199aaaa-0000-7000-8000-000000000000', $this->recording(...))]);
+        $this->runOf([AgentSession::OPTION => AgentSession::resuming('0199aaaa-0000-7000-8000-000000000000', self::ACCOUNT, $this->recording(...))]);
     }
 
     public function testAThreadIdThatIsNoUuidFailsTheCallInsteadOfBeingStored(): void
@@ -152,6 +154,19 @@ final class CodexSessionTest extends TestCase
         try {
             $this->runOf([AgentSession::OPTION => $this->firstRun()]);
             self::fail('A thread id that is no UUID was accepted.');
+        } catch (CodexSessionIdUnreadable) {
+        }
+
+        self::assertSame([], $this->recorded);
+    }
+
+    public function testATurnThatCompletesWithoutTheThreadStartedEventFailsInsteadOfLeavingNoSession(): void
+    {
+        $this->fakeStartingWith('{"type":"turn.started","thread_id":"01a22db7-53bb-7533-8368-612b54b444d1"}');
+
+        try {
+            $this->runOf([AgentSession::OPTION => $this->firstRun()]);
+            self::fail('A turn without its session id was accepted.');
         } catch (CodexSessionIdUnreadable) {
         }
 

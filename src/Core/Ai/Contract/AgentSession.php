@@ -12,32 +12,34 @@ final readonly class AgentSession
     // A call option, because the platform passes options through to the CLI's client; every other platform drops it.
     public const string OPTION = 'intakt_agent_session';
 
-    // The only prompt of a resume, because the session already holds the first prompt and its instructions; the CLI is pointed at the stored id, never at its newest session (--continue, --last) or a copy (--fork-session), because those can pick another job's session on a shared account.
-    public const string CONTINUE = 'Your previous run of this task was cut off before its final answer. Continue where it stopped and give your final answer.';
+    // The only prompt of a resume, because the session already holds the first prompt and its instructions; the CLI is pointed at the stored id, never at its newest session (--continue, --last) or a copy (--fork-session), because those can pick another job's session on a shared account. It asks for the files again, because an approval counts only with a read the resumed call itself shows, and the reads of the cut-off call were never seen.
+    public const string CONTINUE = 'Your previous run of this task was cut off before its final answer. Read the files your answer relies on again through the review tools, then give your final answer.';
 
     /**
-     * @param Closure(string): void $recorder
+     * @param Closure(string, ?string): void $recorder called with the id and the key of the account that holds the session
      */
     private function __construct(
         public ?string $resumedId,
+        // The account key the session belongs to: on a resume the one that stored it, on a call the one the call went to.
+        public ?string $account,
         private Closure $recorder,
     ) {
     }
 
     /**
-     * @param Closure(string): void $recorder
+     * @param Closure(string, ?string): void $recorder
      */
     public static function startedInto(Closure $recorder): self
     {
-        return new self(null, $recorder);
+        return new self(null, null, $recorder);
     }
 
     /**
-     * @param Closure(string): void $recorder
+     * @param Closure(string, ?string): void $recorder
      */
-    public static function resuming(string $id, Closure $recorder): self
+    public static function resuming(string $id, string $account, Closure $recorder): self
     {
-        return new self($id, $recorder);
+        return new self($id, $account, $recorder);
     }
 
     public function resumes(): bool
@@ -47,12 +49,20 @@ final readonly class AgentSession
 
     public function record(string $id): void
     {
-        ($this->recorder)($id);
+        ($this->recorder)($id, $this->account);
     }
 
     // A new conversation starts a session of its own, because the stopped one belongs to a conversation the retry no longer continues.
     public function anew(): self
     {
-        return new self(null, $this->recorder);
+        return new self(null, null, $this->recorder);
+    }
+
+    // The account a call goes to: a resume stays a resume only there, because another account's CLI keeps its sessions in another home and would answer that it has none, which would count as a lost session; anywhere else the call starts a new session, so a switch of provider or account costs no retry.
+    public function on(Account $account): self
+    {
+        $key = $account->key();
+
+        return $this->resumes() && $this->account !== $key ? new self(null, $key, $this->recorder) : new self($this->resumedId, $key, $this->recorder);
     }
 }

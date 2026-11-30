@@ -25,6 +25,8 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(AgentSessionNotFound::class)]
 final class ClaudeCodeSessionTest extends TestCase
 {
+    private const string ACCOUNT = 'claude_code.default';
+
     // Keeps a session file under HOME the way the CLI does unless told not to, and answers a resume of an unknown id with the CLI's own error text.
     private const string FAKE_CLI = <<<'PHP_WRAP'
     #!/usr/bin/env php
@@ -92,7 +94,7 @@ final class ClaudeCodeSessionTest extends TestCase
     {
         $first = $this->runOf([AgentSession::OPTION => $this->firstRun()]);
 
-        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], $this->recording(...))]);
+        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], self::ACCOUNT, $this->recording(...))]);
 
         self::assertSame($this->recorded[0], $this->valueOf('--resume', $resumed['arguments']));
         self::assertSame([$first['cwd'], $first['home']], [$resumed['cwd'], $resumed['home']]);
@@ -105,7 +107,7 @@ final class ClaudeCodeSessionTest extends TestCase
     public function testNoCommandTheClientBuildsPicksTheNewestSessionOrForksOne(): void
     {
         $first = $this->runOf([AgentSession::OPTION => $this->firstRun()]);
-        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], $this->recording(...))]);
+        $resumed = $this->runOf([AgentSession::OPTION => AgentSession::resuming($this->recorded[0], self::ACCOUNT, $this->recording(...))]);
         $without = $this->runOf();
 
         foreach ([$first, $resumed, $without] as $run) {
@@ -117,7 +119,7 @@ final class ClaudeCodeSessionTest extends TestCase
     {
         $this->expectException(AgentSessionNotFound::class);
 
-        $this->runOf([AgentSession::OPTION => AgentSession::resuming(Uuid::v4()->toRfc4122(), $this->recording(...))]);
+        $this->runOf([AgentSession::OPTION => AgentSession::resuming(Uuid::v4()->toRfc4122(), self::ACCOUNT, $this->recording(...))]);
     }
 
     public function testAResumeThatFailsForAnotherReasonStaysACutOffRun(): void
@@ -127,7 +129,7 @@ final class ClaudeCodeSessionTest extends TestCase
 
         $this->expectException(IncompleteStreamException::class);
 
-        $this->runOf([AgentSession::OPTION => AgentSession::resuming($id, $this->recording(...))]);
+        $this->runOf([AgentSession::OPTION => AgentSession::resuming($id, self::ACCOUNT, $this->recording(...))]);
     }
 
     public function testAFirstRunThatFailsIsNoGoneSessionEvenWithTheSameErrorText(): void

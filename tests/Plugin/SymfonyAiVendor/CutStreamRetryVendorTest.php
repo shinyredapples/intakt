@@ -258,7 +258,7 @@ final class CutStreamRetryVendorTest extends KernelTestCase
         };
         $request = $this->request();
 
-        $this->vendor($answer)->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, AgentSession::resuming('session-1', static function (): void {})));
+        $this->vendor($answer)->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, AgentSession::resuming('session-1', 'anthropic.default', static function (): void {})));
 
         self::assertArrayNotHasKey(AgentSession::OPTION, $given);
     }

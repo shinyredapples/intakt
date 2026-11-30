@@ -7,6 +7,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -77,6 +78,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             throw $this->outOfAccounts($decision, $waits, $failures);
         }
 
+        $free = $this->sessionAccountFirst($free, $options);
         $this->recordSwitch($free);
 
         $answer = $this->sentTo($free, new AccountCall($model, $input, $options, $failures, $routerProvider));
@@ -150,6 +152,26 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         foreach ($ranked as $account) {
             // Every free account is read again right before it sends, the first one too, because the read that found it free was made before the scan read the accounts after it and before an earlier account was tried.
             $free[$account->name] = new AccountPlatform($account, $this->platforms[$account->name], $this->cooldowns, $this->clock, $this->logger, $failures, $this->pinnedCooldowns, $this->pinnedOf($account, $routerProvider), $this->modelWaits);
+        }
+
+        return $free;
+    }
+
+    // The account that holds a resumed session goes first while it is free, because only its CLI home has the session; ranked by room again it might not, and the review would start over.
+    /**
+     * @param non-empty-array<string, AccountPlatform> $free
+     * @param array<array-key, mixed>                  $options
+     *
+     * @return non-empty-array<string, AccountPlatform>
+     */
+    private function sessionAccountFirst(array $free, array $options): array
+    {
+        $session = $options[AgentSession::OPTION] ?? null;
+
+        foreach ($free as $name => $platform) {
+            if ($session instanceof AgentSession && $session->resumes() && new Account($this->provider, $name)->key() === $session->account) {
+                return [$name => $platform] + $free;
+            }
         }
 
         return $free;

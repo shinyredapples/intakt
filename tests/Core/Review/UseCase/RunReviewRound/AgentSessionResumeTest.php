@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AgentSession;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewerState;
@@ -33,6 +35,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(ReviewerTransition::class)]
 final class AgentSessionResumeTest extends KernelTestCase
 {
+    private const string ACCOUNT = 'claude_code.default';
+
     private RoundFixture $fixture;
 
     public function testTheSessionIdIsStoredWhileTheAgentStillRuns(): void
@@ -42,11 +46,22 @@ final class AgentSessionResumeTest extends KernelTestCase
         $storedMidCall = null;
 
         $this->fixture->deliver($this->fixture->bus->messages[0], new SessionCalls([function (AgentSession $session) use ($id, &$storedMidCall): void {
-            $session->record('session-1');
-            $storedMidCall = $this->fixture->reviewer($id)->agentSessionId();
+            $session->on(new Account(Provider::ClaudeCode, Account::DEFAULT))->record('session-1');
+            $stored = $this->fixture->reviewer($id);
+            $storedMidCall = [$stored->agentSessionId(), $stored->agentSessionAccount()];
         }]));
 
-        self::assertSame('session-1', $storedMidCall);
+        self::assertSame(['session-1', self::ACCOUNT], $storedMidCall);
+    }
+
+    public function testAResumeCarriesTheAccountThatStoredTheSession(): void
+    {
+        $this->interruptedReviewerId();
+        $agent = new SessionCalls([static fn (): null => null]);
+
+        $this->fixture->deliver($this->fixture->bus->messages[0], $agent);
+
+        self::assertSame(self::ACCOUNT, $agent->sessions[0]->account);
     }
 
     public function testAFirstAttemptStartsANewSession(): void
@@ -127,7 +142,7 @@ final class AgentSessionResumeTest extends KernelTestCase
         $leases = $this->fixture->leases($this->fixture->entities);
         $reviewer = $leases->take($id);
         $before($reviewer);
-        $reviewer->recordAgentSession('session-1');
+        $reviewer->recordAgentSession('session-1', self::ACCOUNT);
         $this->fixture->entities->flush();
         $leases->recordInterrupted($reviewer);
 

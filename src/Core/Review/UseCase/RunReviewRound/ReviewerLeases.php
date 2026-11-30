@@ -98,16 +98,16 @@ final readonly class ReviewerLeases
         }, $row);
     }
 
-    // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs; only on this worker's own attempt, because a later attempt stores its own session.
-    public function recordAgentSession(RoundReviewer $reviewer, string $id): void
+    // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs, with the account whose CLI holds it; only on this worker's own attempt, because a later attempt stores its own session. Retried like a result, because another reviewer's commit can make this worker's snapshot stale.
+    public function recordAgentSession(RoundReviewer $reviewer, string $id, ?string $account): void
     {
-        $this->inOneTransaction(function () use ($reviewer, $id): void {
+        $this->retried(fn () => $this->inOneTransaction(function () use ($reviewer, $id, $account): void {
             $stored = $this->lockedRow($reviewer->id());
 
             if ($this->isStillHeldBy($reviewer, $stored)) {
-                $stored->recordAgentSession($id);
+                $stored->recordAgentSession($id, $account);
             }
-        }, $reviewer->id());
+        }, $reviewer->id()));
     }
 
     // The one retry a stopped worker may use, because a session that is gone cannot be continued and the reviewer must start over; a second start over blocks it as a second stopped worker does. Returns the new attempt, or null when there is none for this worker.
@@ -115,7 +115,7 @@ final readonly class ReviewerLeases
     {
         $now = $this->clock->now();
 
-        return $this->inOneTransaction(function () use ($reviewer, $now): ?RoundReviewer {
+        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction(function () use ($reviewer, $now): ?RoundReviewer {
             $stored = $this->lockedRow($reviewer->id());
 
             if (!$this->isStillHeldBy($reviewer, $stored)) {
@@ -131,7 +131,7 @@ final readonly class ReviewerLeases
             $this->moves->restart($stored, $now);
 
             return $stored;
-        }, $reviewer->id());
+        }, $reviewer->id()));
     }
 
     // Not counted as a restart, because only a stopped worker may use the one retry.
@@ -156,11 +156,23 @@ final readonly class ReviewerLeases
      */
     private function record(RoundReviewer $reviewer, Closure $move, ?Closure $afterTheCeiling = null): mixed
     {
+        return $this->retried(fn (): mixed => $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...)));
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $once
+     *
+     * @return T
+     */
+    private function retried(Closure $once): mixed
+    {
         $attempts = 0;
 
         while (true) {
             try {
-                return $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...));
+                return $once();
             } catch (ReviewEventNotRecorded|RetryableException $refused) {
                 // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
                 if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
