@@ -71,7 +71,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         $name = array_search(0, $seconds, true);
         if (false === $name) {
-            // An account the ranking lost stands for the longest cooldown, like an unknown end.
+            // The longest cooldown when the ranking names no account, because no end is known then.
             throw new EveryAccountCoolingDown(Provider::ClaudeCode, min([] === $seconds ? [AccountCooldowns::LONGEST_SECONDS] : $seconds));
         }
 

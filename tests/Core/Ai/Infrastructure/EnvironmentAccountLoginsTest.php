@@ -225,7 +225,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
         $ranking = $this->rankingThat(record: fn () => $this->coolDown(['default' => 60]));
 
-        self::assertSame(60, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first'], ranking: $ranking)));
+        self::assertSame(60, $this->waitOf($this->logins(null, ['default' => 'PLANT-first'], $ranking)));
     }
 
     public function testAResetThatMovesWhileThePickIsRecordedIsTheWait(): void
@@ -233,7 +233,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $this->atItsWeeklyCeilingUntil('default', '+5 seconds');
         $ranking = $this->rankingThat(record: fn () => $this->atItsWeeklyCeilingUntil('default', '+2 days'));
 
-        self::assertSame(172800, $this->waitOf($this->logins(tokens: ['default' => 'PLANT-first'], ranking: $ranking)));
+        self::assertSame(172800, $this->waitOf($this->logins(null, ['default' => 'PLANT-first'], $ranking)));
     }
 
     // Cooled inside the ranking, because it reads the store after the cooldowns and a limit can land between the two reads.
@@ -340,9 +340,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $cooldowns->method('isRejected')->willReturnCallback(fn (): bool => $this->isRejected);
         $cooldowns->method('isEveryAccountRejected')->willReturnCallback(fn (): bool => $this->isRejected);
 
-        $ranking = $this->rankingThat(record: function (): void {
-            $this->isRejected = true;
-        });
+        $ranking = $this->rankingThat(record: fn (): bool => $this->isRejected = true);
 
         return $this->logins($cooldowns, ranking: $ranking);
     }
@@ -357,7 +355,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         }
     }
 
-    // The real ranking with another worker's change forced into it, while the pick is recorded or at the first ranking after that.
+    // The real ranking with the change inside it, because a race is proved by one forced order.
     private function rankingThat(?Closure $record = null, ?Closure $rankAgain = null): AccountRanking
     {
         return new RankingWithAChangeInside($this->measuredRanking(), $record, $rankAgain);
