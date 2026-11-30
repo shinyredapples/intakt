@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Core\Dashboard\Infrastructure;
 
 use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
+use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Contract\DashboardTopics;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
+use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 use Throwable;
 use Twig\Environment;
 
@@ -24,6 +28,9 @@ final readonly class LiveWaitingPage
     // One for the install, because every notice and every round changes the same page on the same topic.
     private const string LOCK = 'dashboard-waiting-page';
 
+    // Set by a worker that found the lock taken, so the holder publishes once more after it lets go, also when its own render failed.
+    private const string OUT_OF_DATE = 'waiting-page-out-of-date';
+
     public function __construct(
         private WaitingPageReading $reading,
         private Environment $twig,
@@ -31,6 +38,8 @@ final readonly class LiveWaitingPage
         private LockFactory $locks,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        #[Autowire(service: DashboardServices::WAITING_PAGES)]
+        private CacheItemPoolInterface $marks,
     ) {
     }
 
@@ -51,18 +60,44 @@ final readonly class LiveWaitingPage
         $lock = $this->locks->createLock(self::LOCK);
         $published = null;
 
-        // Tried without waiting, because the worker holding the lock reads the page again after it lets go, and so publishes what this one would have found.
-        while ($lock->acquire(false)) {
+        while ($this->acquiredOrMarked($lock)) {
+            $this->marks->deleteItem(self::OUT_OF_DATE);
+            $failure = null;
+
             try {
                 $published = $this->publishedOnce($published);
+            } catch (Throwable $thrown) {
+                $failure = $thrown;
             } finally {
                 $lock->release();
             }
 
-            if ($this->signatureOf($this->reading->read()) === $published) {
+            // Looked at only after the release, because a worker marks the page before it tries the lock again, so a mark made while this one held the lock is seen here.
+            if (!$this->marks->hasItem(self::OUT_OF_DATE)) {
+                if ($failure instanceof Throwable) {
+                    throw $failure;
+                }
+
                 return;
             }
+
+            if ($failure instanceof Throwable) {
+                $this->logger->warning('The Waiting on you page was not published.', ['exception' => $failure]);
+            }
         }
+    }
+
+    // Not waiting, because the holder reads the page again when it finds the mark: a worker that finds the lock taken marks the page out of date and tries once more, so either it holds the lock or the holder has not yet looked for the mark.
+    private function acquiredOrMarked(SharedLockInterface $lock): bool
+    {
+        if ($lock->acquire(false)) {
+            return true;
+        }
+
+        $mark = $this->marks->getItem(self::OUT_OF_DATE);
+        $this->marks->save($mark->set(true));
+
+        return $lock->acquire(false);
     }
 
     private function publishedOnce(?string $published): string

@@ -32,6 +32,7 @@ use Intakt\Tests\Support\WorkerPorts;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
@@ -155,7 +156,7 @@ final class WaitingPageHubTest extends KernelTestCase
         $pages = new LedgerReviewPages(new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
         $hub = new Hub($this->url, new StaticTokenProvider($this->token()), httpClient: $this->client);
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger);
+        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter());
     }
 
     /**

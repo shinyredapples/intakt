@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
@@ -33,9 +34,11 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use Intakt\Tests\Support\UnpricedRoundCosts;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -70,11 +73,14 @@ final class LiveWaitingPageTest extends KernelTestCase
 
     private LockFactory $locks;
 
+    private ArrayAdapter $marks;
+
     protected function setUp(): void
     {
         $this->live = new PublishedLiveEvents();
         $this->log = new BufferingLogger();
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->marks = new ArrayAdapter();
     }
 
     public function testTheWaitingPageIsPublishedOnItsOwnTopic(): void
@@ -118,7 +124,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         self::assertSame([['warning', 'The Waiting on you page was not published.']], $logs);
     }
 
-    public function testAWorkerThatFindsThePageLockTakenLeavesThePageToItsHolder(): void
+    public function testAWorkerThatFindsThePageLockTakenMarksThePageOutOfDateForItsHolder(): void
     {
         $held = $this->locks->createLock('dashboard-waiting-page');
         self::assertTrue($held->acquire(false));
@@ -127,9 +133,46 @@ final class LiveWaitingPageTest extends KernelTestCase
 
         $held->release();
         self::assertSame([], $this->live->events);
+        self::assertTrue($this->marks->hasItem('waiting-page-out-of-date'));
     }
 
-    // The second worker finds the lock taken and leaves, so the holder must read again after it lets go, or the notice opened meanwhile would never reach an open page.
+    // The holder's render fails after another worker found the lock taken, so only the mark makes the holder publish the notice opened meanwhile.
+    public function testANoticeOpenedWhileTheHoldersRenderFailsIsStillPublished(): void
+    {
+        $secondWorker = $this->pageOn($this->live);
+        $failingOnce = new class($this->live, function () use ($secondWorker): void {
+            $this->waiting = [$this->noticeOf('main')];
+            $secondWorker->publishTheWaitingPage();
+        }) implements LiveUpdates {
+            /** @param (Closure(): void)|null $meanwhile */
+            public function __construct(private readonly LiveUpdates $live, private ?Closure $meanwhile)
+            {
+            }
+
+            #[Override]
+            public function publish(LiveEvent $event): bool
+            {
+                $meanwhile = $this->meanwhile;
+                if (!$meanwhile instanceof Closure) {
+                    return $this->live->publish($event);
+                }
+
+                $this->meanwhile = null;
+                $meanwhile();
+
+                throw new RuntimeException('The first render failed.');
+            }
+        };
+
+        $this->pageOn($failingOnce)->publishTheWaitingPage();
+
+        self::assertCount(1, $this->live->events);
+        self::assertCount(1, new Crawler($this->live->events[0]->turboStream)->filter('.wait-item'));
+        $logs = array_map(static fn (mixed $record): array => is_array($record) ? [$record[0] ?? null, $record[1] ?? null] : [], $this->log->cleanLogs());
+        self::assertSame([['warning', 'The Waiting on you page was not published.']], $logs);
+    }
+
+    // The second worker finds the lock taken and marks the page out of date, so the holder must read again after it lets go, or the notice opened meanwhile would never reach an open page.
     public function testANoticeOpenedWhileAnotherWorkerPublishesIsInTheLastPagePublished(): void
     {
         $secondWorker = $this->pageOn($this->live);
@@ -154,7 +197,7 @@ final class LiveWaitingPageTest extends KernelTestCase
         $notices->method('waitingAndEndedOnTheDayOf')->willReturnCallback(fn (): OwnerNoticesOfTheDay => new OwnerNoticesOfTheDay($this->waiting, []));
         $pages = new LedgerReviewPages(new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log);
+        return new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $live, $this->locks, $clock, $this->log, $this->marks);
     }
 
     private function noticeOf(string $account): OutageNotice

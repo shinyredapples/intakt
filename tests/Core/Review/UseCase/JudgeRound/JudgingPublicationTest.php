@@ -78,6 +78,17 @@ final class JudgingPublicationTest extends KernelTestCase
         $this->assertFailedForGoodLogged($roundId);
     }
 
+    // The round no longer runs once its judging failed for good, so an open page that lists it as running hears of the change, as it does of a judged round.
+    public function testAJudgingThatFailsForGoodPublishesTheRoundsChange(): void
+    {
+        $roundId = $this->completedRound();
+        $this->fixture->updates->seen = [];
+
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+
+        self::assertSame([sprintf('round %s 2/2', $roundId)], $this->fixture->updates->seen);
+    }
+
     public function testAJudgingThatFailsForGoodIsNotParkedInTheFailureTransport(): void
     {
         $roundId = $this->completedRound();

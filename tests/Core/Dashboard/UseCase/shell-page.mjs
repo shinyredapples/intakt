@@ -430,6 +430,24 @@ export class Browser {
                 (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
                 event.detail.render(stream);
             },
+            // What Turbo does with a Waiting on you page's morph: the server's panel, with every project's rows shown, takes the place of the listed rows.
+            pushWaitingPanel: (projects, target = 'waiting-side') => {
+                shownElements[`#${target}`] ??= new FakeElement(page);
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', 'replace');
+                stream.setAttribute('target', target);
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            rows.splice(0, rows.length, ...projects.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false })));
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
             resize: (phone) => {
                 phoneWidth.matches = phone;
                 phoneWidth.dispatch('change', phoneWidth);

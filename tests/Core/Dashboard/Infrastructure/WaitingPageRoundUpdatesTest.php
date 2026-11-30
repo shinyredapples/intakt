@@ -33,6 +33,7 @@ use Intakt\Tests\Support\UnpricedRoundCosts;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Lock\LockFactory;
@@ -131,7 +132,7 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
         $pages = new LedgerReviewPages($this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
-        $page = new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger());
+        $page = new LiveWaitingPage(new WaitingPageReading($notices, $pages, $clock, []), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter());
 
         return new WaitingPageRoundUpdates($this->round, $page);
     }
