@@ -184,7 +184,8 @@ final class BuildScriptTest extends TestCase
             $this->outputFile('usage.log'),
         );
         self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $this->outputFile('build.log'));
-        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
+        // Without the progress report, because its reporter writes one at any time while the session runs.
+        self::assertSame(['build.log', 'usage.log'], array_values(array_diff((array) scandir($this->output), ['.', '..', 'progress', 'progress.next'])));
     }
 
     public function testTheProgressReporterOfAKilledScriptEndsByItselfSoNoProcessOfTheJobIsLeftRunning(): void
