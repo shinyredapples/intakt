@@ -44,8 +44,7 @@ final readonly class BuildStopRule
         };
     }
 
-    // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; a token count may only bring the stop forward.
-    // Subtracted from the limit instead of added to the figure, because a huge earlier total from the ledger would turn the sum into a float.
+    // The time holds whatever the counts say, because only the orchestrator's clock is out of the builder's reach; earlier totals come off the limit, because adding a huge one would turn the sum into a float.
     private function reachedTheTaskTotal(BuildWatch $watch, DateTimeImmutable $now): bool
     {
         return $this->secondsBetween($watch->startedAt, $now) >= $watch->limits->taskTotalSeconds - $watch->earlier->seconds
