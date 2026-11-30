@@ -73,7 +73,7 @@ final readonly class TierPlatform implements TierInvoker
         throw new EveryProviderOut($out);
     }
 
-    // The plain read a vendor makes after a started call: a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()).
+    // Records nothing, because a vendor also reads it after a started call; a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()).
     #[Override]
     public function secondsUntilFree(ResolvedModel $model): int
     {
