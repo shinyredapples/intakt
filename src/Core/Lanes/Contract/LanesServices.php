@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Lanes\Contract;
+
+// The container parameter names of this module, so config and code never spell one twice.
+final readonly class LanesServices
+{
+    public const string WEEKLY_SHARES = 'intakt.lanes.weekly_shares';
+}

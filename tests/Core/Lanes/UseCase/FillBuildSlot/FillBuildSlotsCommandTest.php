@@ -25,25 +25,16 @@ final class FillBuildSlotsCommandTest extends TestCase
 
     private BufferedOutput $output;
 
-    public function testOneMessagePerConfiguredSlotIsQueuedForTheProject(): void
+    public function testOneMessageIsQueuedPerConfiguredSlotWithoutNamingAProject(): void
     {
-        $exit = $this->queueSlots('demo', 2);
+        $exit = $this->queueSlots(2);
 
         self::assertSame(Command::SUCCESS, $exit);
-        self::assertEquals([new FillBuildSlot('demo', 1), new FillBuildSlot('demo', 2)], $this->dispatched);
-        self::assertStringContainsString('Queued 2 build slot(s) of project demo', $this->output->fetch());
+        self::assertEquals([new FillBuildSlot(1), new FillBuildSlot(2)], $this->dispatched);
+        self::assertStringContainsString('Queued 2 build slot(s)', $this->output->fetch());
     }
 
-    public function testAProjectThatIsNotConfiguredQueuesNothing(): void
-    {
-        $exit = $this->queueSlots('unknown', 2);
-
-        self::assertSame(Command::FAILURE, $exit);
-        self::assertSame([], $this->dispatched);
-        self::assertStringContainsString('No project named "unknown" is configured.', $this->output->fetch());
-    }
-
-    private function queueSlots(string $project, int $slots): int
+    private function queueSlots(int $slots): int
     {
         $bus = self::createStub(MessageBusInterface::class);
         $bus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
@@ -52,8 +43,8 @@ final class FillBuildSlotsCommandTest extends TestCase
             return new Envelope($message);
         });
         $this->output = new BufferedOutput();
-        $command = new FillBuildSlotsCommand($bus, $slots, ['demo' => ['repository' => 'repos/demo']]);
+        $command = new FillBuildSlotsCommand($bus, $slots);
 
-        return $command(new SymfonyStyle(new ArrayInput([]), $this->output), $project);
+        return $command(new SymfonyStyle(new ArrayInput([]), $this->output));
     }
 }

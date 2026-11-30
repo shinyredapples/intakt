@@ -13,6 +13,7 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
@@ -22,6 +23,7 @@ use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -30,12 +32,14 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 #[Group('persistence')]
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
+#[UsesClass(BuildStarts::class)]
 #[CoversClass(LaneTask::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(FillBuildSlot::class)]
@@ -57,7 +61,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     public function testATaskThatCannotStartIsParkedWithItsReason(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', null, null, TaskPriority::Normal));
         $this->fill(1);
 
         $this->release(1, 7, 'The project image does not build.');
@@ -68,20 +72,20 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     public function testTheReleasedSlotTakesTheNextTaskOfTheOrder(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', null, null, TaskPriority::Normal));
         $this->fill(1);
 
         $this->release(1, 7, 'The project image does not build.');
         $this->fillWhatWasQueued();
 
-        self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1)], $this->queued);
         self::assertEquals([1 => 8], $this->heldBySlots());
         self::assertSame('building', $this->placeOf(8));
     }
 
     public function testAParkedTaskIsPassedOverByEveryLaterFill(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal));
         $this->fill(1);
         $this->release(1, 7, 'The project image does not build.');
 
@@ -94,7 +98,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     public function testReleasingOneSlotLeavesTheOtherSlotsTaskAndBranchAsTheyWere(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', 42, 'feat/8-rework'));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', 42, 'feat/8-rework', TaskPriority::Normal));
         $this->fill(1);
         $this->fill(2);
         $slotTwo = $this->rowOfSlot(2);
@@ -108,7 +112,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
     // A release delivered again after its fill ran: the slot holds task 8 by then, which must stay.
     public function testAReleaseDeliveredAgainLeavesTheTaskTheSlotTookSince(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', null, null, TaskPriority::Normal));
         $this->fill(1);
         $this->release(1, 7, 'The project image does not build.');
         $this->fillWhatWasQueued();
@@ -121,7 +125,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
 
     public function testAReleaseOfAnotherSlotThanTheOneHoldingTheTaskChangesNoRow(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', null, null, TaskPriority::Normal));
         $this->fill(1);
         $this->fill(2);
 
@@ -135,7 +139,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
     // The state is moved past the state machine, because no transition leaves a held task anywhere but building; the release must then keep the slot rather than free a task it cannot park.
     public function testAHeldTaskThatIsNoLongerBuildingKeepsItsSlot(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal));
         $this->fill(1);
         $this->connection()->executeStatement("UPDATE lane_task SET state = 'pushed' WHERE task = 7");
 
@@ -149,7 +153,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
     // The flush writes nothing, because an update that matches no row raises nothing on any engine, and only the read back tells the two apart.
     public function testATaskWhoseParkIsNotStoredKeepsItsSlot(): void
     {
-        $this->theOrderIs(new Task(7, 'Task 7', null, null));
+        $this->theOrderIs(new Task(7, 'Task 7', null, null, TaskPriority::Normal));
         $this->fill(1);
         $storingNothing = self::createStub(EntityManagerInterface::class);
 
@@ -180,7 +184,7 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2)(new FillBuildSlot('demo', $slot));
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->connection(), new MockClock()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 20])(new FillBuildSlot($slot));
     }
 
     private function release(int $slot, int $task, string $reason): void

@@ -16,6 +16,7 @@ use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
@@ -25,6 +26,7 @@ use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -34,6 +36,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as DoctrineQueue;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
@@ -48,6 +51,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
+#[UsesClass(BuildStarts::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(LaneTasks::class)]
@@ -92,7 +96,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         $source = $this->createMock(WorkSource::class);
         $source->expects($this->never())->method('nextWork');
 
-        $this->handlerFor($this->manager(), $source, $this->workflow())(new FillBuildSlot('demo', 1));
+        $this->handlerFor($this->manager(), $source, $this->workflow())(new FillBuildSlot(1));
 
         self::assertSame([1 => 7], $this->heldBySlots());
         self::assertSame('building', $this->placeOf(7));
@@ -121,7 +125,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
         self::assertSame([], $this->heldBySlots());
         self::assertSame('parked', $this->placeOf(7));
-        self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1)], $this->queued);
     }
 
     public function testAConsumerKilledWhileQueuingTheFillLeavesTheTaskBuildingInItsSlot(): void
@@ -142,7 +146,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         $this->releaseOn($this->manager(), $this->workflow(), $this->recordingBus());
 
         self::assertSame([], $this->heldBySlots());
-        self::assertEquals([new FillBuildSlot('demo', 1)], $this->queued);
+        self::assertEquals([new FillBuildSlot(1)], $this->queued);
         self::assertSame(self::REASON, $this->connection()->fetchOne('SELECT waits_because FROM lane_task WHERE task = 7'));
     }
 
@@ -164,7 +168,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
         $this->releaseOn($this->manager(), $this->workflow(), $this->sendingToTheQueueOf($this->connection(), static function (): void {}));
 
         self::assertSame([], $this->heldBySlots());
-        self::assertEquals([new FillBuildSlot('demo', 1)], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
+        self::assertEquals([new FillBuildSlot(1)], array_map(static fn (Envelope $queued): object => $queued->getMessage(), iterator_to_array($this->queue($this->connection())->get())));
     }
 
     protected function setUp(): void
@@ -189,7 +193,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function fillOn(EntityManagerInterface $manager, int $slot, WorkflowInterface $workflow): void
     {
-        $order = [new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', 42, 'feat/8-rework'), new Task(9, 'Task 9', null, null)];
+        $order = [new Task(7, 'Task 7', null, null, TaskPriority::Normal), new Task(8, 'Task 8', 42, 'feat/8-rework', TaskPriority::Normal), new Task(9, 'Task 9', null, null, TaskPriority::Normal)];
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($order, $slot): WorkPick {
             // Slot 2 asks for the rework first, so the slot the test leaves alone holds a branch of a pull request.
@@ -199,7 +203,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
 
-        $this->handlerFor($manager, $source, $workflow)(new FillBuildSlot('demo', $slot));
+        $this->handlerFor($manager, $source, $workflow)(new FillBuildSlot($slot));
     }
 
     // Ended by another signal when the forced point is never reached, because such a consumer must neither pass as killed there nor run the rest of the tests.
@@ -264,7 +268,7 @@ final class KilledLaneConsumerTest extends KernelTestCase
 
     private function handlerFor(EntityManagerInterface $manager, WorkSource $source, WorkflowInterface $workflow): FillBuildSlotHandler
     {
-        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), $manager, $workflow, 2);
+        return new FillBuildSlotHandler($source, new BuildSlots($manager->getConnection()), new LaneTasks($manager), new BuildStarts($manager->getConnection(), new MockClock()), $manager, $workflow, 2, ['demo' => 20]);
     }
 
     /**

@@ -44,6 +44,7 @@ use Intakt\Plugin\GitHubWorkSource\Infrastructure\UmbrellaClosing;
 use Intakt\Plugin\GitHubWorkSource\UseCase\ShowQueue\ShowQueueCommand;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -223,7 +224,7 @@ final class ShowQueueCommandTest extends KernelTestCase
     public function testATitleThatIsNotUtf8KeepsOnlyItsPrintableAscii(): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::listed([new Task(4, "Fix \xC2 the \u{9B}2J byte", null, null)], []));
+        $source->method('queue')->willReturn(WorkQueue::listed([new Task(4, "Fix \xC2 the \u{9B}2J byte", null, null, TaskPriority::Normal)], []));
 
         $display = $this->show('alpha', $source)->getDisplay();
 
@@ -234,7 +235,7 @@ final class ShowQueueCommandTest extends KernelTestCase
     public function testAHeldReasonHasItsControlsBlankedToo(): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('queue')->willReturn(WorkQueue::listed([], [new HeldTask(new Task(2, 'Held', null, null), "waits\rfor\u{85}#1\u{9B}2J")]));
+        $source->method('queue')->willReturn(WorkQueue::listed([], [new HeldTask(new Task(2, 'Held', null, null, TaskPriority::Normal), "waits\rfor\u{85}#1\u{9B}2J")]));
 
         $display = $this->show('alpha', $source)->getDisplay();
 
@@ -246,8 +247,8 @@ final class ShowQueueCommandTest extends KernelTestCase
         $hostile = "a\u{9B}b\u{85}c\u{202E}d\u{2028}e\u{2029}f\u{1B}g";
         $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::listed(
-            [new Task(1, $hostile, null, null), new Task(2, $hostile."\xFF", null, null)],
-            [new HeldTask(new Task(3, 'Held', null, null), $hostile), new HeldTask(new Task(4, 'Held', null, null), $hostile."\xFF")],
+            [new Task(1, $hostile, null, null, TaskPriority::Normal), new Task(2, $hostile."\xFF", null, null, TaskPriority::Normal)],
+            [new HeldTask(new Task(3, 'Held', null, null, TaskPriority::Normal), $hostile), new HeldTask(new Task(4, 'Held', null, null, TaskPriority::Normal), $hostile."\xFF")],
         ));
 
         $display = $this->show('alpha', $source)->getDisplay();

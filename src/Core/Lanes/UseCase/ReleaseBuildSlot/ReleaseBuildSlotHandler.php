@@ -63,7 +63,7 @@ final readonly class ReleaseBuildSlotHandler
     // Queued inside the release's transaction, because the Doctrine transport writes on the same connection, so a consumer killed at any point leaves either the task in its slot or the free slot with its fill queued, never a free slot no message fills.
     private function queueTheFill(ReleaseBuildSlot $command): bool
     {
-        $this->commands->dispatch(new FillBuildSlot($command->project, $command->slot));
+        $this->commands->dispatch(new FillBuildSlot($command->slot));
 
         return true;
     }

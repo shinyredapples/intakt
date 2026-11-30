@@ -12,6 +12,7 @@ final readonly class Task
         public string $title,
         public ?int $reworkOf,
         public ?string $reworkBranch,
+        public TaskPriority $priority,
     ) {
     }
 }

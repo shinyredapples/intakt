@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubWorkSource\Domain;
 
 use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 
 enum Priority: string
 {
@@ -39,6 +40,17 @@ enum Priority: string
     public function rank(): int
     {
         return (int) array_search($this, self::cases(), true);
+    }
+
+    // Case by case and not by value, so a priority one side gains fails the static analysis instead of the report or the build lane's order.
+    public function ofWork(): TaskPriority
+    {
+        return match ($this) {
+            self::Urgent => TaskPriority::Urgent,
+            self::High => TaskPriority::High,
+            self::Normal => TaskPriority::Normal,
+            self::Low => TaskPriority::Low,
+        };
     }
 
     private static function named(string $label): ?self

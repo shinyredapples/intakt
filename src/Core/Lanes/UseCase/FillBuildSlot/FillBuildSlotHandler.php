@@ -8,10 +8,14 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\BuildServices;
+use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\Branch;
+use Intakt\Core\Lanes\Domain\Candidate;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectAdmission;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -25,15 +29,21 @@ final readonly class FillBuildSlotHandler
 {
     private const int CLAIMS_REFUSED_AT_MOST = 3;
 
+    /**
+     * @param array<string, int> $weeklyShares
+     */
     public function __construct(
         private WorkSource $workSource,
         private BuildSlots $slots,
         private LaneTasks $tasks,
+        private BuildStarts $starts,
         private EntityManagerInterface $manager,
         #[Autowire(service: 'state_machine.lane_task')]
         private WorkflowInterface $laneTask,
         #[Autowire(param: BuildServices::SLOTS)]
         private int $slotCount,
+        #[Autowire(param: LanesServices::WEEKLY_SHARES)]
+        private array $weeklyShares,
     ) {
     }
 
@@ -45,15 +55,15 @@ final readonly class FillBuildSlotHandler
         }
 
         $this->slots->open($command->slot);
-        $this->fillAgainWhenRefused($command);
+        $this->fillAgainWhenRefused($command->slot);
     }
 
     // A lock wait or a deadlock says another writer was in the way, not that anybody holds the task, so the task is not passed over: the slot starts again with a fresh read and gets the same pick, a bounded number of times before Messenger retries the message.
-    private function fillAgainWhenRefused(FillBuildSlot $command): void
+    private function fillAgainWhenRefused(int $slot): void
     {
         for ($refusals = 1;; ++$refusals) {
             try {
-                $this->fill($command);
+                $this->fill($slot);
 
                 return;
             } catch (RetryableException $refused) {
@@ -64,48 +74,90 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    private function fill(FillBuildSlot $command): void
+    // Each project is asked again only after its candidate was lost, because a pick may cost forge calls; the starts are read again before every claim, because a claim another slot won since may have moved another project ahead.
+    private function fill(int $slot): void
     {
-        $passedOver = $this->tasks->notWaiting($command->project);
+        // A busy slot asks no project for work, because a fill delivered again after its commit must cost no forge call.
+        if (!$this->slots->isFree($slot)) {
+            return;
+        }
 
-        while ($this->slots->isFree($command->slot)) {
-            $task = $this->workSource->nextWork($command->project, WorkerState::Free, $passedOver)->task;
+        $admission = new ProjectAdmission($this->weeklyShares);
+        $projects = $admission->projectsThatBuild();
+        // Each project's tasks in a place other than waiting are passed over from the start, so they cost no forge call.
+        $passedOver = array_map($this->tasks->notWaiting(...), $projects);
+        $candidates = array_map($this->candidateOf(...), $projects, $passedOver);
 
-            // A source that offers a passed-over task again would loop for ever, so the slot stays free instead.
-            if (!$task instanceof Task || in_array($task->number, $passedOver, true) || $this->claimed($command, $task)) {
+        while ($this->slots->isFree($slot)) {
+            $startsSeen = $this->starts->thisWeek();
+            $first = $admission->first(array_values(array_filter($candidates)), $startsSeen);
+            if (!$first instanceof Candidate) {
                 return;
             }
 
-            $passedOver[] = $task->number;
+            try {
+                if ($this->claimed($slot, $first, $startsSeen)) {
+                    return;
+                }
+            } catch (AdmissionOrderOutdated) {
+                continue;
+            }
+
+            $lost = (int) array_search($first->project, $projects, true);
+            $passedOver[$lost][] = $first->task->number;
+            $candidates[$lost] = $this->candidateOf($first->project, $passedOver[$lost]);
         }
     }
 
-    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
-    private function claimed(FillBuildSlot $command, Task $task): bool
+    // A source that offers a passed-over task again would loop for ever, so its project drops out of this fill instead.
+    /**
+     * @param list<int> $passedOver
+     */
+    private function candidateOf(string $project, array $passedOver): ?Candidate
     {
-        $this->tasks->record($command->project, $task->number);
+        $task = $this->workSource->nextWork($project, WorkerState::Free, $passedOver)->task;
+
+        return $task instanceof Task && !in_array($task->number, $passedOver, true) ? new Candidate($project, $task) : null;
+    }
+
+    // A unique index refusing the task or its branch means another slot holds it, so the claim is lost and the slot moves on; caught outside the transaction, because PostgreSQL aborts a transaction on the refusal.
+    /**
+     * @param array<string, int> $startsSeen
+     */
+    private function claimed(int $slot, Candidate $candidate, array $startsSeen): bool
+    {
+        $this->tasks->record($candidate->project, $candidate->task->number);
 
         try {
-            return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($command, $task));
+            return $this->slots->inOneTransaction(fn (): bool => $this->startHoldingTheSlot($slot, $candidate, $startsSeen));
         } catch (UniqueConstraintViolationException) {
             return false;
         }
     }
 
-    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. A task that cannot start answers false, which rolls the slot's claim back.
-    private function startHoldingTheSlot(FillBuildSlot $command, Task $task): bool
+    // The slot is written before the task is read: SQLite has no row lock, so only its write lock, taken by the transaction's first statement, keeps another slot's commit from landing between the read of the task and the claim. The same lock keeps the starts read under it current, so a start another slot committed since the order was read sends this slot back to order the projects again. A task that cannot start answers false, which rolls the slot's claim back.
+    /**
+     * @param array<string, int> $startsSeen
+     */
+    private function startHoldingTheSlot(int $slot, Candidate $candidate, array $startsSeen): bool
     {
-        if (!$this->slots->claim($command->slot, Branch::of($command->project, $task->number, $task->reworkBranch), $task->number)) {
+        $task = $candidate->task;
+        if (!$this->slots->claim($slot, Branch::of($candidate->project, $task->number, $task->reworkBranch), $task->number)) {
             return false;
         }
 
-        $laneTask = $this->tasks->locked($command->project, $task->number);
+        if ($this->starts->thisWeek() !== $startsSeen) {
+            throw AdmissionOrderOutdated::byAnotherStart();
+        }
+
+        $laneTask = $this->tasks->locked($candidate->project, $task->number);
 
         if (!$laneTask instanceof LaneTask || !$this->laneTask->can($laneTask, LaneTaskTransition::Start->value)) {
             return false;
         }
 
         $this->laneTask->apply($laneTask, LaneTaskTransition::Start->value);
+        $this->starts->record($candidate->project);
         $this->manager->flush();
 
         return true;

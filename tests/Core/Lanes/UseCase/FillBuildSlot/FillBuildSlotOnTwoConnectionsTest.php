@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver;
+use Doctrine\DBAL\Driver\Connection as DriverConnection;
+use Doctrine\DBAL\Driver\Middleware;
+use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
+use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
+use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\ORM\EntityManager;
@@ -13,16 +20,22 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\BuildStart;
+use Intakt\Core\Lanes\Domain\Candidate;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectAdmission;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\AdmissionOrderOutdated;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Support\KernelTestCase;
@@ -32,6 +45,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use SensitiveParameter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 // Two connections to one SQLite file, because a slot's read and another slot's commit only collide across connections: one connection can never refuse itself.
@@ -39,6 +54,11 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
+#[CoversClass(BuildStarts::class)]
+#[CoversClass(AdmissionOrderOutdated::class)]
+#[UsesClass(BuildStart::class)]
+#[UsesClass(ProjectAdmission::class)]
+#[UsesClass(Candidate::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
 #[UsesClass(FillBuildSlot::class)]
@@ -55,6 +75,9 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
 
     private Connection $second;
 
+    /** @var array<string, int> */
+    private array $shares = ['demo' => 20];
+
     // Forced order: slot 2's whole fill starts after slot 1 read its task under the lock and before slot 1 commits. Slot 1 holds SQLite's write lock by then, so slot 2 is refused (at once here, after the busy timeout on an install) and fills when it is delivered again; slot 1 never throws.
     /**
      * @param list<int> $held
@@ -66,23 +89,23 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     {
         $this->open('pdo_sqlite', $journal);
         $reworkOf = null === $head ? null : 42;
-        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Other', $reworkOf, $head)));
+        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Other', $reworkOf, $head, TaskPriority::Normal)));
         $refused = false;
         $slotTwoFills = static function () use ($slotTwo, &$refused): void {
             try {
-                $slotTwo(new FillBuildSlot('demo', 2));
+                $slotTwo(new FillBuildSlot(2));
             } catch (RetryableException) {
                 $refused = true;
             }
         };
-        $slotOne = $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Task', $reworkOf, $head)), beforeTheStartIsChecked: $slotTwoFills);
+        $slotOne = $this->handlerOn($this->first, $this->alwaysPicking(new Task(7, 'Task', $reworkOf, $head, TaskPriority::Normal)), beforeTheStartIsChecked: $slotTwoFills);
 
-        $slotOne(new FillBuildSlot('demo', 1));
+        $slotOne(new FillBuildSlot(1));
 
         self::assertTrue($refused);
         self::assertEquals([7], $this->heldBySlots());
 
-        $slotTwo(new FillBuildSlot('demo', 2));
+        $slotTwo(new FillBuildSlot(2));
 
         self::assertEquals($held, $this->heldBySlots());
     }
@@ -91,18 +114,18 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     public function testASlotWhoseBranchAnotherConnectionTookAfterItsPickTakesTheNextTask(): void
     {
         $this->open('pdo_sqlite', 'WAL');
-        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42, 'feat/7-shared')));
+        $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42, 'feat/7-shared', TaskPriority::Normal)));
         $picks = 0;
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, array $passedOver) use ($slotTwo, &$picks): WorkPick {
             if (1 === ++$picks) {
-                $slotTwo(new FillBuildSlot('demo', 2));
+                $slotTwo(new FillBuildSlot(2));
             }
 
-            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42, 'feat/7-shared') : new Task(9, 'Another branch', null, null));
+            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42, 'feat/7-shared', TaskPriority::Normal) : new Task(9, 'Another branch', null, null, TaskPriority::Normal));
         });
 
-        $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
+        $this->handlerOn($this->first, $source)(new FillBuildSlot(1));
 
         self::assertEquals([9, 8], $this->heldBySlots());
     }
@@ -124,7 +147,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
             $this->letTheSecondConnectionGo();
         });
 
-        $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
+        $this->handlerOn($this->first, $source)(new FillBuildSlot(1));
 
         self::assertSame(2, $picks);
         self::assertEquals([7], $this->heldBySlots());
@@ -142,7 +165,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $thrown = null;
 
         try {
-            $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
+            $this->handlerOn($this->first, $source)(new FillBuildSlot(1));
         } catch (RetryableException $refusal) {
             $thrown = $refusal;
         }
@@ -175,7 +198,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
             }
         };
 
-        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $readAtTheFirstPick)(new FillBuildSlot('demo', 1));
+        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $readAtTheFirstPick)(new FillBuildSlot(1));
 
         self::assertSame(2, $picks);
         self::assertEquals([7], $this->heldBySlots());
@@ -203,11 +226,48 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
             $this->first->executeStatement('INSERT INTO build_slot (number) VALUES (5)');
         };
 
-        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $endedByTheEngine)(new FillBuildSlot('demo', 1));
+        $this->handlerOn($this->first, $source, beforeTheStartIsChecked: $endedByTheEngine)(new FillBuildSlot(1));
 
         self::assertSame(2, $picks);
         self::assertEquals([7], $this->heldBySlots());
         self::assertFalse($this->first->isTransactionActive());
+    }
+
+    // Forced order: slot 1 claims alpha's task and holds SQLite's write lock while slot 2 fills, so slot 2 is refused; delivered again after slot 1 committed, it counts alpha's start and takes beta's task.
+    public function testTwoSlotsFilledInForcedOrderGiveEachOfTwoProjectsOneTask(): void
+    {
+        $this->open('pdo_sqlite', 'WAL');
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+        $slotTwo = $this->handlerOn($this->second, $this->picking(['alpha' => 7, 'beta' => 9]));
+        $refused = false;
+        $slotTwoFills = static function () use ($slotTwo, &$refused): void {
+            try {
+                $slotTwo(new FillBuildSlot(2));
+            } catch (RetryableException) {
+                $refused = true;
+            }
+        };
+
+        $this->handlerOn($this->first, $this->picking(['alpha' => 7, 'beta' => 9]), beforeTheStartIsChecked: $slotTwoFills)(new FillBuildSlot(1));
+        $slotTwo(new FillBuildSlot(2));
+
+        self::assertTrue($refused);
+        self::assertSame(['alpha#7', 'beta#9'], $this->projectsAndTasksInSlots());
+    }
+
+    // Forced order: slot 2 starts alpha's task 8 and commits after slot 1 read the starts and ordered the projects, and before slot 1's claim. Slot 1's claim then finds another start under the write lock, rolls back and orders again, so beta gets the slot instead of a second alpha task.
+    public function testASlotWhoseOrderAnotherSlotChangedBeforeItsClaimGivesTheSlotToTheOtherProject(): void
+    {
+        $slotTwoFills = function (): void {
+            $this->handlerOn($this->second, $this->picking(['alpha' => 8, 'beta' => 9]))(new FillBuildSlot(2));
+        };
+        $this->open('pdo_sqlite', 'WAL', $slotTwoFills);
+        $this->shares = ['alpha' => 50, 'beta' => 50];
+
+        $this->handlerOn($this->first, $this->picking(['alpha' => 7, 'beta' => 9]))(new FillBuildSlot(1));
+
+        self::assertSame(['beta#9', 'alpha#8'], $this->projectsAndTasksInSlots());
+        self::assertSame('waiting', $this->first->fetchOne('SELECT state FROM lane_task WHERE task = 7'));
     }
 
     protected function tearDown(): void
@@ -219,20 +279,93 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // No busy timeout, so a refusal that an install waits out is reported at once: one process cannot wait for itself.
+    // No busy timeout, so a refusal that an install waits out is reported at once: one process cannot wait for itself. The hook runs once, when the first connection first records a task, which is after its slot read the starts and before its claim.
     /**
      * @param 'pdo_sqlite'|'sqlite3' $driver
      */
-    private function open(string $driver, string $journal): void
+    private function open(string $driver, string $journal, ?Closure $beforeTheFirstRecordsATask = null): void
     {
         $this->file = (string) tempnam(sys_get_temp_dir(), 'lane');
-        $this->first = DriverManager::getConnection(['driver' => $driver, 'path' => $this->file]);
+        $this->first = DriverManager::getConnection(['driver' => $driver, 'path' => $this->file], $this->hooked($beforeTheFirstRecordsATask));
         $this->second = DriverManager::getConnection(['driver' => $driver, 'path' => $this->file]);
         $this->first->fetchOne('PRAGMA journal_mode='.$journal);
         $this->first->executeStatement('PRAGMA busy_timeout=0');
         $this->second->executeStatement('PRAGMA busy_timeout=0');
         $manager = $this->managerOn($this->first);
-        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class)]);
+        new SchemaTool($manager)->createSchema([$manager->getClassMetadata(LaneTask::class), $manager->getClassMetadata(BuildSlot::class), $manager->getClassMetadata(BuildStart::class)]);
+    }
+
+    private function hooked(?Closure $beforeTheFirstRecordsATask): Configuration
+    {
+        $configuration = new Configuration();
+        if (!$beforeTheFirstRecordsATask instanceof Closure) {
+            return $configuration;
+        }
+
+        $ran = false;
+        $onPrepare = static function (string $sql) use ($beforeTheFirstRecordsATask, &$ran): void {
+            if ($ran || !str_starts_with($sql, 'INSERT INTO lane_task')) {
+                return;
+            }
+
+            $ran = true;
+            $beforeTheFirstRecordsATask();
+        };
+
+        return $configuration->setMiddlewares([new readonly class($onPrepare) implements Middleware {
+            public function __construct(private Closure $onPrepare)
+            {
+            }
+
+            public function wrap(Driver $driver): Driver
+            {
+                return new class($driver, $this->onPrepare) extends AbstractDriverMiddleware {
+                    public function __construct(Driver $driver, private readonly Closure $onPrepare)
+                    {
+                        parent::__construct($driver);
+                    }
+
+                    public function connect(#[SensitiveParameter] array $params): DriverConnection
+                    {
+                        return new class(parent::connect($params), $this->onPrepare) extends AbstractConnectionMiddleware {
+                            public function __construct(DriverConnection $connection, private readonly Closure $onPrepare)
+                            {
+                                parent::__construct($connection);
+                            }
+
+                            public function prepare(string $sql): Statement
+                            {
+                                ($this->onPrepare)($sql);
+
+                                return parent::prepare($sql);
+                            }
+                        };
+                    }
+                };
+            }
+        }]);
+    }
+
+    /**
+     * @param array<string, int> $taskOf
+     */
+    private function picking(array $taskOf): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static fn (string $project): WorkPick => WorkPick::picked(new Task($taskOf[$project], 'Task', null, null, TaskPriority::Normal)));
+
+        return $source;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function projectsAndTasksInSlots(): array
+    {
+        return array_map(
+            static fn (array $row): string => $row['project'].'#'.$row['task'],
+            $this->first->fetchAllAssociative('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
+        );
     }
 
     private function alwaysPicking(Task $task): WorkSource
@@ -258,7 +391,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
         $interleaved->method('apply')->willReturnCallback($workflow->apply(...));
 
-        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), $manager, $interleaved, 2);
+        return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($connection, new MockClock()), $manager, $interleaved, 2, $this->shares);
     }
 
     /**
@@ -288,7 +421,7 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $source->method('nextWork')->willReturnCallback(static function () use ($atEachPick): WorkPick {
             $atEachPick();
 
-            return WorkPick::picked(new Task(7, 'Task', null, null));
+            return WorkPick::picked(new Task(7, 'Task', null, null, TaskPriority::Normal));
         });
 
         return $source;

@@ -10,17 +10,23 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Domain\Branch;
 use Intakt\Core\Lanes\Domain\BuildSlot;
+use Intakt\Core\Lanes\Domain\BuildStart;
+use Intakt\Core\Lanes\Domain\Candidate;
 use Intakt\Core\Lanes\Domain\LaneTask;
 use Intakt\Core\Lanes\Domain\LaneTaskState;
 use Intakt\Core\Lanes\Domain\LaneTaskTransition;
+use Intakt\Core\Lanes\Domain\ProjectAdmission;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\AdmissionOrderOutdated;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -29,6 +35,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
@@ -36,6 +43,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
 #[CoversClass(Branch::class)]
+#[CoversClass(BuildStarts::class)]
+#[CoversClass(BuildStart::class)]
+#[UsesClass(ProjectAdmission::class)]
+#[UsesClass(Candidate::class)]
+#[UsesClass(AdmissionOrderOutdated::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(LaneTask::class)]
 #[UsesClass(LaneTaskState::class)]
@@ -44,6 +56,11 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(LaneTaskMarkingStore::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
+    private MockClock $clock;
+
+    /** @var list<string> */
+    private array $asked = [];
+
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
         $order = [7, 3, 9];
@@ -96,7 +113,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7]);
         $offeredEvenIfHeld = self::createStub(WorkSource::class);
         $offeredEvenIfHeld->method('nextWork')->willReturnCallback(
-            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null, null)),
+            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null, null, TaskPriority::Normal)),
         );
         $this->connection()->executeStatement("UPDATE lane_task SET state = 'waiting' WHERE task = 7");
 
@@ -107,7 +124,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     public function testASecondSlotSkipsATaskWhosePullRequestBranchAnotherSlotHolds(): void
     {
-        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first-issue'), new Task(8, 'Second issue', 42, 'feat/7-first-issue'), new Task(9, 'Independent issue', null, null)];
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first-issue', TaskPriority::Normal), new Task(8, 'Second issue', 42, 'feat/7-first-issue', TaskPriority::Normal), new Task(9, 'Independent issue', null, null, TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -119,7 +136,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     // Pull requests 42 and 43 target different bases from one head, so building either rewrites the other's branch.
     public function testASecondSlotSkipsATaskWhosePullRequestSharesItsHeadWithOneAnotherSlotHolds(): void
     {
-        $tasks = [new Task(7, 'First issue', 42, 'feat/7-shared'), new Task(8, 'Second issue', 43, 'feat/7-shared'), new Task(9, 'Independent issue', null, null)];
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-shared', TaskPriority::Normal), new Task(8, 'Second issue', 43, 'feat/7-shared', TaskPriority::Normal), new Task(9, 'Independent issue', null, null, TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -129,7 +146,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     public function testTwoSlotsTakeTwoReworksWhoseHeadsDiffer(): void
     {
-        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first'), new Task(8, 'Second issue', 43, 'feat/8-second')];
+        $tasks = [new Task(7, 'First issue', 42, 'feat/7-first', TaskPriority::Normal), new Task(8, 'Second issue', 43, 'feat/8-second', TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -139,7 +156,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
     public function testTwoSlotsTakeTwoReworksWhoseHeadsDifferOnlyInCase(): void
     {
-        $tasks = [new Task(7, 'First issue', 42, 'fix/API'), new Task(8, 'Second issue', 43, 'fix/api')];
+        $tasks = [new Task(7, 'First issue', 42, 'fix/API', TaskPriority::Normal), new Task(8, 'Second issue', 43, 'fix/api', TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -151,7 +168,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testTwoSlotsTakeTwoReworksWhoseLongHeadsDifferOnlyAtTheEnd(): void
     {
         $long = 'feat/7-'.str_repeat('x', 300);
-        $tasks = [new Task(7, 'First issue', 42, $long.'a'), new Task(8, 'Second issue', 43, $long.'b')];
+        $tasks = [new Task(7, 'First issue', 42, $long.'a', TaskPriority::Normal), new Task(8, 'Second issue', 43, $long.'b', TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -162,7 +179,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testASecondSlotSkipsATaskWhoseLongHeadAnotherSlotHolds(): void
     {
         $long = 'feat/7-'.str_repeat('x', 300);
-        $tasks = [new Task(7, 'First issue', 42, $long), new Task(8, 'Second issue', 43, $long), new Task(9, 'Independent issue', null, null)];
+        $tasks = [new Task(7, 'First issue', 42, $long, TaskPriority::Normal), new Task(8, 'Second issue', 43, $long, TaskPriority::Normal),new Task(9, 'Independent issue', null, null, TaskPriority::Normal)];
 
         $this->fillFrom(1, $this->source($tasks));
         $this->fillFrom(2, $this->source($tasks));
@@ -194,7 +211,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     {
         $this->fill(1, [7]);
         $stuck = self::createStub(WorkSource::class);
-        $stuck->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', null, null)));
+        $stuck->method('nextWork')->willReturn(WorkPick::picked(new Task(7, 'Task 7', null, null, TaskPriority::Normal)));
 
         $this->fillFrom(2, $stuck);
 
@@ -227,12 +244,14 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->source($this->tasksNumbered(7)),
             $this->slots(),
             $this->tasks(),
+            $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             32768,
+            ['demo' => 20],
         );
 
-        $handler(new FillBuildSlot('demo', 32768));
+        $handler(new FillBuildSlot(32768));
 
         self::assertEquals(32768, $this->connection()->fetchOne('SELECT number FROM build_slot WHERE task IS NOT NULL'));
     }
@@ -245,8 +264,92 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertTrue($this->slots()->isFree(1));
     }
 
+    public function testAFreeSlotGoesToTheProjectFurthestBelowItsWeeklyShare(): void
+    {
+        $this->startedThisWeek('alpha', 2);
+        $this->startedThisWeek('beta', 1);
+
+        $this->fillFrom(1, $this->sourceOf(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(9)]), ['alpha' => 60, 'beta' => 40]);
+
+        self::assertSame(['beta#9'], $this->projectsAndTasksInSlots());
+    }
+
+    public function testTwoSlotsFilledOneAfterTheOtherGiveEachOfTwoProjectsOneTask(): void
+    {
+        $tasksOf = ['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(9)];
+
+        $this->fillFrom(1, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+        $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertSame(['alpha#7', 'beta#9'], $this->projectsAndTasksInSlots());
+        self::assertSame(['alpha' => 1, 'beta' => 1], $this->starts()->thisWeek());
+    }
+
+    // Forced order: slot 2 starts alpha's task 7 inside slot 1's first pick, so slot 1 holds a stale pick of alpha and must count the start slot 2 just made.
+    public function testTwoSlotsThatBothPickedBeforeEitherClaimedGiveEachOfTwoProjectsOneTask(): void
+    {
+        $tasksOf = ['alpha' => $this->tasksNumbered(7, 8), 'beta' => $this->tasksNumbered(9)];
+        $slotTwoFirst = function () use ($tasksOf): void {
+            $this->fillFrom(2, $this->sourceOf($tasksOf), ['alpha' => 50, 'beta' => 50]);
+        };
+
+        $this->fillFrom(1, $this->sourceOf($tasksOf, $slotTwoFirst), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertSame(['beta#9', 'alpha#7'], $this->projectsAndTasksInSlots());
+    }
+
+    public function testAProjectWithNothingToBuildLeavesTheFreeSlotToTheOtherProject(): void
+    {
+        $this->startedThisWeek('beta', 3);
+
+        $this->fillFrom(1, $this->sourceOf(['beta' => $this->tasksNumbered(9)]), ['alpha' => 90, 'beta' => 10]);
+
+        self::assertSame(['beta#9'], $this->projectsAndTasksInSlots());
+    }
+
+    public function testAnUrgentTaskTakesTheFreeSlotBeforeTheShareOrder(): void
+    {
+        $this->startedThisWeek('beta', 3);
+        $urgent = new Task(9, 'Urgent', null, null, TaskPriority::Urgent);
+
+        $this->fillFrom(1, $this->sourceOf(['alpha' => $this->tasksNumbered(7), 'beta' => [$urgent]]), ['alpha' => 50, 'beta' => 50]);
+
+        self::assertSame(['beta#9'], $this->projectsAndTasksInSlots());
+    }
+
+    public function testAProjectAtShareZeroIsNotAskedForWorkAndBuildsNothing(): void
+    {
+        $this->fillFrom(1, $this->sourceOf(['alpha' => [new Task(7, 'Urgent', 42, 'fix/7', TaskPriority::Urgent)], 'beta' => $this->tasksNumbered(9)]), ['alpha' => 0, 'beta' => 5]);
+
+        self::assertSame(['beta'], $this->asked);
+        self::assertSame(['beta#9'], $this->projectsAndTasksInSlots());
+    }
+
+    public function testASlotStaysFreeWhenEveryProjectIsAtShareZero(): void
+    {
+        $this->fillFrom(1, $this->sourceOf(['alpha' => $this->tasksNumbered(7)]), ['alpha' => 0]);
+
+        self::assertSame([], $this->asked);
+        self::assertTrue($this->slots()->isFree(1));
+    }
+
+    // A project whose candidate was lost is asked again, the other is not, because every pick may cost forge calls.
+    public function testOnlyTheProjectWhoseTaskWasLostIsAskedAgain(): void
+    {
+        $this->fill(1, [7]);
+        $this->connection()->executeStatement("UPDATE lane_task SET state = 'waiting' WHERE task = 7");
+        $stale = ['demo' => $this->tasksNumbered(7, 8), 'other' => $this->tasksNumbered(9)];
+        $this->startedThisWeek('other', 5);
+
+        $this->fillFrom(2, $this->sourceOf($stale), ['demo' => 50, 'other' => 50]);
+
+        self::assertSame(['demo', 'other', 'demo'], $this->asked);
+        self::assertSame(['demo#7', 'demo#8'], $this->projectsAndTasksInSlots());
+    }
+
     protected function setUp(): void
     {
+        $this->clock = new MockClock('2026-11-25 12:00:00', 'UTC');
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
     }
@@ -264,7 +367,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
      */
     private function tasksNumbered(int ...$numbers): array
     {
-        return array_values(array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null, null), $numbers));
+        return array_values(array_map(static fn (int $number): Task => new Task($number, 'Task '.$number, null, null, TaskPriority::Normal), $numbers));
     }
 
     // The hook runs after the first pick is made and before it is returned, because that is the gap a second slot can fill in production.
@@ -288,17 +391,67 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         return $source;
     }
 
-    private function fillFrom(int $slot, WorkSource $source): void
+    /**
+     * @param array<string, int> $shares
+     */
+    private function fillFrom(int $slot, WorkSource $source, array $shares = ['demo' => 20]): void
     {
         $handler = new FillBuildSlotHandler(
             $source,
             $this->slots(),
             $this->tasks(),
+            $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
             2,
+            $shares,
         );
-        $handler(new FillBuildSlot('demo', $slot));
+        $handler(new FillBuildSlot($slot));
+    }
+
+    // Each project answers from its own order, and the hook runs once, inside the first pick any project makes.
+    /**
+     * @param array<string, list<Task>> $tasksOf
+     */
+    private function sourceOf(array $tasksOf, ?Closure $afterFirstPick = null): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function (string $project, WorkerState $worker, array $passedOver) use ($tasksOf, &$afterFirstPick): WorkPick {
+            $this->asked[] = $project;
+            $next = array_find($tasksOf[$project] ?? [], static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+            if ($afterFirstPick instanceof Closure) {
+                $hook = $afterFirstPick;
+                $afterFirstPick = null;
+                $hook();
+            }
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    private function startedThisWeek(string $project, int $builds): void
+    {
+        foreach (range(1, $builds) as $ignored) {
+            $this->starts()->record($project);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function projectsAndTasksInSlots(): array
+    {
+        return array_map(
+            static fn (array $row): string => $row['project'].'#'.$row['task'],
+            $this->connection()->fetchAllAssociative('SELECT b.project, l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number'),
+        );
+    }
+
+    private function starts(): BuildStarts
+    {
+        return new BuildStarts($this->connection(), $this->clock);
     }
 
     /**
