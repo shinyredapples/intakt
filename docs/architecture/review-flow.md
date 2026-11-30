@@ -75,7 +75,9 @@ An `approve` from a reviewer that does not read the checkout (`claude_code`, `co
 
 ## Checks a reviewer runs
 
-For a head Intakt builds, the checks are the gating ones, exactly as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` on it (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has no gating check; its author runs it. A reviewer does not repeat it: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
+A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
+
+A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
 
