@@ -172,14 +172,17 @@ It walks one journey, **First run without a key**, in five steps:
    The demo page follows the run to its review page as soon as the run started, so a page that already moved on passes this step only when it went to a review page (`/reviews/<round>`) of the checked dashboard.
 
    A page that went anywhere else since it reached `/demo`, before or after a review page, also to a page below a review (such as its full record, however the address spells the slash), fails this step, and the report names where it went (address and path only).
+   A failure that any address reported since the press fails this step, even when another address worked and the page goes on to a working review page. Only a later success at the same address clears it. The same rule applies in steps 4 and 5, until the end of the journey.
 4. `wait for the verdict of the demo run`: the review page must first be shown with a success status (its own page load, or a render of its own answer since the page last arrived there); a page that leaves it before that fails at once.
 
    A fragment change or a reload at the same address is no new arrival, but after the match the page's latest status must still be a success, so a reload answered with an error fails.
 
    The step then waits for the first visible verdict heading on the review page itself ("Approved", "Changes needed", "Blocked: ...", "Failed: ..." or "Checked, but the outcome was not recorded"). That heading must be the recorded verdict, "Changes needed"; any other fails the step at once with `the verdict was "<verdict>", not "Changes needed"`, even when the page changes it later.
 
+   A verdict heading with elements inside it fails the step too, even when its text matches: the report then reads `<text> (with elements inside its heading)`.
+
    From the arrival at `/demo` on, the page may only be on `/demo` or one review page of the checked dashboard; any other page, also the review page of another round, fails the step, and the report names it (address and path only).
-5. `see the recorded finding on the review page`: like step 4, it looks only once the review page has reported a success status, then for the link of the recorded finding "The check changed from amount >= 100 to amount > 100.". The same address rule holds until the end of the journey.
+5. `see the recorded finding on the review page`: like step 4, it looks only once the review page has reported a success status, then for the link of the recorded finding "The check changed from amount >= 100 to amount > 100.". The same address rule and the failure rule of step 3 hold until the end of the journey.
 
 It needs an install that can play the demo run: the compose demo with its recording, a queue worker and live updates. The journey plays the run, so the next check fails at step 2 until `intakt:demo:remove` has removed it.
 
