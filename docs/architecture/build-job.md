@@ -100,7 +100,9 @@ The command reads `<task>` as the task's text and each `--decision` as one decis
 
 `BuildScriptTest` also covers the stop: a scripted CLI that commits and then sends the script `SIGUSR1` returns a bundle of its commit with `claude stopped by the orchestrator, its commits are kept` and no cut line. A session that ends by itself logs no stop, nor one whose script gets `SIGUSR1` during the hand-back after the session exited (sent by a `chmod` on the path) or right after the wait reaped it (sent by a test-only `wait` function).
 
-`BuildScriptTest` covers the progress report with a scripted CLI that waits with shell builtins for each next report (twice, so the report was taken after its step); its copy of the script reports every second instead of every 10, so the file stays inside the tests gate's time limit. It sees an empty fingerprint before its first commit, a 40-digit one after a commit that adds a file, and another after a commit that changes its content. A commit that only changes its whitespace and blank lines, or joins two of its lines with a space, keeps it.
+`BuildScriptTest` covers the progress report with a scripted CLI that waits with shell builtins for each next report (twice, so the report was taken after its step). It sees an empty fingerprint before its first commit, a 40-digit one after a commit that adds a file, and another after a commit that changes its content. A commit that only changes its whitespace and blank lines, or joins two of its lines with a space, keeps it.
+
+The test's copy of the script reports every second instead of every 10, so the file stays inside the tests gate's time limit per file.
 
 A commit that adds a line to a file the branch held before and one that only moves that line to the file's end give two different fingerprints. A `running` report is followed by the last fingerprint with `idle` once an invalid line in `.git/config` makes git fail and the command ended. A commit when the `awk` reading the clock fails (an `awk` on the path) gives an empty fingerprint.
 
