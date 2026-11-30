@@ -77,13 +77,15 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
+        $request = $this->requestOrFailure($reviewer, $lane);
+
+        if (!$request instanceof ReviewRequest) {
+            return;
+        }
+
+        $brief = $request->brief;
 
         try {
-            $open = $this->openFor($lane, $round);
-            // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
-            $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
-            $request = new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
         } catch (ProviderRateLimited $limited) {
@@ -108,15 +110,46 @@ final readonly class ReviewWithReviewerHandler
             return;
             // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
         } catch (Throwable $ended) {
-            $this->recordEndedWithoutResult($reviewer, $ended);
+            $this->recordEndedWithoutResult($reviewer, $ended::class);
 
             return;
         }
 
-        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
+        if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $verdict =$this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
         if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
             $this->progress->publishStopOf($reviewer);
         }
+    }
+
+    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
+    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    {
+        try {
+            return $this->requestFor($reviewer, $lane);
+            // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
+        } catch (Throwable $unbuilt) {
+            $this->leases->recordFailure($reviewer, $unbuilt::class);
+
+            return null;
+        }
+    }
+
+    private function requestFor(RoundReviewer $reviewer, ReviewLane $lane): ReviewRequest
+    {
+        $round = $reviewer->round();
+        $open = $this->openFor($lane, $round);
+        // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
+        $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
+
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane));
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -147,16 +180,22 @@ final readonly class ReviewWithReviewerHandler
         $this->refuseRepeatedProposals($verdict, $brief->open);
     }
 
-    // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure; asked only here, so a returned result is recorded whatever the probes say.
-    private function recordEndedWithoutResult(RoundReviewer $reviewer, Throwable $ended): void
+    // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure.
+    private function recordEndedWithoutResult(RoundReviewer $reviewer, string $failure): void
     {
-        if (Reachability::Offline === $this->connectivity->reachability()) {
+        if ($this->isOffline()) {
             $this->leases->recordInterrupted($reviewer);
 
             return;
         }
 
-        $this->leases->recordFailure($reviewer, $ended::class);
+        $this->leases->recordFailure($reviewer, $failure);
+    }
+
+    // Asked only once an agent ended without a result, so a returned result is recorded whatever the probes say.
+    private function isOffline(): bool
+    {
+        return Reachability::Offline === $this->connectivity->reachability();
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

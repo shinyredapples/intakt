@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Outage\Domain\OutageState;
+use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewerTransition;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
@@ -17,6 +20,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -30,6 +34,7 @@ use RuntimeException;
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(OutageBegan::class)]
 #[CoversClass(StepInterrupted::class)]
+#[CoversClass(Verdict::class)]
 #[UsesClass(OutageState::class)]
 #[UsesClass(ReviewRounds::class)]
 #[UsesClass(ReviewerState::class)]
@@ -92,6 +97,44 @@ final class OutageInterruptionTest extends KernelTestCase
         self::assertSame(0, $this->fixture->connectivity->asked);
     }
 
+    public function testACommandLineAgentCutBeforeItsResultWhileOfflineLeavesTheReviewerInterrupted(): void
+    {
+        $id = $this->deliverCutMidStep(Reachability::Offline);
+
+        $stored = $this->fixture->reviewer($id);
+        self::assertSame(ReviewerState::Interrupted, $stored->state());
+        self::assertSame('session-1', $stored->agentSessionId());
+        self::assertNull($stored->failure());
+        self::assertSame([LedgerEventKind::OutageBegan, LedgerEventKind::StepInterrupted], array_values(array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $kind): bool => in_array($kind, [LedgerEventKind::OutageBegan, LedgerEventKind::StepInterrupted, LedgerEventKind::VerdictReceived], true))));
+    }
+
+    public function testACommandLineAgentCutBeforeItsResultWhileOnlineIsRecordedAsBlockedAsBefore(): void
+    {
+        $id = $this->deliverCutMidStep(Reachability::Online);
+
+        $stored = $this->fixture->reviewer($id);
+        self::assertSame(ReviewerState::Verdict, $stored->state());
+        self::assertSame(0, $stored->interruptions());
+        self::assertContains(LedgerEventKind::VerdictReceived, $this->fixture->ledgerKinds());
+        self::assertNotContains(LedgerEventKind::StepInterrupted, $this->fixture->ledgerKinds());
+    }
+
+    public function testABriefThatCannotBeBuiltFailsTheReviewerWithoutAskingTheNetwork(): void
+    {
+        $this->fixture->start(1);
+        $this->fixture->entities->getConnection()->update('review_round', ['open_findings' => '{'], []);
+        $this->fixture->connectivity->answer = Reachability::Offline;
+        $message = $this->fixture->bus->messages[0];
+        $vendor = $this->createMock(Vendor::class);
+        $vendor->expects(self::never())->method('review');
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame(ReviewerState::Failed, $this->fixture->reviewer($message->reviewerId)->state());
+        self::assertSame(0, $this->fixture->connectivity->asked);
+        self::assertNotContains(LedgerEventKind::OutageBegan, $this->fixture->ledgerKinds());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -100,10 +143,23 @@ final class OutageInterruptionTest extends KernelTestCase
     // The agent stores its session and the network goes while it runs, both before its process ends, so the order is the fakes' and not the clock's.
     private function deliverEndingMidStep(Reachability $afterTheEnd): string
     {
+        return $this->deliverThrough(static fn (Closure $midStep): Vendor => new EndsMidStep($midStep), $afterTheEnd);
+    }
+
+    private function deliverCutMidStep(Reachability $afterTheEnd): string
+    {
+        return $this->deliverThrough(static fn (Closure $midStep): Vendor => new CutMidStep($midStep), $afterTheEnd);
+    }
+
+    /**
+     * @param Closure(Closure(ReviewRequest): void): Vendor $agent
+     */
+    private function deliverThrough(Closure $agent, Reachability $afterTheEnd): string
+    {
         $this->fixture->start(1);
         $id = $this->fixture->bus->messages[0]->reviewerId;
 
-        $this->fixture->deliver($this->fixture->bus->messages[0], new EndsMidStep(function () use ($id, $afterTheEnd): void {
+        $this->fixture->deliver($this->fixture->bus->messages[0], $agent(function () use ($id, $afterTheEnd): void {
             $this->fixture->reviewer($id)->recordAgentSession('session-1');
             $this->fixture->entities->flush();
             $this->fixture->connectivity->answer = $afterTheEnd;
