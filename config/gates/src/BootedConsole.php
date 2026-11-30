@@ -121,7 +121,7 @@ final readonly class BootedConsole
         try {
             // Because many class names exceed what one command line argument may hold, they go through a file, and the answer goes to a file so nothing the console prints can mix into it.
             $list = $scratch->path.'/classes.json';
-            $answer = $scratch->path.'/answer.json';
+            $answer = $scratch->path.'/declared.json';
             $hookFile = $scratch->path.'/hook.php';
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
