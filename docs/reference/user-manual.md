@@ -708,6 +708,8 @@ projects:
 
 A build that touches a sensitive path starts on the strong tier, whatever its label says. Otherwise, after an escalation review confirmed a recurring P1 on the change's latest head, the next build of that change runs on the strong tier; a rejected escalation changes nothing. Otherwise, after a listed setback (an earlier failed attempt, a blocking P1 finding or a stall) the build is raised to the strong tier; a rework after a round without a P1 stays on the cheaper tier. Otherwise a `model:<tier>` label (for example `model:strong`) sets the tier, and without either the build starts on `tier`. A `model:` value that names no tier, such as a model name, is ignored. The rules look only at the labels, the touched paths, the setback and the change's escalation outcome the loop passes, so a job can never choose its own model. A bad tier, an unknown setback, or sensitive paths or setbacks that are not a list, stop Intakt from starting and name the key.
 
+A rejection leaves the build tier unchanged and can start one automatic re-review of the same commit ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
+
 To see the tier the rules choose, without calling any model, run `php bin/console intakt:build:tier <project> --label=model:strong --path=src/Foo.php --setback=stall` (`--label` and `--path` can be repeated; all options are optional). It prints the tier and why (`default`, `label`, `setback`, `confirmed-escalation` or `sensitive-path`); an unknown project fails with a message. A first build that `intakt:build:task` starts runs on the tier the rules choose from the task's labels alone (a first build has no paths, setback or escalation yet); no rework build asks the rules yet.
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
@@ -1090,17 +1092,31 @@ The escalation review of a P1 that comes back shows the stronger review the one 
 A queue worker runs the escalation review after the round is judged.
 It asks the project's strong tier, with no tools, whether the one finding is real (`confirmed`) or not (`rejected`), and why.
 The reasons are redacted, so a secret the model quotes is not kept.
+
 It fails with Intakt's own reason, and gives no verdict, when the project maps no model to the strong tier, when the finding's code would be cut from the prompt, or when the answer cannot be read: anything but `confirmed` or `rejected`, reasons that are empty or only spaces, or a field the answer must not have.
+
 A provider error (a rate limit, a rejected key, an outage) is not a failed escalation at first: it stays an error, so the call can be tried again.
 A busy account or a rate limit is waited out, as long as it lasts.
+
 A passing provider failure is tried again twice, however long the escalation waited for the account before.
 Any other error is tried again twice as well.
 When the escalation's message is parked after its retries, for any error, `escalation_failed` follows for that round and finding, so the escalation is never left pending.
+
 The worker's log and a parked message then name the failure in Intakt's words, never in the provider's, because a provider's message can repeat a key.
 Intakt keeps the verdict for the finding's key and records an `escalation_reviewed` event with the round, the finding id, the key, the outcome and the redacted reasons, which `bin/console intakt:ledger:events` prints.
+
 A later round with the same P1 on unchanged files reuses the kept verdict (`escalation_verdict_reused`) and asks no model.
+When the escalation review rejects the finding, Intakt starts the next round of the change on the same commit, from the repository and base branch the rejected round was read from; a round that recorded neither gets none.
+
+That is at most one automatic re-review per commit: when the reviewer holds the finding again in that round, no further round is started for it, and an earlier round of the same commit without a rejection does not count.
+A rejection reused at a round's judging starts no round, and a rejection starts none either when the commit's reviews were withdrawn or when the change's next round was already opened.
+
+The reviewers of every later round are shown the outcome and reasons of each escalated finding that is still open and in their own brief, and are asked to hold a rejected one again only when the reasons are wrong for the code.
+When the review confirms the finding, no round is started: the next build of the change runs on the strong tier.
+
 A failed escalation records `escalation_failed` with Intakt's reason and keeps no verdict, so a later round of the same P1 is reviewed again.
 The review runs once per round and finding: a message delivered again asks no model and records nothing more.
+
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
 
 ## How long conversations are kept
