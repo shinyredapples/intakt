@@ -222,8 +222,7 @@ final readonly class CheckCommand
         }
 
         $root = $options->root ?? $this->home;
-        // Because a selection of no gates runs nothing that needs Git, it takes no fingerprint and records no pass.
-        $passed = [] === $selected ? null : PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
+        $passed = $this->passedTree($root, $options, $selected);
         // Because a tree whose every input is unchanged since it passed would pass again, a caller who asks for it is spared the second run.
         $reused = $options->reuse && $passed instanceof PassedTree && $passed->hasPassed();
         // Because a new advisory can hit an unchanged lock file, the audit never stands on an earlier pass.
@@ -245,6 +244,19 @@ final readonly class CheckCommand
         $fullReport = $scratch instanceof ScratchDirectory ? new FullReport($root, $reports) : null;
 
         return $reused ? $this->reusedRun($reports, $fullReport) : $this->recordedRun($reports, $fullReport, $passed);
+    }
+
+    /**
+     * @param list<Gate> $selected
+     */
+    // Because a selection of no gates needs no Git, and a pass of the journeys is never reused, neither takes a fingerprint nor replaces the record of an earlier pass.
+    private function passedTree(string $root, Options $options, array $selected): ?PassedTree
+    {
+        if ([] === $selected || Mode::Journeys === $options->mode) {
+            return null;
+        }
+
+        return PassedTree::before(new TreeFingerprint($root, $this->home, $options, getenv()));
     }
 
     // Because a run that reused a pass ran only some gates, it records nothing and names the record it stood on.

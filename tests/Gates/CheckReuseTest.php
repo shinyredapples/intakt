@@ -214,6 +214,70 @@ final class CheckReuseTest extends SandboxTestCase
         self::assertStringContainsString('"reused":"'.PassedTree::RECORD.'"', $second->output());
     }
 
+    public function testAGitCallOfTheFingerprintThatTimesOutStillRunsTheSelectedGate(): void
+    {
+        $sandbox = $this->committedSandbox("clean\n");
+        // Because the clock of Symfony's Process leaps past every timeout while the fingerprint is taken, its first git call times out without any wait.
+        $sandbox->write('var/timeout.php', <<<'PHP'
+            <?php
+
+            namespace Symfony\Component\Process {
+                function microtime(bool $asFloat = false): float|string
+                {
+                    $leaps = 'checkTimeout' === (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? null) && in_array('taken', array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS), 'function'), true);
+
+                    return $leaps ? \microtime(true) + 7200 : \microtime($asFloat);
+                }
+            }
+
+            namespace {
+                require $argv[1].'/vendor/autoload.php';
+                var_dump(new Intakt\Gates\TreeFingerprint($argv[2], $argv[2], Intakt\Gates\Options::fromArguments([]), [])->taken());
+                exit(new Intakt\Gates\CheckCommand($argv[1])->run(['--root='.$argv[2], '--only=dashes']));
+            }
+            PHP);
+
+        $run = $sandbox->run('php', $sandbox->root.'/var/timeout.php', dirname(__DIR__, 2), $sandbox->root);
+
+        self::assertSame(0, $run->exitCode, $run->output.$run->errors);
+        self::assertStringStartsWith("NULL\n", $run->output);
+        self::assertStringContainsString('{"gate":"dashes","ok":true', $run->output);
+        self::assertFileDoesNotExist($sandbox->root.'/'.PassedTree::RECORD);
+    }
+
+    #[DataProvider('withAndWithoutReuse')]
+    public function testASelectionOfNoGatesStartsNoGit(string ...$reuse): void
+    {
+        $sandbox = $this->committedSandbox("clean\n");
+        $calls = $this->gitCallsOf($sandbox, '--only=dashes', '--skip=dashes', ...$reuse);
+
+        self::assertSame('', $calls);
+    }
+
+    /**
+     * @return iterable<string, list<string>>
+     */
+    public static function withAndWithoutReuse(): iterable
+    {
+        yield 'without --reuse' => [];
+        yield 'with --reuse' => ['--reuse'];
+    }
+
+    public function testAJourneysRunTakesNoFingerprintAndKeepsTheRecordOfAnEarlierPass(): void
+    {
+        $sandbox = $this->sandboxWith('journeys-passing');
+        $sandbox->write('.gitignore', "/var/\n");
+        $sandbox->write(PassedTree::RECORD, "an earlier pass\n");
+        $sandbox->startRepository();
+        $sandbox->commitAll('feat: start');
+        $this->waitForTheNextSecond();
+
+        $calls = $this->gitCallsOf($sandbox, '--journeys');
+
+        self::assertStringNotContainsString('ls-files --stage', $calls);
+        self::assertSame("an earlier pass\n", file_get_contents($sandbox->root.'/'.PassedTree::RECORD));
+    }
+
     public function testTheJourneysRefuseToReuseAPass(): void
     {
         $run = $this->emptySandbox()->check('--journeys', '--reuse');
@@ -225,6 +289,19 @@ final class CheckReuseTest extends SandboxTestCase
     public function testReuseIsOnlyAskedForByItsOwnArgument(): void
     {
         self::assertSame([false, true], [Options::fromArguments(['--fast'])->reuse, Options::fromArguments(['--fast', '--reuse'])->reuse]);
+    }
+
+    private function gitCallsOf(Sandbox $sandbox, string ...$arguments): string
+    {
+        $tools = $this->emptySandbox();
+        $tools->write('calls', '');
+        $tools->write('git', "#!/bin/sh\necho \"$*\" >> '".$tools->root."/calls'\nexec '".trim((string) shell_exec('command -v git'))."' \"$@\"\n");
+        chmod($tools->root.'/git', 0o755);
+
+        $run = $sandbox->checkWith(['PATH' => $tools->root.':'.getenv('PATH'), GateSlots::VARIABLE => '1'], ...array_values($arguments));
+        self::assertSame(0, $run->exitCode(), $run->output());
+
+        return (string) file_get_contents($tools->root.'/calls');
     }
 
     private function committedSandbox(string $readme): Sandbox

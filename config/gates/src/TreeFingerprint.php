@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use RuntimeException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use UnexpectedValueException;
 
@@ -21,8 +22,8 @@ final readonly class TreeFingerprint
     // Because git keeps its own state there, and what the gates judge of it (the commits and the index) is part of the fingerprint by itself.
     private const string GIT_FOLDER = '.git';
 
-    // Because the gates run their tools from the home of bin/check, which may be another tree than the one checked.
-    private const array HOME_INPUTS = ['bin/check', 'config/gates', 'composer.lock', 'vendor'];
+    // Because the gates run their tools from the home of bin/check, which may be another tree than the one checked: its vendor, the configuration and the ratchet list phpstan includes, and the folders its autoloader finds classes in.
+    private const array HOME_INPUTS = ['bin/check', 'config/gates', 'composer.lock', 'vendor', 'ratchet', 'src', 'migrations', 'tests'];
 
     // Because every entry is held in memory until the walk ends and PHP cannot catch running out of it, a walk past this many entries gives no fingerprint: about four times Intakt's own tree with vendor/ installed, and still within PHP's default limit of 128 MB.
     private const int MOST_ENTRIES = 100_000;
@@ -54,7 +55,7 @@ final readonly class TreeFingerprint
         // With the realpath cache too: a link along a route that another process retargeted since the last fingerprint would otherwise still resolve to its old target.
         clearstatcache(true);
 
-        // Because a Git call that times out or cannot start leaves an input unread, it gives no fingerprint and the selected gates still run.
+        // Because a Git call that times out or any other failure leaves an input unread, it gives no fingerprint and the selected gates still run; an Error is a defect of the check and is never hidden.
         try {
             return $this->joined([
                 ...$this->commits(),
@@ -63,7 +64,7 @@ final readonly class TreeFingerprint
                 ...$this->homeInputs($settledBefore),
                 ...$this->optionsAndRuntime(),
             ]);
-        } catch (RepositoryAttributesRefused|UnexpectedValueException|ExceptionInterface) {
+        } catch (RuntimeException|ExceptionInterface) {
             return null;
         }
     }
@@ -107,7 +108,7 @@ final readonly class TreeFingerprint
         }
 
         // Because a boundary of any size would otherwise be read whole into memory, one byte past the limit is enough to refuse a longer one.
-        $boundary = is_file($shallow) ? file_get_contents($shallow, length: max(0, $this->mostBytes) + 1) : false;
+        $boundary = is_file($shallow) ? @file_get_contents($shallow, length: max(0, $this->mostBytes) + 1) : false;
 
         if (false === $boundary) {
             throw new UnexpectedValueException('cannot read the shallow file');
