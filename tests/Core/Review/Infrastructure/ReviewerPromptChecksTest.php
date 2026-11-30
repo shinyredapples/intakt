@@ -49,8 +49,8 @@ final class ReviewerPromptChecksTest extends TestCase
     {
         $system = $this->systemMessageOf($lane);
 
-        self::assertStringContainsString('Intakt checks the head before the push and CI runs the whole check on it', $system);
-        self::assertStringContainsString('never run the whole check or the whole test runner', $system);
+        self::assertStringContainsString('When Intakt builds the head, its check job checks it before the push and CI runs the whole check on the pushed head; a local change is checked by its author.', $system);
+        self::assertStringContainsString('Never run the whole check or the whole test runner.', $system);
     }
 
     #[DataProvider('lanes')]

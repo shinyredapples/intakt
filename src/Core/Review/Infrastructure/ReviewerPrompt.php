@@ -27,7 +27,7 @@ use Symfony\AI\Platform\Result\ObjectResult;
 final readonly class ReviewerPrompt
 {
     // Both lanes, because a reviewer that runs in a job with a shell could run the whole check, which the head's own check already ran.
-    public const string CHECKS = 'Intakt checks the head before the push and CI runs the whole check on it, so never run the whole check or the whole test runner. To prove a finding you may run a probe you wrote or a single test file, when your tools can run commands. When a check names a report file, read that file; never pipe a check through tail, head or grep, and never run a check again only because of a commit.';
+    public const string CHECKS = 'Never run the whole check or the whole test runner. When Intakt builds the head, its check job checks it before the push and CI runs the whole check on the pushed head; a local change is checked by its author. To prove a finding you may run a probe you wrote or a single test file, when your tools can run commands. When a check names a report file, read that file; never pipe a check through tail, head or grep, and never run a check again only because of a commit.';
 
     // The rule names are the headings of docs/design/02-principles.md#how-code-reads, so a finding can cite them as its requirement.
     public const string INSTRUCTIONS = <<<'TEXT'
