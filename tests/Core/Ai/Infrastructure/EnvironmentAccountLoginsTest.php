@@ -61,6 +61,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     private AccountWindowsOnAClock $cooldowns;
     private ReadingsInMemory $readings;
     private PicksInMemory $picks;
+    private bool $isRejected = false;
 
     public function testTheFirstFreeAccountInTheOwnersOrderIsTaken(): void
     {
@@ -127,7 +128,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('secondsUntilFree')->willReturn(60);
-        $cooldowns->method('isEveryAccountRejected')->willReturn(true);
+        $cooldowns->method('isRejected')->willReturn(true);
 
         try {
             $this->login($cooldowns);
@@ -137,11 +138,38 @@ final class EnvironmentAccountLoginsTest extends TestCase
         }
     }
 
+    public function testTheRejectedKeyOfTheOnlyUsableLoginIsNothingToWaitFor(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => 'team' === $account->name ? 60 : 0);
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'team' === $account->name);
+        $cooldowns->method('isEveryAccountRejected')->willReturn(false);
+
+        try {
+            $this->logins($cooldowns, ['default' => ' ', 'team' => 'PLANT-second'])->claudeCode();
+            self::fail('A login was given though the key of the only usable one was rejected.');
+        } catch (EveryKeyRejected) {
+            self::assertSame([], $this->picks->recorded);
+        }
+    }
+
+    public function testARejectedKeyBesideALimitedAccountIsWaitedFor(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
+
+        self::assertSame(60, $this->waitOf($this->logins($cooldowns)));
+    }
+
     public function testNoEnabledAccountIsNothingToWaitFor(): void
     {
-        $this->expectException(NoAccountEnabled::class);
-
-        $this->logins(tokens: [])->claudeCode();
+        try {
+            $this->logins(tokens: [])->claudeCode();
+            self::fail('A login was given though no account is enabled.');
+        } catch (NoAccountEnabled) {
+            self::assertSame([], $this->picks->recorded);
+        }
     }
 
     public function testAnAccountWhoseVariableIsEmptyGivesNoLogin(): void
@@ -164,15 +192,22 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(60, $this->waitOf($this->logins(ranking: $ranking)));
     }
 
-    public function testEveryKeyRejectedAfterTheDecisionIsNothingToWaitFor(): void
+    public function testEveryKeyRejectedWhileThePickIsRecordedIsNothingToWaitFor(): void
     {
-        $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnOnConsecutiveCalls(0, 0, 60, 60, 60, 60);
-        $cooldowns->method('isEveryAccountRejected')->willReturnOnConsecutiveCalls(false, true);
+        $logins = $this->loginsRejectedWhileThePickIsRecorded(secondsBefore: 0);
 
         $this->expectException(EveryKeyRejected::class);
 
-        $this->login($cooldowns);
+        $logins->claudeCode();
+    }
+
+    public function testEveryKeyRejectedWhileThePickOfCoolingAccountsIsRecordedIsNothingToWaitFor(): void
+    {
+        $logins = $this->loginsRejectedWhileThePickIsRecorded(secondsBefore: 60);
+
+        $this->expectException(EveryKeyRejected::class);
+
+        $logins->claudeCode();
     }
 
     public function testAWeeklyResetFurtherThanADayAwayIsTheWait(): void
@@ -237,6 +272,23 @@ final class EnvironmentAccountLoginsTest extends TestCase
         }
 
         self::fail('A login was given though no account can start.');
+    }
+
+    // Rejected inside record(), because only there does a rejection land after the decision's check and before the next one.
+    private function loginsRejectedWhileThePickIsRecorded(int $secondsBefore): EnvironmentAccountLogins
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(fn (): int => $this->isRejected ? 60 : $secondsBefore);
+        $cooldowns->method('isRejected')->willReturnCallback(fn (): bool => $this->isRejected);
+        $cooldowns->method('isEveryAccountRejected')->willReturnCallback(fn (): bool => $this->isRejected);
+
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturnCallback(static fn (array $accounts): RankedAccounts => new RankedAccounts(array_values(array_filter($accounts, static fn (mixed $account): bool => $account instanceof Account)), []));
+        $ranking->method('record')->willReturnCallback(function (): void {
+            $this->isRejected = true;
+        });
+
+        return $this->logins($cooldowns, ranking: $ranking);
     }
 
     /**
