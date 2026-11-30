@@ -132,7 +132,7 @@ Only when the pin write fails (logged at warning level, `The cooldown of pinned 
 
 `AccountFailoverPlatform` reads each account's wait as the longer of its own window and its pin's, once per decision (`waits()`, through `Infrastructure\ModelWaits::perAccount()`), so an account window that outlasts its pin sets the wait; both the free accounts and the reported wait come from that one read, and the exception carries that wait to the vendor.
 
-A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0. The cause of the earlier zero waits was a second read of the account store, after the first read had refused every account.
+A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0. The cause of the earlier zero waits was a second read of the account store, kept in step with the pins, after the first read had refused every account.
 
 `TierPlatform` judges a model by the wait its provider platform reports for that model alone: `AccountFailoverPlatform::secondsUntilStart()` for the first model it judges on a provider, which records the refused pick, and `secondsUntilFree()`, which records nothing, for a further model of a provider already refused. Both use the same per-account read of the account window and the pin through `Infrastructure\ModelWaits::perAccount()`, and the same ranking, that `AccountFailoverPlatform` decides its calls by.
 
