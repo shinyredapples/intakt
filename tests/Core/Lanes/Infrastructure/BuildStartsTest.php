@@ -35,7 +35,7 @@ final class BuildStartsTest extends KernelTestCase
     {
         $this->recordAt(self::NOW, 'alpha', 'alpha-two', 'Alpha', 'alph');
 
-        self::assertSame(['alpha' => 1, 'alpha-two' => 1, 'Alpha' => 1, 'alph' => 1], $this->startsAt(self::NOW));
+        self::assertSame(['Alpha' => 1, 'alph' => 1, 'alpha' => 1, 'alpha-two' => 1], $this->startsAt(self::NOW));
     }
 
     #[TestWith(['2026-11-23 00:00:00 UTC', 1], 'Monday at midnight counts')]
@@ -92,7 +92,11 @@ final class BuildStartsTest extends KernelTestCase
      */
     private function startsAt(string $now): array
     {
-        return new BuildStarts($this->connection(), new MockClock($now))->thisWeek();
+        $starts = new BuildStarts($this->connection(), new MockClock($now))->thisWeek();
+        // Sorted by name, because a server returns the rows in no promised order.
+        ksort($starts, SORT_STRING);
+
+        return $starts;
     }
 
     private function connection(): Connection

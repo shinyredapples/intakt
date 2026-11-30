@@ -7,9 +7,11 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception\RetryableException;
+use Doctrine\DBAL\Exception\DriverException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\DBAL\Logging\Middleware;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -28,6 +30,9 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(BuildSlot::class)]
 final class BuildSlotsAdmissionLockTest extends KernelTestCase
 {
+    // PostgreSQL's lock_not_available, which DBAL hands on as a plain driver exception.
+    private const string POSTGRESQL_LOCK_NOT_AVAILABLE = '55P03';
+
     public function testOnAServerTheAdmissionLockIsAWriteLockedReadOfEverySlot(): void
     {
         $file = (string) tempnam(sys_get_temp_dir(), 'admission');
@@ -60,27 +65,23 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         $log->cleanLogs();
     }
 
-    // Forced order on a database server: the first connection holds the admission lock, so the second waits for it and gives up after its lock timeout, which the fill handler retries.
-    public function testASecondClaimWaitsForTheAdmissionLockAnotherClaimHolds(): void
+    // Forced order on every engine: the first claim holds the admission, so the second waits for it and gives up after the short lock timeout this test sets. On a server the admission lock holds it; on SQLite the claim's write, the first statement of its transaction, does.
+    public function testASecondClaimWaitsForTheAdmissionAnotherClaimHolds(): void
     {
-        $platform = $this->connection()->getDatabasePlatform();
-        if ($platform instanceof SQLitePlatform) {
-            self::markTestSkipped('SQLite has no row lock; its claim takes the write lock instead.');
-        }
-
         $slots = new BuildSlots($this->connection());
         $slots->open(1);
+        $slots->open(2);
         $second = DriverManager::getConnection($this->connection()->getParams());
-        $second->executeStatement($platform instanceof AbstractMySQLPlatform ? 'SET SESSION innodb_lock_wait_timeout = 1' : "SET lock_timeout = '200ms'");
+        $second->executeStatement($this->noWaitingOn($second->getDatabasePlatform()));
         $refused = false;
 
-        $this->connection()->beginTransaction();
-        $slots->lockAdmission();
-        $second->beginTransaction();
+        $this->admit($this->connection(), 1);
         try {
-            new BuildSlots($second)->lockAdmission();
-        } catch (RetryableException) {
+            $this->admit($second, 2);
+        } catch (LockWaitTimeoutException) {
             $refused = true;
+        } catch (DriverException $exception) {
+            $refused = self::POSTGRESQL_LOCK_NOT_AVAILABLE === $exception->getSQLState();
         } finally {
             $this->connection()->rollBack();
             $second->close();
@@ -93,6 +94,23 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema([$this->manager()->getClassMetadata(BuildSlot::class)]);
+    }
+
+    // The claim's order: the admission lock first, then the claim's write of the claimer's own slot.
+    private function admit(Connection $connection, int $slot): void
+    {
+        $connection->beginTransaction();
+        new BuildSlots($connection)->lockAdmission();
+        $connection->executeStatement('UPDATE build_slot SET task = NULL WHERE number = ?', [$slot]);
+    }
+
+    private function noWaitingOn(AbstractPlatform $platform): string
+    {
+        return match (true) {
+            $platform instanceof SQLitePlatform => 'PRAGMA busy_timeout = 0',
+            $platform instanceof AbstractMySQLPlatform => 'SET SESSION innodb_lock_wait_timeout = 1',
+            default => "SET lock_timeout = '200ms'",
+        };
     }
 
     private function connection(): Connection
