@@ -67,7 +67,7 @@ The helper-order check does not recognize a call from a property hook, a `[$this
 
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
-The `phpstan` check wants test methods named as sentences: `test` and at least three camel-case words, like `testTheFormIsSent()`. A data provider is exempt only when every concrete test class that runs it names it as a provider; a class that inherits it without naming it runs it as a plain test, so is reported (renaming it without the `test` prefix avoids that) ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
+The `phpstan` check wants test methods named as sentences: `test` and at least three camel-case words, like `testTheFormIsSent()`. A data provider is exempt only when every concrete class that runs it names it as a provider; otherwise it is reported (drop the `test` prefix to avoid that). A finding can point at a trait alias; overriding it keeps the original name checked ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
 
 The `routes` check wants every route named `<module>_<use_case>` after its controller's module and the `UseCase/<Name>/` folder directly inside that module, in snake case, so `ShowReviewRecordController` in the Dashboard module is `dashboard_show_review_record`. A finding names the route and, except for a numeric name, its controller. Only a wrong name gets the name it should have. The check judges each controller class by its declared letter case.
 
