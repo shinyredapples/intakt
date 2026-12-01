@@ -22,6 +22,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/Core/Build/Domain'
                 prefix: 'Intakt\Core\Build\Domain'
                 alias: Build
+            HandBack:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Core/HandBack/Domain'
+                prefix: 'Intakt\Core\HandBack\Domain'
+                alias: HandBack
             Budget:
                 type: attribute
                 is_bundle: false
