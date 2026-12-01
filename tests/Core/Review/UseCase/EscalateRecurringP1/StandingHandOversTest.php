@@ -85,10 +85,19 @@ final class StandingHandOversTest extends KernelTestCase
     public function testAJudgedRoundThatFlagsNothingButWhoseHeadCannotBeReadKeepsTheRefusal(): void
     {
         $this->handedOverOnTheThirdHead();
-        $unreadable = $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
-        $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = 4");
-        $this->fixture->entities->clear();
-        $this->judgedOn($unreadable, null);
+        $this->judgedCleanOnAnUnreadableHead(4);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
+    public function testAJudgedFifthRoundWhoseHeadCannotBeReadRefusesAgainAfterACleanFourthHeadReleasedTheHandOver(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->judgedAt('d', null);
+        self::assertNull($this->outcome());
+        $this->judgedCleanOnAnUnreadableHead(5);
 
         $this->expectException(TaskHandedOverOnRecurringP1::class);
 
@@ -261,6 +270,14 @@ final class StandingHandOversTest extends KernelTestCase
     private function judgedAt(string $head, ?string $key): string
     {
         return $this->judgedOn($this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40)), $key);
+    }
+
+    private function judgedCleanOnAnUnreadableHead(int $roundNumber): void
+    {
+        $unreadable = $this->fixture->startAtHead(self::CHANGE, str_repeat('f', 40));
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = ?", [$roundNumber]);
+        $this->fixture->entities->clear();
+        $this->judgedOn($unreadable, null);
     }
 
     private function judgedOnPullRequest(string $head): string
