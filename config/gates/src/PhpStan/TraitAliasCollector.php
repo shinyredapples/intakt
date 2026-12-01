@@ -11,7 +11,6 @@ use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Alias;
 use PhpParser\Node\Stmt\TraitUseAdaptation\Precedence;
-use PhpParser\NodeFinder;
 use PHPStan\Analyser\Scope;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\Collectors\Collector;
@@ -56,26 +55,27 @@ final readonly class TraitAliasCollector implements Collector
         }
 
         $declarer = $scope->getTraitReflection() ?? $class;
-        $traits = $this->traitsBelow($declarer, [], [$declarer->getName()]);
+        $traits = $this->traitsBelow($declarer, [], new TraitWalk($this->parser, $declarer->getName()));
 
         return ['class' => $this->place($class), ...$this->block($node, $declarer, $traits)];
     }
 
-    // because several `use` statements and several wrappers lead to the same trait, each trait below the class or trait is read once, the traits it uses before it, so the work grows with the number of traits and not with the routes to them; the path ends a cycle of traits that use each other
+    // because several `use` statements and several wrappers lead to the same trait, each trait below the class or trait is read once, the traits it uses before it, so the work grows with the number of traits and not with the routes to them; the route ends a cycle of traits that use each other
     /**
      * @param array<string, UsedTrait> $known
-     * @param non-empty-list<string>   $path
      *
      * @return array<string, UsedTrait>
      */
-    private function traitsBelow(ClassReflection $declarer, array $known, array $path): array
+    private function traitsBelow(ClassReflection $declarer, array $known, TraitWalk $walk): array
     {
         foreach ($declarer->getTraits() as $trait) {
             $name = $trait->getName();
 
-            if (!isset($known[$name]) && !in_array($name, $path, true)) {
-                $known = $this->traitsBelow($trait, $known, [...$path, $name]);
-                $known[$name] = $this->usedTrait($trait, $known);
+            if (!isset($known[$name]) && !$walk->isOnRoute($name)) {
+                $walk->enter($name);
+                $known = $this->traitsBelow($trait, $known, $walk);
+                $walk->leave($name);
+                $known[$name] = $this->usedTrait($trait, $known, $walk);
             }
         }
 
@@ -133,12 +133,12 @@ final readonly class TraitAliasCollector implements Collector
      *
      * @return UsedTrait
      */
-    private function usedTrait(ClassReflection $trait, array $known): array
+    private function usedTrait(ClassReflection $trait, array $known, TraitWalk $walk): array
     {
         $methods = $this->ownMethods($trait);
         // because only the place of a test method whose name is no sentence is ever reported, a trait that takes no method and declares no such one is not parsed
         $isParsed = [] !== $trait->getTraits() || array_any($methods, fn (ReflectionMethod $method): bool => PhpUnitTestMethod::isNamedOrMarked($method) && !$this->names->isSentence($method->getName()));
-        $declarations = $isParsed ? $this->declarationsOf($trait) : [];
+        $declarations = $isParsed ? $walk->declarationsOf($trait) : [];
         $lines = $this->nameLines($declarations);
 
         return [
@@ -147,22 +147,6 @@ final readonly class TraitAliasCollector implements Collector
             'methods' => array_map(fn (ReflectionMethod $method): array => $this->fact($trait, $method, $lines[$method->getStartLine().':'.$method->getName()] ?? (int) $method->getStartLine()), $methods),
             'taken' => [] === $trait->getTraits() ? [] : $this->takenBy($trait, $declarations, $known),
         ];
-    }
-
-    // because several traits may start on one line, the declaration is matched by its name too, and every declaration of that name on that line is read, as PHPStan reads them for an analyzed wrapper, so a wrapper declared in both branches of a condition is composed from both (intakt.traitDeclaredOnce refuses such a file on a full run)
-    /**
-     * @return list<Trait_>
-     */
-    private function declarationsOf(ClassReflection $trait): array
-    {
-        $file = $trait->getFileName();
-        $line = $trait->getNativeReflection()->getStartLine();
-        $declared = null === $file ? [] : new NodeFinder()->findInstanceOf($this->parser->parseFile($file), Trait_::class);
-
-        return array_values(array_filter(
-            $declared,
-            static fn (Trait_ $declaration): bool => $declaration->getStartLine() === $line && 0 === strcasecmp((string) $declaration->namespacedName?->toString(), $trait->getName()),
-        ));
     }
 
     // because reflection knows only where a declaration starts, at its attributes or modifiers, while an analyzed run reports the line of the name; one index per trait, so the method list is read once and not for each method

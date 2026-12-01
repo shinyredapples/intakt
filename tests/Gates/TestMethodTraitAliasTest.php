@@ -15,6 +15,7 @@ use Intakt\Gates\PhpStan\TraitAliasCollector;
 use Intakt\Gates\PhpStan\TraitComposition;
 use Intakt\Gates\PhpStan\TraitMethodDeclaration;
 use Intakt\Gates\PhpStan\TraitMethodLineCollector;
+use Intakt\Gates\PhpStan\TraitWalk;
 use Override;
 use PhpParser\Node;
 use PhpParser\Node\Identifier;
@@ -35,6 +36,7 @@ use ReflectionMethod;
 #[CoversClass(TraitMethodDeclaration::class)]
 #[CoversClass(TraitComposition::class)]
 #[CoversClass(ComposedTraitMethod::class)]
+#[CoversClass(TraitWalk::class)]
 #[CoversClass(TestMethodCollector::class)]
 #[CoversClass(SentenceTestName::class)]
 #[CoversClass(TestProviderCollector::class)]
@@ -1185,8 +1187,23 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
      */
     public static function wrapperChains(): iterable
     {
-        yield 'two use statements per wrapper' => ['ChainStatements', '', 6];
-        yield 'two wrappers per wrapper' => ['ChainRoutes', 'use ChainRoutes%d;', 12];
+        yield 'two use statements per wrapper' => ['ChainStatements', '', 1];
+        yield 'two wrappers per wrapper' => ['ChainRoutes', 'use ChainRoutes%d;', 1];
+    }
+
+    public function testAFileThatDeclaresAWrapperAndTheTraitsItUsesIsParsedOnce(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/SharedTraitFile.php';
+        $sandbox->write($file, "<?php\ntrait SharedLeaf { public function testGo(): void {} }\ntrait SharedOther { public function testTry(): void {} }\ntrait SharedWrapper {\n    use SharedLeaf, SharedOther { testGo as testTheCheckRuns; testTry as testTheCheckEnds; }\n}\n");
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/SharedCase.php', "<?php\nfinal class SharedCase extends \\PHPUnit\\Framework\\TestCase { use SharedWrapper; }\n");
+
+        $findings = $this->ruleFindingsIn($sandbox);
+
+        self::assertStringContainsString("{$file}:2 intakt.testMethodSentence Test method SharedLeaf::testGo()", $findings);
+        self::assertStringContainsString("{$file}:3 intakt.testMethodSentence Test method SharedOther::testTry()", $findings);
+        self::assertCount(1, array_keys($this->parsedFiles, $sandbox->root.'/'.$file, true));
     }
 
     public function testTheMethodListOfAWrapperThatIsNotAnalyzedIsReadOnceForAllItsMethods(): void
