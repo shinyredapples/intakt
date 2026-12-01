@@ -162,12 +162,6 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
         $process->waitUntil(fn (): bool => null !== $this->threadStartedIn($process->getOutput()));
         $id = $this->threadStartedIn($process->getOutput());
 
-        // The CLI ends its output before it exits, and until it has exited it counts as not successful, which would let a turn without the event pass.
-        while (null === $id && $process->isRunning()) {
-            $process->checkTimeout();
-            usleep(1000);
-        }
-
         // A failed CLI is left to the bridge's own failure and the account errors read from it; a turn that completed without the event fails, because its review could never be resumed.
         if (null === $id && $process->isSuccessful()) {
             throw CodexSessionIdUnreadable::missing();

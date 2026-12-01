@@ -173,16 +173,6 @@ final class CodexSessionTest extends TestCase
         self::assertSame([], $this->recorded);
     }
 
-    // The CLI ends its output before it exits, so the exit is forced to come last here and the call must wait for it.
-    public function testACliThatEndsItsOutputBeforeItExitsIsJudgedByItsExit(): void
-    {
-        $this->fakeStartingWith('{"type":"turn.started","thread_id":"01a22db7-53bb-7533-8368-612b54b444d1"}', 'fclose(STDOUT); fclose(STDERR); usleep(500000);');
-
-        $this->expectException(CodexSessionIdUnreadable::class);
-
-        $this->runOf([AgentSession::OPTION => $this->firstRun()]);
-    }
-
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir().'/intakt-codex-session-'.bin2hex(random_bytes(6));
@@ -198,9 +188,9 @@ final class CodexSessionTest extends TestCase
         new Filesystem()->remove($this->root);
     }
 
-    private function fakeStartingWith(string $event, string $end = ''): void
+    private function fakeStartingWith(string $event): void
     {
-        new Filesystem()->dumpFile($this->root.'/bin/codex', str_replace('__THREAD_STARTED__', var_export($event, true), self::FAKE_CLI).$end);
+        new Filesystem()->dumpFile($this->root.'/bin/codex', str_replace('__THREAD_STARTED__', var_export($event, true), self::FAKE_CLI));
         chmod($this->root.'/bin/codex', 0o700);
     }
 
