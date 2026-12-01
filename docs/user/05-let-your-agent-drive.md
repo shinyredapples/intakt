@@ -60,7 +60,7 @@ Here is what your agent does after you say it:
 
 1. **Start.** It calls `start_review` with the sample's project, branch and task. Claude Code asks you to allow the call.
 2. **Read.** When the owl is done, it reads the decision and the list To fix.
-3. **Fix.** It changes only what the list names, and never widens the change. For the demo, it fixes inside Intakt's container, in a work tree of the sample branch.
+3. **Fix.** It changes only what the list names, and never widens the change. While it fixes, it runs either the fast check or only the tests and checks the fix touches, and the whole check once before the next pass. For the demo, it fixes inside Intakt's container, in a work tree of the sample branch.
 4. **Next pass.** It starts the next review round and reads the new list.
 
 You can watch every pass on the dashboard while it runs. After a pass asks for changes, the beaver stands on the Fix step of the path.

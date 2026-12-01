@@ -20,6 +20,11 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
 {
     private const float TIMEOUT = 300.0;
 
+    private const string RESUME = 'resume';
+
+    // Matched as the CLI's own text, because Claude Code 2.1.330 reports a resume of an unknown id only on its error output (exit code 1), with no code of its own.
+    private const string SESSION_NOT_FOUND = 'No conversation found with session ID';
+
     public function __construct(
         private string $directory,
         #[SensitiveParameter]
@@ -42,13 +47,13 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
         unset($options[ReviewServerAccess::OPTION]);
 
         if (!$access instanceof ReviewServerAccess) {
-            return $this->client()->request($model, $payload, $options);
+            return $this->resumedWhenAsked($this->client()->request($model, $payload, $options), $options);
         }
 
         $configuration = $this->configurationFileFor($access);
 
         try {
-            $run = $this->client()->request($model, $payload, [...$options, 'mcp_config' => $configuration]);
+            $run = $this->resumedWhenAsked($this->client()->request($model, $payload, [...$options, 'mcp_config' => $configuration]), $options);
             // Boundary: removes the bearer file on any failure to start the run and rethrows, because no run will read it.
         } catch (Throwable $notStarted) {
             new Filesystem()->remove($configuration);
@@ -63,6 +68,15 @@ final readonly class IsolatedClaudeCodeCli implements ModelClientInterface
     private function client(): ModelClient
     {
         return new ModelClient(null, $this->directory, self::TIMEOUT, $this->environment());
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    // The same directory as the first run, as HOME and as working directory, because the CLI keeps its sessions under HOME, filed by the working directory.
+    private function resumedWhenAsked(RawResultInterface $run, array $options): RawResultInterface
+    {
+        return isset($options[self::RESUME]) ? new ResumedRun($run, self::SESSION_NOT_FOUND) : $run;
     }
 
     // A file and never the flag's inline JSON, because Process puts the command line into its timeout message, which is logged; one file per run, so runs of other rounds never share one.

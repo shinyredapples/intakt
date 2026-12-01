@@ -12,7 +12,7 @@ final readonly class OpenMilestone
 {
     // Every open item, pull requests too, because a milestone that holds only pull requests is not empty and so not one to close.
     /**
-     * @param list<int> $openItems
+     * @param list<MilestoneItem> $openItems
      */
     public function __construct(
         public int $number,

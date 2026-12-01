@@ -71,7 +71,7 @@ final readonly class FlowReport
         $waiting = [];
         foreach ($tasks as $task) {
             foreach ($task->waitsFor as $target) {
-                $waiting[$target][] = $task->number;
+                $waiting[$target->value][] = $task->number;
             }
         }
 

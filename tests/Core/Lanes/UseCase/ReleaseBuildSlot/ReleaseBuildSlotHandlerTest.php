@@ -21,6 +21,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -37,6 +38,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTask::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(FillBuildSlotHandler::class)]
@@ -174,8 +176,8 @@ final class ReleaseBuildSlotHandlerTest extends KernelTestCase
     private function fill(int $slot): void
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(function (string $project, WorkerState $worker, array $passedOver): WorkPick {
-            $next = array_find($this->order, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+        $source->method('nextWork')->willReturnCallback(function (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick {
+            $next = array_find($this->order, static fn (Task $task): bool => !$passedOver->contains($task->number));
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });

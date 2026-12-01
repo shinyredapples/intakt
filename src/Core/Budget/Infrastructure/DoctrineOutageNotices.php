@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Budget\Infrastructure;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Budget\Contract\OwnerNoticesChanged;
 use Intakt\Core\Budget\Domain\OutageNoticeRecord;
 use Intakt\Core\Budget\Domain\UsageReadingsStayedAway;
 use Intakt\Core\Budget\Domain\WindowReadingRecord;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // A log line, because notices reach the owner through Plugin/Notifier only with plan T67; the row keeps it to once.
 final readonly class DoctrineOutageNotices
@@ -22,6 +26,7 @@ final readonly class DoctrineOutageNotices
         private LockFactory $locks,
         private LoggerInterface $logger,
         private AccountReadingLock $accountLock,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -34,21 +39,41 @@ final readonly class DoctrineOutageNotices
             return;
         }
 
+        $stored = 0;
         try {
-            $this->noticeWhileNoReadingIsCommitting($outage);
+            $this->noticeAndRelease($lock, $outage, static function () use (&$stored): void {
+                ++$stored;
+            });
+        } finally {
+            // Also after a failure that came once the row was stored, because a retry finds the row and stays silent. After both locks are released, because a listener renders and publishes a page, and a slow hub must not hold up a start waiting on this account.
+            if ($stored > 0) {
+                $this->announceUnlessACallerOwnsTheCommit();
+            }
+        }
+    }
+
+    /** @param Closure(): void $onStored */
+    private function noticeAndRelease(SharedLockInterface $lock, UsageReadingsStayedAway $outage, Closure $onStored): void
+    {
+        try {
+            $this->noticeWhileNoReadingIsCommitting($outage, $onStored);
         } finally {
             $lock->release();
         }
     }
 
     // Waiting, because a reading holds the lock only while it commits; the last look then runs either before the reading's update, which ends the notice, or after its commit, which the look sees.
-    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage): void
+    /** @param Closure(): void $onStored */
+    private function noticeWhileNoReadingIsCommitting(UsageReadingsStayedAway $outage, Closure $onStored): void
     {
-        $this->accountLock->around($outage->account, fn () => $this->noticeUnlessNoticed($outage));
+        $this->accountLock->around($outage->account, function () use ($outage, $onStored): void {
+            $this->noticeUnlessNoticed($outage, $onStored);
+        });
     }
 
     // The warning goes before the row, because a warning that failed must be tried again, and a crash between the two costs at most a repeated warning.
-    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage): void
+    /** @param Closure(): void $onStored */
+    private function noticeUnlessNoticed(UsageReadingsStayedAway $outage, Closure $onStored): void
     {
         if ($this->wasNoticed($outage)) {
             return;
@@ -61,7 +86,18 @@ final readonly class DoctrineOutageNotices
         $notice = new OutageNoticeRecord($outage->account, $outage->lastReadingAt, $outage->seenAt);
         $this->entities->persist($notice);
         $this->entities->flush();
+        $onStored();
         $this->endIfReadSince($notice);
+    }
+
+    // Inside a caller's transaction nothing is committed yet, and its rollback would erase a notice a listener already heard of; the one such caller, the budget replay, always rolls back.
+    private function announceUnlessACallerOwnsTheCommit(): void
+    {
+        if ($this->entities->getConnection()->isTransactionActive()) {
+            return;
+        }
+
+        $this->events->dispatch(new OwnerNoticesChanged());
     }
 
     private function wasNoticed(UsageReadingsStayedAway $outage): bool

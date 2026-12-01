@@ -91,7 +91,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - A change that alters behavior a plain-words guide in `docs/guide/` describes updates that guide in the same change, in the same plain words (no jargon, diagrams kept true); a guide that describes a planned part marks it planned until it is built. A change that adds something a newcomer would need explained (a new concept, workflow, screen or command) that no guide covers adds a section or page to `docs/guide/`, or names it as a follow-up in the pull request.
 - One task per pull request, mergeable alone, with an **Evidence** section from a running install; `Waits for #n` lines where the task depends on other work, and a `Source: <branch>@<sha>` line only in a task split from a larger change.
 - Every Evidence item of a task must be producible inside the builder's sandbox (no network beyond the model provider and the package registries, no forge access, no real credentials). Evidence only the owner or the orchestrator can produce is marked `(owner provides)` and is not the builder's to satisfy ([Writing a good task](docs/guide/writing-a-good-task.md)).
-- Conventional Commits, at most 100 characters; US English, no em-dashes. Run `bin/check` before every commit.
+- Conventional Commits, at most 100 characters; US English, no em-dashes. While you work, run `bin/check --fast` or the tests and gates your change affects; run the full `bin/check` once, at the end, before you hand the head over. Read the report file the check's summary names; never pipe a check through `tail`, `head` or `grep`, and never run a check again only because of a commit.
 
 ## Secrets and protected paths
 

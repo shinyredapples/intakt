@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
-// A place is the position of the first-parent commit that added a fragment (inside a merge, of the commit on its merged parent's line), because only that says which change reached the branch later.
+// A place is the position of the first-parent commit that added a fragment (inside a merge, of the commit on its merged parent's line; for one a merge restored, of the commit that added it before), because only that says which change reached the branch later.
 final readonly class HighlightOrder
 {
     private const int UNCOMMITTED = PHP_INT_MAX;
@@ -13,11 +13,11 @@ final readonly class HighlightOrder
 
     /**
      * @param array<string, int> $places
-     * @param list<string>       $restored
+     * @param list<string>       $writtenAgain
      */
     public function __construct(
         private array $places = [],
-        private array $restored = [],
+        private array $writtenAgain = [],
     ) {
     }
 
@@ -27,14 +27,14 @@ final readonly class HighlightOrder
     public static function ofGroups(array $groups): self
     {
         $places = [];
-        $restored = [];
+        $writtenAgain = [];
 
         foreach ($groups as $place => $group) {
             $places = [...$places, ...array_fill_keys(array_map(basename(...), $group->paths), $place)];
-            $restored = [...$restored, ...array_map(basename(...), $group->restored)];
+            $writtenAgain = [...$writtenAgain, ...array_map(basename(...), $group->writtenAgain)];
         }
 
-        return new self($places, $restored);
+        return new self($places, $writtenAgain);
     }
 
     public function compare(string $a, string $b): int
@@ -50,10 +50,10 @@ final readonly class HighlightOrder
         return $this->placeOf($earlier) < $this->startOf($later);
     }
 
-    // A restored fragment may belong anywhere before the merge that restored it, so it has no order to any fragment up to that merge.
+    // A fragment a merge wrote again, after its parents' lines had added and deleted it, may belong anywhere before that merge, so it has no order to any fragment up to that merge.
     private function startOf(string $name): int
     {
-        return in_array($name, $this->restored, true) ? self::UNKNOWN_START : $this->placeOf($name);
+        return in_array($name, $this->writtenAgain, true) ? self::UNKNOWN_START : $this->placeOf($name);
     }
 
     private function placeOf(string $name): int

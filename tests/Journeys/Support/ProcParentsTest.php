@@ -69,10 +69,45 @@ final class ProcParentsTest extends TestCase
         try {
             $pid = (int) $child->getPid();
             $proc = new ProcParents();
+            $entry = $proc->entryOf($pid);
 
-            self::assertEquals(new ProcessEntry((int) getmypid(), (int) $proc->startOf($pid)), $proc->entryOf($pid));
+            self::assertSame([(int) getmypid(), $proc->startOf($pid)], [$entry?->parent, $entry?->start]);
         } finally {
             $child->stop(0);
+        }
+    }
+
+    public function testAStoppedProcessReadsAsStopped(): void
+    {
+        $child = new Process(['sleep', '5']);
+        $child->start();
+
+        try {
+            posix_kill((int) $child->getPid(), SIGSTOP);
+
+            self::assertSame('T', $this->stateOnceStopped((int) $child->getPid()));
+        } finally {
+            $child->stop(0);
+        }
+    }
+
+    public function testAProcessWhoseNameHoldsSpacesAndParenthesesStillHasItsStateRead(): void
+    {
+        $filesystem = new Filesystem();
+        $directory = $filesystem->tempnam(sys_get_temp_dir(), 'proc-');
+        $filesystem->remove($directory);
+        $filesystem->symlink((string) new ExecutableFinder()->find('sleep'), $directory.'/a (b) c');
+        $child = new Process([$directory.'/a (b) c', '5']);
+        $child->start();
+
+        try {
+            $this->waitUntilNamed((int) $child->getPid(), '(a (b) c)');
+            posix_kill((int) $child->getPid(), SIGSTOP);
+
+            self::assertSame('T', $this->stateOnceStopped((int) $child->getPid()));
+        } finally {
+            $child->stop(0);
+            $filesystem->remove($directory);
         }
     }
 
@@ -115,5 +150,18 @@ final class ProcParentsTest extends TestCase
         }
 
         self::assertStringContainsString($name, (string) file_get_contents('/proc/'.$pid.'/stat'));
+    }
+
+    // Polled for at most a second, because the stop is delivered asynchronously.
+    private function stateOnceStopped(int $pid): ?string
+    {
+        $clock = new MonotonicClock();
+        $proc = new ProcParents();
+
+        for ($tries = 0; $tries < 100 && 'T' !== $proc->entryOf($pid)?->state; ++$tries) {
+            $clock->sleep(0.01);
+        }
+
+        return $proc->entryOf($pid)?->state;
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-use Closure;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -49,7 +48,13 @@ final readonly class InstallationReader
     private function permissions(#[SensitiveParameter] string $jwt): array
     {
         $url = self::API.'/app/installations/'.rawurlencode($this->tokens->installationId);
-        $answer = $this->answerTo(fn (): ResponseInterface => $this->calls->asApp($url, $this->options($jwt)));
+
+        try {
+            $answer = $this->answerIn($this->calls->asApp($url, $this->options($jwt)));
+        } catch (ExceptionInterface $failure) {
+            throw InstallationNotReadBack::becauseGitHubWasUnreachable($failure::class);
+        }
+
         $granted = $answer['permissions'] ?? null;
         if (!is_array($granted)) {
             throw InstallationNotReadBack::becauseTheAnswerIsInvalid();
@@ -89,14 +94,26 @@ final readonly class InstallationReader
     private function page(int $page, #[SensitiveParameter] string $token): array
     {
         $url = self::API.'/installation/repositories?per_page='.self::PAGE_SIZE.'&page='.$page;
-        $answer = $this->answerTo(fn (): ResponseInterface => $this->calls->asInstallation('GET', $url, $this->options($token)));
+
+        try {
+            $answer = $this->answerIn($this->calls->asInstallation('GET', $url, $this->options($token)));
+        } catch (ExceptionInterface $failure) {
+            throw InstallationNotReadBack::becauseGitHubWasUnreachable($failure::class);
+        }
+
         $listed = $answer['repositories'] ?? null;
         $total = $answer['total_count'] ?? null;
         if (!is_array($listed) || !is_int($total)) {
             throw InstallationNotReadBack::becauseTheAnswerIsInvalid();
         }
 
-        return ['names' => array_values(array_map($this->fullName(...), $listed)), 'total' => $total];
+        // A loop and no callable of this reader, because a trace prints the object a callable is bound to, and the reader's services hold the token and the App's key.
+        $names = [];
+        foreach ($listed as $repository) {
+            $names[] = $this->fullName($repository);
+        }
+
+        return ['names' => $names, 'total' => $total];
     }
 
     /**
@@ -148,21 +165,16 @@ final readonly class InstallationReader
         return ['auth_bearer' => $credential, 'headers' => self::HEADERS];
     }
 
+    // The response is kept out of traces, because it can hold the request's headers, and with them the credential.
     /**
-     * @param Closure(): ResponseInterface $request
-     *
      * @return array<mixed>
+     *
+     * @throws ExceptionInterface
      */
-    private function answerTo(Closure $request): array
+    private function answerIn(#[SensitiveParameter] ResponseInterface $response): array
     {
-        try {
-            $response = $request();
-            $status = $response->getStatusCode();
-            $body = 200 === $status ? $response->toArray(false) : [];
-        } catch (ExceptionInterface $failure) {
-            throw InstallationNotReadBack::becauseGitHubWasUnreachable($failure::class);
-        }
+        $status = $response->getStatusCode();
 
-        return 200 === $status ? $body : throw InstallationNotReadBack::becauseGitHubRefused($status);
+        return 200 === $status ? $response->toArray(false) : throw InstallationNotReadBack::becauseGitHubRefused($status);
     }
 }

@@ -16,6 +16,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(CallEndedTwice::class)]
 #[UsesClass(RecordNotPublished::class)]
 #[UsesClass(ProcParents::class)]
+#[UsesClass(RecordedProcess::class)]
 #[UsesClass(ProcessEntry::class)]
 final class ScriptDirectoryTest extends TestCase
 {

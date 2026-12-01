@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Build\Contract\ParkedTask;
 use Intakt\Core\Build\Domain\BugPart;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
@@ -31,6 +32,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueCommentReads;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
@@ -49,6 +51,8 @@ use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskChange;
+use Intakt\Plugin\WorkSource\Contract\TaskNumber;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -80,6 +84,10 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[UsesClass(OpenWork::class)]
 #[UsesClass(OpenTask::class)]
 #[UsesClass(Milestone::class)]
+#[UsesClass(MilestoneItem::class)]
+#[UsesClass(ParkedTask::class)]
+#[UsesClass(TaskChange::class)]
+#[UsesClass(TaskNumber::class)]
 #[UsesClass(StoredParkedQuestions::class)]
 #[UsesClass(RecordedSplitUmbrellas::class)]
 #[UsesClass(CompleteListing::class)]
@@ -129,9 +137,9 @@ final class ShowFlowReportCommandTest extends KernelTestCase
             5 => [new WrittenComment('mallory', true, false, 'Waits for #1')],
         ];
         $this->milestones = [
-            new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [1, 2, 99]),
-            new OpenMilestone(11, 'v2', $this->moment('2026-11-01'), [3]),
-            new OpenMilestone(12, 'Later', $this->moment('2027-01-01'), [4]),
+            new OpenMilestone(10, 'v1', $this->moment('2026-11-01'), [new MilestoneItem(1), new MilestoneItem(2), new MilestoneItem(99)]),
+            new OpenMilestone(11, 'v2', $this->moment('2026-11-01'), [new MilestoneItem(3)]),
+            new OpenMilestone(12, 'Later', $this->moment('2027-01-01'), [new MilestoneItem(4)]),
             new OpenMilestone(9, 'v0', $this->moment('2026-10-01'), []),
         ];
         $this->park(1);
@@ -355,7 +363,7 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $source = self::createStub(WorkSource::class);
         $source->method('openWork')->willReturn(new OpenWork([new OpenTask(7, "Fix \e[2J\u{9B}x\u{202E}y", TaskPriority::Normal, [])], []));
         $parked = self::createStub(ParkedQuestions::class);
-        $parked->method('tasksOf')->willReturn([7]);
+        $parked->method('tasksOf')->willReturn([new ParkedTask(7)]);
 
         $display = $this->show($source, self::THIRD, $parked)->getDisplay();
 

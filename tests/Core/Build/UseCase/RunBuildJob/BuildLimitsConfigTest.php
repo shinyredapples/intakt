@@ -35,7 +35,7 @@ final class BuildLimitsConfigTest extends KernelTestCase
         $job = self::getContainer()->get(RunBuildJob::class);
 
         self::assertInstanceOf(RunBuildJob::class, $job);
-        self::assertEquals(new BuildLimits(BuildLimitsKernel::ALLOWANCE_TOKENS, BuildLimitsKernel::IDLE_SECONDS, BuildLimitsKernel::CEILING_TOKENS, BuildLimitsKernel::TASK_TOTAL_TOKENS), $job->limits);
+        self::assertEquals(new BuildLimits(BuildLimitsKernel::ALLOWANCE_TOKENS, BuildLimitsKernel::IDLE_SECONDS, BuildLimitsKernel::CEILING_TOKENS, BuildLimitsKernel::TASK_TOTAL_TOKENS, BuildLimitsKernel::TASK_TOTAL_SECONDS), $job->limits);
     }
 
     protected static function getKernelClass(): string

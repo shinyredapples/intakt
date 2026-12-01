@@ -162,15 +162,41 @@ final class StoreProjectMemoryTest extends TestCase
         self::assertEquals(SettledMemory::none(), $found);
     }
 
-    public function testASettledFindingSettledAgainWithTheNewHashIsSettledAgain(): void
+    public function testASettledFindingSettledAgainWithTheNewHashIsSettledAgainAndItsOldEntryIsStale(): void
     {
-        $this->index->settle($this->settled('alpha', 'hash-1'));
-        $this->index->settle($this->settled('alpha', 'hash-2'));
+        $old = $this->settled('alpha', 'hash-1');
+        $new = $this->settled('alpha', 'hash-2');
+        $this->index->settle($old);
+        $this->index->settle($new);
 
         $found = $this->memory->settledOn(new SettledQuery('alpha', new CodeSnapshot('src/Db.php', 'migrate', 'hash-2')));
 
-        self::assertCount(1, $found->settled);
-        self::assertSame([], $found->stale);
+        self::assertEquals([[$new], [$old]], [$found->settled, $found->stale]);
+    }
+
+    public function testAnOlderSettlementDeliveredAfterANewerOneNeverReplacesTheNewerReason(): void
+    {
+        $new = new SettledFinding('alpha', 'migrate() takes no lock.', 'The new code takes the lock in the caller.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-new'));
+        $old = new SettledFinding('alpha', 'migrate() takes no lock.', 'The old code needed no lock.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-old'));
+        $query = new SettledQuery('alpha', new CodeSnapshot('src/Db.php', 'migrate', 'hash-new'));
+        $reasons = static fn (SettledFinding ...$settled): array => array_map(static fn (SettledFinding $finding): string => $finding->reason, $settled);
+        $this->index->settle($new);
+        $this->index->settle($old);
+        $afterOld = $reasons(...$this->memory->settledOn($query)->settled);
+        $this->index->settle($new);
+
+        self::assertSame([['The new code takes the lock in the caller.'], ['The new code takes the lock in the caller.']], [$afterOld, $reasons(...$this->memory->settledOn($query)->settled)]);
+    }
+
+    public function testSettlingTheSameFindingOnTheSameCodeTwiceKeepsOneEntryWithTheLaterReason(): void
+    {
+        $this->index->settle($this->settled('alpha', 'hash-1'));
+        $again = new SettledFinding('alpha', 'migrate() takes no lock.', 'Settled again.', new CodeSnapshot('src/Db.php', 'migrate', 'hash-1'));
+        $this->index->settle($again);
+
+        $found = $this->memory->settledOn(new SettledQuery('alpha', new CodeSnapshot('src/Db.php', 'migrate', 'hash-1')));
+
+        self::assertEquals([[$again], []], [$found->settled, $found->stale]);
     }
 
     public function testADeletedSettledFindingIsNotReturned(): void

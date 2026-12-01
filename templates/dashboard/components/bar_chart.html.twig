@@ -1,3 +1,4 @@
+{#- A chart given an idPrefix names each bar's hit mark by the prefix and the bar's key, so a morph that adds or drops a bar keeps focus and the tip on the same bar. -#}
 {#- A bar's part is drawn solid inside a lighter whole of the same hue, because DESIGN.md's charts take one hue and small multiples instead of a second color. -#}
 {%- set width = 360 -%}
 {%- set height = 200 -%}
@@ -46,7 +47,7 @@ M{{ x }},{{ base|round(1) }} V{{ (y + r)|round(1) }} Q{{ x }},{{ y|round(1) }} {
     {%- if loop.index0 % axisEvery == 0 %}
     <text x="{{ center|round(1) }}" y="{{ height - 8 }}" class="c-axis" text-anchor="middle" aria-hidden="true">{{ bar.label }}</text>
     {%- endif %}
-    <rect x="{{ (left + step * loop.index0)|round(1) }}" y="{{ above }}" width="{{ step|round(1) }}" height="{{ plot }}" class="c-hit" tabindex="0" role="img" aria-label="{{ bar.inWords }}"
+    <rect{% if idPrefix is defined and bar.key is not null %} id="{{ idPrefix }}-{{ bar.key }}"{% endif %} x="{{ (left + step * loop.index0)|round(1) }}" y="{{ above }}" width="{{ step|round(1) }}" height="{{ plot }}" class="c-hit" tabindex="0" role="img" aria-label="{{ bar.inWords }}"
         data-action="pointerenter->chart#pointerEnter pointerleave->chart#pointerLeave focus->chart#focusIn blur->chart#focusOut"
         data-chart-reading-param="{{ bar.reading }}" data-chart-detail-param="{{ bar.detail }}"/>
     {%- endfor %}

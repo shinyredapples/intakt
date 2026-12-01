@@ -57,6 +57,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -141,11 +142,10 @@ final class JudgeRoundTest extends KernelTestCase
     public function testJudgeDoneRecordsEachReviewersVoteAsTheQuorumCountsIt(): void
     {
         $round = $this->roundReporting([$this->finding('A', Severity::P3)]);
-        $reviewer = $round->reviewers()[0]->id()->toRfc4122();
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Defer)])))($this->judgingOf($round));
 
-        self::assertSame([$reviewer => 'approve'], $this->judgeDonePayloads()[0]['votes']);
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
     }
 
     public function testJudgeDoneRecordsANullKeyForAP1NamingNoFileAndNoneForAP2(): void
@@ -160,11 +160,10 @@ final class JudgeRoundTest extends KernelTestCase
     public function testJudgeDoneRecordsAChangesVoteForAP3TheJudgeMarksAct(): void
     {
         $round = $this->roundReporting([$this->finding('A', Severity::P3)]);
-        $reviewer = $round->reviewers()[0]->id()->toRfc4122();
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
-        self::assertSame([$reviewer => 'changes'], $this->judgeDonePayloads()[0]['votes']);
+        self::assertSame(['changes', 'approve'], $this->recordedVotes());
     }
 
     public function testAGateGapP3TheJudgeMarksActIsRecordedAsAFollowUpAndNotOnTheActList(): void
@@ -180,22 +179,20 @@ final class JudgeRoundTest extends KernelTestCase
     public function testAReviewerWhoseOnlyFindingIsAGateGapP3TheJudgeMarksActVotesApprove(): void
     {
         $round = $this->roundReporting([new Finding('A', Severity::P3, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, 'cs', null, gate_gap: true)]);
-        $reviewer = $round->reviewers()[0]->id()->toRfc4122();
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
-        self::assertSame([$reviewer => 'approve'], $this->judgeDonePayloads()[0]['votes']);
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
     }
 
     public function testAGateGapP1TheJudgeMarksActStaysOnTheActListAndItsReviewerVotesChanges(): void
     {
         $round = $this->roundReporting([new Finding('A', Severity::P1, null, null, null, 'The cs gate misses this case.', FixableBy::Builder, false, null, null, gate_gap: true)]);
-        $reviewer = $round->reviewers()[0]->id()->toRfc4122();
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
 
         self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1'], 'follow_ups' => []]], $this->judgeCalls());
-        self::assertSame([$reviewer => 'changes'], $this->judgeDonePayloads()[0]['votes']);
+        self::assertSame(['changes', 'approve'], $this->recordedVotes());
     }
 
     public function testAJudgeThatRejectsAP1AndDefersAP2LeavesBothOnTheActList(): void
@@ -215,7 +212,7 @@ final class JudgeRoundTest extends KernelTestCase
         $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
 
         self::assertSame(
-            [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of A.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null], ['id' => 'F2', 'severity' => 'P2', 'text' => 'Text of B.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null], ['id' => 'F3', 'severity' => 'P3', 'text' => 'Text of C.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null]],
+            [['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of A.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null], ['id' => 'F2', 'severity' => 'P2', 'text' => 'Text of B.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null], ['id' => 'F3', 'severity' => 'P3', 'text' => 'Text of C.', 'merged' => [], 'file' => null, 'line' => null, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null]],
             $this->judgeDonePayloads()[0]['findings'],
         );
     }
@@ -417,7 +414,7 @@ final class JudgeRoundTest extends KernelTestCase
         $older = $this->fixture->start(1);
         $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([]));
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('A')]));
         $judge = new ScriptedJudgement(new Judgement([]));
 
         $this->fixture->judge($judge)($this->judgingOf($older));
@@ -432,9 +429,9 @@ final class JudgeRoundTest extends KernelTestCase
         $older = $this->fixture->start(1);
         $this->fixture->start(1);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('B', Severity::P1)], [], [])]));
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('A')]));
         $later = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[2], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('C', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[2], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('C')]));
 
         self::assertSame([['F2', 'Text of C.']], $this->askedAbout($later));
         self::assertSame([['R1-F2', 'Text of A.']], $this->askedAbout($older));
@@ -453,10 +450,271 @@ final class JudgeRoundTest extends KernelTestCase
         self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
     }
 
+    public function testWhenEveryReviewerRaisesTheSameBlockingFindingsTheRoundEndsWithoutAModelCall(): void
+    {
+        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3', 'F4'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+        self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
+        self::assertSame(RoundState::Judged, $this->fixture->round($round->id()->toRfc4122())->state());
+    }
+
+    public function testWhenEveryReviewerApprovesWithoutFindingsTheRoundEndsApprovedWithoutAModelCall(): void
+    {
+        $approve = new Verdict(Decision::Approve, [], [], []);
+        $round = $this->roundOfTwo($approve, $approve);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(0, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['approve', 'approve'], $this->recordedVotes());
+    }
+
+    public function testWhenOneReviewerApprovesAndTheOtherRequestsChangesTheModelIsAsked(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'Not a bug.')]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame([['F1', 'Text of A.']], $this->askedOf($model));
+        self::assertSame(['F1' => 'Not a bug.'], $this->notesOf($this->judgeDonePayloads()[0]));
+    }
+
+    public function testWhenTheBlockingFindingsAreNotSharedTheModelIsAsked(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Changes, [$this->finding('B', Severity::P1)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame([['F1', 'Text of A.'], ['F2', 'Text of B.']], $this->askedOf($model));
+    }
+
+    public function testWhenOnlySomeBlockingFindingsAreSharedTheModelIsAskedOnlyAboutTheOthers(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []),
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
+        );
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer, null, 'Needs its own design.')]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame([['F2', 'Text of B.']], $this->askedOf($model));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertSame(['F1' => null, 'F2' => 'Needs its own design.', 'F3' => null], $this->notesOf($this->judgeDonePayloads()[0]));
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+        self::assertFalse($this->judgeDonePayloads()[0]['fallback']);
+    }
+
+    public function testAnAgreeingRoundRecordsThePlainCodePathOnJudgeDone(): void
+    {
+        $shared = new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []);
+        $round = $this->roundOfTwo($shared, $shared);
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testADisagreeingRoundThatAsksTheModelRecordsTheModelPath(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []), new Verdict(Decision::Approve, [], [], []));
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Act)])))($this->judgingOf($round));
+
+        self::assertSame('model', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testARoundThatReportedNoFindingsRecordsThePlainCodePath(): void
+    {
+        $round = $this->fixture->start(1);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole([]));
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testARoundWhoseEveryFindingIsDroppedRecordsThePlainCodePath(): void
+    {
+        $round = $this->roundReporting([$this->quoting('A', Severity::P1, '`grepName` is not defined.')]);
+
+        $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
+
+        self::assertSame('plain_code', $this->judgeDonePayloads()[0]['path']);
+    }
+
+    public function testWhenAP3NeedsAMarkTheSharedBlockingFindingIsActWithoutReachingTheModel(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('C', Severity::P3)], [], []),
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
+        );
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame([['F2', 'Text of C.']], $this->askedOf($model));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F3'], 'follow_ups' => ['F2']]], $this->judgeCalls());
+        self::assertSame(['changes', 'changes'], $this->recordedVotes());
+    }
+
+    public function testASharedBlockingFindingCitedAtNearbyLinesOfOneHunkIsOneEntryWhenTheReviewersAgree(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('B', 5)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F2' => 'F1'], $payload['same_cause']);
+        self::assertSame(['F1' => ['F2'], 'F2' => []], $this->mergedOf($payload));
+    }
+
+    public function testASharedBlockingFindingCitedAtNearbyLinesOfOneHunkIsOneEntryBesideAP3ForTheModel(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->finding('C', Severity::P3)], [], []),
+            new Verdict(Decision::Changes, [$this->sharedAt('B', 5)], [], []),
+        );
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame([['F2', 'Text of C.']], $this->askedOf($model));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F3'], 'follow_ups' => ['F2']]], $this->judgeCalls());
+        self::assertSame(['F3' => 'F1'], $payload['same_cause']);
+        self::assertSame(['F1' => ['F3'], 'F2' => [], 'F3' => []], $this->mergedOf($payload));
+    }
+
+    public function testASharedBlockingFindingCitedMoreThanFiveLinesApartStaysTwoEntries(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('B', 9)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame([], $payload['same_cause']);
+        self::assertSame(['F1' => [], 'F2' => []], $this->mergedOf($payload));
+    }
+
+    public function testMatchingP1sAtLinesOneAndSevenAndAnotherReviewersAtLineNineMergeTheNearbyPairWithoutAModelCall(): void
+    {
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 1), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 9)], [], []));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F3' => 'F2'], $payload['same_cause']);
+        self::assertSame(['F1' => [], 'F2' => ['F3'], 'F3' => []], $this->mergedOf($payload));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3'], 'follow_ups' => []]], $this->judgeCalls());
+    }
+
+    public function testAChainOfMatchingP1sAtLinesThreeSevenAndElevenMergesOnlyAsFarAsOnePerPlaceAllows(): void
+    {
+        $diff = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1,20 +1,20 @@\n-old\n+new\n";
+        $round = $this->roundOfTwo(new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->sharedAt('B', 7)], [], []), new Verdict(Decision::Changes, [$this->sharedAt('C', 11)], [], []), $diff);
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame(0, $model->calls);
+        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], $payload['same_cause']);
+        self::assertSame(['F1' => ['F2'], 'F2' => [], 'F3' => []], $this->mergedOf($payload));
+    }
+
+    public function testAModelsMarkForASharedBlockingFindingItWasNotAskedAboutIsIgnored(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('C', Severity::P3)], [], []),
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
+        );
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Reject, null, 'forged'), new JudgedFinding('F2', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame([['F2', 'Text of C.']], $this->askedOf($model));
+        self::assertSame(['F1' => null, 'F2' => null, 'F3' => null], $this->notesOf($payload));
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F3'], 'follow_ups' => ['F2']]], $this->judgeCalls());
+    }
+
+    public function testAModelsLinkToASharedBlockingFindingItWasNotAskedAboutIsNotRecorded(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->sharedAt('A', 3), $this->atLine('B', Severity::P2, 5)], [], []),
+            new Verdict(Decision::Changes, [$this->sharedAt('A', 3)], [], []),
+        );
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F2', Mark::Defer, 'F1', 'Needs its own design.')]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        $payload = $this->judgeDonePayloads()[0];
+        self::assertSame([['F2', 'Text of B.']], $this->askedOf($model));
+        self::assertSame(['F3' => 'F1'], $payload['same_cause']);
+        self::assertSame(['F1' => null, 'F2' => 'Needs its own design.', 'F3' => null], $this->notesOf($payload));
+    }
+
+    public function testAFallbackAnswerForTheUnsharedFindingsIsStillRecordedAsTheFallback(): void
+    {
+        $round = $this->roundOfTwo(
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1), $this->finding('B', Severity::P2)], [], []),
+            new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], []),
+        );
+
+        $this->fixture->judge(new ScriptedJudgement(Judgement::everyBlockingFindingActs([$this->finding('F2', Severity::P2)])))($this->judgingOf($round));
+
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => ['F1', 'F2', 'F3'], 'follow_ups' => []]], $this->judgeCalls());
+        self::assertTrue($this->judgeDonePayloads()[0]['fallback']);
+    }
+
+    public function testWhenEveryReviewerApprovesWithTheSameP3TheModelIsAskedToMarkIt(): void
+    {
+        $approve = new Verdict(Decision::Approve, [$this->finding('C', Severity::P3)], [], []);
+        $round = $this->roundOfTwo($approve, $approve);
+        $model = new ScriptedJudgement(new Judgement([new JudgedFinding('F1', Mark::Defer)]));
+
+        $this->fixture->judge($model)($this->judgingOf($round));
+
+        self::assertSame(1, $model->calls);
+        self::assertSame([['round' => $round->id()->toRfc4122(), 'act' => [], 'follow_ups' => ['F1']]], $this->judgeCalls());
+    }
+
+    public function testWhenOneReviewerFailedTheModelIsAskedAboutTheOthersFindings(): void
+    {
+        $round = $this->fixture->start(2);
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole([], new RuntimeException('The provider is down.')));
+        $model = new ScriptedJudgement(new Judgement([]));
+
+        $this->fixture->judge($model)($this->judgingOf($this->fixture->round($round->id()->toRfc4122())));
+
+        self::assertSame(1, $model->calls);
+    }
+
     public function testAFindingALaterRoundReportsAgainStillReachesTheJudgeOfTheRoundThatReportedItFirst(): void
     {
         $first = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->finding('A', Severity::P1)], [], [])]));
+        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => $this->forTheModel('A')]));
         $this->fixture->start(1);
         $repeat = new Finding('F1', Severity::P1, null, null, null, 'Text of A, again.', FixableBy::Builder, true, null, null);
         $this->fixture->deliver($this->fixture->bus->messages[1], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$repeat], [], [])]));
@@ -603,7 +861,7 @@ final class JudgeRoundTest extends KernelTestCase
 
         $this->fixture->judge(new ScriptedJudgement(new Judgement([])))($this->judgingOf($round));
 
-        self::assertSame([['id' => 'F2', 'severity' => 'P2', 'text' => '`old` is still read.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 1, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null]], $this->judgeDonePayloads()[0]['findings']);
+        self::assertSame([['id' => 'F2', 'severity' => 'P2', 'text' => '`old` is still read.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 1, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null]], $this->judgeDonePayloads()[0]['findings']);
     }
 
     public function testTwoFindingsTheJudgeGivesOneCauseAreRecordedAsOneEntryWithTheHigherSeverityAndTheLink(): void
@@ -614,7 +872,7 @@ final class JudgeRoundTest extends KernelTestCase
 
         $payload = $this->judgeDonePayloads()[0];
         self::assertSame(['F2' => 'F1'], $payload['same_cause']);
-        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of A.', 'merged' => ['F2'], 'file' => 'src/Thing.php', 'line' => 3, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null], ['id' => 'F2', 'severity' => 'P1', 'text' => 'Text of B.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 5, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null]], $payload['findings']);
+        self::assertSame([['id' => 'F1', 'severity' => 'P1', 'text' => 'Text of A.', 'merged' => ['F2'], 'file' => 'src/Thing.php', 'line' => 3, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null], ['id' => 'F2', 'severity' => 'P1', 'text' => 'Text of B.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 5, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null]], $payload['findings']);
     }
 
     public function testTwoFindingsInOneHunkWithDifferentCausesAreRecordedAsTwoEntries(): void
@@ -768,14 +1026,33 @@ final class JudgeRoundTest extends KernelTestCase
         return new Finding($id, $severity, 'src/Thing.php', $line, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
     }
 
+    // One wording at any line, because reviewers who share a defect cite neighboring lines of it.
+    private function sharedAt(string $id, int $line): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/Thing.php', $line, null, 'The total skips the discount.', FixableBy::Builder, false, null, null);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     *
+     * @return array<mixed>
+     */
+    private function mergedOf(array $payload): array
+    {
+        $findings = $payload['findings'];
+        self::assertIsArray($findings);
+
+        return array_column($findings, 'merged', 'id');
+    }
+
     /**
      * @return list<array<string, mixed>>
      */
     private function twoSeparateEntries(int $lineOfB): array
     {
         return [
-            ['id' => 'F1', 'severity' => 'P2', 'text' => 'Text of A.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 3, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null],
-            ['id' => 'F2', 'severity' => 'P1', 'text' => 'Text of B.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => $lineOfB, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null],
+            ['id' => 'F1', 'severity' => 'P2', 'text' => 'Text of A.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => 3, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null],
+            ['id' => 'F2', 'severity' => 'P1', 'text' => 'Text of B.', 'merged' => [], 'file' => 'src/Thing.php', 'line' => $lineOfB, 'judge_note' => null, 'gate_gap' => false, 'title' => null, 'kind' => null, 'code_hash' => null],
         ];
     }
 
@@ -789,7 +1066,7 @@ final class JudgeRoundTest extends KernelTestCase
      */
     private function judgeCalls(): array
     {
-        return array_map(static fn (array $payload): array => array_diff_key($payload, ['findings' => true, 'dropped' => true, 'same_cause' => true, 'votes' => true, 'p1_keys' => true, 'fallback' => true]), $this->judgeDonePayloads());
+        return array_map(static fn (array $payload): array => array_diff_key($payload, ['findings' => true, 'dropped' => true, 'same_cause' => true, 'votes' => true, 'p1_keys' => true, 'fallback' => true, 'path' => true]), $this->judgeDonePayloads());
     }
 
     /**
@@ -836,6 +1113,17 @@ final class JudgeRoundTest extends KernelTestCase
     /**
      * @return list<array{string, string}>
      */
+    private function askedOf(ScriptedJudgement $model): array
+    {
+        $asked = $model->asked;
+        self::assertInstanceOf(JudgeRequest::class, $asked);
+
+        return $this->idsAndTexts($asked);
+    }
+
+    /**
+     * @return list<array{string, string}>
+     */
     private function idsAndTexts(JudgeRequest $request): array
     {
         return array_map(static fn (Finding $finding): array => [$finding->id, $finding->text], $request->findings);
@@ -846,14 +1134,42 @@ final class JudgeRoundTest extends KernelTestCase
         return new Finding($id, $severity, null, null, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
     }
 
+    // With a second reviewer who approves, because reviewers who disagree send every finding to the model, while one lone reviewer agrees with itself.
     /**
      * @param list<Finding> $findings
      */
     private function roundReporting(array $findings): ReviewRound
     {
-        $round = $this->fixture->start(1);
-        $this->fixture->deliver($this->fixture->bus->messages[0], new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, $findings, [], [])]));
+        return $this->roundOfTwo(new Verdict(Decision::Changes, $findings, [], []), new Verdict(Decision::Approve, [], [], []));
+    }
 
-        return $this->fixture->round($round->id()->toRfc4122());
+    // A P3, because a lone reviewer agrees with itself and only a finding the model may defer still asks it.
+    private function forTheModel(string $id): Verdict
+    {
+        return new Verdict(Decision::Changes, [$this->finding($id, Severity::P3)], [], []);
+    }
+
+    private function roundOfTwo(Verdict $first, Verdict $second, string $diff = RoundFixture::DIFF): ReviewRound
+    {
+        $round = $this->fixture->startWithDiffAtHead(RoundFixture::CHANGE, SampleIdentity::HEAD, $diff);
+        $vendor = new VerdictPerRole(['Look at part 1.' => $first, 'Look at part 2.' => $second]);
+
+        foreach ($this->fixture->bus->messages as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        return $this->fixture->round($round);
+    }
+
+    // In panel order without the reviewer ids, because the ids are generated anew in every run.
+    /**
+     * @return list<mixed>
+     */
+    private function recordedVotes(): array
+    {
+        $votes = $this->judgeDonePayloads()[0]['votes'];
+        self::assertIsArray($votes);
+
+        return array_values($votes);
     }
 }

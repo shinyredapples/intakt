@@ -17,9 +17,17 @@ use Intakt\Core\Ai\Contract\TierNotMapped;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPick;
+use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -27,6 +35,9 @@ use Intakt\Core\Build\Domain\ModelRouting;
 use Intakt\Core\Build\Domain\RoutingRules;
 use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountWindow;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\LedgerAccountSpend;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\PaidSpend;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\Team;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamRole;
@@ -42,11 +53,13 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Tests\Core\Budget\PicksInMemory;
+use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(TeamRoster::class)]
 #[CoversClass(Team::class)]
@@ -71,8 +84,18 @@ use ReflectionProperty;
 #[UsesClass(AccountPick::class)]
 #[UsesClass(LeftOutAccount::class)]
 #[UsesClass(AccountHandOff::class)]
+#[UsesClass(AccountWindow::class)]
+#[UsesClass(LedgerAccountSpend::class)]
+#[UsesClass(PaidSpend::class)]
+#[UsesClass(Cost::class)]
+#[UsesClass(Usage::class)]
+#[UsesClass(WindowUse::class)]
+#[UsesClass(WindowReading::class)]
+#[UsesClass(ConfiguredPrices::class)]
 final class TeamRosterTest extends TestCase
 {
+    private const string NOW = '2026-11-25T12:00:00Z';
+
     public function testAnAccountIsListedOnceInTheOnePoolView(): void
     {
         $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'));
@@ -191,7 +214,55 @@ final class TeamRosterTest extends TestCase
     {
         $fields = [...$this->publicFields(TeamAccount::class), ...$this->publicFields(Team::class)];
 
-        self::assertSame(['account', 'state', 'roles', 'accounts', 'picks', 'handOffs'], $fields);
+        self::assertSame(['account', 'state', 'roles', 'windows', 'spend', 'accounts', 'picks', 'handOffs'], $fields);
+        self::assertSame(['window', 'usedPercent', 'ageInSeconds'], $this->publicFields(AccountWindow::class));
+    }
+
+    public function testAnAccountWithAMeasuredWindowCarriesItsUsedShareAndTheAgeOfTheReading(): void
+    {
+        $clock = new MockClock('2026-11-25T11:50:00Z');
+        $readings = new ReadingsInMemory($clock);
+        self::assertSame(ReadingOutcome::Recorded, $readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'default'), UsageWindow::FiveHour, new Usage(46.4, new DateTimeImmutable('2026-11-25T14:00:00Z')))));
+        $clock->modify('+10 minutes');
+
+        $windows = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), measured: $readings)->accounts[0]->windows;
+
+        self::assertCount(1, $windows);
+        self::assertSame([UsageWindow::FiveHour, 46, 600], [$windows[0]->window, $windows[0]->usedPercent, $windows[0]->ageInSeconds]);
+    }
+
+    public function testEveryMeasuredWindowOfAnAccountIsCarriedInTheOrderOfTheWindows(): void
+    {
+        $readings = new ReadingsInMemory(new MockClock(self::NOW));
+        self::assertSame(ReadingOutcome::Recorded, $readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'default'), UsageWindow::Weekly, new Usage(61.0, null))));
+        self::assertSame(ReadingOutcome::Recorded, $readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'default'), UsageWindow::FiveHour, new Usage(12.0, null))));
+
+        $windows = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'), measured: $readings)->accounts[0]->windows;
+
+        self::assertSame([UsageWindow::FiveHour, UsageWindow::Weekly], array_map(static fn (AccountWindow $window): UsageWindow => $window->window, $windows));
+    }
+
+    public function testAnAccountWithoutAMeasuredWindowCarriesNoWindow(): void
+    {
+        $readings = new ReadingsInMemory(new MockClock(self::NOW));
+        self::assertSame(ReadingOutcome::Recorded, $readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'home'), UsageWindow::Weekly, new Usage(61.0, null))));
+
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default', 'home'), measured: $readings);
+
+        self::assertSame([0, 1], [count($team->accounts[0]->windows), count($team->accounts[1]->windows)]);
+    }
+
+    public function testAnApiKeyAccountCarriesItsPaidSpendOfTodayAndThisWeek(): void
+    {
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::Anthropic, 'overflow', 'idle'));
+
+        self::assertSame(['0.4500 USD', '0.4500 USD'], [$team->accounts[0]->spend?->today->reading(), $team->accounts[0]->spend?->week->reading()]);
+        self::assertSame('0.0000 USD', $team->accounts[1]->spend?->week->reading());
+    }
+
+    public function testASubscriptionAccountCarriesNoPaidSpend(): void
+    {
+        self::assertNull($this->teamOf(new GivenInstall()->accounts(Provider::ClaudeCode, 'default'))->accounts[0]->spend);
     }
 
     public function testTheDeveloperRoleListsTheProviderOfTheDefaultTier(): void
@@ -290,8 +361,9 @@ final class TeamRosterTest extends TestCase
         return array_map(static fn (TeamRole $role): string => $role->name, $account->roles);
     }
 
-    private function teamOf(GivenInstall $install, PicksInMemory $picks = new PicksInMemory()): Team
+    private function teamOf(GivenInstall $install, PicksInMemory $picks = new PicksInMemory(), ?MeasuredUse $measured = null): Team
     {
+        $clock = new MockClock(self::NOW);
         $listed = self::createStub(ListedAccounts::class);
         $listed->method('of')->willReturnCallback(static fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $install->accounts[$provider->value] ?? []));
         $credentials = self::createStub(AccountCredentials::class);
@@ -300,7 +372,7 @@ final class TeamRosterTest extends TestCase
         $cooldowns->method('isCoolingDown')->willReturnCallback(static fn (Account $account): bool => in_array($account->key(), $install->coolingDown, true));
         $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => in_array($account->key(), $install->rejected, true));
 
-        return new TeamRoster($listed, $credentials, $cooldowns, new ConfiguredBuildRouting($install->routing, new ModelRouting()), $this->tiers($install), $this->panels($install), $picks)->now();
+        return new TeamRoster($listed, $credentials, $cooldowns, new ConfiguredBuildRouting($install->routing, new ModelRouting()), $this->tiers($install), $this->panels($install), $picks, $measured ?? new ReadingsInMemory($clock), UsageLedger::spendOf($this->paidRows(), $clock))->now();
     }
 
     private function tiers(GivenInstall $install): TierResolver
@@ -324,6 +396,14 @@ final class TeamRosterTest extends TestCase
         });
 
         return $panels;
+    }
+
+    // One priced call of the overflow key today, so a test can tell its spend from the nothing another key spent.
+    private function paidRows(): UsageLedger
+    {
+        return new UsageLedger()
+            ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c1', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [['account' => 'anthropic.overflow', 'model' => 'big', 'prompt' => 100_000, 'completion' => 10_000, 'thinking' => null, 'tool' => null, 'cached' => null, 'cache_creation' => null, 'cache_read' => null, 'total' => null, 'remaining' => null, 'remaining_minute' => null, 'remaining_month' => null]]]);
     }
 
     /**

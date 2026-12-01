@@ -87,7 +87,7 @@ final class ReviewPageWithoutHubTest extends DashboardPageTestCase
         self::assertCount(1, $crawler->filter('form.stop-reviewer button[data-arm-confirm="Click again to stop"]'));
         self::assertCount(1, $this->browser->request('GET', '/reviews/round-1')->filter('.page-head form.stop-round button[data-arm-confirm="Click again to stop the round"]'));
         self::assertSame(
-            [sprintf("import { holdBackDangerButtons } from '%s'; import { offerSearch } from '%s'; import { switchTaskPanes } from '%s'; import { highlightFindings } from '%s'; import { foldColumns } from '%s'; import { showMoreCards } from '%s'; import { toggleBanners } from '%s'; import { markBoardEdges } from '%s'; import { captionTour } from '%s'; import { copyCommands } from '%s'; import { showIdleProjectOctopus } from '%s'; import { filterHistory } from '%s'; import { followShares } from '%s'; import { dismissTermTips } from '%s'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document); filterHistory(document, matchMedia('(max-width: 760px)')); followShares(document); dismissTermTips(document);", $packages->getUrl('arm.js'), $packages->getUrl('search.js'), $packages->getUrl('task-panes.js'), $packages->getUrl('finding-highlight.js'), $packages->getUrl('column-fold.js'), $packages->getUrl('column-more.js'), $packages->getUrl('banner-toggle.js'), $packages->getUrl('board-edge.js'), $packages->getUrl('tour-caption.js'), $packages->getUrl('copy-command.js'), $packages->getUrl('board-octopus.js'), $packages->getUrl('history-filter.js'), $packages->getUrl('share-output.js'), $packages->getUrl('term-dismiss.js'))],
+            [sprintf("import { holdBackDangerButtons } from '%s'; import { offerSearch } from '%s'; import { switchTaskPanes } from '%s'; import { highlightFindings } from '%s'; import { foldColumns } from '%s'; import { showMoreCards } from '%s'; import { toggleBanners } from '%s'; import { markBoardEdges } from '%s'; import { captionTour } from '%s'; import { copyCommands } from '%s'; import { showIdleProjectOctopus } from '%s'; import { filterHistory } from '%s'; import { followShares } from '%s'; import { dismissTermTips } from '%s'; holdBackDangerButtons(document); offerSearch(document); switchTaskPanes(document, window); highlightFindings(document); foldColumns(document); showMoreCards(document); toggleBanners(document); markBoardEdges(document, window); captionTour(document, sessionStorage); copyCommands(document, window); showIdleProjectOctopus(document); filterHistory(document, matchMedia('(max-width: 760px)')); followShares(document); dismissTermTips(document);", $packages->getUrl('arm.js'), $packages->getUrl('search.js'), $packages->getUrl('task-panes.js'), $packages->getUrl('finding-highlight.js'), $packages->getUrl('column-fold.js'), $packages->getUrl('column-more.js'), $packages->getUrl('banner-toggle.js'), $packages->getUrl('board-edge.js'), $packages->getUrl('tour-caption.js'), $packages->getUrl('copy-command.js'), $packages->getUrl('board-octopus.js'), $packages->getUrl('history-filter.js'), $packages->getUrl('share-output.js'), $packages->getUrl('term-dismiss.js')), sprintf("import { mapBoardColumns } from '%s'; mapBoardColumns(document, window);", $packages->getUrl('board-map.js'))],
             $crawler->filter('head script[type="module"]')->each(static fn (Crawler $script): string => $script->text()),
         );
     }
@@ -184,6 +184,31 @@ final class ReviewPageWithoutHubTest extends DashboardPageTestCase
 
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('export function markBoardEdges(page, view)', $this->browser->getInternalResponse()->getContent());
+    }
+
+    // Asserted, because a module whose one import fails runs none of its calls, and the Stop buttons' guard must not hang on the board's map.
+    public function testTheColumnMapLoadsInAModuleApartFromTheDangerButtonsGuard(): void
+    {
+        $modules = $this->browser->request('GET', '/')->filter('head script[type="module"]')->each(static fn (Crawler $script): string => $script->text());
+
+        $guards = array_values(array_filter($modules, static fn (string $module): bool => str_contains($module, 'holdBackDangerButtons')));
+        $maps = array_values(array_filter($modules, static fn (string $module): bool => str_contains($module, 'mapBoardColumns')));
+
+        self::assertCount(1, $guards);
+        self::assertCount(1, $maps);
+        self::assertStringNotContainsString('board-map', $guards[0]);
+        self::assertSame(1, substr_count($maps[0], 'import '));
+    }
+
+    public function testTheColumnMapScriptThePlainPageImportsIsServedByTheInstall(): void
+    {
+        $packages = self::getContainer()->get(Packages::class);
+        self::assertInstanceOf(Packages::class, $packages);
+
+        $this->browser->request('GET', $packages->getUrl('board-map.js'));
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('export function mapBoardColumns(page, view)', $this->browser->getInternalResponse()->getContent());
     }
 
     public function testThePlainPageStillShowsTheToastTheStartButtonLeftAndLogsAWarning(): void

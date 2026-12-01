@@ -19,10 +19,12 @@ final class BuildLimitsTest extends TestCase
      */
     public static function limitsWithANonPositiveValue(): iterable
     {
-        yield 'allowance' => [[0, 600, 4_000, 10_000]];
-        yield 'idle limit' => [[1_000, 0, 4_000, 10_000]];
-        yield 'ceiling' => [[1_000, 600, -1, 10_000]];
-        yield 'per-task total' => [[1_000, 600, 4_000, 0]];
+        yield 'allowance' => [[0, 600, 4_000, 10_000, 9_000]];
+        yield 'idle limit' => [[1_000, 0, 4_000, 10_000, 9_000]];
+        yield 'ceiling' => [[1_000, 600, -1, 10_000, 9_000]];
+        yield 'per-task total' => [[1_000, 600, 4_000, 0, 9_000]];
+        yield 'per-task total of seconds' => [[1_000, 600, 4_000, 10_000, 0]];
+        yield 'ceiling of seconds' => [[1_000, 600, 4_000, 10_000, 9_000, 0]];
     }
 
     /**
@@ -40,13 +42,21 @@ final class BuildLimitsTest extends TestCase
     {
         $this->expectException(BuildLimitsRefused::class);
 
-        new BuildLimits(1_000, 600, 999, 10_000);
+        new BuildLimits(1_000, 600, 999, 10_000, 9_000);
     }
 
-    public function testLimitsOfOneEachAndACeilingEqualToTheAllowanceAreAccepted(): void
+    public function testAPerTaskTotalOfSecondsBelowTheSessionAllowanceIsRefused(): void
     {
-        $limits = new BuildLimits(1, 1, 1, 1);
+        $this->expectException(BuildLimitsRefused::class);
+        $this->expectExceptionMessageIs('The per-task total of 2999 seconds is below the session allowance of 3000 seconds.');
 
-        self::assertSame(1, $limits->ceilingTokens);
+        new BuildLimits(1_000, 600, 4_000, 10_000, BuildLimits::SESSION_SECONDS - 1);
+    }
+
+    public function testLimitsOfOneEachAndTotalsEqualToTheirFloorsAreAccepted(): void
+    {
+        $limits = new BuildLimits(1, 1, 1, 1, BuildLimits::SESSION_SECONDS);
+
+        self::assertSame([1, BuildLimits::SESSION_SECONDS, BuildLimits::SESSION_SECONDS], [$limits->ceilingTokens, $limits->taskTotalSeconds, $limits->ceilingSeconds]);
     }
 }

@@ -53,7 +53,7 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         // Only for Claude Code, because no other provider's CLI can read files in a job.
         $login = Provider::ClaudeCode === $model->provider ? $this->logins->claudeCode() : null;
-        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief));
+        $prompt = $this->jobPrompt->textOf($this->prompt->messagesFor($request->conversation, $request->brief, $request->checkout));
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.

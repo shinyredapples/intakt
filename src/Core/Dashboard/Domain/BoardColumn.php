@@ -17,6 +17,12 @@ enum BoardColumn: string
     case Merging = 'Merging';
     case Done = 'Done';
 
+    // The column's id on the page is col- and this, and the column map and the phone switcher name it the same way, so a jump finds it.
+    public function slug(): string
+    {
+        return str_replace(' ', '-', strtolower($this->value));
+    }
+
     // Work not started and work finished ask nothing of the reader now, so they give their width to the flow (docs/design/mocks/DESIGN.md, Rules).
     public function startsCollapsed(): bool
     {
@@ -45,9 +51,9 @@ enum BoardColumn: string
             self::Planned => 'Tasks appear here once their plan is made',
             self::Building => 'Tasks appear here while an agent builds them',
             self::Checking => 'Tasks appear here while their checks run',
-            self::InReview => 'Reviews appear here while a panel reviews a change',
+            self::InReview => 'Reviews appear here while the Code reviewers review a change',
             self::Merging => 'Tasks appear here while they wait to merge',
-            self::Done => 'Reviews appear here once the judge has decided them',
+            self::Done => "Reviews appear here once the Code reviewers' verdict step has decided them",
         };
     }
 }

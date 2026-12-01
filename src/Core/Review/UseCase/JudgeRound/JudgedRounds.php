@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\JudgedFindings;
+use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CountedVote;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -19,6 +20,8 @@ use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
 
 final readonly class JudgedRounds
 {
@@ -33,6 +36,7 @@ final readonly class JudgedRounds
         private StoredVerdicts $verdicts,
         private FailedJudgings $failedJudgings,
         private RecordRecurringP1s $recurringP1s,
+        private RejectedFindings $rejected,
     ) {
     }
 
@@ -76,21 +80,33 @@ final readonly class JudgedRounds
         return $this->findings->reportedIn($round);
     }
 
+    /**
+     * @return list<Verdict>
+     */
+    public function verdictsOf(ReviewRound $round): array
+    {
+        return array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
+    }
+
     public function changeOf(ReviewRound $round): string
     {
         return $this->change->of($round->diff(), $round->checkoutRoot());
     }
 
-    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed.
-    public function record(ReviewRound $round, JudgedFindings $judged): bool
+    // Checked again under the round's lock, because another worker may have judged the round while this one waited for the model, or recorded its judging as failed for good and queued its publication already, before a restart handed the judging out again; false then, so the caller announces only a judge transition that committed. The settlements are queued in the same transaction on the Doctrine queue, so they commit with the judge transition: a failure after it cannot lose them, and a redelivery that finds the round judged has nothing left to send.
+    /**
+     * @param list<SettleRejectedFinding> $settle
+     */
+    public function record(ReviewRound $round, JudgedFindings $judged, array $settle = []): bool
     {
         $recorded = false;
-        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($judged, &$recorded): void {
+        $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($judged, $settle, &$recorded): void {
             $this->findings->lockChangeOf($locked);
 
             if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
                 $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
                 $this->recurringP1s->of($locked);
+                $this->rejected->send(...$settle);
                 $recorded = true;
             }
         });

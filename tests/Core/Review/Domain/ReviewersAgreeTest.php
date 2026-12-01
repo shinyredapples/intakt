@@ -537,6 +537,90 @@ final class ReviewersAgreeTest extends TestCase
         self::assertTrue($this->agree([$this->changes($this->finding('The cart loses its discount.'))]));
     }
 
+    public function testABlockingFindingEveryReviewerRaisedIsSharedBesideAP3(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+        $small = $this->finding('Name the total.', Severity::P3);
+
+        self::assertSame([$shared], new ReviewersAgree()->sharedBlocking([$this->changes($shared, $small), $this->changes($shared)], [$shared, $small]));
+    }
+
+    public function testABlockingFindingOnlyOneReviewerRaisedIsNotShared(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+        $alone = $this->finding('The rounding is wrong.', Severity::P2);
+
+        self::assertSame([$shared], new ReviewersAgree()->sharedBlocking([$this->changes($shared, $alone), $this->changes($shared)], [$shared, $alone]));
+    }
+
+    public function testAP3EveryReviewerRaisedIsNotSharedBlocking(): void
+    {
+        $small = $this->finding('Name the total.', Severity::P3);
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($small), $this->changes($small)], [$small]));
+    }
+
+    public function testNoFindingIsSharedWhenTheReviewersDecideDifferently(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($shared), new Verdict(Decision::Approve, [$shared], [], [])], [$shared]));
+    }
+
+    public function testNoFindingIsSharedWhenAReviewerWithholdsApprovalWithoutAFinding(): void
+    {
+        $shared = $this->finding('The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([$this->changes($shared), $this->changes()], [$shared]));
+    }
+
+    public function testNoFindingIsSharedWithoutVerdicts(): void
+    {
+        self::assertSame([], new ReviewersAgree()->sharedBlocking([], [$this->finding('The total skips the discount.')]));
+    }
+
+    public function testALaterFindingWithTheWordsOfEarlierOnesIsLinkedToTheNearest(): void
+    {
+        $findings = [$this->findingAt('F1', 3, 'The total skips the discount.'), $this->findingAt('F2', 5, 'The rounding is wrong.'), $this->findingAt('F3', 5, "The total  skips\nthe discount."), $this->findingAt('F4', 7, 'The total skips the discount.')];
+
+        self::assertSame(['F3' => 'F1', 'F4' => 'F3'], new ReviewersAgree()->sameCauses($findings));
+    }
+
+    public function testADistantFirstCitationDoesNotKeepANearbyPairApart(): void
+    {
+        $text = 'The total skips the discount.';
+
+        self::assertSame(['F2' => 'F1', 'F3' => 'F2'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 1, $text), $this->findingAt('F2', 7, $text), $this->findingAt('F3', 9, $text)]));
+    }
+
+    public function testEquallyNearEarlierCitationsLinkToTheOneFirstInPanelOrder(): void
+    {
+        $text = 'The total skips the discount.';
+
+        self::assertSame(['F2' => 'F1', 'F3' => 'F1'], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 7, $text), $this->findingAt('F2', 3, $text), $this->findingAt('F3', 5, $text)]));
+    }
+
+    public function testFindingsThatDifferInSeverityOrFileAreNotLinked(): void
+    {
+        $text = 'The total skips the discount.';
+        $lessUrgent = new Finding('F2', Severity::P2, 'src/Cart.php', 3, null, $text, FixableBy::Builder, false, null, null);
+        $elsewhere = new Finding('F3', Severity::P1, 'src/Order.php', 3, null, $text, FixableBy::Builder, false, null, null);
+
+        self::assertSame([], new ReviewersAgree()->sameCauses([$this->findingAt('F1', 3, $text), $lessUrgent, $elsewhere]));
+    }
+
+    public function testAFindingStoredTwiceUnderOneIdIsNotLinkedToItself(): void
+    {
+        $finding = $this->findingAt('F1', 3, 'The total skips the discount.');
+
+        self::assertSame([], new ReviewersAgree()->sameCauses([$finding, $finding]));
+    }
+
+    private function findingAt(string $id, int $line, string $text): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/Cart.php', $line, null, $text, FixableBy::Builder, false, null, null);
+    }
+
     private function approval(): Verdict
     {
         return new Verdict(Decision::Approve, [], [], []);

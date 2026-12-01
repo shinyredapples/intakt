@@ -12,6 +12,7 @@ use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -21,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(BuildRun::class)]
 #[CoversClass(EndedStep::class)]
+#[UsesClass(PrePushResult::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
 #[UsesClass(SessionUsage::class)]
@@ -45,6 +47,20 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Mirror, 'the mirror failed'));
 
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"mirror","outcome":"failed","failure":"the mirror failed","stop_cause":null,"usage":null}', $payload);
+    }
+
+    public function testThePrePushStepOfACheckJobThatRanRecordsTheJobsSeconds(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250)));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"the check failed (exit code 1)","stop_cause":null,"usage":null,"check_seconds":250}', $payload);
+    }
+
+    public function testThePrePushStepOfACheckThatStartedNoJobRecordsNoSeconds(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('mirror refresh failed', null)));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"mirror refresh failed","stop_cause":null,"usage":null}', $payload);
     }
 
     public function testAnAskedStepKeepsItsOutcomeWithoutAFailureOrStopCause(): void

@@ -11,8 +11,8 @@ final readonly class OpenTask
 {
     // Only waits written by an account that has write access now, or by Intakt's own App, each resolved to the tasks it stands for, because the report must not count a line an outsider wrote. The changes are the addresses of the open pull requests that close the task, so a reader can ask the stored review round of each.
     /**
-     * @param list<int>    $waitsFor
-     * @param list<string> $changes
+     * @param list<TaskNumber> $waitsFor
+     * @param list<TaskChange> $changes
      */
     public function __construct(
         public int $number,

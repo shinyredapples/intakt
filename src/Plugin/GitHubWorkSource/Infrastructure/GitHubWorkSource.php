@@ -23,6 +23,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -46,7 +47,7 @@ final readonly class GitHubWorkSource implements WorkSource
     }
 
     // The worker's state is asked before anything else, because a worker that will not take work this tick must cost no forge call.
-    public function nextWork(string $project, WorkerState $worker, array $passedOver = []): WorkPick
+    public function nextWork(string $project, WorkerState $worker, PassedOverTasks $passedOver = new PassedOverTasks()): WorkPick
     {
         if (!$worker->takesWork()) {
             return WorkPick::nothing(NothingPicked::WorkerNotTakingWork);
@@ -72,7 +73,7 @@ final readonly class GitHubWorkSource implements WorkSource
         // The order is taken from the reworks read now, because a pull request found only by its branch is not in the plan's order.
         $candidates = array_values(array_filter(
             QueueOrder::of($plan->ready, $this->numbersOf($reworks)),
-            static fn (QueuedIssue $issue): bool => !in_array($issue->number(), $passedOver, true),
+            static fn (QueuedIssue $issue): bool => !$passedOver->contains($issue->number()),
         ));
 
         return $this->firstStillPickable($project, $plan, $candidates);

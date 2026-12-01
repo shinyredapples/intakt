@@ -13,6 +13,9 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
@@ -24,7 +27,7 @@ use Intakt\Core\Review\Contract\PanelConfigurationFailure;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
 
-// The one-pool view: every account once, whatever the number of projects and tiers that use it; the account rows carry no reset time or ceiling, because those show only behind the owner session. The last pick of each provider carries its reset times, because a model call that found no account must name the earliest reset (T81), and only the owner's console reads it today. The last hand-off of each provider sits beside it, because a call that moved off its picked account is what the pick alone does not show.
+// The one-pool view: every account once, whatever the number of projects and tiers that use it; the account rows carry their measured windows and paid spend but no reset time or ceiling, because those show only behind the owner session. The last pick of each provider carries its reset times, because a model call that found no account must name the earliest reset (T81), and only the owner's console reads it today. The last hand-off of each provider sits beside it, because a call that moved off its picked account is what the pick alone does not show.
 final readonly class TeamRoster
 {
     private const string DEVELOPER = 'Developer';
@@ -37,12 +40,15 @@ final readonly class TeamRoster
         private TierResolver $tiers,
         private Panels $panels,
         private AccountPicks $picks,
+        private MeasuredUse $measured,
+        private LedgerAccountSpend $spend,
     ) {
     }
 
     public function now(): Team
     {
         $roles = $this->rolesByProvider();
+        $spends = $this->spend->byAccount();
         $rows = [];
         $picks = [];
         $handOffs = [];
@@ -50,7 +56,7 @@ final readonly class TeamRoster
         foreach (Provider::cases() as $provider) {
             $accounts = $this->listed->of($provider);
             foreach ($accounts as $account) {
-                $rows[] = new TeamAccount($account, $this->stateOf($account), $roles[$provider->value] ?? []);
+                $rows[] = new TeamAccount($account, $this->stateOf($account), $roles[$provider->value] ?? [], $this->windowsOf($account), $this->paidSpendOf($account, $spends));
             }
 
             if ([] === $accounts) {
@@ -176,5 +182,33 @@ final readonly class TeamRoster
             $this->cooldowns->isCoolingDown($account) => AccountState::CoolingDown,
             default => AccountState::Ready,
         };
+    }
+
+    /**
+     * @return list<AccountWindow>
+     */
+    // Only the windows the budget module has measured, because a window never read has no figure to draw.
+    private function windowsOf(Account $account): array
+    {
+        $windows = [];
+
+        foreach (UsageWindow::cases() as $window) {
+            $use = $this->measured->of($account, $window);
+
+            if ($use instanceof WindowUse) {
+                $windows[] = AccountWindow::of($window, $use);
+            }
+        }
+
+        return $windows;
+    }
+
+    /**
+     * @param array<string, PaidSpend> $spends
+     */
+    // Null for a subscription, because it bills no use, so its row shows no paid spend rather than a spend of nothing.
+    private function paidSpendOf(Account $account, array $spends): ?PaidSpend
+    {
+        return $account->provider->spendsAPlan() ? null : $spends[$account->key()] ?? PaidSpend::none();
     }
 }

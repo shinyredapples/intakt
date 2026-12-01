@@ -32,6 +32,9 @@ final readonly class BuilderPrompt
 
     private const string REWORK = 'This build is a rework of a published pull request: its commits are on the branch. Fix what the act list and the CI log below name, then edit the published pull request text: change only the lines this build changes, and write the result to PR.md in the checkout root.';
 
+    // Because the head is checked again after the hand-back (the check job before the push, CI in full on the pushed head), a builder that runs the whole check after every step spends the machine for nothing.
+    private const string CHECKS = 'While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects (the test files of the code you change, one file at a time, and the gates it touches), not both. Run the whole check once, at the end, before you hand the head over. When a check names a report file, read that file for the details. Never pipe a check through tail, head or grep, and never run a check again only because you committed: a commit does not change what it checks.';
+
     // Where the build job mounts docker/job/precheck.sh, named here because the instructions name it.
     public const string PRECHECK = '/input/precheck.sh';
 
@@ -90,11 +93,12 @@ final readonly class BuilderPrompt
     private function closingOf(?Rework $rework): array
     {
         if (!$rework instanceof Rework) {
-            return [new PromptPart(self::FIRST_BUILD), $this->selfCheckPart(), $this->questionPart()];
+            return [new PromptPart(self::FIRST_BUILD), new PromptPart(self::CHECKS), $this->selfCheckPart(), $this->questionPart()];
         }
 
         return [
             new PromptPart(self::REWORK),
+            new PromptPart(self::CHECKS),
             $this->selfCheckPart(),
             $this->questionPart(),
             ...$this->actListOf($rework),

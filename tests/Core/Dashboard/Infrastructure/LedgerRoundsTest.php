@@ -47,6 +47,7 @@ use Intakt\Core\Review\Contract\ReviewerFindingsRecorded;
 use Intakt\Core\Review\Contract\ReviewerStarted;
 use Intakt\Core\Review\Contract\ReviewerStopped;
 use Intakt\Core\Review\Contract\ReviewStarted;
+use Intakt\Core\Review\Contract\RoundCost;
 use Intakt\Core\Review\Contract\RoundCostList;
 use Intakt\Core\Review\Contract\RoundCosts;
 use Intakt\Core\Review\Contract\RoundEnding;
@@ -117,6 +118,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(QuorumPolicy::class)]
 #[UsesClass(RoundEnding::class)]
 #[UsesClass(RoundCostList::class)]
+#[UsesClass(RoundCost::class)]
 final class LedgerRoundsTest extends TestCase
 {
     private const string START = '{"round":"r1","project":"alpha","reviewers":2,"change":"feat/thing","number":1}';
@@ -513,7 +515,7 @@ final class LedgerRoundsTest extends TestCase
             $this->row(LedgerEventKind::JudgeDone, new JudgeDone('r1', new FindingIds('F1'), new FindingIds('F2'), [new JudgeDoneFinding('F1', Severity::P1, 'A.'), new JudgeDoneFinding('F2', Severity::P3, 'B.'), new JudgeDoneFinding('F3', Severity::P3, 'C.')])),
         );
 
-        self::assertSame(['Fix now', 'Dropped: deferred to a follow-up issue', 'Dropped: rejected or not marked by the judge'], array_map(static fn (RoundFinding $finding): string => $finding->callInWords(), $review?->rounds[0]->findings ?? []));
+        self::assertSame(['Fix now', 'Dropped: deferred to a follow-up issue', "Dropped: rejected or not marked by the Code reviewers' verdict step"], array_map(static fn (RoundFinding $finding): string => $finding->callInWords(), $review?->rounds[0]->findings ?? []));
     }
 
     public function testAMarkedOnlyFindingFromAnOldRoundHasNoFileAndNoLine(): void
@@ -856,7 +858,7 @@ final class LedgerRoundsTest extends TestCase
         $costs = $this->createMock(RoundCosts::class);
         $costs->expects($this->never())->method('costOf');
         $costs->expects($this->never())->method('costsOf');
-        $costs->expects($this->once())->method('costsIn')->with(self::isInstanceOf(RecordedEvents::class), 'r1', 'r2')->willReturn(new RoundCostList(['r1' => Cost::inUsd(0.5), 'r2' => Cost::inUsd(0.25)]));
+        $costs->expects($this->once())->method('costsIn')->with(self::isInstanceOf(RecordedEvents::class), 'r1', 'r2')->willReturn(new RoundCostList([new RoundCost('r1', Cost::inUsd(0.5)), new RoundCost('r2', Cost::inUsd(0.25))]));
         $this->costs = $costs;
 
         $review = $this->reviewOf(

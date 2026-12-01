@@ -8,6 +8,7 @@ use DateInterval;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use NoDiscard;
+use SensitiveParameter;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -52,7 +53,7 @@ final class InstallationTokens implements ResetInterface
         $this->cached = null;
     }
 
-    private function isUsable(InstallationToken $token): bool
+    private function isUsable(#[SensitiveParameter] InstallationToken $token): bool
     {
         return $token->expiresAt > $this->clock->now()->add(new DateInterval(self::MARGIN));
     }

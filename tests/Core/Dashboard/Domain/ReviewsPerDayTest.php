@@ -42,6 +42,8 @@ final class ReviewsPerDayTest extends TestCase
         $perDay = $this->drawn([$this->round('r-1', '2026-10-28T10:00:00+00:00'), $this->round('r-2', '2026-10-26T10:00:00+00:00'), $this->round('r-3', '2026-10-27T10:00:00+00:00'), $this->round('r-4', '2026-10-28T12:00:00+00:00')]);
 
         self::assertSame(['1 round, Oct 26', '1 round, Oct 27', '2 rounds, Oct 28'], array_map(static fn (ChartBar $bar): string => $bar->inWords(), $perDay->roundBars()));
+        self::assertSame(['2026-10-26', '2026-10-27', '2026-10-28'], array_map(static fn (ChartBar $bar): ?string => $bar->key, $perDay->roundBars()));
+        self::assertSame(['2026-10-26', '2026-10-27', '2026-10-28'], array_map(static fn (ChartBar $bar): ?string => $bar->key, $perDay->costBars()));
         self::assertSame(3, $perDay->dayCount());
         self::assertSame(2, $perDay->roundsTop());
     }

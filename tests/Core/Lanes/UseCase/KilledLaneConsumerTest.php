@@ -24,6 +24,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -48,6 +49,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(LaneTasks::class)]
@@ -191,10 +193,10 @@ final class KilledLaneConsumerTest extends KernelTestCase
     {
         $order = [new Task(7, 'Task 7', null, null), new Task(8, 'Task 8', 42, 'feat/8-rework'), new Task(9, 'Task 9', null, null)];
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($order, $slot): WorkPick {
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($order, $slot): WorkPick {
             // Slot 2 asks for the rework first, so the slot the test leaves alone holds a branch of a pull request.
             $wanted = 2 === $slot ? [$order[1], $order[0], $order[2]] : $order;
-            $next = array_find($wanted, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+            $next = array_find($wanted, static fn (Task $task): bool => !$passedOver->contains($task->number));
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });

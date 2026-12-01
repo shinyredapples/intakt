@@ -29,7 +29,7 @@ To have the Technical writer read your documentation, add a `technical_writer` e
 
 Step 4 of the setup wizard, **Check the project** (<http://localhost:7781/setup?step=4>), shows each project Intakt has read with its reviewers, and whether its main branch failed to boot.
 
-Reviewer conversations hold your code and diffs. Intakt keeps each one for 30 days after its last message, and longer while its review round is still open (at most an hour per reviewer plus one for the judge). A scheduled run every ten minutes deletes the conversations past that point, so one goes at the next run, not at the exact moment.
+Reviewer conversations, and the CLI transcripts Claude Code and Codex save for resuming after outages, hold your code. Intakt keeps a conversation 30 days after its last message (longer while its round is open, at most an hour per reviewer plus one for the judge) and a transcript 30 days after its file last changed. A run every ten minutes deletes both.
 
 The number of days is `retention.conversation_days` in Intakt's installation-wide config file, `config/intakt.yaml` (or the file `INTAKT_CONFIG` names; see `config/intakt.example.yaml`). It applies to every project; set it to `forever` to keep them all ([the reference](../reference/user-manual.md#how-long-conversations-are-kept)). On an install from a clone, the cleanup runs only while a scheduler worker runs: keep `php bin/console messenger:consume scheduler_retention` running beside the `async` worker.
 
@@ -68,7 +68,9 @@ accounts:
 
 The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account alone. An account that a recent reading shows at its five-hour or weekly ceiling, or that is cooling down, is left out, and the call goes to the account whose window resets soonest. An account without a recent reading (older than 30 minutes, or none) is tried only after every account with a recent reading, even if its old reading showed a ceiling, and an API-key account only after every subscription account with room. Your order breaks a tie. When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or else waits until the first account can start again: its reset (the later reset when both its five-hour and weekly windows are at their ceiling; a five-hour window that is below its own ceiling and held back only because the week is being used up too fast is free again as soon as the week has gone on far enough to allow its use, or at the weekly reset or its own reset if one of those comes first) or the end of its cooldown, and the later of the two for an account that is both at a ceiling and cooling down. To see the order Intakt would pick on a given day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, for example by a rate limit, the reviewer moves to the next account as before.
 
-Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. `php bin/console intakt:team` prints the same list. Below the accounts, the command prints one line per provider that shows which account the last call started on and why each other account was left out, with the time it ends. When no account could start, that line names the earliest reset. A last line per provider will show when a call moved off an account, why, and which account took it; nothing records such a move yet, so it does not show today.
+Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
+
+`php bin/console intakt:team` prints the accounts, states and roles. Below them, one line per provider shows which account the last call started on and why each other was left out, until when; when no account could start, it names the earliest reset. A last line shows the newest call that moved off one of its accounts, why, and which account took it.
 
 ## Who can open the dashboard
 
@@ -76,7 +78,13 @@ The dashboard has no login. It answers only on `localhost`, and `compose.yaml` p
 
 ## Running Intakt's own CI on your machines
 
-If you maintain a copy of the Intakt repository, its CI can run on your own runner. Set the repository variable `CI_RUNS_ON` to your runner's labels. The runner must be ephemeral: one job per clean machine, with no network path to your other machines. A push to main whose commit already passed as a pull request into main, with the same tested tree, runs only the `main` job: it saves the caches, and the run still ends green. The steps are in [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
+A copy of the Intakt repository can run its CI on your own runner: set the repository variable `CI_RUNS_ON` to its labels. The runner must be ephemeral: one job per clean machine, without network access to your other machines.
+
+A push to main that passed with the same tree as this repository's pull request into main only saves caches.
+
+Nightly, or on demand, full CI checks main. A nightly failure opens or updates the issue "Nightly CI failed on main".
+
+Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 

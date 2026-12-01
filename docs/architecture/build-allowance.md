@@ -2,26 +2,27 @@
 
 Progress, not spend, ends a build: one over its allowance keeps going while it makes progress, until the runaway ceiling or the per-task total applies ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Allowance per task"). Plain code in `src/Core/Build/Domain/` decides when a running build stops and names the cause.
 
-The watch of a running build feeds it while the job runs and stops a build that makes no progress ([below](#the-watch-of-a-running-build)). The runaway ceiling and the per-task total do not stop a running build yet (#3965), and the pages follow with T60 (#1737). The limits are configured, and a recorded cause reaches the ledger (below).
+The watch of a running build feeds it while the job runs and stops a build that makes no progress ([below](#the-watch-of-a-running-build)). `BuildStopRule` stops on the runaway ceiling and the per-task total, but the watch passes it unreachable limits for both until it is wired to the clock and the ledger (#4122), and the pages follow with T60 (#1737). The limits are configured, and a recorded cause reaches the ledger (below).
 
 ## In short
 
 - `BuildStopRule` decides from what a running build shows: a build over its allowance that makes no progress for the idle limit stops with `no_progress`.
 - Progress is a change of content in the branch (whitespace, blank lines and where a line breaks do not count, a moved line does), a change of the failing tests, or a command of the session running. The live watch sees only content changes and running commands: failing test names are not available to it while the job runs.
 - `RunningBuildWatch` looks every 30 seconds at the `progress` report `build.sh` writes; a missing or failed report is nothing new.
+- The runaway ceiling and the per-task total rest on the orchestrator's clock; a token count can only bring their stop forward. A refused look is never progress and clears a reported running check.
 - A stop ends the session only with `SIGUSR1`; the script still bundles its commits. The cause is recorded only when the engine took the signal and `build.log` holds the script's stop line.
-- The runaway ceiling and the per-task total do not stop a running build yet.
+- `BuildStopRule` stops on the runaway ceiling and the per-task total, but the watch still passes it unreachable limits (`PHP_INT_MAX`) for both, so they stop no running build until part 2 of #4122.
 
 ## The watch of a running build
 
 `RunBuildJob` passes `JobRunner::run()` a `RunningBuildWatch` (in `src/Core/Build/UseCase/RunBuildJob/`) of its own for each run: it is no service, because it keeps the `BuildWatch` of one build between looks. The runner looks every 30 seconds ([Job containers, a watched job](job-containers.md#a-watched-job)).
 
-The watch starts with the job, from no tokens and no progress, so a build that never shows progress is idle from its start. It takes the configured allowance and idle limit, but a ceiling and a per-task total of `PHP_INT_MAX`, out of reach of any count, so a build past either still meets the idle limit.
+The watch starts with the job, from no tokens and no progress, so a build that never shows progress is idle from its start. It takes the configured allowance and idle limit, but a ceiling and a per-task total of `PHP_INT_MAX`, in tokens and in seconds, and a `TaskSoFar` of zero, so a build past either still meets the idle limit. Reading the earlier jobs from the ledger and the configured limits comes with part 2 of #4122.
 
-At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as both token figures (no usage read counts as 0), then asks `stopCause()`:
+At each look the watch reads the `usage.log` written so far through `IsolatedSessionLog` and turns the output, with the progress report `build.sh` keeps in it ([Build job](build-job.md#in-the-container)), into a `BuildObservation` with `BuildJobObserver::observeRunning()`. It feeds `BuildStopRule::observe()` a `BuildProgress` with the session's total tokens as its token figure (no usage read counts as 0), then asks `stopCause()`:
 
 1. `no_progress`: the watch asks the runner to wind the job down, which sends `SIGUSR1`. Only when the engine took the signal (a 204, not the 409 of a job that ended meanwhile) does the runner call `JobWatcher::signalled()`, where the watch notes it. `build.sh` ends the session only, still bundles what it committed and logs the stop ([Build job](build-job.md#in-the-container)). The watch asks again at each later look.
-2. `runaway_ceiling` or `per_task_total`: never given, because the watch's own limits put both out of reach: these stops may rest only on a count the builder cannot forge, and every count it reads is the builder's to write (#3965).
+2. `runaway_ceiling` or `per_task_total`: never given yet, because the watch's own limits put both out of reach until it is wired to the clock and the ledger (#4122).
 3. No cause: the build goes on.
 
 Once the job ended, `RunBuildJob` calls `RunningBuildWatch::recordTheStopShownIn()` with its output. It records the cause with `RecordedBuildStops::record()` only when the signal was taken and `build.log` holds the line `claude stopped by the orchestrator, its commits are kept`. `build.sh` logs that line only when its trap's own kill ended a session whose leader still ran (not reaped, not a zombie) and the session then ended by `SIGKILL`, status 137.
@@ -48,7 +49,7 @@ While the job runs, `observeRunning()` makes one of the output written so far fo
 
 A report that is missing or not in exactly that form gives the fingerprint of the watch's latest look (`observeRunning()`'s third argument) and no command running. So it is nothing new: never progress and never a fresh start of the idle time, and a builder that breaks it only makes its own build look idle.
 
-The observation keeps two parts apart, so a figure the builder can forge never reaches the runaway ceiling or the per-task total:
+The observation keeps two parts apart: the builder's token count can bring the runaway ceiling or the per-task total forward, and the orchestrator's clock sets the latest stop for both:
 
 1. `TrustedBuildFigures`: the time from the injected `ClockInterface`, and nothing else. Every file the job hands back is the builder's to write, `build.log` and `usage.log` included: it can truncate or replace either, so no token count from them is trusted ([Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md)).
 2. `UntrustedBuildFigures`: the `SessionUsage` that `IsolatedSessionLog` read from `usage.log` for the outcome ([Build usage](build-usage.md); that reader bounds the log's size, its memory and its sums, so the observation parses no log of its own), a fingerprint of the content the bundle's tips changed, the failing tests and whether a check runs.
@@ -59,7 +60,7 @@ For each distinct tip that `bundle unbundle` printed, at most 8, `ChangedFiles` 
 
 `GitStream` reads the output of both commands, `git diff` and `git cat-file`, in pieces of at most 64 KiB, however fast git prints.
 
-`BuildObservation::progress(int $tokensUsed, int $taskTokensUsed)` gives the `BuildProgress` for `BuildStopRule` with both token figures from the caller, because the ceilings may rest only on a count the builder cannot forge; the watch passes the session's own count for now.
+`BuildObservation::progress(int $tokensUsed)` gives the `BuildProgress` for `BuildStopRule` with the token figure from the caller; the watch passes the session's own count from `usage.log`. That count is the builder's to write, so it may only bring a stop forward: the ceiling and the per-task total also stop on the orchestrator's clock ([The order](#the-order)).
 
 The gaps: the session's failing tests never reach the job's output, so no observation reports any; a running fingerprint is the report's (the stripped content of the changed files at the branch head), not the bundle's, so the two are never compared; a process the builder leaves in the background counts as a running command until it is older than the tool time limit; and an ended job's observation reports no check running.
 
@@ -67,21 +68,24 @@ Two stop timings are known gaps that touch only the label or the logged status: 
 
 ## The classes
 
-- `BuildLimits`: the allowance in tokens, the idle limit in seconds, the runaway ceiling in tokens and the per-task total in tokens across continuations. Every limit must be at least 1, and a ceiling below the allowance is refused with `BuildLimitsRefused` (an `InvalidArgumentException` in `src/Core/Build/Domain/`). The container builds it from configuration (below).
+- `BuildLimits`: the allowance in tokens, the idle limit in seconds, the runaway ceiling in tokens, the per-task total in tokens and in seconds across continuations, and the ceiling in seconds, which defaults to `BuildLimits::SESSION_SECONDS` (3000, the session allowance `RunBuildJob::ALLOWANCE_SECONDS` takes; no setting). Every limit must be at least 1; a ceiling below the allowance, or a per-task total of seconds below the ceiling in seconds, is refused with `BuildLimitsRefused` (an `InvalidArgumentException` in `src/Core/Build/Domain/`). The container builds it from configuration (below).
 - `BuildObservation`, `TrustedBuildFigures` and `UntrustedBuildFigures`: what a build job showed, its trusted and untrusted figures apart ([What a build job shows](#what-a-build-job-shows)).
-- `BuildProgress`: what the caller saw at one moment: tokens used by this build, tokens used by the task across its continuations, a content fingerprint, the failing tests (failure output by test name) and whether a check is running.
-- `BuildWatch`: the readonly state the caller keeps between looks: the limits, the latest `BuildProgress` and when progress was last seen. `BuildStopRule` is a shared service and keeps no state of one build.
-- `BuildStopRule`: `startWatching()` begins a watch, `observe()` returns the next watch for a new `BuildProgress`, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
+- `BuildProgress`: what the caller saw at one moment: tokens used by this build, a content fingerprint, the failing tests (failure output by test name) and whether a check is running.
+- `TaskSoFar`: the seconds and tokens of the task's earlier build jobs.
+- `BuildWatch`: the readonly state the caller keeps between looks: the limits, the `TaskSoFar`, when the watch started, the latest `BuildProgress` and when progress was last seen. `seeing()` takes a readable look; `seeingNothing()` takes a look whose output was refused. `BuildStopRule` is a shared service and keeps no state of one build.
+- `BuildStopRule`: `startWatching()` begins a watch from the limits, the first `BuildProgress` and the `TaskSoFar` (no default), `observe()` returns the next watch for a new `BuildProgress`, and `stopCause()` returns a `BuildStopCause`, or null to let the build go on. Time comes only from the injected `ClockInterface`.
 - `BuildStopCause`: `no_progress`, `runaway_ceiling` or `per_task_total`.
 - `RunningBuildWatch` (in `UseCase/RunBuildJob/`, a `JobWatcher`): the watch of one running build ([The watch of a running build](#the-watch-of-a-running-build)).
 
 ## The configured limits
 
-The four limits are container parameters with defaults in `config/services.yaml`, named in `BuildServices`: `ALLOWANCE_TOKENS` (`intakt.build.allowance_tokens`, 5000000), `IDLE_SECONDS` (`intakt.build.idle_seconds`, 600), `CEILING_TOKENS` (`intakt.build.ceiling_tokens`, 20000000) and `TASK_TOTAL_TOKENS` (`intakt.build.task_total_tokens`, 50000000). No sizing sets them yet, so the defaults are starting points to tune from recorded stops.
+The five limits are container parameters with defaults in `config/services.yaml`, named in `BuildServices`: `ALLOWANCE_TOKENS` (`intakt.build.allowance_tokens`, 5000000), `IDLE_SECONDS` (`intakt.build.idle_seconds`, 600), `CEILING_TOKENS` (`intakt.build.ceiling_tokens`, 20000000), `TASK_TOTAL_TOKENS` (`intakt.build.task_total_tokens`, 50000000) and `TASK_TOTAL_SECONDS` (`intakt.build.task_total_seconds`, 9000, three full sessions). No sizing sets them yet, so the defaults are starting points to tune from recorded stops.
 
-`CheckBuildLimitsPass` in `src/Core/Build/Infrastructure/`, registered by `Kernel::addApplicationPasses()`, checks them when the container is built. It reads each parameter raw and refuses any value that is not a PHP `int` with `InvalidArgumentException` naming the parameter. That also refuses an `%env(int:...)%` value or a `%parameter%` reference, which are still strings at that point and would otherwise be known only when a build starts. It then builds a `BuildLimits` from the four, so the domain rules apply unchanged, and catches only their `BuildLimitsRefused`, rethrown as an `InvalidArgumentException` that names the parameter section and keeps the refusal as its cause.
+`CheckBuildLimitsPass` in `src/Core/Build/Infrastructure/`, registered by `Kernel::addApplicationPasses()`, checks them when the container is built. It reads each parameter raw and refuses any value that is not a PHP `int` with `InvalidArgumentException` naming the parameter. That also refuses an `%env(int:...)%` value or a `%parameter%` reference, which are still strings at that point and would otherwise be known only when a build starts.
 
-`config/services.yaml` defines the `BuildLimits` service from the four parameters, and `RunBuildJob` receives it as the readonly `$limits` and hands it to the watch of each run. The per-task total will count the tokens of every continuation of the task, read from the `usage` key of each build job row in the ledger ([Build usage](build-usage.md)), once its stop exists (#3965).
+It then builds a `BuildLimits` from the five, so the domain rules apply unchanged, and catches only their `BuildLimitsRefused`, rethrown as an `InvalidArgumentException` that names the parameter section and keeps the refusal as its cause.
+
+`config/services.yaml` defines the `BuildLimits` service from the five parameters, and `RunBuildJob` receives it as the readonly `$limits` and hands it to the watch of each run. The per-task total will count the time and the tokens of every earlier build job of the task, read from the ledger ([Build usage](build-usage.md)), once the watch is wired to them (#4122).
 
 ## What counts as progress
 
@@ -91,18 +95,48 @@ Each of these resets the idle time:
 2. The set of failing test names changed. The names are compared as a sorted set, so a failure of the same test with different output is not progress. The live watch never sees this one: failing test names are not available while the job runs, so it sees only content changes and running commands.
 3. A check is running, or was running at the previous look: a long test run is never idle time. While the job runs, a check runs while the report says a command of the session runs.
 
+A refused look (`BuildWatch::seeingNothing()`) is never progress, so the idle limit counts from the last readable look that showed progress. It also clears a reported running check, because that report can no longer be confirmed: a readable look that shows the check ended counts as progress only when no refused look came after the report that the check was running.
+
 ## The order
 
 `stopCause()` checks in this order and returns the first that applies:
 
-1. The task's tokens across continuations reached the per-task total: `per_task_total`.
-2. This build's tokens reached the runaway ceiling: `runaway_ceiling`.
+1. The task's earlier jobs' seconds plus this build's time since the watch started, on the orchestrator's clock, reached the per-task total in seconds, or their tokens plus this build's tokens reached the per-task total in tokens: `per_task_total`.
+2. This build's time since the watch started reached the ceiling in seconds (the session allowance), or its tokens reached the runaway ceiling: `runaway_ceiling`.
 3. The build is under its allowance, or a check is running: it goes on.
 4. No progress for the idle limit or longer: `no_progress`.
 
-The ceiling and the per-task total stop a build whatever its progress, also while a check runs. A build under its allowance is never stopped for lack of progress.
+The ceiling and the per-task total stop a build whatever its progress, also while a check runs; a forged low token count is still caught by the time. A build under its allowance is never stopped for lack of progress. Each stop comes at the first look at or after its limit.
 
-Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` between looks to force each case; `tests/Core/Build/UseCase/RunBuildJob/BuildJobObserverTest.php` covers each figure with a `MockClock` (the usage as the reader gave it, token reports in `build.log` not read, the clock's time, no bundle, a bundle without tips, failure lines in the log, no check running); `tests/Core/Build/UseCase/RunBuildJob/BundleTreesTest.php` builds real bundles with git against a separate input clone (an empty commit, also the first, a commit of only whitespace or blank lines, a new file of only whitespace and a line wrapped across two keep the fingerprint, a commit that changes a file, moves an added line to the end of its file or changes the end of a line longer than git's output chunks changes it, a long line hashes the same each time, a bundle with one, two or 8 tips gives one, a tracked file replaced by a submodule pointer gives one, 4,000 files under 200 directory levels are read growing peak memory by less than 32 MiB, and the empty fingerprint for no bundle, more than 8 tips, two tips of 50 files under 200 directory levels each that fit their room alone but not together, a pack git cannot read, a start the clone lacks, a thin bundle under 1 MiB whose 72 MiB base outgrows the file limit, and 8 MB of `x` lines without a header end, whose observation grows peak memory by less than 32 MiB); `tests/Core/Build/UseCase/RunBuildJob/ChangedFilesTest.php` feeds raw diff output in chunks (an entry split across chunks, a submodule pointer left out, a field that is no entry or output cut short refused, 10,000 files read and 10,001 refused, a field of 64 KiB read and one byte more refused, also when its end arrives in the last chunk, a file turned into a submodule pointer read as removed, files that fill their room exactly read and one byte over refused, the room left lessened by each path plus 256 bytes); `tests/Core/Build/UseCase/RunBuildJob/StrippedBlobsTest.php` feeds `cat-file --batch` output in chunks (a blob split across chunks, a wrapped line hashing the same and a moved line not, two blobs in order, a blob of only whitespace hashing as no file, a missing object, a cut blob and a header over 88 bytes refused, a header of exactly 88 bytes read); `RunBuildJobCommandTest` prints the clock line and the usage and content hash of one scripted build with `-v`; `tests/Core/Build/Domain/BuildObservationTest.php` shows both token figures taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling and the per-task total; `RunBuildJobTest` shows the observation on an ended job's outcome and none for a refused output, and `RunBuildJobCommandTest` the two lines with `-v` and none without; `tests/Core/Build/Domain/BuildLimitsTest.php` covers the refused limits; `tests/Core/Build/Infrastructure/CheckBuildLimitsPassTest.php` covers the values the pass refuses and allows, and `tests/Core/Build/UseCase/RunBuildJob/BuildLimitsConfigTest.php` boots a kernel with other limits and shows `RunBuildJob` holding them. `tests/Core/Build/UseCase/RunBuildJob/RunBuildJobTest.php` and `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php` record each cause while the job runs and show the bundle handed back and pushed; `BuildTaskTest` also shows each cause in the `build_job` row (passed, and failed with no commit or an uncleared question; the uncleared-question test covers `per_task_total` only, and failed by a job-end failure, `JobEventNotRecorded` or `DockerEngineFailed`) and `stop_cause` null in every row of a run without a stop and in the failed row of an unstopped job-end failure; `RunBuildJobTest` also shows a `DockerEngineFailed` from the gate leaving the branch's cause, a failed prompt removal not hiding the job-end failure and its cause, and `BuildJobEndFailed` carrying the cause, the original message and the original failure, and the branch's next build after it carrying no cause; `tests/Core/Build/UseCase/BuildTask/BuildTaskParksOnSqliteTest.php` shows each cause in the failed row of a job with no commit on the install's database, `runaway_ceiling` in the failed row of a job whose end event was not recorded, and for `no_progress` the cause in the `asked` row of a stopped job that asks a question and in the failed row of one whose question cannot be stored (a refused parking: that case runs on SQLite only, because its trigger is written in SQLite, and is skipped on the other engines); and `tests/Core/Build/UseCase/BuildTask/BuildRunTest.php` shows the payload naming each cause by its value.
+Elapsed time is the whole seconds between the two Unix timestamps, with a second borrowed when the microseconds went backwards, all in integers, so a limit is reached exactly when that many seconds have passed. A sum is checked as the figure against the limit less the earlier figure, so a huge earlier total never turns into a float.
+
+Tests: `tests/Core/Build/Domain/BuildStopRuleTest.php` moves a `MockClock` between looks to force each case, a start at a moment with microseconds that stops exactly at its limit and an earlier total of tokens near `PHP_INT_MAX` included. `tests/Core/Build/Domain/BuildLimitsTest.php` covers the refused limits; `tests/Core/Build/Infrastructure/CheckBuildLimitsPassTest.php` covers the values the pass refuses and allows, and `tests/Core/Build/UseCase/RunBuildJob/BuildLimitsConfigTest.php` boots a kernel with other limits and shows `RunBuildJob` holding them.
+
+`tests/Core/Build/UseCase/RunBuildJob/BuildJobObserverTest.php` covers each figure with a `MockClock` (the usage as the reader gave it, token reports in `build.log` not read, the clock's time, no bundle, a bundle without tips, failure lines in the log, no check running). `tests/Core/Build/Domain/BuildObservationTest.php` shows the token figure taken from the caller whatever the usage says, and forged progress in the untrusted part still stopped at the ceiling, at the session allowance on the clock with a count of 0, and at the per-task total.
+
+`tests/Core/Build/UseCase/RunBuildJob/BundleTreesTest.php` builds real bundles with git against a separate input clone. An empty commit, also the first, a commit of only whitespace or blank lines, a new file of only whitespace and a line wrapped across two keep the fingerprint. A commit that changes a file, moves an added line to the end of its file or changes the end of a line longer than git's output chunks changes it, and a long line hashes the same each time.
+
+In `BundleTreesTest`, a bundle with one, two or 8 tips gives one fingerprint, and so does a tracked file replaced by a submodule pointer; 4,000 files under 200 directory levels are read growing peak memory by less than 32 MiB.
+
+`BundleTreesTest` gives the empty fingerprint for no bundle, more than 8 tips, two tips of 50 files under 200 directory levels each that fit their room alone but not together, a pack git cannot read, a start the clone lacks, a thin bundle under 1 MiB whose 72 MiB base outgrows the file limit, and 8 MB of `x` lines without a header end, whose observation grows peak memory by less than 32 MiB.
+
+`tests/Core/Build/UseCase/RunBuildJob/ChangedFilesTest.php` feeds raw diff output in chunks: an entry split across chunks, a submodule pointer left out, a field that is no entry or output cut short refused, 10,000 files read and 10,001 refused, a field of 64 KiB read and one byte more refused, also when its end arrives in the last chunk.
+
+`ChangedFilesTest` also reads a file turned into a submodule pointer as removed, reads files that fill their room exactly and refuses one byte over, and lessens the room left by each path plus 256 bytes.
+
+`tests/Core/Build/UseCase/RunBuildJob/StrippedBlobsTest.php` feeds `cat-file --batch` output in chunks: a blob split across chunks, a wrapped line hashing the same and a moved line not, two blobs in order, a blob of only whitespace hashing as no file, a missing object, a cut blob and a header over 88 bytes refused, a header of exactly 88 bytes read.
+
+`RunBuildJobCommandTest` prints the clock line and the usage and content hash of one scripted build with `-v`, and none without. `RunBuildJobTest` shows the observation on an ended job's outcome and none for a refused output.
+
+`tests/Core/Build/UseCase/RunBuildJob/RunBuildJobTest.php` and `tests/Core/Build/UseCase/BuildTask/BuildTaskTest.php` record each cause while the job runs and show the bundle handed back and pushed.
+
+`BuildTaskTest` also shows each cause in the `build_job` row: passed, failed with no commit or an uncleared question (that test covers `per_task_total` only), and failed by a job-end failure (`JobEventNotRecorded` or `DockerEngineFailed`). It shows `stop_cause` null in every row of a run without a stop and in the failed row of an unstopped job-end failure.
+
+`RunBuildJobTest` also shows a `DockerEngineFailed` from the gate leaving the branch's cause, a failed prompt removal not hiding the job-end failure and its cause, and `BuildJobEndFailed` carrying the cause, the original message and the original failure, and the branch's next build after it carrying no cause.
+
+`tests/Core/Build/UseCase/BuildTask/BuildTaskParksOnSqliteTest.php` shows each cause in the failed row of a job with no commit on the install's database, and `runaway_ceiling` in the failed row of a job whose end event was not recorded.
+
+For `no_progress`, `BuildTaskParksOnSqliteTest` shows the cause in the `asked` row of a stopped job that asks a question and in the failed row of one whose question cannot be stored (a refused parking: that case runs on SQLite only, because its trigger is written in SQLite, and is skipped on the other engines). `tests/Core/Build/UseCase/BuildTask/BuildRunTest.php` shows the payload naming each cause by its value.
 
 `RunBuildJobTest` drives the watch through the build job with a runner that moves a `MockClock` before each look. A build over its allowance is stopped for no progress at the idle limit and not a second before, its bundle and text handed back with `no_progress`. A check running past the idle limit is not stopped; a build idle for the idle limit after its check ended is stopped.
 

@@ -1,0 +1,4 @@
+## Symfony components
+
+| Mercure and Turbo (Symfony UX) on the Trends page | the Trends head, tiles, charts and Up next go out on the shell topic after a reviewer start, a round change and each replayed demo row, rendered from the page's own partials and applied with Turbo's morphing `replace`, so an open Trends page moves without a reload | in progress | #2864 (part #3160), `src/Core/Dashboard/Infrastructure/LiveTrends.php`, `templates/dashboard/stream/trends.stream.html.twig` |
+| Lock on the Trends publication, not waited for | one publication of the Trends figures and Up next at a time for the install; a trigger that finds the lock held publishes nothing, and the holder reads the ledger again after it lets go | in progress | #2864 (part #3160), `src/Core/Dashboard/Infrastructure/LiveTrends.php` |

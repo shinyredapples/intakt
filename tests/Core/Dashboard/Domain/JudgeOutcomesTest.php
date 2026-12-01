@@ -24,6 +24,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ChartScale::class)]
 final class JudgeOutcomesTest extends TestCase
 {
+    use RemovedTeamNames;
+
     public function testEachFindingIsCountedUnderTheJudgesOutcome(): void
     {
         $round = $this->judged([
@@ -95,16 +97,22 @@ final class JudgeOutcomesTest extends TestCase
         self::assertSame(1, JudgeOutcomes::of([$round])?->total());
     }
 
-    public function testTheTakeawaySaysHowManyFindingsTheJudgeKeptAndRejected(): void
+    public function testTheTakeawaySaysHowManyFindingsTheVerdictStepKeptAndRejected(): void
     {
         $round = $this->judged([$this->finding('F1', JudgeCall::Act, ['F2']), $this->finding('F3', JudgeCall::FollowUp), $this->finding('F4', JudgeCall::NotActedOn), $this->finding('F5', JudgeCall::NotActedOn)]);
 
-        self::assertSame('The judge kept 1 of 5 findings and rejected 2.', JudgeOutcomes::of([$round])?->takeaway());
+        self::assertSame("The Code reviewers' verdict step kept 1 of 5 findings and rejected 2.", JudgeOutcomes::of([$round])?->takeaway());
     }
 
-    public function testAJudgedRoundWithoutFindingsSaysTheJudgeHadNothingToJudge(): void
+    public function testACheckedRoundWithoutFindingsSaysTheVerdictStepHadNothingToWeigh(): void
     {
-        self::assertSame('The judge had no findings to judge yet.', JudgeOutcomes::of([$this->judged([])])?->takeaway());
+        self::assertSame("The Code reviewers' verdict step had no findings to weigh yet.", JudgeOutcomes::of([$this->judged([])])?->takeaway());
+    }
+
+    public function testNeitherTakeawayNamesARemovedTeamName(): void
+    {
+        self::assertNamesNoRemovedTeamName((string) JudgeOutcomes::of([$this->judged([])])?->takeaway());
+        self::assertNamesNoRemovedTeamName((string) JudgeOutcomes::of([$this->judged([$this->finding('F1', JudgeCall::Act)])])?->takeaway());
     }
 
     public function testTheBarsNameEveryOutcomeWithItsCountFirst(): void

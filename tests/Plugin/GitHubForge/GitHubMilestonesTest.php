@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
@@ -31,6 +32,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubMilestones::class)]
 #[UsesClass(OpenMilestone::class)]
+#[UsesClass(MilestoneItem::class)]
 final class GitHubMilestonesTest extends TestCase
 {
     /** @var list<array<mixed>> */
@@ -53,7 +55,7 @@ final class GitHubMilestonesTest extends TestCase
         $milestones = $this->reads()->openOf('widget');
 
         $due = new DateTimeImmutable('2026-11-01T07:00:00', new DateTimeZone('UTC'));
-        self::assertEquals([new OpenMilestone(4, 'Milestone 4', $due, [11, 12]), new OpenMilestone(5, 'Milestone 5', $due, [13]), new OpenMilestone(6, 'Milestone 6', null, [])], $milestones);
+        self::assertEquals([new OpenMilestone(4, 'Milestone 4', $due, [new MilestoneItem(11), new MilestoneItem(12)]), new OpenMilestone(5, 'Milestone 5', $due, [new MilestoneItem(13)]), new OpenMilestone(6, 'Milestone 6', null, [])], $milestones);
         self::assertContains('GET https://api.github.com/repos/acme/widget/issues?milestone=4&state=open&per_page=100&page=1', $this->requests);
     }
 

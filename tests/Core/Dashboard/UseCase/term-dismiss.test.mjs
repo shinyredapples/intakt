@@ -79,3 +79,40 @@ test('the pointer leaving a dismissed term that still has focus keeps its tip cl
 
     assert.equal(term.hasAttribute('data-dismissed'), true);
 });
+
+function morph(term, attributeName, mutationType) {
+    let kept = false;
+    return { event: { target: term, detail: { attributeName, mutationType }, preventDefault: () => (kept = true) }, kept: () => kept };
+}
+
+test('a pushed morph keeps a dismissed term dismissed', () => {
+    const { listeners, term, inside } = pageWithATerm();
+    listeners.keydown({ key: 'Escape', target: inside });
+    term.matches = (selector) => selector === '.term';
+    const removal = morph(term, 'data-dismissed', 'remove');
+
+    listeners['turbo:before-morph-attribute'](removal.event);
+
+    assert.equal(removal.kept(), true);
+});
+
+test('a pushed morph still changes a term\'s other attributes', () => {
+    const { listeners, term } = pageWithATerm();
+    term.matches = (selector) => selector === '.term';
+    const update = morph(term, 'aria-label', 'remove');
+
+    listeners['turbo:before-morph-attribute'](update.event);
+
+    assert.equal(update.kept(), false);
+});
+
+test('a pushed morph removes data-dismissed from what is not a term', () => {
+    const { listeners } = pageWithATerm();
+    const other = new FakeElement();
+    other.matches = () => false;
+    const removal = morph(other, 'data-dismissed', 'remove');
+
+    listeners['turbo:before-morph-attribute'](removal.event);
+
+    assert.equal(removal.kept(), false);
+});

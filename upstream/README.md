@@ -19,7 +19,7 @@ Building Intakt led to 11 pull requests of this project merged upstream in Symfo
 | symfony/ai | [Codex: a cut turn reads as complete](ai-codex-platform-cut-off-stream/) | [#2889](https://github.com/symfony/ai/pull/2889) Intakt's, merged |
 | symfony/ai | [Codex: earlier user messages dropped](ai-codex-platform-last-user-message/) | [#2891](https://github.com/symfony/ai/pull/2891) Intakt's, merged |
 | symfony/ai | [Claude Code: cache token split lost](ai-claude-code-platform-cache-token-split/) | [#2963](https://github.com/symfony/ai/pull/2963) Intakt's, merged |
-| symfony/symfony | [`debug:config` fails when the cached container is stale](framework-debug-config-stale-container/) | [#68310](https://github.com/symfony/symfony/pull/68310) Intakt's, merged (7.4, in no release yet) |
+| symfony/symfony | [`debug:config` fails when the cached container is stale](framework-debug-config-stale-container/) | [#68310](https://github.com/symfony/symfony/pull/68310) Intakt's, merged (7.4, released in 8.2.0-RC1) |
 | symfony/ai | [`Provider` keeps a resolved model](ai-platform-provider-keeps-resolved-model/) | [#2851](https://github.com/symfony/ai/pull/2851) fixed upstream, merged |
 | symfony/ai | [Failover retries a failed platform](ai-failover-platform-retries-a-failed-platform/) | [#2890](https://github.com/symfony/ai/pull/2890) Intakt's, open |
 | symfony/symfony | [Messenger: a stopped worker hides the rest of its fetched batch](messenger-concurrency-limit-hides-fetched-message/) | [#68358](https://github.com/symfony/symfony/pull/68358) Intakt's, open (replaces [#68307](https://github.com/symfony/symfony/pull/68307), closed without merging) |

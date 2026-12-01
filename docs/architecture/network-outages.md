@@ -1,0 +1,79 @@
+# Network outages
+
+A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
+
+## The classification
+
+A reviewer step counts as interrupted only when both signals hold: the agent ended without a result, and `Connectivity::reachability()` ([Connectivity check](outage.md)) reports `Reachability::Offline` right after. The exception's class and the agent's own text never decide it.
+
+The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks `Connectivity`. An agent ends without a result in two ways:
+
+- `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, and `VerdictUnreadable` fails it, because the agent did answer.
+- `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
+
+"Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
+
+The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`. A real result never asks it either, so a failing probe then changes nothing.
+
+```mermaid
+flowchart TD
+    brief["requestOrFailure()"] -->|throws| unbuilt["recordFailure(): Failed"]
+    brief --> call["Vendor::review()"]
+    call -->|result| verdict["recordVerdict(): Verdict"]
+    call -->|"rate limit, busy, no provider, account out, unreadable"| own["their own outcome, as before"]
+    call -->|"any other throw"| ask{"isOffline()"}
+    call -->|"cut-stream verdict"| askCut{"isOffline()"}
+    ask -->|Online| failed["recordFailure(): Failed, reviewer_failed"]
+    askCut -->|Online| blocked["recordVerdict(): blocked, as before"]
+    ask -->|Offline| interrupted["recordInterrupted(): Interrupted, outage_began + step_interrupted"]
+    askCut -->|Offline| interrupted
+```
+
+## What an interruption records
+
+`ReviewerLeases::recordInterrupted()` moves the reviewer to `ReviewerState::Interrupted` through `ReviewerMoves::interrupt()` ([Review rounds](review-rounds.md)). It adds one to `interruptions`, keeps `agentSessionId`, and leaves `restarts` and `failure` as they are. So an outage advances no failure count, grows no back-off, escalates nothing and hands nothing to a person.
+
+In the same transaction `RoundLedger::stepInterrupted()` appends two rows, with the round as their subject:
+
+- `outage_began` (`Outage/Contract/OutageBegan`): the offline `OutageState`, as `reachability` and `since` (UTC), with the cause `network outage`, the step and the session.
+- `step_interrupted` (`Outage/Contract/StepInterrupted`): the cause, the step and the session.
+
+The step is the reviewer's id; the session is the agent's own opaque id, or `null` when the agent stored none, never a path or a token. `LedgerEventKind` also holds `outage_ended` and `step_resumed`, which nothing writes yet: the watcher of #1284 writes them.
+
+A refused append rolls the move back and the record is tried again, as for every other move. On SQLite, a snapshot another worker made stale is refused at the ledger's flush, the ledger resets the shared entity manager, and the next transaction stores the move and both rows (`ConcurrentInterruptionTest`).
+
+## Session ids and resume
+
+A reviewer on a subscription CLI keeps its conversation in a session the CLI saves, so a step an outage cut off can go on in the same conversation (#2679, part 2 of #1284).
+
+- **The carrier:** `ReviewWithReviewerHandler` puts an `Ai/Contract/AgentSession` on the `ReviewRequest`: a resume of the stored `agentSessionId` and `agentSessionAccount`, or a first run. Either way it carries a recorder that stores an id and the account's key through `ReviewerLeases::recordAgentSession()` on the locked row, only while this worker's attempt still holds it. Like a result, that write and the restart below start over in a new transaction (up to three tries) when another reviewer's commit made the snapshot stale (`ConcurrentSessionWriteTest`).
+- **Only to a CLI:** `SymfonyAiVendor` passes the session as a call option to Claude Code and Codex only; an API provider never gets it. A retry inside the vendor starts a new session (`AgentSession::anew()`).
+- **Bound to its account:** `AccountPlatform` binds the session to the account the call goes to (`AgentSession::on()`), so a first run stores that account's key (`claude_code.default`, `codex.team`) with its id. A resume stays a resume only on that account; on any other account or provider the call starts a new session and stores that, which uses no retry, because the old session was not lost.
+- **The holder first:** `AccountFailoverPlatform` puts the session's account first while it is free, ahead of the ranking by measured room; when it is cooling down, the review starts over on the next account. The tier still picks the provider at each call, so a resume after the tier moved to a substitute starts over there.
+- **Claude Code:** `ConfinedClaudeCodeClient` chooses a UUID and stores it before the CLI starts, then passes `--session-id <uuid>`. A resume passes `--resume <id>` with the short continue prompt `AgentSession::CONTINUE` instead of the first prompt.
+- **The continue prompt:** it asks the reviewer to read the files its answer relies on again through the review tools, because an `approve` counts only with a read in the resumed call's own stream (`readOrRefused()` in `SymfonyAiVendor`); the cut-off call's reads were never seen (`ClaudeCodeReviewerTest`).
+- **Codex:** the CLI chooses the id, so `IsolatedCodexCli` reads it from the first event of the `codex exec --json` stream, `{"type":"thread.started","thread_id":"<uuid>"}`, while the process runs and before the model is asked anything. An id that is no UUID fails the call (`CodexSessionIdUnreadable`), and so does a turn that exits successfully without that event; a CLI that fails without it keeps the bridge's own failure and its account errors.
+- **The Codex recording:** the event and field names come from a recorded stream of the pinned CLI 0.171.0 (`tests/Fixtures/Codex/first-run.jsonl`). The bridge always ends its command with the prompt, so `ResumingCodexClient` starts a resume itself as `codex exec --json <the same options> resume <id> <continue prompt>`.
+- **Saved only when stored:** `--no-session-persistence` (Claude Code) and `--ephemeral` (Codex) are dropped only for a call that carries a session; every other call, such as the judge or the Codex probe, keeps them.
+- **The same home:** a resume runs with the same `HOME` and working directory as the first run (the Claude Code client's directory, the Codex account's call home), because each CLI keeps its sessions there. Another account of the same provider has another home, which is why a session is bound to its account.
+- **Expiry of the saved files:** a saved session is a full transcript (the prompt, the diff, untrusted task and pull request text, the review server's answers). `ExpireConversationsHandler` passes the cutoff of `retention.conversation_days` to `Ai/Contract/SavedAgentSessions`, whose `SavedAgentSessionFiles` deletes every file under `var/claude-code*/.claude/projects/` and `var/codex/homes/*/sessions/` that last changed before it; `forever` deletes none.
+- **Judged by the file:** it judges by the file's own time and not by the round, so a session left idle longer than the retention (an outage of more days) is gone at its resume and starts over (`SavedAgentSessionFilesTest`).
+- **Never outside the stores:** the agent under the CLI can write these folders, so the expiry skips a session folder whose path below the real `var/` has a symbolic link in it, and does not enter a linked folder inside it. An expired linked file loses only its link; what it points to stays (`SavedAgentSessionFilesTest`).
+- **Checked before each deletion:** right before each delete, the expiry checks that the real path of the file's folder is still inside a session folder, as a guard against a link left in the store.
+- **Unreadable folders skipped:** a home or session folder that cannot be both read and entered is skipped, and a file whose status cannot be read (its folder can be listed but not entered) is kept, both without a warning, so the expiry still reaches the other stores (`SavedAgentSessionFilesTest`).
+- **Listed by name:** the session folders are found by listing folder names, never by using the configured `var/` path as a pattern, so a path with pattern characters such as `[` never selects a sibling folder (`SavedAgentSessionFilesTest`).
+- **Never another session:** no client passes `--continue`, `--last` or `--fork-session`, because they pick the newest session or a copy, and two jobs can share an account.
+- **A session that is gone:** `ResumedRun` reads the CLI's error output on a failed resume (`No conversation found with session ID` from Claude Code, `no rollout found for thread id` from Codex) and throws `AgentSessionNotFound`. It is never counted as an outage, because the CLI answered.
+- **Its restart:** the handler then calls `ReviewerLeases::restartAfterLostSession()`: the restart move under the one-retry rule (one more restart, the session id and its account cleared, `reviewer_started` again), and the new attempt runs at once as a first run. A reviewer that has already restarted is blocked instead.
+
+`ReviewerLeases::take()` loads the round of the reviewer it hands out, because a resume writes no ledger row that would load it, and a later read clears the entity manager.
+
+Tests of the clients: `ClaudeCodeSessionTest` and `CodexSessionTest` cover the command lines of a first run, a resume and a call without a session, the same working directory and `HOME`, and no `--continue`, `--last` or `--fork-session`.
+
+The same two tests also cover the id stored before the Claude Code CLI starts and while the Codex CLI runs, the Codex id read from the recording, a Codex turn without it, and a gone session. `AgentSessionTest` and `AccountSessionRoutingTest` cover the binding to an account and the account put first.
+
+Tests of the step: `AgentSessionResumeTest` covers the id and account stored mid-call, an interrupted reviewer resuming its session on its account, and a gone session restarting once and then blocking. `ClaudeCodeReviewerTest` and `CutStreamRetryVendorTest` cover the session option in the vendor.
+
+## What does not happen yet
+
+The handler acknowledges the message after an interruption, so nothing delivers it again yet; `ReviewerLeases::take()` would resume the reviewer, and its session, if it came. The watcher that notices the network is back and resumes the step, and the dashboard reading `step_interrupted`, are later parts of #1284. `Core/Budget`'s `OutageWatch` watches usage readings and is unrelated.
