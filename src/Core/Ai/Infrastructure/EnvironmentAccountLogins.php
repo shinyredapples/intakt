@@ -146,7 +146,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return $ends;
     }
 
-    // Left out is every account the login below would not be, because an account whose hold ended before the clock read is open for both.
+    // Left out is every account the login below would not be, because an account whose hold ended before the clock read is open for both. LoginReading decides the entry, and CoolingAccounts::pickOf() only adds the end of a running cooldown, by the same later-end rule as the wait, because the in-process call records by it.
     /**
      * @param array<string, LoginReading> $readings
      */
