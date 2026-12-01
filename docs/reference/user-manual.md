@@ -718,7 +718,7 @@ A service whose dependencies are set after it is built can be used half wired, a
 
 Another module sees only a module's `Contract/`, so an array there hides what each value means and can change without notice. The `phpstan` gate of `bin/check` reports a finding `intakt.contractArrayType` for a public method or a promoted public property of a class, interface or enum under `src/Core/<Module>/Contract/` or `src/Plugin/<Kind>/Contract/` that takes or returns an array shape (`array{...}`), an untyped `array`, an array of scalars, or an array of objects keyed by anything but strings and not a list.
 
-It reads the PHPDoc types and checks each part of a nullable or union type, and also what a by-reference parameter is written as (`@param-out`).
+It reads the PHPDoc types and checks each part of a nullable or union type, and also what a by-reference parameter is written as (`@param-out`). It checks the parts after PHPStan has merged the union: a shape that an allowed collection already covers, as in `array{}|list<Foo>`, is not reported, and two allowed forms that merge into one array, as in `array<string, Foo>|list<Foo>`, are reported.
 
 It also checks the public methods and promoted public properties a class gets from a trait or from a parent class under `src/` outside `Contract/`, the public methods, promoted public properties and constructor `@param` of a generic parent under `Contract/` with the types the class passes to it, and a public constructor's `@param` for a promoted property that keeps another type.
 
