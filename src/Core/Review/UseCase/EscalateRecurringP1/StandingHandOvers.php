@@ -81,7 +81,7 @@ final readonly class StandingHandOvers
         $onItsHead = $this->roundsOnTheHeadOf($newestJudged, $heads);
         $stillFlagged = $this->keysFlaggedIn($onItsHead, $flagged);
         $position = array_flip(array_keys($heads));
-        $firstOnItsHead = max(array_intersect_key($position, $onItsHead));
+        $firstOnItsHead = max($position[$newestJudged], ...array_values(array_intersect_key($position, $onItsHead)));
 
         // A head that already had a round at or before the handed-over one never releases it, clean or not, since returning to an earlier commit fixes nothing; also by key, because a newer head can be judged and flag the key again before its own hand-over is written (an earlier round still waits for its judging), and that head has not fixed the P1 either.
         return array_any($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver && ($firstOnItsHead >= $position[$event->round] || isset($stillFlagged[$event->key])));
