@@ -313,7 +313,7 @@ final class ReviewerInJobTest extends TestCase
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
 
         try {
-            $this->jobVerdictOf($runner, request: $this->requestIn(ReviewLane::Code, brief: $brief));
+            $this->jobVerdictOf($runner, 'correctness', $this->requestIn(ReviewLane::Code, brief: $brief));
         } catch (ReviewJobFailure) {
         }
 
@@ -360,8 +360,10 @@ final class ReviewerInJobTest extends TestCase
 
     public function testAHeadTheCheckoutDoesNotHoldFailsBeforeAnyJobRuns(): void
     {
+        $this->head = str_repeat('f', 40);
+
         try {
-            $this->reviewInJob($this->approving(), str_repeat('f', 40));
+            $this->reviewInJob($this->approving());
             self::fail('A head the checkout does not hold was cloned.');
         } catch (ProcessFailedException) {
         }
@@ -455,9 +457,9 @@ final class ReviewerInJobTest extends TestCase
         return $runner;
     }
 
-    private function reviewInJob(JobRunner $runner, ?string $head = null): Verdict
+    private function reviewInJob(JobRunner $runner): Verdict
     {
-        return $this->jobVerdictOf($runner, $head)->verdict();
+        return $this->jobVerdictOf($runner)->verdict();
     }
 
     // Shaped as Claude Code's stream-json output shows them, because the job counts only those events as a read.
@@ -481,9 +483,9 @@ final class ReviewerInJobTest extends TestCase
         return $this->answering("```json\n".self::APPROVE."\n```", $before, $usage);
     }
 
-    private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness', ?ReviewRequest $request = null): JobVerdict
+    private function jobVerdictOf(JobRunner $runner, string $role = 'correctness', ?ReviewRequest $request = null): JobVerdict
     {
-        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function reviewer(JobRunner $runner): ReviewerInJob
@@ -509,7 +511,7 @@ final class ReviewerInJobTest extends TestCase
 
     private function docsJobVerdictOf(JobRunner $runner, string $task = 'Add a cart.'): JobVerdict
     {
-        return $this->jobVerdictOf($runner, role: 'technical-writer', request: $this->requestIn(ReviewLane::Docs, $task));
+        return $this->jobVerdictOf($runner, 'technical-writer', $this->requestIn(ReviewLane::Docs, $task));
     }
 
     private function loggedIn(): AccountLogins
