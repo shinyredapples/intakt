@@ -6,11 +6,14 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\RectorGate;
 use Intakt\Gates\RectorPathsFile;
+use Intakt\Tests\Support\ConsoleDisplay;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(RectorGate::class)]
 #[CoversClass(RectorPathsFile::class)]
+#[UsesClass(ConsoleDisplay::class)]
 final class RectorGateTest extends SandboxTestCase
 {
     public function testAClassNameWrittenAsAStringFailsTheRectorDryRun(): void
@@ -53,7 +56,7 @@ final class RectorGateTest extends SandboxTestCase
         self::assertStringStartsWith('tool failed: ', $run->findingsOf('rector'));
         self::assertIsArray($written);
         self::assertCount(1, $written);
-        self::assertStringContainsString('Argument list too long', $this->rectorErrorFor($sandbox, $written[0]));
+        self::assertThat($this->rectorErrorFor($sandbox, $written[0]), ConsoleDisplay::shows('Argument list too long'));
     }
 
     // Because a run that died while writing could leave a partial list under the name the next run with the same files looks for.
@@ -86,7 +89,7 @@ final class RectorGateTest extends SandboxTestCase
         $sandbox = $this->sandboxWith('dead-code');
         $sandbox->write('paths.json', '[]');
 
-        self::assertStringContainsString('holds no list of paths', $this->rectorErrorFor($sandbox, $sandbox->root.'/paths.json'));
+        self::assertThat($this->rectorErrorFor($sandbox, $sandbox->root.'/paths.json'), ConsoleDisplay::shows('holds no list of paths'));
     }
 
     // Because a list with one path per line would split this name in two and check neither half.
@@ -139,8 +142,7 @@ final class RectorGateTest extends SandboxTestCase
     private function rectorErrorFor(Sandbox $sandbox, string $pathsFile): string
     {
         $home = dirname(__DIR__, 2);
-        // Because Symfony's console wraps an error at the terminal width, which would split the message a test looks for.
-        $environment = ['INTAKT_RECTOR_PATHS_FILE' => $pathsFile, 'INTAKT_GATES_CACHE' => $sandbox->root.'/gates-cache', 'COLUMNS' => '1000'];
+        $environment = ['INTAKT_RECTOR_PATHS_FILE' => $pathsFile, 'INTAKT_GATES_CACHE' => $sandbox->root.'/gates-cache'];
 
         $result = $sandbox->runScript($home.'/vendor/bin/rector process --dry-run --no-progress-bar --config='.$home.'/config/gates/rector.php', $environment);
 
