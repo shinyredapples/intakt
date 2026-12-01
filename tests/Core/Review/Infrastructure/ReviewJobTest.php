@@ -131,6 +131,27 @@ final class ReviewJobTest extends TestCase
         self::assertFileDoesNotExist($this->ran->inputs[1]->hostPath);
     }
 
+    public function testTheInputFilesAreReadableByTheirOwnerOnlyUnderAnOpenUmask(): void
+    {
+        $request = $this->requestWithLogin();
+        $runner = self::createStub(JobRunner::class);
+        $modes = [];
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$modes): JobResult {
+            $modes = array_map(static fn (string $path): int => fileperms($path) & 0o777, [$spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath, $this->folder.'/prompts']);
+
+            return $this->answered(self::CLAUDE_ANSWER);
+        });
+
+        $umask = umask(0o022);
+        try {
+            (void) $this->useCase($runner)->run($request);
+        } finally {
+            umask($umask);
+        }
+
+        self::assertSame([0o600, 0o600, 0o700], $modes);
+    }
+
     public function testThePromptFileIsRemovedWhenTheJobFails(): void
     {
         $runner = self::createStub(JobRunner::class);

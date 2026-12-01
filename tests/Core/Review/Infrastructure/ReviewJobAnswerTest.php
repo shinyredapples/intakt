@@ -327,6 +327,23 @@ final class ReviewJobAnswerTest extends TestCase
         self::assertSame([], ReviewJobAnswer::read($provider, $output, strval(...))->usage);
     }
 
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":true,"usage":%s}'])]
+    #[TestWith([Provider::ClaudeCode, '{"type":"assistant","message":{"id":"m","usage":%s}}'])]
+    #[TestWith([Provider::Codex, '{"type":"turn.completed","usage":%s}'])]
+    public function testCountsThatAddUpToMoreThanAnIntegerHoldsCountAsNoUsageReported(Provider $provider, string $event): void
+    {
+        $counts = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'cached_input_tokens'];
+        $usageOf = static fn (array $usage): array => ReviewJobAnswer::usageIn($provider, sprintf($event, (string) json_encode($usage))."\n", strval(...));
+
+        self::assertSame([], $usageOf(array_fill_keys($counts, PHP_INT_MAX)));
+        foreach ($counts as $first) {
+            foreach (array_diff($counts, [$first]) as $second) {
+                self::assertSame([], $usageOf(['input_tokens' => 0, $first => PHP_INT_MAX, $second => 1]), $first.' and '.$second);
+                self::assertCount(1, $usageOf(['input_tokens' => 0, $first => PHP_INT_MAX - 1, $second => 1]), $first.' and '.$second);
+            }
+        }
+    }
+
     public function testEveryCompletedCodexTurnHandsOnItsUsageAndNoRead(): void
     {
         $output = implode("\n", [

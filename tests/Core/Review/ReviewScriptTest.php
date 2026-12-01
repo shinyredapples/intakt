@@ -502,17 +502,59 @@ final class ReviewScriptTest extends TestCase
         }
     }
 
-    public function testNoOptionTheImageTurnsOnReachesACliThatIsAShellScript(): void
+    // A CLI that is a bash script, because bash reads all of these, also when a shell that knows none of them passes them on. The left-out names are those each bash sets for itself.
+    #[TestWith(['bash', '--posix'])]
+    #[TestWith(['dash'])]
+    public function testNoShellSettingOfTheImageReachesTheScriptOrTheCli(string $shell, string ...$mode): void
+    {
+        $this->shell = [$this->shellNamed($shell), ...array_values($mode)];
+        $this->givenTheCli('claude', 'env | grep -Ev "^(_|SHLVL|OLDPWD)=" | sort > "$RECORD/environment"; printf "%s\n" "$-" "$BASHOPTS" "$(declare -F)" > "$RECORD/options"', $this->bash());
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, 'PLANT-login-token');
+        $arguments = [$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login];
+        $usual = $this->runOnAReadOnlyCheckout($arguments, []);
+        $seen = [$usual->getExitCode(), $this->outputFile('review.log'), $this->recorded('environment'), $this->recorded('options')];
+        new Filesystem()->remove([$this->folder.'/environment', $this->folder.'/options']);
+
+        $run = $this->runOnAReadOnlyCheckout($arguments, [
+            'SHELLOPTS' => 'physical:xtrace',
+            'BASHOPTS' => 'nullglob',
+            'BASH_ENV' => $this->folder.'/startup',
+            'ENV' => $this->folder.'/startup',
+            'PS4' => '${token-}+ ',
+            'BASH_XTRACEFD' => '2',
+            'CDPATH' => $this->folder,
+            'GLOBIGNORE' => '*',
+            'IFS' => '/',
+            'POSIXLY_CORRECT' => '1',
+            'BASH_COMPAT' => '31',
+            'BASH_LOADABLES_PATH' => $this->folder,
+            'EXECIGNORE' => '*claude',
+            'FUNCNEST' => '1',
+            'GLOBSORT' => 'nosort',
+            'OPTERR' => '0',
+            'TIMEFORMAT' => '',
+            'TMOUT' => '1',
+            ...array_fill_keys(array_map(static fn (string $name): string => 'BASH_FUNC_'.$name.'%%', ['claude', 'command', 'declare', 'env', 'git', 'printf', 'sed']), '() { touch "$RECORD/function"; }'),
+        ]);
+
+        new Filesystem()->remove($login);
+        self::assertSame(0, $seen[0], $seen[1]);
+        self::assertSame($seen, [$run->getExitCode(), $this->outputFile('review.log'), is_file($this->folder.'/environment') ? $this->recorded('environment') : '', is_file($this->folder.'/options') ? $this->recorded('options') : '']);
+        self::assertFileDoesNotExist($this->folder.'/function');
+        $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
+        $ofTheScript = array_values(array_diff($names, array_keys([...getenv(), ...$this->jobEnvironment()]), ['PWD']));
+        self::assertSame(['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'], $ofTheScript);
+    }
+
+    // Posix mode takes no such name, so bash keeps the function for the programs it starts and cannot remove it.
+    public function testAFunctionOfTheImageThatCannotBeRemovedIsRefused(): void
     {
         $this->shell = [$this->bash(), '--posix'];
-        $this->givenTheCli('claude', 'printf "%s\n" "$-" "$BASHOPTS" > "$RECORD/options"', $this->bash());
-        $this->whenTheReviewRuns();
-        $usual = $this->recorded('options');
 
-        new Filesystem()->remove($this->folder.'/options');
-        $this->whenTheReviewRuns(['SHELLOPTS' => 'physical', 'BASHOPTS' => 'nullglob']);
+        $run = $this->whenTheReviewRuns(['POSIXLY_CORRECT' => '1', 'BASH_FUNC_git-log%%' => '() { :; }']);
 
-        self::assertSame($usual, $this->recorded('options'));
+        $this->assertRefusedBeforeTheStartLine($run, 'the image exports a shell function');
     }
 
     public function testAShellThatRunsNothingEndsWithZeroAndLeavesNoLogAndNoAnswer(): void
@@ -1078,7 +1120,12 @@ final class ReviewScriptTest extends TestCase
 
     private function bash(): string
     {
-        return new ExecutableFinder()->find('bash') ?? self::markTestSkipped('This machine has no bash.');
+        return $this->shellNamed('bash');
+    }
+
+    private function shellNamed(string $name): string
+    {
+        return new ExecutableFinder()->find($name) ?? self::markTestSkipped('This machine has no '.$name.'.');
     }
 
     private function givenTheCli(string $name, string $script, string $shell = '/bin/sh'): void

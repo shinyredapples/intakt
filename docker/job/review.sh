@@ -10,6 +10,22 @@
 # errexit, noclobber, pipefail and lastpipe would end the script or lose a reason where it expects to go on. The letters are those every POSIX shell knows; the loop turns off whatever else is on.
 # posix stays as the shell was started, and globasciiranges, a default, keeps [0-9a-f] to these bytes. noexec cannot be turned off: such a shell runs nothing, so the job ends with 0, no log and no CLI.
 set +abCefmuvx
+set -f
+# Before any other command, because a function bash imports from the image's environment stands in for the command of its name; only bash knows declare -F.
+unset -f declare
+for name in $(declare -F 2> /dev/null); do
+    unset -f -- "$name"
+done
+# Next the other variables shells read, so neither this script nor a shell the CLI starts gets them, also from a shell such as dash, which only passes them on.
+# Not unset where export -n works: in bash the first two are read-only, the third would end posix mode, and the fourth would close the file it names.
+for name in SHELLOPTS BASHOPTS POSIXLY_CORRECT BASH_XTRACEFD; do
+    if (export -n "$name") 2> /dev/null; then
+        export -n "$name"
+    elif (unset "$name") 2> /dev/null; then
+        unset "$name"
+    fi
+done
+unset BASH_ARGV0 BASH_COMPAT BASH_ENV BASH_LOADABLES_PATH CDPATH ENV EXECIGNORE FUNCNEST GLOBIGNORE GLOBSORT IFS OPTERR PS4 TIMEFORMAT TMOUT
 for option in $(set -o | sed -n 's/[[:space:]][[:space:]]*on$//p') $(shopt -s 2> /dev/null | sed 's/[[:space:]].*//'); do
     case "$option" in
         posix | globasciiranges) ;;
@@ -23,10 +39,6 @@ for option in $(set -o | sed -n 's/[[:space:]][[:space:]]*on$//p') $(shopt -s 2>
             ;;
     esac
 done
-# Where the shell knows export -n, so the shells the script and the CLI start get neither the image's options nor the ones below.
-if (export -n SHELLOPTS BASHOPTS) 2> /dev/null; then
-    export -n SHELLOPTS BASHOPTS
-fi
 set -u
 set -f
 
@@ -59,12 +71,16 @@ index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
 
-# The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like), NODE_OPTIONS and BASH_ENV, which would point git elsewhere or load code into the CLI.
+# The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like), NODE_OPTIONS, which would point git elsewhere or load code into the CLI.
+# A function whose name posix mode refuses stays in the environment, where no shell command removes it and a bash the CLI starts would take it.
 harden_environment() {
     for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
         unset "$name"
     done
-    unset NODE_OPTIONS BASH_ENV
+    unset NODE_OPTIONS
+    if env | grep -q '^BASH_FUNC_'; then
+        refuse 'the image exports a shell function'
+    fi
     GIT_CONFIG_GLOBAL=/dev/null
     GIT_CONFIG_NOSYSTEM=1
     GIT_ATTR_NOSYSTEM=1
