@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
@@ -23,6 +24,7 @@ use stdClass;
 #[CoversClass(StandingHandOvers::class)]
 #[CoversClass(EscalationsOfChange::class)]
 #[UsesClass(RecordRecurringP1s::class)]
+#[UsesClass(EscalationStillPending::class)]
 #[UsesClass(RecurringP1HandedOver::class)]
 #[UsesClass(TaskHandedOverOnRecurringP1::class)]
 final class StandingHandOversTest extends KernelTestCase
@@ -166,6 +168,25 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertNull($this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE));
     }
 
+    public function testANewerHeadJudgedIntoAPendingEscalationBetweenTheEventReadAndTheStandingReadStillWaits(): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+        $record->of($this->fixture->round($this->judgedAt('a', self::KEY)));
+        $record->of($this->fixture->round($this->judgedWith($this->fixture->startAtHead(self::CHANGE, str_repeat('b', 40)), ['F1' => self::KEY, 'F2' => 'second'])));
+        $record->of($this->fixture->round($this->judgedAt('c', self::KEY)));
+        self::assertContains(LedgerEventKind::RecurringP1HandedOver, $this->fixture->ledgerKinds());
+        $fourth = $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($record, $fourth): void {
+            if (2 === $read) {
+                $record->of($this->fixture->round($this->judgedWith($fourth, ['F1' => 'second'])));
+            }
+        });
+
+        $this->expectException(EscalationStillPending::class);
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -195,7 +216,15 @@ final class StandingHandOversTest extends KernelTestCase
 
     private function judgedOn(string $round, ?string $key): string
     {
-        $payload = ['round' => $round, 'act' => null === $key ? [] : ['F1'], 'follow_ups' => [], 'findings' => [], 'p1_keys' => null === $key ? new stdClass() : ['F1' => $key]];
+        return $this->judgedWith($round, null === $key ? [] : ['F1' => $key]);
+    }
+
+    /**
+     * @param array<string, string> $keys
+     */
+    private function judgedWith(string $round, array $keys): string
+    {
+        $payload = ['round' => $round, 'act' => array_keys($keys), 'follow_ups' => [], 'findings' => [], 'p1_keys' => [] === $keys ? new stdClass() : $keys];
 
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::JudgeDone, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
 

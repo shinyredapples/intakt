@@ -61,13 +61,16 @@ final readonly class EscalationsOfChange implements ChangeEscalations
                 return null;
             }
 
-            $events = $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange));
+            $atHead = $this->roundsAtTheHeadOf($latest, $ofChange);
+            $events = $this->eventsOf($atHead);
             // After the latest head's read, because a hand-over committed while it was read (with an unjudged round opened on a newer head) must still refuse, and the hand-over of the newest judged head stands while a newer head has only an opened round.
             $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
+            // Read the latest head's events again, because a judging that releases the hand-over during the standing read can also record a recurrence the first read missed, and the refusal and the outcome must come from the same state.
+            $settled = $this->eventsOf($atHead) == $events;
             $reread = $this->rounds->ofEverySpelling($project, $change);
 
-            // Only on the same rounds, because a refusal decided on a stale list can name a head that a newer judged head has already released.
-            if ($this->idsOf($reread) === $this->idsOf($ofChange)) {
+            // Only on the same rounds and events, because a refusal decided on a stale list can name a head that a newer judged head has already released.
+            if ($settled && $this->idsOf($reread) === $this->idsOf($ofChange)) {
                 return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
             }
 
