@@ -12,6 +12,7 @@ use Intakt\Gates\PhpStan\TestMethodSentenceRule;
 use Intakt\Gates\PhpStan\TestProviderCollector;
 use Intakt\Gates\PhpStan\TraitAliasCollector;
 use Intakt\Gates\PhpStan\TraitComposition;
+use Intakt\Gates\PhpStan\TraitCompositionRules;
 use Intakt\Gates\PhpStan\TraitMethodDeclaration;
 use Intakt\Gates\PhpStan\TraitMethodLineCollector;
 use Override;
@@ -19,6 +20,7 @@ use PhpParser\Node;
 use PHPStan\Collectors\Collector;
 use PHPStan\Parser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use ReflectionMethod;
 
 /**
@@ -29,6 +31,7 @@ use ReflectionMethod;
 #[CoversClass(TraitMethodLineCollector::class)]
 #[CoversClass(TraitMethodDeclaration::class)]
 #[CoversClass(TraitComposition::class)]
+#[CoversClass(TraitCompositionRules::class)]
 #[CoversClass(ComposedTraitMethod::class)]
 #[CoversClass(TestMethodCollector::class)]
 #[CoversClass(SentenceTestName::class)]
@@ -211,6 +214,27 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         PHP_WRAP);
 
         self::assertSame('tests/HiddenOriginalTest.php:9 intakt.testMethodSentence Test method Intakt\Sample\HiddenOriginalTest::testRunsAgain()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    // The cases of ContractArrayTypeRuleTest's trait visibility, because both gates compose trait methods through TraitCompositionRules and PHP 8.5's reflection gives these answers; each finding is written as its line and trait.
+    /**
+     * @param list<string> $reported
+     */
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; }', ['5 ModifierChecks']], 'a modifier that is no visibility')]
+    #[TestWith(['use GuardedModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as public; testRuns as final; }', []], 'a modifier without a visibility after one, which PHP applies to the original')]
+    #[TestWith(['use GuardedModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; testRuns as public; }', ['6 GuardedModifierChecks']], 'the same two in the other order')]
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as protected; testRuns as final; }', ['5 ModifierChecks']], 'the same with a public original')]
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; testRuns as protected; }', []], 'the same with a public original in the other order')]
+    #[TestWith(['use WantedModifierChecks, ModifierChecks { testRuns as public testTheAliasRunsToo; }', ['5 ModifierChecks']], 'an abstract method another trait implements')]
+    #[TestWith(['use ModifierChecks, WantedModifierChecks { testRuns as public testTheAliasRunsToo; }', ['5 ModifierChecks']], 'the same traits in the other order')]
+    public function testATraitTestMethodRunsUnderTheVisibilityPhpComposesForIt(string $use, array $reported): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/ModifierChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait ModifierChecks { public function testRuns(): void {} }\ntrait GuardedModifierChecks { protected function testRuns(): void {} }\ntrait WantedModifierChecks { abstract public function testRuns(): void; }\n");
+        $sandbox->write('tests/ModifierTest.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class ModifierTest extends \\PHPUnit\\Framework\\TestCase { ".$use." }\n");
+
+        $findings = array_values(array_filter(explode("\n", $this->ruleFindingsIn($sandbox)), static fn (string $finding): bool => '' !== $finding));
+        self::assertSame(array_map(static fn (string $finding): string => 'tests/ModifierChecks.php:'.strtok($finding, ' ').' intakt.testMethodSentence Test method Intakt\Sample\\'.substr($finding, 2).'::testRuns()'.self::FINDING, $reported), $findings);
     }
 
     public function testAShortAliasOfAWrapperTraitThatTheTestClassMakesPrivatePassesStaticAnalysis(): void

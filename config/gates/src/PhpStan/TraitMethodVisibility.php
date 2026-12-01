@@ -21,6 +21,10 @@ use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 
 // Read from the source as PHP composes it, because the reflection keeps one visibility per trait method and so gives the original and every alias of it the same one.
+/**
+ * @phpstan-import-type AliasRecord from TraitAliasCollector
+ * @phpstan-import-type Exclusion from TraitAliasCollector
+ */
 final class TraitMethodVisibility
 {
     // A name the source does not settle keeps what the reflection says, so nothing is left out for a file that cannot be read.
@@ -42,23 +46,12 @@ final class TraitMethodVisibility
             return [];
         }
 
-        $adaptations = array_merge([], ...array_map(static fn (TraitUse $use): array => $use->adaptations, $declaration->getTraitUses()));
         $names = [];
         foreach ($declaration->getMethods() as $method) {
             $names[$method->name->toLowerString()] = (self::visibilityIn($method->flags) ?? Modifiers::PUBLIC) | ($method->flags & Modifiers::ABSTRACT);
         }
 
-        $brought = [];
-        foreach ($class->getTraits() as $trait) {
-            foreach (self::visibilitiesOf($trait) as $name => $visibility) {
-                foreach (self::namesOf($name, $visibility, self::about($adaptations, strtolower($trait->getName()), $name)) as $as => $found) {
-                    // PHP lets a concrete method win over an abstract one of the same name, whatever the visibilities, and otherwise keeps the first declaration.
-                    $brought[$as] = self::composed($brought[$as] ?? null, $found);
-                }
-            }
-        }
-
-        return $names + $brought;
+        return $names + self::broughtBy($class, new TraitCompositionRules(array_map(strval(...), array_keys($names)), ...self::adaptationsIn($declaration)));
     }
 
     private static function declarationOf(ReflectionClass $class): ?ClassLike
@@ -81,40 +74,69 @@ final class TraitMethodVisibility
         return 0 === $visibility ? null : $visibility;
     }
 
-    // An alias without a trait's name is about any trait, because PHP looks for the method in every trait of the class; insteadof is about each trait it leaves out.
     /**
-     * @param array<TraitUseAdaptation> $adaptations
-     *
-     * @return array<TraitUseAdaptation>
+     * @return array{list<AliasRecord>, list<Exclusion>}
      */
-    private static function about(array $adaptations, string $trait, string $method): array
+    private static function adaptationsIn(ClassLike $declaration): array
     {
-        return array_filter($adaptations, static function (TraitUseAdaptation $adaptation) use ($trait, $method): bool {
-            $named = $adaptation instanceof Precedence ? $adaptation->insteadof : array_filter([$adaptation->trait]);
+        $adaptations = array_merge([], ...array_map(static fn (TraitUse $use): array => $use->adaptations, $declaration->getTraitUses()));
+        $aliases = array_map(
+            static fn (Alias $alias): array => ['trait' => $alias->trait?->toString(), 'method' => $alias->method->toString(), 'name' => $alias->newName?->toString(), 'visibility' => ($alias->newModifier ?? 0) & Modifiers::VISIBILITY_MASK, 'line' => $alias->getStartLine()],
+            array_values(array_filter($adaptations, static fn (TraitUseAdaptation $adaptation): bool => $adaptation instanceof Alias)),
+        );
+        $exclusions = array_map(
+            static fn (Precedence $precedence): array => array_values(array_map(static fn (Name $left): array => ['trait' => $left->toString(), 'method' => $precedence->method->toString()], $precedence->insteadof)),
+            array_values(array_filter($adaptations, static fn (TraitUseAdaptation $adaptation): bool => $adaptation instanceof Precedence)),
+        );
 
-            return $adaptation->method->toLowerString() === $method && (([] === $named) || array_any($named, static fn (Name $name): bool => $name->toLowerString() === $trait));
-        });
+        return [$aliases, array_merge([], ...$exclusions)];
     }
 
     /**
-     * @param array<TraitUseAdaptation> $about
-     *
      * @return array<string, int>
      */
-    private static function namesOf(string $method, int $visibility, array $about): array
+    private static function broughtBy(ReflectionClass $class, TraitCompositionRules $rules): array
     {
-        $names = [$method => $visibility];
-        foreach ($about as $adaptation) {
-            if ($adaptation instanceof Alias) {
-                $names[$adaptation->newName?->toLowerString() ?? $method] = (self::visibilityIn($adaptation->newModifier) ?? $visibility) | ($visibility & Modifiers::ABSTRACT);
+        $brought = [];
+        foreach ($class->getTraits() as $trait) {
+            foreach (self::visibilitiesOf($trait) as $name => $visibility) {
+                $brought = self::bound($brought, self::namesOf($name, $visibility, $rules->adapted($name, $trait->getName())), $rules);
             }
         }
 
-        return array_any($about, static fn (TraitUseAdaptation $adaptation): bool => $adaptation instanceof Precedence) ? array_diff_key($names, [$method => true]) : $names;
+        return $brought;
     }
 
-    private static function composed(?int $first, int $next): int
+    /**
+     * @param array{aliases: list<AliasRecord>, visibility: int, excluded: bool} $adapted
+     *
+     * @return array<string, int>
+     */
+    private static function namesOf(string $method, int $visibility, array $adapted): array
     {
-        return null === $first || (0 !== ($first & Modifiers::ABSTRACT) && 0 === ($next & Modifiers::ABSTRACT)) ? $next : $first;
+        $abstract = $visibility & Modifiers::ABSTRACT;
+        $names = $adapted['excluded'] ? [] : [$method => (self::visibilityIn($adapted['visibility']) ?? $visibility) | $abstract];
+        foreach ($adapted['aliases'] as $alias) {
+            $names[strtolower((string) $alias['name'])] = (self::visibilityIn($alias['visibility']) ?? $visibility) | $abstract;
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param array<string, int> $brought
+     * @param array<string, int> $names
+     *
+     * @return array<string, int>
+     */
+    private static function bound(array $brought, array $names, TraitCompositionRules $rules): array
+    {
+        foreach ($names as $as => $found) {
+            if ($rules->replaces($as, $brought[$as] ?? null, $found)) {
+                $brought[$as] = $found;
+            }
+        }
+
+        return $brought;
     }
 }

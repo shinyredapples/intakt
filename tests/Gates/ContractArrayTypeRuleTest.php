@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\PhpStan\ContractArrayTypeRule;
 use Intakt\Gates\PhpStan\ContractArrayTypes;
 use Intakt\Gates\PhpStan\ContractSignatureTypes;
+use Intakt\Gates\PhpStan\TraitCompositionRules;
 use Intakt\Gates\PhpStan\TraitMethodVisibility;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 #[CoversClass(ContractArrayTypes::class)]
 #[CoversClass(ContractSignatureTypes::class)]
 #[CoversClass(TraitMethodVisibility::class)]
+#[CoversClass(TraitCompositionRules::class)]
 final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 {
     private const string PROTECTED_STORAGE = "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\nabstract class Storage {\n    /** @param T \$items */\n    protected function __construct(public mixed \$items) {\n    }\n}\n";
