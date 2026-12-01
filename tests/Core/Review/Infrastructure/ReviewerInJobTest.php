@@ -18,7 +18,6 @@ use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
-use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -41,7 +40,6 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
-use Intakt\Core\Review\Infrastructure\AnswerForm;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
@@ -65,7 +63,6 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
-use Symfony\AI\Platform\Exception\RuntimeException as UnreadableJson;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
@@ -108,13 +105,13 @@ final class ReviewerInJobTest extends TestCase
     // Because CI runs as a user without a git identity, and git refuses a commit without one.
     private const array IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
 
-    private const string TOKEN = 'PLANT-login-token';
+    private const string TOKEN = VerdictInTextTest::TOKEN;
 
-    private const string ESCAPED_TOKEN = '\u0050LANT-login-token';
+    private const string ESCAPED_TOKEN = VerdictInTextTest::ESCAPED_TOKEN;
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
 
-    private const string PROPOSAL_ONLY = '{"verdict":"changes","findings":[{"id":"F1","severity":"P1","file":"docs/user/README.md","line":1,"symbol":null,"text":"Split the chapter.","fixable_by":"builder","repeat":false,"requirement":"Proposal: user guide structure","evidence":null,"regression":false,"title":"Split the long chapter","kind":"other"}],"resolved":[],"follow_ups":[]}';
+    private const string PROPOSAL_ONLY = VerdictInTextTest::PROPOSAL_ONLY;
 
     private string $folder = '';
 
@@ -351,38 +348,15 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame(10, $answer->usage[0]->getPromptTokens());
     }
 
-    // Asked of the reader itself, because the strict mapping refuses such a number whatever the redactor was given.
-    public function testJsonThatCannotBeWrittenAgainIsNeverReadWithItsEscapes(): void
-    {
-        $given = null;
-        try {
-            $_ = new VerdictInText(StoredSerializerFactory::create(), AnswerForm::ProseAroundBlock)->verdictOf("```json\n".str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1e999,"resolved"', self::APPROVE)."\n```", static function (string $text) use (&$given): string {
-                return $given = $text;
-            });
-        } catch (UnreadableJson) {
-        }
-
-        self::assertSame('', $given);
-    }
-
     /**
      * @return iterable<string, array{string, ?string}>
      */
     public static function verdictsQuotingTheLoginEscaped(): iterable
     {
+        yield from VerdictInTextTest::verdictsQuotingTheLoginEscaped();
+
         $quoted = str_replace('Split the chapter.', self::ESCAPED_TOKEN, self::PROPOSAL_ONLY);
-        $read = Redaction::MARKER;
-        yield 'a finding' => [$quoted, $read];
-        yield 'a follow-up' => [str_replace('"follow_ups":[]', '"follow_ups":["'.self::ESCAPED_TOKEN.'"]', $quoted), $read];
-        yield 'a key given twice, the first hidden by the second' => [str_replace('"text":', '"text":"'.self::ESCAPED_TOKEN.'","text":', $quoted), $read];
-        yield 'a hidden number that cannot be written again' => [str_replace('"line":1', '"line":1e999,"line":1', $quoted), $read];
-        yield 'a number that cannot be written again' => [str_replace('"line":1', '"line":1e999', $quoted), null];
-        yield 'an integer that loses precision' => [str_replace('"line":1', '"line":12345678901234567890123', $quoted), null];
-        yield 'a key' => [str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1,"resolved"', $quoted), null];
         yield 'an id that was not open' => [str_replace('"resolved":[]', '"resolved":["'.self::ESCAPED_TOKEN.'"]', $quoted), null];
-        yield 'a nested list' => [str_replace('"resolved":[]', '"resolved":[["'.self::ESCAPED_TOKEN.'"]]', $quoted), null];
-        yield 'too deep a nesting' => [str_replace('"resolved":[]', '"resolved":['.str_repeat('[', 600).str_repeat(']', 600).']', $quoted), null];
-        yield 'half a surrogate pair' => [str_replace('"symbol":null', '"symbol":"\ud800"', $quoted), null];
         yield 'a byte that is no UTF-8' => [str_replace('"symbol":null', '"symbol":"BYTE"', $quoted), null];
     }
 
