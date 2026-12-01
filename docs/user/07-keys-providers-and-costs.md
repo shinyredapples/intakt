@@ -36,6 +36,8 @@ A Hugging Face token (`HF_TOKEN`) is the cheapest way to get two labs. In the co
 
 Two separate providers are the stronger setup, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
 
+A model name on the router can end in a routing policy such as `:fastest` or `:cheapest`. The router then picks the company that runs each call, so a rate limit on that model pauses only the account, not one company behind the router.
+
 ## Tiers: how a project picks its models
 
 A project never names a model per reviewer. It maps three tiers to a provider and a model each:

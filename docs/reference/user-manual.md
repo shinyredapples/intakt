@@ -1646,7 +1646,7 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 
   The account itself also pauses as for any rate limit, so while its own pause runs another router provider or a model without one on that account waits too. Moving on to another router provider instead of waiting comes in a later change.
 
-  Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none.
+  Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none, and neither does a routing policy (`:fastest`, `:cheapest`, `:preferred`, `:nitro`, `:floor`): a rate limit on such a model pauses the account.
 
 Project memory still needs an OpenAI key: a Hugging Face token alone gives no embeddings.
 
