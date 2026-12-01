@@ -146,7 +146,13 @@ final readonly class EscalateRecurringP1Handler
             return;
         }
 
-        $result = $this->answerOf($round, $command, $request);
+        try {
+            $result = $this->answerOf($round, $command, $request);
+        } catch (EscalationLimited|EscalationCallFailed $failure) {
+            $this->rethrowUnlessHandedOver($round, $failure);
+
+            return;
+        }
 
         if ($result instanceof EscalationFailed) {
             $this->failed($round, $command, $result->reason);
@@ -166,6 +172,19 @@ final readonly class EscalateRecurringP1Handler
         $this->settleOnce($round, $command, function () use ($command, $reason): void {
             $this->ledger->escalationFailed(new EscalationReviewFailed($command->round, $command->finding, $command->key, $reason));
         });
+    }
+
+    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure: its answer would be discarded too.
+    private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
+    {
+        $handedOver = false;
+        $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use (&$handedOver): void {
+            $handedOver = $this->recorded->handedOver($locked);
+        });
+
+        if (!$handedOver) {
+            throw $failure;
+        }
     }
 
     private function answerOf(ReviewRound $round, EscalateRecurringP1 $command, EscalationRequest $request): EscalationReviewed|EscalationFailed

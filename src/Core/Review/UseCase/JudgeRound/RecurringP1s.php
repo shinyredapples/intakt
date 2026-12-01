@@ -34,7 +34,7 @@ final readonly class RecurringP1s
      */
     public function foundWith(ReviewRound $round): array
     {
-        $ofChange = $this->rounds->ofChange($round);
+        $ofChange = $this->oldestFirst($round);
         $rounds = $this->headsOf($ofChange);
         $flagged = $this->flagged($rounds);
         $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
@@ -51,7 +51,7 @@ final readonly class RecurringP1s
     // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing. The covered rounds are decided by head over every key, the recorded hand-overs and the ones due now, because a head handed over for one P1 gets no reuse or escalation for another, as on the delivery paths.
     public function handOversWith(ReviewRound $round): RecurringP1HandOvers
     {
-        $ofChange = $this->rounds->ofChange($round);
+        $ofChange = $this->oldestFirst($round);
         $rounds = $this->headsOf($ofChange);
         $flagged = $this->flagged($rounds);
         $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
@@ -80,7 +80,16 @@ final readonly class RecurringP1s
         return new RecurringP1HandOvers($due, array_fill_keys(array_map(strval(...), array_keys($covered)), true));
     }
 
-    // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
+    // Over every spelling of the change, because a head reviewed under an old spelling is an earlier head of the same task; the rounds left under an old spelling come first, because they predate the canonical sequence.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function oldestFirst(ReviewRound $round): array
+    {
+        return array_reverse($this->rounds->ofEverySpelling($round->project(), $round->change()));
+    }
+
+    // Each round's head by its id, in the order the rounds come; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
     /**
      * @param list<ReviewRound> $rounds
      *
