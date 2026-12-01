@@ -54,12 +54,13 @@ final readonly class ModelWaits
         foreach ($this->accounts as $name) {
             $account = new Account($this->provider, $name);
             $own = $this->cooldowns->secondsUntilFree($account);
-            $ends[$name] = $this->endOf($own);
+            $ends[$name] = $this->endOf($own, 0 < $own ? $this->cooldowns->freeAt($account) : null);
             $waits[$name] = $own;
             if (null !== $routerProvider) {
-                $pinned = $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider));
+                $pin = new PinnedProvider($account, $routerProvider);
+                $pinned = $this->pinnedCooldowns->secondsUntilFree($pin);
                 $waits[$name] = max($own, $pinned);
-                $ends[$name] = $this->laterEnd($own, $ends[$name], $pinned);
+                $ends[$name] = $this->laterEnd($own, $ends[$name], 0 < $pinned ? $this->endOf($pinned, $this->pinnedCooldowns->freeAt($pin)) : null);
             }
         }
 
@@ -74,19 +75,18 @@ final readonly class ModelWaits
         return null === $routerProvider ? $own : max($own, $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider)));
     }
 
-    private function endOf(int $wait): DateTimeImmutable
+    // The store's own end when it names one, because a wait rounded up to the second and added to the read time can end up to a second late and tie with a limit that ends later (issue #2861); the read time plus the wait otherwise.
+    private function endOf(int $wait, ?DateTimeImmutable $freeAt = null): DateTimeImmutable
     {
-        return $this->clock->now()->modify(sprintf('+%d seconds', $wait));
+        return $freeAt ?? $this->clock->now()->modify(sprintf('+%d seconds', $wait));
     }
 
     // A lookup that returns 0 is no hold and gives no end: a free pin read late must not replace the account's own cooldown end, nor a free account's read time a pin's.
-    private function laterEnd(int $own, DateTimeImmutable $ownEnd, int $pinned): DateTimeImmutable
+    private function laterEnd(int $own, DateTimeImmutable $ownEnd, ?DateTimeImmutable $pinnedEnd): DateTimeImmutable
     {
-        if (0 === $pinned) {
+        if (!$pinnedEnd instanceof DateTimeImmutable) {
             return $ownEnd;
         }
-
-        $pinnedEnd = $this->endOf($pinned);
 
         return 0 < $own ? max($ownEnd, $pinnedEnd) : $pinnedEnd;
     }

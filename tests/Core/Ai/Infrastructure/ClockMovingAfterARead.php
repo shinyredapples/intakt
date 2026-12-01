@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Override;
@@ -41,5 +42,11 @@ final readonly class ClockMovingAfterARead implements PinnedProviderCooldowns
         }
 
         return $seconds;
+    }
+
+    #[Override]
+    public function freeAt(PinnedProvider $provider): ?DateTimeImmutable
+    {
+        return $this->store->freeAt($provider);
     }
 }

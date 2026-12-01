@@ -97,20 +97,16 @@ final class SendFailures
         $this->limitedUntil[$account->key()] = $end;
     }
 
-    // Null when the account did not fail with a limit in this call; at least a second otherwise, because a limit that ended since the save still ends the call with a typed wait.
-    public function limitedWait(Account $account, DateTimeImmutable $now): ?int
+    // Null when the account did not fail with a limit in this call; an end, never a whole-second wait, so callers compare ends and round only what they report.
+    public function limitedEnd(Account $account): ?DateTimeImmutable
     {
-        $until = $this->limitedUntil[$account->key()] ?? null;
-
-        return $until instanceof DateTimeImmutable ? max(1, AccountWaits::secondsLeft($until, $now)) : null;
+        return $this->limitedUntil[$account->key()] ?? null;
     }
 
-    // Zero for an unpinned call, because it cools the account, whose window tier selection reads.
-    public function pinnedLeft(Account $account, DateTimeImmutable $now): int
+    // Null for an unpinned call, because it cools the account, whose window tier selection reads.
+    public function pinnedEnd(Account $account): ?DateTimeImmutable
     {
-        $until = null === $this->routerProvider ? null : $this->limitedUntil[$account->key()] ?? null;
-
-        return $until instanceof DateTimeImmutable ? AccountWaits::secondsLeft($until, $now) : 0;
+        return null === $this->routerProvider ? null : $this->limitedEnd($account);
     }
 
     // Kept apart from the account errors, because a transport error cools no account down.
