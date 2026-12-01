@@ -34,7 +34,9 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
@@ -314,15 +316,37 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(30, false, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
     }
 
-    // The account's own store takes over from the pin store that refuses the save, so a tier with substitutes moves on; at a fraction of a second, because the limiter closes a window at a whole one.
-    public function testALimitTheAccountStoreSavedInThePinsPlaceIsHeldInAStore(): void
+    // The account's own store takes over from the pin store that refuses the save, so a tier with substitutes moves on; at a fraction of a second, because the limiter closes a window at a whole one, and at the longest cooldown, which caps the limit and the window alike.
+    #[TestWith([120, 121])]
+    #[TestWith([AccountCooldowns::LONGEST_SECONDS, AccountCooldowns::LONGEST_SECONDS])]
+    #[TestWith([AccountCooldowns::LONGEST_SECONDS + 1, AccountCooldowns::LONGEST_SECONDS])]
+    public function testALimitTheAccountStoreSavedInThePinsPlaceIsHeldInAStore(int $limit, int $wait): void
     {
         $clock = new MockClock(sprintf('@%d.250000', new NativeClock()->now()->getTimestamp() + 3600));
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($clock), new ArrayAdapter(), new LockFactory(new InMemoryStore()), $clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
         $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->limitedFor(120)], $accounts, $clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->limitedFor($limit)], $accounts, $clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
 
-        $this->assertWait(121, true, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+        $this->assertWait($wait, true, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+    }
+
+    // The rejected account's cooldown was not saved, so it is startable but names no wait, and the ceiling of the limited one resets in three days.
+    public function testACeilingBeyondTheLongestCooldownNamesNoLongerWait(): void
+    {
+        $team = $this->limitedFor(120);
+        $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, 'team'), $this->clock->now()->modify('+3 days'));
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturnCallback(static function (array $accounts) use ($team, $ceiling): RankedAccounts {
+            /** @var list<Account> $inOrder */
+            $inOrder = $accounts;
+
+            return 0 === $team->calls ? new RankedAccounts($inOrder, []) : $ceiling->rank($inOrder);
+        });
+        $rejected = MockPlatformFactory::createPlatform(static fn (): never => throw new AuthenticationException('rejected'));
+        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, new LockFactory(new InMemoryStore()));
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $rejected, 'team' => $team], new NoCooldowns(), $this->clock, new NullLogger(), $pins, $ranking, new PicksInMemory());
+
+        $this->assertWait(AccountCooldowns::LONGEST_SECONDS, false, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
     }
 
     public function testADecisionReadsEachHoldOnceAndRanksEveryAccountOnce(): void

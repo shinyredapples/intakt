@@ -324,15 +324,16 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return array_any($ranked->inOrder, static fn (Account $account): bool => $failures->wasLimited($account));
     }
 
-    // Per limited account the latest of its limit's end, the end now stored for it and its left-out end, because another worker can have extended a window that this call's own limit names shorter, and an account at a ceiling cannot take the retry before the ceiling resets. An account the call never sent to counts with a stored hold or left-out end still ahead, as in outOfAccounts(), so a hold that ended during the scan never shortens the wait. All at one clock read; rounded and at least a second only in the returned number. Null when no account of the call recorded a limit.
+    // Per limited account the latest of its limit's end, the end now stored for it and its left-out end, because another worker can have extended a window that this call's own limit names shorter, and an account at a ceiling cannot take the retry before the ceiling resets. An account the call never sent to counts with a stored hold or left-out end still ahead, as in outOfAccounts(), so a hold that ended during the scan never shortens the wait. All at one clock read, at most the longest window as in soonestStart(); rounded and at least a second only in the returned number. Null when no account of the call recorded a limit.
     /**
      * @param list<LeftOutAccount> $leftOut
      */
     private function shortestWaitNamed(AccountWaits $read, SendFailures $failures, array $leftOut): ?int
     {
         $now = $this->clock->now();
-        $leftOutEnds = $this->leftOutEnds($leftOut, $now->modify(sprintf('+%d seconds', AccountCooldowns::LONGEST_SECONDS)));
-        $ends = [];
+        $longest = $now->modify(sprintf('+%d seconds', AccountCooldowns::LONGEST_SECONDS));
+        $leftOutEnds = $this->leftOutEnds($leftOut, $longest);
+        $ends = [$longest];
         $limited = false;
         foreach (array_keys($this->platforms) as $name) {
             $account = new Account($this->provider, $name);
@@ -346,7 +347,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             }
         }
 
-        return $limited && [] !== $ends ? max(1, AccountWaits::secondsLeft(min($ends), $now)) : null;
+        return $limited ? max(1, AccountWaits::secondsLeft(min($ends), $now)) : null;
     }
 
     // A key rejected when the answer is read follows the same rule as one rejected as the call is sent, because an account cooling down from a limit beside it is free again after its wait. A limit read from the answer sends the call on to the next ranked account the call was not sent to, and the account that answered is named once it is read, because the copied metadata still names the limited one.

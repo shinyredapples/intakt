@@ -203,7 +203,7 @@ final readonly class AccountPlatform implements PlatformInterface
     {
         $retryAfter = null === $reset ? null : max(1, $reset);
         // Noted before either store is written, because a pinned call whose windows were not saved still has to wait what the limit named (AccountFailoverPlatform::typed()).
-        $this->failures->limitedUntil($this->account, $this->clock->now()->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET))));
+        $this->failures->limitedUntil($this->account, AccountWaits::limitEnd($this->clock->now(), $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
 
         if ($this->coolDownPinned($retryAfter)) {
             return;

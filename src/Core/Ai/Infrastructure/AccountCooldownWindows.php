@@ -150,9 +150,9 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
             return;
         }
 
-        // Up to the next whole second, because the limiter closes its window at a whole one and a window that ended a fraction early would read as shorter than the limit it was saved for (issue #2861).
-        $until = $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
-        $until = '000000' === $until->format('u') ? $until : $until->setTimestamp($until->getTimestamp() + 1);
+        // Up to the next whole second, because the limiter closes its window at a whole one and a window that ended a fraction early would read as shorter than the limit it was saved for (issue #2861); capped after the rounding, so a window never lasts longer than the longest.
+        $now = $this->clock->now();
+        $until = $now->setTimestamp($now->getTimestamp() + min(self::LONGEST_SECONDS, $seconds + (int) ('000000' !== $now->format('u'))));
 
         $pool = new PoolRememberingItsSave($this->pool);
         $consumed = $this->windowsEndingAt($until, $pool)->create($account->key())->consume();
