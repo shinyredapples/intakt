@@ -186,6 +186,8 @@ Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date
 
 The wait cools only the pin (issue #2861): the account keeps no window, so its other models are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait.
 
+If the account write fails, the 429 stays the result.
+
 With another account of the provider free that the call was not sent to, a 429 thrown while the call is sent or read from the answer goes on to it in the same call (see "Limit read from the answer" above).
 
 Only when the pin write fails (logged at warning level, `The cooldown of pinned provider {pinned} could not be saved.`) does the same wait cool the account instead, so the provider is never called again at once; an account write that throws is logged too (`The cooldown of account {account} could not be saved.`), and so is an account window the cache refuses, which records no `account_cooled_down` event.
@@ -204,7 +206,7 @@ The outages are kept per provider and judged by the first model listed on it (th
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).
 
-`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by) only when there is none. A wait while a running pinned limit lasts longer than every stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
+`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by) only when there is none. A wait while a running pinned limit outlasts its own account's stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
 
 Such a wait also ends a pinned call whose accounts were each limited or rejected (`SendFailures::endedByLimits()`), and one whose key is rejected as the answer is read, when a limited account is startable again, because the next selection could rank that account first. A limit and a stored window are compared by their ends, because the reads take time; a later limit is such a wait.
 

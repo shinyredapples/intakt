@@ -925,7 +925,7 @@ Intakt can tell the kind of a key from its form: `sk-ant-` is an Anthropic key, 
 
 When a provider limits a call (a rate limit or quota) or fails it with a temporary error, the account that made the call **cools down** until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the provider sent none, the account cools down for one minute.
 
-A rate limit from the router provider a model names (`owner/model:provider`) pauses only that router provider on the account, not the account, also when it arrives while the answer is being read, and the ledger records no event for it (see [Running the demo on a Hugging Face token](#running-the-demo-on-a-hugging-face-token)).
+A rate limit from the router provider a model names (`owner/model:provider`) pauses only that router provider on the account, not the account (unless that pause cannot be saved), also when it arrives while the answer or a stream is read, and the ledger records no event for it (see [Running the demo on a Hugging Face token](#running-the-demo-on-a-hugging-face-token)).
 
 The one exception is a subscription account (`claude_code` or `codex`) whose plan limit came without a reset time, as with a Codex plan whose usage limit is reached: it cools down until the latest reset of a usage window Intakt last measured as used up (100 percent or more) for that account, and for one minute when no such reading has a reset still ahead or the readings cannot be read.
 
