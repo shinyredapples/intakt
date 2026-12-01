@@ -42,6 +42,12 @@ final class ResolvedModelTest extends TestCase
         self::assertTrue(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model?temperature=0')->isTheSameModelAs(new ResolvedModel(Provider::OpenAiCompatible, 'owner/model')));
     }
 
+    // Documented, because a name does not tell a plain endpoint from a router.
+    public function testTwoTagsOfAModelWithAnOwnerAreTheSameModel(): void
+    {
+        self::assertTrue(new ResolvedModel(Provider::OpenAiCompatible, 'team/llama3:8b')->isTheSameModelAs(new ResolvedModel(Provider::OpenAiCompatible, 'team/llama3:70b')));
+    }
+
     public function testTwoTagsOfAModelWithoutAnOwnerAreNotTheSameModel(): void
     {
         self::assertFalse(new ResolvedModel(Provider::OpenAiCompatible, 'llama3:8b')->isTheSameModelAs(new ResolvedModel(Provider::OpenAiCompatible, 'llama3:70b')));

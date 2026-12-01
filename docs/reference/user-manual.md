@@ -870,7 +870,7 @@ Intakt can tell the kind of a key from its form: `sk-ant-` is an Anthropic key, 
 
 When a provider limits a call (a rate limit or quota) or fails it with a temporary error, the account that made the call **cools down** until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the provider sent none, the account cools down for one minute.
 
-A rate limit from the router provider a model names (`owner/model:provider`) pauses only that router provider on the account, not the account (see [Running the demo on a Hugging Face token](#running-the-demo-on-a-hugging-face-token)).
+A rate limit from the router provider a model names (`owner/model:provider`) pauses only that router provider on the account, not the account, also when it arrives while the answer is being read, and the ledger records no event for it (see [Running the demo on a Hugging Face token](#running-the-demo-on-a-hugging-face-token)).
 
 The one exception is a subscription account (`claude_code` or `codex`) whose plan limit came without a reset time, as with a Codex plan whose usage limit is reached: it cools down until the latest reset of a usage window Intakt last measured as used up (100 percent or more) for that account, and for one minute when no such reading has a reset still ahead or the readings cannot be read.
 
@@ -884,13 +884,13 @@ A temporary error or a limit that arrives after a reviewer's streamed answer has
 
 Every `incomplete-stream` finding carries evidence for finding out why: the provider and model of the call, what cut it (`platform` when the provider's stream ended early, `provider-failure-mid-stream` for such an error, `unfinished-answer` when the stream ended normally without a whole verdict), how many pieces the stream had sent and the last five of them (the first 80 characters of each piece of text).
 
-That failed answer still cools its account down, like any other account error (a rate limit from a router provider the model names pauses only that router provider on the account): a limit, a rejected key or a temporary error that arrives while the answer is being read, before or after it has started, keeps the next review off that account (a rejected key cools it for a minute and counts as a rejection).
+That failed answer still cools its account down, like any other account error: a limit, a rejected key or a temporary error that arrives while the answer is being read, before or after it has started, keeps the next review off that account (a rejected key cools it for a minute and counts as a rejection).
 
 A failed account is logged (`Account claude_code.default failed.`) with its name and the kind of error, never with the provider's error text, which can repeat a key. Only a limit, a rejected key or login, or a temporary error of the provider counts as an account error.
 
 An answer Intakt could not read (for example a reviewer's answer without one readable verdict) is not one: the account answered, so it is not logged as failed, does not cool down and takes the next call. Any other failure that stops a call from being sent is logged as `Account claude_code.default could not send the call.`, with the same redaction, and does not cool the account down.
 
-Each cooldown of an account is recorded in the ledger (a router provider's pause is not) as an `account_cooled_down` event with the account (`anthropic.team`) and its end, and each usage row names the account the call ran on.
+Each cooldown is recorded in the ledger as an `account_cooled_down` event with the account (`anthropic.team`) and its end, and each usage row names the account the call ran on.
 
 A rejected key or login is an account error only you can fix, so it is also reported to you once, as an `account_error_reported` event in the ledger with the account and the moment: the same error is not reported again while it lasts, however often the account is tried after its cooldown.
 
@@ -901,6 +901,8 @@ A key the provider rejects (revoked or wrong) puts its account into cooldown for
 **Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
 
 A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
+
+On `openai_compatible`, a name of the shape `owner/model:tag` is read as a pinned router provider, so two that differ only after the colon (`team/llama3:8b`, `team/llama3:70b`) count as one model; a name without an owner (`llama3:8b`) is not affected.
 
 The same model without a router provider (`moonshotai/Kimi-K3.1-Pro`) or with a routing policy (`moonshotai/Kimi-K3.1-Pro:fastest`) keeps its place in your list, because the router may send it to the paused router provider; when it answers, it owes no catch-up review either. Another model on the own provider is a substitute like the others, and substitutes are tried in the order you listed them except for that rule.
 

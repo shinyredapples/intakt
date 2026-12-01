@@ -80,12 +80,13 @@ final readonly class AccountLimitedVendor implements Vendor
             return new VendorAccountOut($out);
         }
 
+        // The model's own windows, because a limit read from a stream carries no wait.
         $wait = $carried->secondsUntilAnAccountIsFree ?? $this->tiers->secondsUntilFree($this->resolver->resolve($project, $tier));
 
         return 0 === $wait ? new VendorAccountOut($out) : new ProviderRateLimited($wait, $out);
     }
 
-    // The account failover read its wait from the account and the pinned provider windows in the same read that found no account free, so it is used as it is; a second read could see a window that ended meanwhile. A limit read from a stream carries no wait, so nextAccountOrWait() reads the model's own windows for it.
+    // The account failover read its wait from the account and the pinned provider windows in the same read that found no account free, so it is used as it is; the account cooldowns alone know nothing of a pinned provider and could read 0 while it still cools.
     private function carriedWait(Throwable $out): ?EveryAccountCoolingDown
     {
         for ($cause = $out->getPrevious(); $cause instanceof Throwable; $cause = $cause->getPrevious()) {

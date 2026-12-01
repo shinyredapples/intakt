@@ -603,24 +603,27 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced: a window runs before the 120 s limit is read, so it is kept; only a pinned call waits its own longer limit.
+    // Forced: a window runs before the 120 s limit is read, so it is kept, and the pin lookup takes the second number of seconds; only a pinned call waits its own longer limit.
     /**
      * @param non-empty-string $model
+     * @param array{int, int}  $window
      * @param list<int|bool>   $wait
      */
-    #[TestWith([self::PINNED, 10, [120, false]])]
-    #[TestWith([self::PINNED, 180, [180, true]])]
-    #[TestWith([self::UNPINNED.':fastest', 10, [10, true]])]
-    #[TestWith([self::UNPINNED, 10, [10, true]])]
-    public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, int $window, array $wait): void
+    #[TestWith([self::PINNED, [10, 0], [120, false]])]
+    #[TestWith([self::PINNED, [180, 0], [180, true]])]
+    #[TestWith([self::UNPINNED.':fastest', [10, 0], [10, true]])]
+    #[TestWith([self::UNPINNED, [10, 0], [10, true]])]
+    #[TestWith([self::PINNED, [110, 112], [8, false]])]
+    #[TestWith([self::PINNED, [118, 5], [115, false]])]
+    public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, array $window, array $wait): void
     {
         $this->clock = new MockClock();
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks);
+        $pins = new ClockMovingAfterARead(new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks), $this->clock, $this->deepinfra(Account::DEFAULT), $window[1]);
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
         $answer = $platform->invoke($model, 'Review.');
-        $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $window);
+        $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $window[0]);
 
         $out = $this->failureOf(static fn (): string => $answer->asText());
 

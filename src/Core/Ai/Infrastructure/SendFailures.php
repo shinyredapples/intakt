@@ -84,7 +84,7 @@ final class SendFailures
         return isset($this->tried[$account->key()]);
     }
 
-    // True when limits ended the call: each account it was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait that keeps the next selection off it beside a rejected key too.
+    // True when each account the call was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait beside a rejected key too.
     public function endedByLimits(): bool
     {
         return $this->isEveryTriedLimited() || (null !== $this->routerProvider && $this->isEveryTriedLimitedOrRejected());
@@ -105,9 +105,9 @@ final class SendFailures
     }
 
     // Zero for an unpinned call, because it cools the account, whose window tier selection reads.
-    public function pinnedWait(Account $account, int $now): int
+    public function pinnedUntil(Account $account): int
     {
-        return null === $this->routerProvider ? 0 : $this->limitedWait($account, $now) ?? 0;
+        return null === $this->routerProvider ? 0 : $this->limitedUntil[$account->key()] ?? 0;
     }
 
     // Kept apart from the account errors, because a transport error cools no account down.
