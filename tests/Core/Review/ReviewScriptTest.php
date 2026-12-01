@@ -558,7 +558,7 @@ final class ReviewScriptTest extends TestCase
         $this->assertRefusedBeforeTheStartLine($run, 'the image exports a shell function');
     }
 
-    // A value may span lines, and only a name makes a function.
+    // Because a value may span lines, a line inside it that starts like an exported function must not refuse the job.
     public function testALineOfAValueThatLooksLikeAnExportedFunctionIsNoFunction(): void
     {
         $this->shell = [$this->bash(), '--posix'];
