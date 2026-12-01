@@ -26,11 +26,11 @@ The command prints `outcome ready`, `outcome parked`, `outcome invalid` (the ans
 
 ## The steps
 
-The command runs seven steps, always in this order:
+The command runs eight steps, always in this order:
 
 ```mermaid
 flowchart LR
-  t[Task] --> m[Mirror] --> c[Clone] --> b[Build job] --> h[Hand-back check] --> p[Pre-push check] --> u[Push]
+  t[Task] --> m[Mirror] --> c[Clone] --> b[Build job] --> h[Hand-back check] --> p[Pre-push check] --> u[Push] --> r[Pull request]
 ```
 
 1. **Task:** it reads the issue from GitHub. A pull request of that number is no task.
@@ -39,7 +39,8 @@ flowchart LR
 4. **Build job:** the Developer works on the issue in a container of its own and hands back its commits and the pull request text.
 5. **Hand-back check:** Intakt checks what came back: only new commits on the task's branch, nothing that rewrites history, no secrets.
 6. **Pre-push check:** it runs the project's checks on the work once more, in a fresh container, merged with the latest main. For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then also tries to run those tests twice, once on the code as it was before the fix and once on the fixed code, and records how both runs ended (a run that cannot start has no result): a real regression test fails before the fix and passes after it. If the work adds no test, or its new test already passes before the fix, the test proves nothing: the step fails with that reason and nothing is pushed, the same as when a check is red.
-7. **Push:** it signs the commits with its own key, pushes the branch and opens (or updates) the pull request.
+7. **Push:** it signs the commits with its own key and pushes the branch.
+8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run of the task can try again, and may reuse a matching result that is already recorded. It also stops when the project's main branch became another one after the push.
 
 ## Where it stops
 
@@ -50,7 +51,7 @@ One check comes before every step: when the project has a `github` entry, `--rem
 - A step fails when, for example, GitHub cannot list the issues, the issue is not open, the Developer made no commit, the hand-back check refuses what came back, the checks fail, or the branch conflicts with main (then nothing is pushed).
 - When the Developer ends with a question instead of a change, the task stops at the build job: Intakt stores the question, runs no later step and the command still ends without an error.
 - When the task is labeled `bug` and misses one of its four parts (When, Today, Expected, Must keep working), the task also stops at the build job, after the clone and before the Developer runs: Intakt stores a question naming the missing parts, runs no later step and the command ends without an error ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
-- When every step passes, the pull request is open and the command ends after the push.
+- When every step passes, the pull request is open and the command ends after the pull request step.
 
 ## Finding the steps in the ledger
 
@@ -60,7 +61,9 @@ Every step writes one line to the **ledger**, Intakt's permanent record, with th
 php bin/console intakt:ledger:events
 ```
 
-Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, `branch_pushed` or `push_refused`, `change_intended`, `change_opened`).
+Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, then `branch_pushed` or `push_refused`), and so does the pull request step (`change_intended`, then `change_opened`).
+
+To see how many full checks the step before the push ran for a task over all its runs, and how long they took together, run `php bin/console intakt:build:check-runs <project> <issue number>`. It prints `check runs <n>` and `check seconds <s>`.
 
 The `build_job` line also says what the session spent, read from the usage file the build hands back (`usage.log`), under `usage`: `reading` is `read`, with the counts `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Otherwise the counts are empty and `reading` says why: `not_reported` (the file holds none, or the build handed none back), `malformed` (broken counts), `too_large` (a file over 4 MiB, which loses every count of that build), `line_too_long` (a line over 1 MiB) or `reader_failed` (the reader failed).
 

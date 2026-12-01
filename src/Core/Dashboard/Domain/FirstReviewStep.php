@@ -55,9 +55,9 @@ final readonly class FirstReviewStep
     private function outcome(ReviewedRound $round): string
     {
         return match (true) {
-            $round->outcome instanceof Decision => 'is judged with the outcome '.$round->outcome->value,
-            $round->isJudged() => 'is judged; its outcome was not recorded',
-            $round->hasEnded() => 'ended without a call of the judge',
+            $round->outcome instanceof Decision => 'is checked with the outcome '.$round->outcome->value,
+            $round->isJudged() => 'is checked; its outcome was not recorded',
+            $round->hasEnded() => "ended without a call of the Code reviewers' verdict step",
             default => 'is in progress',
         };
     }

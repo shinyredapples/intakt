@@ -46,10 +46,10 @@ final readonly class JudgeOutcomes
     public function takeaway(): string
     {
         if (0 === $this->total()) {
-            return 'The judge had no findings to judge yet.';
+            return "The Code reviewers' verdict step had no findings to weigh yet.";
         }
 
-        return sprintf('The judge kept %d of %d findings and rejected %d.', $this->kept, $this->total(), $this->rejected);
+        return sprintf("The Code reviewers' verdict step kept %d of %d findings and rejected %d.", $this->kept, $this->total(), $this->rejected);
     }
 
     public function scaleTop(): int

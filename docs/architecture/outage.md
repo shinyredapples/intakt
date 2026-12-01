@@ -1,6 +1,6 @@
 # Connectivity check and outage state
 
-`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. Nothing calls it yet; the classification of an interrupted reviewer will use it.
+`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. The classification of an interrupted reviewer asks it ([Network outages](network-outages.md)).
 
 ## The check
 
@@ -17,6 +17,6 @@ The hosts come from the existing configuration, not from a setting of their own:
 
 ## The outage state
 
-`OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It is not stored yet: nothing writes it in this release.
+`OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It has no table: an interrupted step writes the offline state into its `outage_began` ledger row (`OutageBegan::offline()`).
 
 `Core/Budget`'s `OutageWatch` is a different thing: it watches the age of usage readings, not the network.

@@ -41,6 +41,10 @@ services:
         tags: ['container.env_var_loader']
         public: true
 
+    # Online without probing, because a test must not reach the network; a review whose agent ends without a result asks it.
+    Intakt\Core\Outage\Contract\Connectivity:
+        class: Intakt\Tests\Support\ScriptedConnectivity
+
     Intakt\Tests\Support\UnsyncedSqlite:
         tags: ['doctrine.middleware']
 

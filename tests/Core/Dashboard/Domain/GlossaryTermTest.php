@@ -11,6 +11,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(GlossaryTerm::class)]
 final class GlossaryTermTest extends TestCase
 {
+    use RemovedTeamNames;
+
     private const string DESIGN = __DIR__.'/../../../../docs/design/mocks/DESIGN.md';
     private const string MOCK_SCRIPT = __DIR__.'/../../../../docs/design/mocks/assets/intakt.js';
 
@@ -39,16 +41,28 @@ final class GlossaryTermTest extends TestCase
         self::assertSame(1, substr_count(GlossaryTerm::ToFix->explanation(), '.'));
     }
 
-    public function testTheCheckedTermKeepsTheTechnicalNameJudgedInOneSentence(): void
+    public function testTheCheckedTermNamesJudgedOnlyAsItsFormerNameInOneSentence(): void
     {
         self::assertSame('checked', GlossaryTerm::Checked->value);
-        self::assertStringStartsWith('Judged: ', GlossaryTerm::Checked->explanation());
+        self::assertStringStartsWith('Checked (formerly judged): ', GlossaryTerm::Checked->explanation());
         self::assertSame(1, substr_count(GlossaryTerm::Checked->explanation(), '.'));
     }
 
-    public function testTheToFixTermKeepsEveryQualifyingP1AndP2FindingWhateverTheJudgeMarked(): void
+    public function testTheToFixTermKeepsEveryQualifyingP1AndP2FindingWhateverTheVerdictStepMarked(): void
     {
-        self::assertStringContainsString('every P1 and P2 finding that passed the quote check, whatever the judge marked', GlossaryTerm::ToFix->explanation());
+        self::assertStringContainsString("every P1 and P2 finding that passed the quote check, whatever the Code reviewers' verdict step marked", GlossaryTerm::ToFix->explanation());
+    }
+
+    public function testTheReviewPassTermIntroducesTheVerdictStepAsFormerlyTheJudge(): void
+    {
+        self::assertStringContainsString('by the Code reviewers and then their verdict step (formerly the judge)', GlossaryTerm::ReviewPass->explanation());
+    }
+
+    public function testEveryExplanationUsesTheTeamNamesAndNamesARemovedOneOnlyAsFormerly(): void
+    {
+        foreach (GlossaryTerm::cases() as $term) {
+            self::assertNamesNoRemovedTeamName($term->explanation());
+        }
     }
 
     public function testTheReviewPassTermKeepsTheTechnicalNameRoundWithoutClaimingABuildInOneSentence(): void
