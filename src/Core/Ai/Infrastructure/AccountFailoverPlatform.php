@@ -173,7 +173,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryKeyRejected($this->provider);
         }
 
-        // A running account window keeps its shorter end, so the call's own limit counts too, as a wait no store holds.
+        // A running window keeps its shorter end, so the call's own limit counts too.
         $now = $this->clock->now()->getTimestamp();
         $named = $waits;
         foreach ($named as $name => $wait) {

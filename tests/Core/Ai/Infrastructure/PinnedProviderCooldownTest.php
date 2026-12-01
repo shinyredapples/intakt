@@ -602,10 +602,9 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced order: the account cools 10 s mid-call, then a 429 asks 120 s and the pin save fails, so the stores alone would free it too soon.
-    public function testAPinnedLimitWhoseSaveFailsWaitsItsOwnResetWhenTheAccountAlreadyCoolsForLess(): void
+    // Forced order: a 10 s account window runs when the unsaved pin's 120 s limit comes.
+    public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(): void
     {
-        // Now, because ArrayAdapter expires by the real clock.
         $this->clock = new MockClock();
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
