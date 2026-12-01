@@ -14,7 +14,7 @@ final readonly class ReportedUsage
     // Every count the bridges' extractors read, because they hand each on unchecked.
     private const array COUNTS = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'cached_input_tokens'];
 
-    // Only a usage with figures counts, and only one whose figures are all whole numbers of zero or more and add up to one, because an empty or invalid one would settle the job as having spent nothing or less than it did; such an event counts as no usage, so the reservation stays unsettled.
+    // Only a usage with figures counts, and only one whose figures are all whole numbers of zero or more and add up to a value PHP can hold as an integer, because an empty or invalid one would settle the job as having spent nothing or less than it did; such an event counts as no usage, so the reservation stays unsettled.
     /**
      * @param array<array<mixed>> $events
      *

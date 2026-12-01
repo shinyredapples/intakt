@@ -457,7 +457,7 @@ final class ReviewScriptTest extends TestCase
         self::assertStringContainsString("limit reached\n\nclaude_code exited with 1\n", $this->outputFile('review.log'));
     }
 
-    // The stand-in leaves out the lists of options, because the next test reads them, and HISTSIZE and HISTFILESIZE, because bash exports them before the script's first command when history and allexport are on.
+    // The stand-in leaves out the lists of options, because the next test reads them.
     /**
      * @param array<string, string> $options
      */
@@ -465,7 +465,7 @@ final class ReviewScriptTest extends TestCase
     public function testAnOptionTheImageTurnsOnChangesNothing(array $options): void
     {
         $this->shell = [$this->bash(), '--posix'];
-        $this->givenTheCli('claude', 'env | sed -n "s/^\([A-Za-z_][A-Za-z_0-9]*\)=.*/\1/p" | grep -Ev "^((SHELL|BASH)OPTS|HIST(FILE)?SIZE)$" | sort > "$RECORD/environment"; echo "limit reached" >&2; echo answered; exit 1');
+        $this->givenTheCli('claude', 'env | sed -n "s/^\([A-Za-z_][A-Za-z_0-9]*\)=.*/\1/p" | grep -Ev "^(SHELL|BASH)OPTS$" | sort > "$RECORD/environment"; echo "limit reached" >&2; echo answered; exit 1');
 
         $usual = [$this->outcomeOf([]), $this->refusalsWith([])];
 
@@ -556,6 +556,18 @@ final class ReviewScriptTest extends TestCase
         $run = $this->whenTheReviewRuns(['POSIXLY_CORRECT' => '1', 'BASH_FUNC_git-log%%' => '() { :; }']);
 
         $this->assertRefusedBeforeTheStartLine($run, 'the image exports a shell function');
+    }
+
+    // A value may span lines, and only a name makes a function.
+    public function testALineOfAValueThatLooksLikeAnExportedFunctionIsNoFunction(): void
+    {
+        $this->shell = [$this->bash(), '--posix'];
+
+        $run = $this->whenTheReviewRuns(['IMAGE_NOTE' => "ordinary text\nBASH_FUNC_example%%=documentation"]);
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertStringEndsWith("claude_code started\n\nclaude_code exited with 0\n", $this->outputFile('review.log'));
+        self::assertSame("{\"type\":\"result\"}\n", $this->outputFile('answer'));
     }
 
     public function testAShellThatRunsNothingEndsWithZeroAndLeavesNoLogAndNoAnswer(): void

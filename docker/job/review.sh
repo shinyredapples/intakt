@@ -25,7 +25,8 @@ for name in SHELLOPTS BASHOPTS POSIXLY_CORRECT BASH_XTRACEFD; do
         unset "$name"
     fi
 done
-unset BASH_ARGV0 BASH_COMPAT BASH_ENV BASH_LOADABLES_PATH CDPATH ENV EXECIGNORE FUNCNEST GLOBIGNORE GLOBSORT IFS OPTERR PS4 TIMEFORMAT TMOUT
+# The history variables too, because bash with history and allexport on exports HISTSIZE and HISTFILESIZE before the script's first command.
+unset BASH_ARGV0 BASH_COMPAT BASH_ENV BASH_LOADABLES_PATH CDPATH ENV EXECIGNORE FUNCNEST GLOBIGNORE GLOBSORT HISTFILE HISTFILESIZE HISTSIZE IFS OPTERR PS4 TIMEFORMAT TMOUT
 for option in $(set -o | sed -n 's/[[:space:]][[:space:]]*on$//p') $(shopt -s 2> /dev/null | sed 's/[[:space:]].*//'); do
     case "$option" in
         posix | globasciiranges) ;;
@@ -71,6 +72,17 @@ index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
 
+# Names only: awk reads them from the environment itself, while a line of env may be part of a value that spans lines; without awk every line counts, which can only refuse more.
+exports_a_function() {
+    if command -v awk > /dev/null 2>&1; then
+        # Any status but 1, the one for no such name, counts as a function, so an awk that fails refuses.
+        awk 'BEGIN { for (name in ENVIRON) if (name ~ /^BASH_FUNC_/) exit 0; exit 1 }' 2>> "$log"
+        [ "$?" -ne 1 ]
+    else
+        env | grep -q '^BASH_FUNC_'
+    fi
+}
+
 # The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like), NODE_OPTIONS, which would point git elsewhere or load code into the CLI.
 # A function whose name posix mode refuses stays in the environment, where no shell command removes it and a bash the CLI starts would take it.
 harden_environment() {
@@ -78,7 +90,7 @@ harden_environment() {
         unset "$name"
     done
     unset NODE_OPTIONS
-    if env | grep -q '^BASH_FUNC_'; then
+    if exports_a_function; then
         refuse 'the image exports a shell function'
     fi
     GIT_CONFIG_GLOBAL=/dev/null
