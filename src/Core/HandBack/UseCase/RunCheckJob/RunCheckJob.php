@@ -289,6 +289,6 @@ final readonly class RunCheckJob implements CheckJobs
     {
         $line = null === $lastStep || CheckVerdict::NoResult === $outcome->verdict ? null : CheckResultLine::in($lastStep);
 
-        return new HeadCheckResult($outcome->verdict, $milliseconds, null === $line ? null : new PassedGates(...$line->passedGates), $line?->testCount);
+        return new HeadCheckResult($outcome->verdict, $milliseconds, $line instanceof CheckResultLine ? new PassedGates(...$line->passedGates) : null, $line?->testCount);
     }
 }

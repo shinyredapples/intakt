@@ -65,7 +65,7 @@ final class StoredCheckResultsTest extends KernelTestCase
     {
         $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, new PassedGates(), null));
 
-        self::assertSame([], self::gates($this->results()->ofHead(self::HEAD)?->passedGates));
+        self::assertSame([], $this->gates($this->results()->ofHead(self::HEAD)?->passedGates));
     }
 
     public function testARowWithAVerdictIntaktDoesNotKnowReadsAsNone(): void
@@ -115,8 +115,8 @@ final class StoredCheckResultsTest extends KernelTestCase
     /**
      * @return ?list<string>
      */
-    private static function gates(?PassedGates $gates): ?array
+    private function gates(?PassedGates $gates): ?array
     {
-        return null === $gates ? null : iterator_to_array($gates, false);
+        return $gates instanceof PassedGates ? iterator_to_array($gates, false) : null;
     }
 }

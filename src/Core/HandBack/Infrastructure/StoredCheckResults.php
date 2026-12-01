@@ -56,7 +56,7 @@ final readonly class StoredCheckResults implements CheckResults
                 'head' => $head,
                 'verdict' => $result->verdict->value,
                 'duration_ms' => $result->milliseconds,
-                'passed_gates' => null === $result->passedGates ? null : iterator_to_array($result->passedGates, false),
+                'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
                 'test_count' => $result->testCount,
             ],
             ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER],
