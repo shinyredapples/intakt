@@ -151,7 +151,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
             1 / 3,
             ['symfony', 'doctrine'],
             ['library'],
-            ['alpha' => ['eligibility_label' => 'ready']],
+            ['alpha' => ['repository' => '/fixture', 'base' => 'main', 'task' => 'review', 'eligibility_label' => 'ready']],
             ['alpha' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => ['stall']]],
             [],
             ['alpha' => 200_000],
