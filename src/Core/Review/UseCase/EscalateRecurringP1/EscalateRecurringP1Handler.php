@@ -72,13 +72,23 @@ final readonly class EscalateRecurringP1Handler
         $lock = $this->locks->createLock(self::lockNameOf($command->key));
 
         if (!$lock->acquire()) {
-            throw EscalationBusy::of($command->key);
+            $this->throwBusyUnlessHandedOver($command);
+
+            return;
         }
 
         try {
             $this->settle($command);
         } finally {
             $lock->release();
+        }
+    }
+
+    // A head handed over gets no retry, because its escalation records nothing whoever holds the key, and a hand-over is never taken back.
+    private function throwBusyUnlessHandedOver(EscalateRecurringP1 $command): void
+    {
+        if (!$this->recorded->handedOver($this->rounds->stored($command->round))) {
+            throw EscalationBusy::of($command->key);
         }
     }
 

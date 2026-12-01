@@ -28,6 +28,8 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
@@ -157,6 +159,38 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         self::assertSame([$canonical], array_column($this->handOvers(), 'round'));
 
         $this->fixture->escalate($queued, self::createStub(EscalationReviews::class));
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
+    public function testADeliveryOfAHandedOverRoundEndsWithoutARetryWhileAnotherWorkerHoldsItsKey(): void
+    {
+        [, , $queued] = $this->queuedThenHandedOver();
+        $locks = new LockFactory(new InMemoryStore());
+        // Kept in a variable, because a lock that goes out of scope releases itself.
+        $held = $locks->createLock(EscalateRecurringP1Handler::lockNameOf($queued->key));
+        self::assertTrue($held->acquire());
+
+        $this->fixture->escalate($queued, self::createStub(EscalationReviews::class), $locks);
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
+    public function testAFailureRecordOfAHandedOverRoundEndsWithoutARetryWhileAnotherWorkerHoldsItsKey(): void
+    {
+        [, , $queued] = $this->queuedThenHandedOver();
+        $locks = self::getContainer()->get(LockFactory::class);
+        self::assertInstanceOf(LockFactory::class, $locks);
+        $held = $locks->createLock(EscalateRecurringP1Handler::lockNameOf($queued->key));
+        self::assertTrue($held->acquire());
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+
+        try {
+            $commands->dispatch(new Envelope(new RecordFailedEscalation($queued->round, $queued->finding, $queued->key), [new ReceivedStamp('async')]));
+        } finally {
+            $held->release();
+        }
 
         self::assertSame([], $this->recordedOutcomes());
     }

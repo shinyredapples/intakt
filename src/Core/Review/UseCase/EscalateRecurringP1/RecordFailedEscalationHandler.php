@@ -32,7 +32,12 @@ final readonly class RecordFailedEscalationHandler
     {
         $lock = $this->locks->createLock(EscalateRecurringP1Handler::lockNameOf($command->key));
 
+        // No retry for a handed-over head, because its escalation records nothing whoever holds the key, and a hand-over is never taken back.
         if (!$lock->acquire()) {
+            if ($this->recorded->handedOver($this->rounds->stored($command->round))) {
+                return;
+            }
+
             throw EscalationBusy::of($command->key);
         }
 
