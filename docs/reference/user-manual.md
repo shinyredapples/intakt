@@ -1482,6 +1482,8 @@ A head handed over for one P1 gets no escalation work for any other P1 either: n
 
 An escalation review that was already queued for that round is dropped: it asks no model and records nothing. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a review round on a head first seen after the handed-over round is judged and no longer flags that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)); a round back on an earlier commit never lifts it.
 
+A judged round whose recorded head cannot be read never lifts the refusal. When it flags that P1, the refusal holds or comes back until a head first seen after it is judged without the P1; otherwise it changes nothing.
+
 A hand-over that lands after the escalation worker's first check can still let one escalation model call run; its result is discarded and records nothing, and a call that fails then is not tried again and records no `escalation_failed`.
 
 Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts. The Maintainer's decision on a handed-over task is not built yet.
