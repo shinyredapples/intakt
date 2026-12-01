@@ -44,7 +44,7 @@ A refused append rolls the move back and the record is tried again, as for every
 
 ## Session ids and resume
 
-A reviewer on a subscription CLI keeps its conversation in a session the CLI saves, so a step an outage cut off can go on in the same conversation (#2679, part 2 of #1284).
+A reviewer on a subscription CLI in Intakt's own process keeps its conversation in a session the CLI saves (one in a [review job](review-job.md) keeps none and reviews again from the start), so a step an outage cut off can go on in the same conversation (#2679, part 2 of #1284).
 
 - **The carrier:** `ReviewWithReviewerHandler` puts an `Ai/Contract/AgentSession` on the `ReviewRequest`: a resume of the stored `agentSessionId` and `agentSessionAccount`, or a first run. Either way it carries a recorder that stores an id and the account's key through `ReviewerLeases::recordAgentSession()` on the locked row, only while this worker's attempt still holds it. Like a result, that write and the restart below start over in a new transaction (up to three tries) when another reviewer's commit made the snapshot stale (`ConcurrentSessionWriteTest`).
 - **Only to a CLI:** `SymfonyAiVendor` passes the session as a call option to Claude Code and Codex only; an API provider never gets it. A retry inside the vendor starts a new session (`AgentSession::anew()`).
