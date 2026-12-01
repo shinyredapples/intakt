@@ -72,7 +72,7 @@ When a provider limits a call, the account that made it cools down until the res
 
 When the limit comes before the first chunk of the answer, the same call moves on at once to the next ranked account of the same provider, if you have one, and never to another provider's account; `intakt:team` then shows that hand-off. A streamed answer cut off by a limit after its first chunk is not continued on another account.
 
-A tier can also list substitutes from other providers, used only when its own provider cannot answer.
+With no free account left, the reviewer moves to a fallback of the same model at another router provider, or else to the first free substitute, in the order listed: another model on the same provider, or a model from another provider. Only a fallback pinned to another router provider goes before a substitute listed earlier.
 
 When you named substitutes and all of them are out, the review ends blocked. When neither the router provider's nor the account's pause can be saved, the reviewer waits it out even with substitutes. When you named none, it waits out the reset time and is not retried every minute.
 

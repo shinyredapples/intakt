@@ -931,11 +931,17 @@ A key the provider rejects (revoked or wrong) puts its account into cooldown for
 
 **Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
 
-Only the first model you list on a provider counts for it: a substitute on the tier's own provider, or a second one on a provider listed before, is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
+A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
+
+On `openai_compatible`, a name of the shape `owner/model:tag` is read as a pinned router provider, so two that differ only after the colon (`team/llama3:8b`, `team/llama3:70b`) count as one model; a name without an owner (`llama3:8b`) is not affected.
+
+The same model without a router provider (`moonshotai/Kimi-K3.1-Pro`) or with a routing policy (`moonshotai/Kimi-K3.1-Pro:fastest`) keeps its place in your list, because the router may send it to the paused router provider; when it answers, it owes no catch-up review either. Another model on the own provider is a substitute like the others, and substitutes are tried in the order you listed them except for that rule.
+
+When every router provider of the model is paused, the stop names the shortest wait. On any other provider only the first model you list counts: a second one on a provider listed before is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
 
 When the provider and every substitute are out, the review stops with a reason that names each provider and why it is out (disabled, keys rejected, or the wait in seconds). A call that failed (a refused request) never goes to a substitute. A review that went to a substitute stays on it to the end, counts against that provider's limit on parallel calls, and its approval counts only when that provider can read the project's checkout.
 
-A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because another provider reviewed, the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute and the substitute's model (the first substitute of the tier on that provider), and the reviewer's row keeps the substitute.
+A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because a substitute reviewed (another provider, or another model on the own provider), the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute's provider and the model that answered, and the reviewer's row keeps the substitute.
 
 The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing. The catch-up review itself is planned.
 
@@ -1656,7 +1662,7 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 
   When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less.
 
-  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. Moving on to another router provider instead of waiting comes in a later change.
+  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. A tier that lists a fallback with another router provider on the same provider (see **Substitutes**) moves to it at once instead of waiting.
 
   Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none, and neither does a routing policy (`:fastest`, `:cheapest`, `:preferred`, `:nitro`, `:floor`): a rate limit on such a model pauses the account.
 

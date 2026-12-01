@@ -122,7 +122,16 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 - When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is just a move to another account: the same reviewer, no catch-up owed.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now. Each account can be out for its own reason: it is over its own limit, or the router provider the model names is paused on that account. When every account is out, for whichever reason, another company's reviewer, one you named as a substitute in your settings, reviews in its place, so work doesn't stall: the first one that can answer takes over, and when none of them can, the review ends blocked. Without a named substitute the reviewer waits instead. A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If a limit or a temporary error cuts it off while the answer is being written, the review ends blocked with the reason on it, because a half-written answer cannot be picked up again. If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that answer is cut too, the review ends blocked as well. Two more cases get one more try: a reviewer whose AI company cannot be reached at all is asked once more, and fails if it still cannot be reached; and a reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance to name them or approve, with an example of how to write one, and fails if it names none again.
+- A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A substitute you named, a model from another company or another model at the same one, then reviews in its place. The first one that can answer takes over; when none can, the review ends blocked.
+
+  Without a named substitute the reviewer waits instead.
+
+  A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
+
+  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
+
+  A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
 - A **stand-in** is something else: a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
 - A **catch-up review** is the missing reviewer's review, done later once its company is available again. Today Intakt only notes that a catch-up is owed, each time a substitute reviews. Planned: Intakt runs it by itself and checks the change as it was merged. It will never block a merge; if it finds a real problem, that becomes a new task, which waits for you to label it before the Developers pick it up; smaller suggestions go to the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) like any review's.
 
@@ -134,14 +143,15 @@ A routing policy there (`:fastest`, `:cheapest`) names none: the router picks th
 
 When a router provider you named says "too many calls" (a rate limit), Intakt pauses it on that account for as long as the answer asked, or one minute when it gave no time, at most a day and at least a second (also for a zero or past time).
 
-No worker on this computer calls it from that account. The account pauses only when that cannot be saved.
+Meanwhile, no worker on this computer calls it from that account.
+
+The account does not pause: its other router providers and models that name none can be called at once. It pauses instead only when Intakt cannot save the pause.
 
 What happens to the call then:
-- When another account of the same company is free, the call goes there at once, unless its answer has begun.
-- When no account is free and you named substitutes, the first that can answer reviews in its place. When none can answer, the review ends blocked.
+- When another account of the same company is free, the call goes there at once, as long as no part of the answer has arrived yet.
+- When a fallback you listed is free, it answers at once.
+- When neither is free and you named other substitutes, the first substitute that can answer reviews in its place. When none can answer, the review ends blocked, with the reason on it.
 - Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
-
-Planned: moving on to another router provider instead.
 
 ## Cycles and generations: second chances
 
