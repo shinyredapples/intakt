@@ -243,7 +243,7 @@ final readonly class SymfonyAiVendor implements Vendor
         );
     }
 
-    // The job's own usage settles the call, because the platform is never called for it; a job that reported none, or whose answer is no verdict, is left unsettled, never settled as zero.
+    // The job's own usage settles the call, because the platform is never called for it; a job that reported none is left unsettled, never settled as zero.
     /**
      * @param Closure(): JobVerdict $review
      */
