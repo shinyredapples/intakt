@@ -12,6 +12,8 @@ use Intakt\Core\Dashboard\Domain\ReviewedRound;
 use Intakt\Core\Dashboard\Domain\RoundPlace;
 use Intakt\Core\Dashboard\Domain\RoundStart;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEnds;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +25,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(RoundPlace::class)]
 final class FirstReviewStepTest extends TestCase
 {
+    use RemovedTeamNames;
+
     public function testTheFirstRunShowsTheConductingOctopusBeforeAnyReview(): void
     {
         self::assertSame(MascotPose::Conducting, new FirstReviewStep(null, true)->mascot());
@@ -74,6 +78,22 @@ final class FirstReviewStepTest extends TestCase
         $review = new Review([$this->round()->decidedAs(Decision::Changes), $this->round(2)->decidedAs(Decision::Approve)]);
 
         self::assertSame(MascotPose::Bowing, new FirstReviewStep($review, true)->mascot());
+    }
+
+    public function testARoundThatEndedWithoutAVerdictNamesTheCodeReviewersVerdictStep(): void
+    {
+        $sentence = new FirstReviewStep(new Review([$this->round()->endedAs(new RoundEnding(RoundEnds::NoOutcomeInTime, 'no outcome in time'))]), true)->sentence();
+
+        self::assertSame("The first review, of the change feat/thing of the alpha project, ended without a call of the Code reviewers' verdict step.", $sentence);
+        self::assertNamesNoRemovedTeamName($sentence);
+    }
+
+    public function testADecidedFirstReviewSaysItIsCheckedWithItsOutcome(): void
+    {
+        $sentence = new FirstReviewStep(new Review([$this->round()->decidedAs(Decision::Approve)]), true)->sentence();
+
+        self::assertSame('The first review, of the change feat/thing of the alpha project, is checked with the outcome approve.', $sentence);
+        self::assertNamesNoRemovedTeamName($sentence);
     }
 
     private function round(int $number = 1): ReviewedRound

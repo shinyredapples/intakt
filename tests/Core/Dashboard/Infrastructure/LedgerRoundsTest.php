@@ -515,7 +515,7 @@ final class LedgerRoundsTest extends TestCase
             $this->row(LedgerEventKind::JudgeDone, new JudgeDone('r1', new FindingIds('F1'), new FindingIds('F2'), [new JudgeDoneFinding('F1', Severity::P1, 'A.'), new JudgeDoneFinding('F2', Severity::P3, 'B.'), new JudgeDoneFinding('F3', Severity::P3, 'C.')])),
         );
 
-        self::assertSame(['Fix now', 'Dropped: deferred to a follow-up issue', 'Dropped: rejected or not marked by the judge'], array_map(static fn (RoundFinding $finding): string => $finding->callInWords(), $review?->rounds[0]->findings ?? []));
+        self::assertSame(['Fix now', 'Dropped: deferred to a follow-up issue', "Dropped: rejected or not marked by the Code reviewers' verdict step"], array_map(static fn (RoundFinding $finding): string => $finding->callInWords(), $review?->rounds[0]->findings ?? []));
     }
 
     public function testAMarkedOnlyFindingFromAnOldRoundHasNoFileAndNoLine(): void
