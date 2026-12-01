@@ -171,7 +171,9 @@ final class InstallSettingsTest extends TestCase
         yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
         yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
         yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
-        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', 'r:5000/i@sha256:'.str_repeat('0a', 32)];
+        yield 'review job sign-in' => [['review_job' => ['image' => 'u:p@r/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
+        yield 'review job short digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
         yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
     }
 
