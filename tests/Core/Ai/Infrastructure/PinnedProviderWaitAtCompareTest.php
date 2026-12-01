@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use ArrayObject;
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -17,6 +18,7 @@ use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountWaits;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
+use Intakt\Core\Ai\Infrastructure\LimitedStarts;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
@@ -36,10 +38,15 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Exception\ServerException;
+use Symfony\AI\Platform\PlatformInterface;
+use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Throwable;
@@ -47,6 +54,7 @@ use Throwable;
 // A wait is judged at the moment the call ends, never by a read made earlier in the same call: a hold or a ceiling that ended in between must neither shorten nor hide the wait an unsaved pinned limit still owes.
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(AccountPlatform::class)]
+#[CoversClass(LimitedStarts::class)]
 #[CoversClass(ModelWaits::class)]
 #[UsesClass(AccountWaits::class)]
 #[UsesClass(AccountCooldownWindows::class)]
@@ -63,45 +71,28 @@ use Throwable;
 #[UsesClass(LeftOutCause::class)]
 final class PinnedProviderWaitAtCompareTest extends TestCase
 {
+    private const string MODEL = 'owner/model:router';
+
     private MockClock $clock;
+    private RefusingPool $pool;
+    private PinnedProviderCooldownWindows $pins;
+    private AccountCooldowns $accounts;
+    private ?ClockInterface $ticking = null;
 
     public function testAnUntriedAccountsHoldThatEndsDuringTheScanDoesNotShortenTheUnsavedPinnedLimit(): void
     {
-        $clock = new MockClock('2026-11-19T12:00:00+00:00');
-        $provider = Provider::OpenAiCompatible;
-        $team = new Account($provider, 'team');
+        $clock = $this->clock;
         $until = $clock->now()->modify('+30 seconds');
-        $accounts = self::createStub(AccountCooldowns::class);
+        $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
         $accounts->method('secondsUntilFree')->willReturnCallback(
             static fn (Account $account): int => 'team' === $account->name ? max(0, $until->getTimestamp() - $clock->now()->getTimestamp()) : 0,
         );
         $accounts->method('freeAt')->willReturnCallback(
             static fn (Account $account): ?DateTimeImmutable => 'team' === $account->name && $clock->now() < $until ? $until : null,
         );
-        $pins = new ClockMovingAfterARead(
-            new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore())),
-            $clock,
-            new PinnedProvider($team, 'router'),
-            20,
-        );
-        $limited = new FailingWhenRead(new RateLimitExceededException(120));
-        $platform = new AccountFailoverPlatform(
-            $provider,
-            [Account::DEFAULT => $limited, 'team' => $limited],
-            $accounts,
-            $clock,
-            new NullLogger(),
-            $pins,
-            new OwnersOrderRanking(),
-            new PicksInMemory(),
-        );
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(120)], new ClockMovingAfterARead($this->pins, $clock, $this->pin('team'), 20));
 
-        $answer = $platform->invoke('owner/model:router', 'Review.');
-
-        $out = $this->failureOf(static fn (): string => $answer->asText());
-
-        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([100, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $this->assertWait(100, false, $this->failureOf($platform->invoke(self::MODEL, 'Review.')));
     }
 
     #[TestWith(['2026-11-19T12:00:00+00:00', 119.5, false])]
@@ -109,14 +100,13 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
     #[TestWith(['2026-11-19T12:00:00+00:00', 121, true])]
     public function testTheLastSecondOfAnUnsavedPinnedLimitAndNoLaterOneOutlastsACeilingThatHasEnded(string $start, float $rankedFor, bool $isInAStore): void
     {
-        $clock = new MockClock($start);
+        $clock = $this->startAt($start);
         // Free while the call is sent and cooling down once it ends, because only then does the ranking leave it out, for a ceiling that ends while it ranks.
         /** @var ArrayObject<int, bool> $cooling */
         $cooling = new ArrayObject([false]);
-        $accounts = self::createStub(AccountCooldowns::class);
+        $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
         $accounts->method('freeAt')->willReturnCallback(static fn (): ?DateTimeImmutable => true === $cooling[0] ? $clock->now()->modify('+110 seconds') : null);
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $cooling, $rankedFor): RankedAccounts {
+        $ranking = $this->ranking(static function (array $ranked) use ($clock, $cooling, $rankedFor): RankedAccounts {
             /** @var list<Account> $ranked */
             if (true !== $cooling[0] || [] === $ranked) {
                 return new RankedAccounts($ranked, []);
@@ -127,42 +117,26 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
 
             return new RankedAccounts([], [$ceiling]);
         });
-        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(
-            Provider::OpenAiCompatible,
-            [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))],
-            $accounts,
-            $clock,
-            new NullLogger(),
-            $pins,
-            $ranking,
-            new PicksInMemory(),
-        );
-
-        $answer = $platform->invoke('owner/model:router', 'Review.');
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120)], null, $ranking)->invoke(self::MODEL, 'Review.');
         $cooling[0] = true;
 
-        $out = $this->failureOf(static fn (): string => $answer->asText());
-
-        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([1, $isInAStore], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $this->assertWait(1, $isInAStore, $this->failureOf($answer));
     }
 
     public function testACeilingOfAnotherAccountIsReadAtTheMomentTheStoredWaitsAreCompared(): void
     {
-        $time = new MockClock('2026-11-19T12:00:00+00:00');
-        $clock = new TickingClock($time);
+        $time = $this->clock;
+        $clock = $this->ticking = new TickingClock($time);
         $start = $time->now();
         /** @var ArrayObject<int, bool> $cooling */
         $cooling = new ArrayObject([false]);
-        $accounts = self::createStub(AccountCooldowns::class);
+        $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
         $accounts->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => match (true) {
             'team' === $account->name => $time->now()->modify('+1 second'),
             true === $cooling[0] => $time->now()->modify('+118 seconds'),
             default => null,
         });
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $cooling, $start): RankedAccounts {
+        $ranking = $this->ranking(static function (array $ranked) use ($clock, $cooling, $start): RankedAccounts {
             /** @var list<Account> $ranked */
             if (true !== $cooling[0] || [] === $ranked) {
                 return new RankedAccounts($ranked, []);
@@ -173,215 +147,174 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
 
             return new RankedAccounts([], [new LeftOutAccount(new Account(Provider::OpenAiCompatible, 'team'), LeftOutCause::AtWeeklyCeiling, $start->modify('+119 seconds'))]);
         });
-        $limited = new FailingWhenRead(new RateLimitExceededException(120));
-        $platform = new AccountFailoverPlatform(
-            Provider::OpenAiCompatible,
-            [Account::DEFAULT => $limited, 'team' => $limited],
-            $accounts,
-            $clock,
-            new NullLogger(),
-            new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore())),
-            $ranking,
-            new PicksInMemory(),
-        );
-
-        $answer = $platform->invoke('owner/model:router', 'Review.');
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(120)], null, $ranking)->invoke(self::MODEL, 'Review.');
         $cooling[0] = true;
 
-        $out = $this->failureOf(static fn (): string => $answer->asText());
-
-        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([2, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $this->assertWait(2, false, $this->failureOf($answer));
     }
 
-    // An account at a ceiling cannot take the retry before the ceiling resets, so its shorter limit never names the wait while the only startable account is still inside its unsaved limit.
+    // An account at a ceiling cannot take the retry before it resets, so its shorter limit never names the wait.
     public function testALimitedAccountAtACeilingDoesNotNameAShorterWait(): void
     {
-        $clock = new MockClock('2026-11-19T12:00:00+00:00');
-        $team = new FailingWhenRead(new RateLimitExceededException(120));
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $accounts) use ($clock, $team): RankedAccounts {
-            /** @var list<Account> $accounts */
-            if (0 === $team->calls || [] === $accounts) {
-                return new RankedAccounts($accounts, []);
-            }
+        $team = $this->limitedFor(120);
+        $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $this->clock->now()->modify('+300 seconds'));
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(5), 'team' => $team], null, $this->onceCalled($team, $ceiling));
 
-            return new RankedAccounts(
-                [new Account(Provider::OpenAiCompatible, 'team')],
-                [new LeftOutAccount(new Account(Provider::OpenAiCompatible, Account::DEFAULT), LeftOutCause::AtWeeklyCeiling, $clock->now()->modify('+300 seconds'))],
-            );
-        });
-        $platform = new AccountFailoverPlatform(
-            Provider::OpenAiCompatible,
-            [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(5)), 'team' => $team],
-            new NoCooldowns(),
-            $clock,
-            new NullLogger(),
-            new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore())),
-            $ranking,
-            new PicksInMemory(),
-        );
-
-        $out = $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText());
-
-        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $this->assertWait(120, false, $this->failureOf($platform));
     }
 
-    // A stored pin that ends half a second before the unsaved limit ties with it at one whole second; the ends decide, so the wait is still held in no store.
+    // A stored pin that ends half a second before the unsaved limit ties with it at one whole second, so the ends decide.
     public function testAStoredPinThatEndsBeforeTheUnsavedLimitDoesNotTieWithIt(): void
     {
-        $clock = new MockClock('2026-11-19T12:00:00+00:00');
-        $pin = new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'router');
-        /** @var ArrayObject<int, bool> $ending */
-        $ending = new ArrayObject([false]);
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $ending): RankedAccounts {
-            /** @var list<Account> $ranked */
-            if (true === $ending[0] && [] !== $ranked) {
-                $clock->sleep(119.25);
-            }
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120)], null, $this->rankingFor(119.25));
 
-            return new RankedAccounts($ranked, []);
-        });
-        $pool = new RefusingPool();
-        $pool->refuses = false;
-        $pins = new PinnedProviderCooldownWindows($pool, $clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(
-            Provider::OpenAiCompatible,
-            [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))],
-            new NoCooldowns(),
-            $clock,
-            new NullLogger(),
-            $pins,
-            $ranking,
-            new PicksInMemory(),
-        );
+        $answer = $platform->invoke(self::MODEL, 'Review.');
+        $this->hold(Account::DEFAULT, 120);
+        $this->clock->sleep(0.5);
 
-        $answer = $platform->invoke('owner/model:router', 'Review.');
-        $pins->coolDown($pin, 120);
-        $pool->refuses = true;
-        $clock->sleep(0.5);
-        $ending[0] = true;
-
-        $out = $this->failureOf(static fn (): string => $answer->asText());
-
-        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame([1, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $this->assertWait(1, false, $this->failureOf($answer));
     }
 
-    // A pin that ends right after it was read adds no wait and holds nothing, so it never covers the later limit that no store saved.
+    // A pin that ends right after it was read holds nothing, so it never covers the later limit that no store saved.
     public function testAPinThatEndsRightAfterItWasReadDoesNotCoverALaterUnsavedLimit(): void
     {
-        $clock = $this->clock;
-        $pin = new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'router');
-        $pool = new RefusingPool();
-        $pool->refuses = false;
-        $store = new PinnedProviderCooldownWindows($pool, $clock, new LockFactory(new InMemoryStore()));
-        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(2)], new ClockMovingAfterARead($store, $clock, $pin, 1), new OwnersOrderRanking());
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(2)], new ClockMovingAfterARead($this->pins, $this->clock, $this->pin(Account::DEFAULT), 1));
 
-        $answer = $platform->invoke('owner/model:router', 'Review.');
-        $store->coolDown($pin, 1);
-        $pool->refuses = true;
-        $clock->sleep(0.5);
+        $answer = $platform->invoke(self::MODEL, 'Review.');
+        $this->hold(Account::DEFAULT, 1);
+        $this->clock->sleep(0.5);
 
-        $this->assertWait(1, false, $this->failureOf(static fn (): string => $answer->asText()));
+        $this->assertWait(1, false, $this->failureOf($answer));
     }
 
-    // The account with the shorter pin is also at a ceiling, so nothing answers when its pin ends; the ranking is asked about a cooling account too.
+    // The account with the shorter pin is also at a ceiling, so nothing answers when its pin ends.
     public function testACoolingAccountCannotNameAWaitBeforeItsCeilingResets(): void
     {
-        $clock = $this->clock;
-        $default = new Account(Provider::OpenAiCompatible, Account::DEFAULT);
-        $pool = new RefusingPool();
-        $pool->refuses = false;
-        $pins = new PinnedProviderCooldownWindows($pool, $clock, new LockFactory(new InMemoryStore()));
-        $pins->coolDown(new PinnedProvider($default, 'router'), 5);
-        $pool->refuses = true;
-        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(5), 'team' => $this->limitedFor(120)], $pins, $this->leavingOut($default, $clock->now()->modify('+300 seconds')));
+        $this->hold(Account::DEFAULT, 5);
+        $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $this->clock->now()->modify('+300 seconds'));
 
-        $this->assertWait(120, false, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+        $this->assertWait(120, false, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor(5), 'team' => $this->limitedFor(120)], null, $ceiling)));
     }
 
-    // Its ceiling ends before the limit of the account that was sent to, so the call waits for it, as when no account is free.
+    // Its ceiling ends before the limit of the account that was sent to, so the call waits for it.
     public function testAnAccountTheCallNeverSentToNamesTheEndOfItsCeiling(): void
     {
-        $clock = $this->clock;
-        $platform = $this->platform(
-            [Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(5)],
-            new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore())),
-            $this->leavingOut(new Account(Provider::OpenAiCompatible, 'team'), $clock->now()->modify('+30 seconds')),
-        );
+        $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, 'team'), $this->clock->now()->modify('+30 seconds'));
 
-        $this->assertWait(30, false, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+        $this->assertWait(30, false, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(5)], null, $ceiling)));
     }
 
-    // The account's own store takes over from the pin store that refuses the save, so a tier with substitutes moves on; at a fraction of a second, because the limiter closes a window at a whole one, and at the longest cooldown, which caps the limit and the window alike.
+    // The account's store takes over from the pin store that refuses the save, so a tier with substitutes moves on; at a fraction of a second, because the limiter closes a window at a whole one, and at the longest cooldown.
     #[TestWith([120, 121])]
     #[TestWith([AccountCooldowns::LONGEST_SECONDS, AccountCooldowns::LONGEST_SECONDS])]
     #[TestWith([AccountCooldowns::LONGEST_SECONDS + 1, AccountCooldowns::LONGEST_SECONDS])]
     public function testALimitTheAccountStoreSavedInThePinsPlaceIsHeldInAStore(int $limit, int $wait): void
     {
-        $clock = new MockClock(sprintf('@%d.250000', new NativeClock()->now()->getTimestamp() + 3600));
-        $accounts = new AccountCooldownWindows(new ReadingsInMemory($clock), new ArrayAdapter(), new LockFactory(new InMemoryStore()), $clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
-        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->limitedFor($limit)], $accounts, $clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $clock = $this->startAt(sprintf('@%d.250000', new NativeClock()->now()->getTimestamp() + 3600));
+        $this->accounts = new AccountCooldownWindows(new ReadingsInMemory($clock), new ArrayAdapter(), new LockFactory(new InMemoryStore()), $clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
 
-        $this->assertWait($wait, true, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+        $this->assertWait($wait, true, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor($limit)])));
     }
 
-    // The rejected account's cooldown was not saved, so it is startable but names no wait, and the ceiling of the limited one resets in three days.
+    // The rejected account's cooldown was not saved, so it is startable but names no wait.
     public function testACeilingBeyondTheLongestCooldownNamesNoLongerWait(): void
     {
         $team = $this->limitedFor(120);
         $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, 'team'), $this->clock->now()->modify('+3 days'));
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $accounts) use ($team, $ceiling): RankedAccounts {
-            /** @var list<Account> $inOrder */
-            $inOrder = $accounts;
+        $platform = $this->platform([Account::DEFAULT => $this->failingWith(new AuthenticationException('rejected')), 'team' => $team], null, $this->onceCalled($team, $ceiling));
 
-            return 0 === $team->calls ? new RankedAccounts($inOrder, []) : $ceiling->rank($inOrder);
-        });
-        $rejected = MockPlatformFactory::createPlatform(static fn (): never => throw new AuthenticationException('rejected'));
-        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $rejected, 'team' => $team], new NoCooldowns(), $this->clock, new NullLogger(), $pins, $ranking, new PicksInMemory());
+        $this->assertWait(AccountCooldowns::LONGEST_SECONDS, false, $this->failureOf($platform));
+    }
 
-        $this->assertWait(AccountCooldowns::LONGEST_SECONDS, false, $this->failureOf(static fn (): string => $platform->invoke('owner/model:router', 'Review.')->asText()));
+    // Both holds end while the accounts are ranked, or the other one before, because the call then reads the limited account as free (issue #4350).
+    #[TestWith([5, 0])]
+    #[TestWith([5, 2])]
+    #[TestWith([1, 2])]
+    public function testHoldsThatEndDuringTheRankingDoNotHideAnUnsavedLimit(int $untried, int $readAfter): void
+    {
+        $this->hold('team', $untried);
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(1)], null, $this->rankingFor(6))->invoke(self::MODEL, 'Review.');
+        $this->clock->sleep($readAfter);
+        $this->hold(Account::DEFAULT, 5);
+
+        $this->assertWait(114, false, $this->failureOf($answer));
+    }
+
+    public function testAKeyRejectedAsTheAnswerIsReadDoesNotHideAnUnsavedLimitWhoseAccountsHoldEnded(): void
+    {
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => new FailingWhenRead(new AuthenticationException('rejected'))], null, $this->rankingFor(6))->invoke(self::MODEL, 'Review.');
+        $this->hold(Account::DEFAULT, 5);
+
+        $this->assertWait(114, false, $this->failureOf($answer));
+    }
+
+    // Issue #4350: the next call would be sent to the limited account again at once.
+    #[TestWith([new ServerException(503), true])]
+    #[TestWith([new ServerException(503), false])]
+    #[TestWith([new TransportException('unreachable'), true])]
+    #[TestWith([new TransportException('unreachable'), false])]
+    public function testALimitNoStoreSavedIsWaitedOutBesideAnotherFailure(Throwable $failure, bool $isLimitedLast): void
+    {
+        $accounts = [Account::DEFAULT => $this->failingWith($failure), 'team' => $this->limitedFor(120)];
+
+        $this->assertWait(120, false, $this->failureOf($this->platform($isLimitedLast ? $accounts : array_reverse($accounts))));
+    }
+
+    public function testAHeldAccountShortensTheWaitForAnUnsavedLimitBesideAServerError(): void
+    {
+        $this->hold('last', 60);
+
+        $this->assertWait(60, false, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new ServerException(503)), 'team' => $this->limitedFor(120), 'last' => $this->limitedFor(1)])));
+    }
+
+    public function testALimitAStoreSavedBesideAServerErrorKeepsTheFailoversError(): void
+    {
+        $this->pool->refuses = false;
+        $limited = new RateLimitExceededException(120);
+
+        self::assertSame($limited, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new ServerException(503)), 'team' => new FailingWhenRead($limited)])));
+    }
+
+    public function testAnExpiredHoldOfAnUntriedAccountDoesNotHideAnUnsavedLimit(): void
+    {
+        $this->hold('team', 3);
+        $pins = new ClockMovingAfterARead($this->pins, $this->clock, $this->pin('team'), 1);
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(1)], $pins)->invoke(self::MODEL, 'Review.');
+        $this->clock->sleep(1.5);
+        $this->hold(Account::DEFAULT, 1);
+
+        $this->assertWait(119, false, $this->failureOf($answer));
     }
 
     public function testADecisionReadsEachHoldOnceAndRanksEveryAccountOnce(): void
     {
         $clock = $this->clock;
-        $accounts = self::createMock(AccountCooldowns::class);
+        $accounts = $this->accounts = self::createMock(AccountCooldowns::class);
         $accounts->expects(self::exactly(2))->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => 'team' === $account->name ? $clock->now()->modify('+20 seconds') : null);
         $accounts->expects(self::never())->method('secondsUntilFree');
         $pins = self::createMock(PinnedProviderCooldowns::class);
         $pins->expects(self::exactly(2))->method('freeAt')->willReturn($clock->now()->modify('+10 seconds'));
         $pins->expects(self::never())->method('secondsUntilFree');
         $asked = [];
-        $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use (&$asked): RankedAccounts {
+        $ranking = $this->ranking(static function (array $ranked) use (&$asked): RankedAccounts {
             $asked[] = count($ranked);
             /** @var list<Account> $inOrder */
             $inOrder = $ranked;
 
             return new RankedAccounts($inOrder, []);
         });
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(120)], $accounts, $clock, new NullLogger(), $pins, $ranking, new PicksInMemory());
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(120)], $pins, $ranking);
 
-        self::assertSame([10, [2]], [$platform->secondsUntilStart('owner/model:router'), $asked]);
+        self::assertSame([10, [2]], [$platform->secondsUntilStart(self::MODEL), $asked]);
     }
 
     // Read as held, so the start is refused, and over once the wait is named: a second, never 0.
     public function testAHoldThatEndsWhileTheAccountsAreRankedRefusesTheStartForASecond(): void
     {
-        $clock = $this->clock;
-        $pin = new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'router');
-        $store = new PinnedProviderCooldownWindows(new ArrayAdapter(), $clock, new LockFactory(new InMemoryStore()));
-        $store->coolDown($pin, 5);
-        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120)], new ClockMovingAfterARead($store, $clock, $pin, 10), new OwnersOrderRanking());
+        $this->hold(Account::DEFAULT, 5);
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120)], new ClockMovingAfterARead($this->pins, $this->clock, $this->pin(Account::DEFAULT), 10));
 
-        self::assertSame(1, $platform->secondsUntilStart('owner/model:router'));
+        self::assertSame(1, $platform->secondsUntilStart(self::MODEL));
     }
 
     // The key is rejected right after the refusal judged it, because only the refusal that is thrown may decide whether a pick is recorded.
@@ -389,33 +322,23 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
     {
         $clock = $this->clock;
         $reads = 0;
-        $accounts = self::createStub(AccountCooldowns::class);
+        $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
         $accounts->method('freeAt')->willReturn($clock->now()->modify('+60 seconds'));
         $accounts->method('secondsUntilFree')->willReturn(60);
         $accounts->method('isRejected')->willReturnCallback(static function () use (&$reads): bool {
             return 2 <= ++$reads;
         });
         $ranking = new RecordingRanking();
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $this->limitedFor(120)], $accounts, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
+        $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120)], new NoPinnedProviderCooldowns(), $ranking);
 
-        $this->assertWait(60, true, $this->failureOf(static fn (): string => $platform->invoke('model', 'Review.')->asText()));
+        $this->assertWait(60, true, $this->failureOf($platform, 'model'));
         self::assertCount(1, $ranking->recorded->leftOut ?? []);
     }
 
     protected function setUp(): void
     {
-        $this->clock = new MockClock('2026-11-19T12:00:00+00:00');
-    }
-
-    private function failureOf(callable $call): Throwable
-    {
-        try {
-            $call();
-        } catch (Throwable $failure) {
-            return $failure;
-        }
-
-        self::fail('The call was expected to fail.');
+        $this->startAt('2026-11-19T12:00:00+00:00');
+        $this->accounts = new NoCooldowns();
     }
 
     private function limitedFor(int $seconds): FailingWhenRead
@@ -423,12 +346,31 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         return new FailingWhenRead(new RateLimitExceededException($seconds));
     }
 
-    /**
-     * @param non-empty-array<string, FailingWhenRead> $platforms
-     */
-    private function platform(array $platforms, PinnedProviderCooldowns $pins, AccountRanking $ranking): AccountFailoverPlatform
+    private function pin(string $account): PinnedProvider
     {
-        return new AccountFailoverPlatform(Provider::OpenAiCompatible, $platforms, new NoCooldowns(), $this->clock, new NullLogger(), $pins, $ranking, new PicksInMemory());
+        return new PinnedProvider(new Account(Provider::OpenAiCompatible, $account), 'router');
+    }
+
+    /**
+     * @param non-empty-array<string, PlatformInterface> $platforms
+     */
+    private function platform(array $platforms, ?PinnedProviderCooldowns $pins = null, AccountRanking $ranking = new OwnersOrderRanking()): AccountFailoverPlatform
+    {
+        return new AccountFailoverPlatform(Provider::OpenAiCompatible, $platforms, $this->accounts, $this->ticking ?? $this->clock, new NullLogger(), $pins ?? $this->pins, $ranking, new PicksInMemory());
+    }
+
+    /**
+     * @param non-empty-string $model
+     */
+    private function failureOf(AccountFailoverPlatform|DeferredResult $call, string $model = self::MODEL): Throwable
+    {
+        try {
+            $_ = ($call instanceof DeferredResult ? $call : $call->invoke($model, 'Review.'))->asText();
+        } catch (Throwable $failure) {
+            return $failure;
+        }
+
+        self::fail('The call was expected to fail.');
     }
 
     private function assertWait(int $seconds, bool $isInAStore, Throwable $out): void
@@ -437,16 +379,68 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         self::assertSame([$seconds, $isInAStore], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    private function leavingOut(Account $left, DateTimeImmutable $until): AccountRanking
+    private function startAt(string $start): MockClock
+    {
+        $this->clock = new MockClock($start);
+        $this->pool = new RefusingPool();
+        $this->pins = new PinnedProviderCooldownWindows($this->pool, $this->clock, new LockFactory(new InMemoryStore()));
+
+        return $this->clock;
+    }
+
+    private function ranking(Closure $rank): AccountRanking
     {
         $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $accounts) use ($left, $until): RankedAccounts {
+        $ranking->method('rank')->willReturnCallback($rank);
+
+        return $ranking;
+    }
+
+    private function leavingOut(Account $left, DateTimeImmutable $until): AccountRanking
+    {
+        return $this->ranking(static function (array $accounts) use ($left, $until): RankedAccounts {
             /** @var list<Account> $accounts */
             $free = array_values(array_filter($accounts, static fn (Account $account): bool => $account->name !== $left->name));
 
             return new RankedAccounts($free, count($free) === count($accounts) ? [] : [new LeftOutAccount($left, LeftOutCause::AtWeeklyCeiling, $until)]);
         });
+    }
 
-        return $ranking;
+    private function onceCalled(FailingWhenRead $called, AccountRanking $then): AccountRanking
+    {
+        return $this->ranking(static function (array $accounts) use ($called, $then): RankedAccounts {
+            /** @var list<Account> $inOrder */
+            $inOrder = $accounts;
+
+            return 0 === $called->calls ? new RankedAccounts($inOrder, []) : $then->rank($inOrder);
+        });
+    }
+
+    // Takes its time from the second ranking on, because only that one is made as the call ends.
+    private function rankingFor(float $seconds): AccountRanking
+    {
+        $clock = $this->clock;
+        $ranks = 0;
+
+        return $this->ranking(static function (array $accounts) use ($clock, $seconds, &$ranks): RankedAccounts {
+            $clock->sleep(1 < ++$ranks ? $seconds : 0);
+            /** @var list<Account> $inOrder */
+            $inOrder = $accounts;
+
+            return new RankedAccounts($inOrder, []);
+        });
+    }
+
+    // Saved as another worker's pin, because the store refuses only this call's own.
+    private function hold(string $account, int $seconds): void
+    {
+        $this->pool->refuses = false;
+        $this->pins->coolDown($this->pin($account), $seconds);
+        $this->pool->refuses = true;
+    }
+
+    private function failingWith(Throwable $failure): PlatformInterface
+    {
+        return MockPlatformFactory::createPlatform(static fn (): never => throw $failure);
     }
 }

@@ -23,7 +23,7 @@ final readonly class CoolingAccounts
     ) {
     }
 
-    // Every account is ranked once per decision, for the send order, the wait and the recorded pick alike, so a ceiling that outlasts a cooldown reaches each wait and the ledger never shows another reset than the wait the caller is told. A cooling account is dropped from the send order, because the ranking reads measured room and holds but not this provider's cooldowns.
+    // Every account is ranked once per decision, for the send order, the wait and the recorded pick alike, so the ledger never shows another reset than the wait the caller is told. A cooling account is dropped from the send order, because the ranking reads measured room and holds but not this provider's cooldowns.
     /**
      * @param list<string> $accounts
      */

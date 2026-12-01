@@ -150,7 +150,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
             return;
         }
 
-        // Up to the next whole second, because the limiter closes its window at a whole one and a window that ended a fraction early would read as shorter than the limit it was saved for (issue #2861); capped after the rounding, so a window never lasts longer than the longest.
+        // Up to the next whole second, because the limiter closes its window at a whole one, which must not end before the limit it was saved for (issue #2861); capped after the rounding.
         $now = $this->clock->now();
         $until = $now->setTimestamp($now->getTimestamp() + min(self::LONGEST_SECONDS, $seconds + (int) ('000000' !== $now->format('u'))));
 

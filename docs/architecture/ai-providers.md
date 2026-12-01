@@ -90,7 +90,9 @@ When a free account is one the call never sent to (skipped by its pre-send read,
 
 Otherwise, as when no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975), a pinned call, or one with a freed untried account, becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; another unpinned call keeps the failover's error.
 
-That wait is, per account, the latest of its limit's end (`SendFailures::limitedEnd()`), the end now stored for it and its left-out `resetsAt`, compared as ends and rounded only in the reported wait. Then it is the shortest over those and over the stored or left-out end still ahead of every account the call never sent to, as when no account is free. So the wait does not depend on whether a limited account's window was saved.
+That wait is, per account, the latest of its limit's end (`SendFailures::limitedEnd()`), the end now stored for it and its left-out `resetsAt`, compared as ends and rounded only in the reported wait. Then it is the shortest over those and over the stored or left-out end still ahead of every other account whose key this call did not see rejected. So the wait does not depend on whether a limited account's window was saved.
+
+One rule decides for a limit of a pinned call that no store saved (`Infrastructure\LimitedStarts`): it counts until its own end, also after another account failed with a 503 or was unreachable. While the limited account is startable, an account whose hold ended in between never shortens that wait. A 503 read from the answer still ends the call as its own error.
 
 `AccountPlatform::coolDownLimited()` records through `SendFailures::limitedUntil()` the time each limit ends, before it writes either store: the reset or the header's wait, at least one second, 60 seconds when neither names one, at most a day.
 

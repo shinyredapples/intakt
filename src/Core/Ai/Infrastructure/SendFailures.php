@@ -88,7 +88,7 @@ final class SendFailures
     // True when each account the call was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait beside a rejected key too.
     public function endedByLimits(): bool
     {
-        return $this->isEveryTriedLimited() || (null !== $this->routerProvider && $this->isEveryTriedLimitedOrRejected());
+        return $this->isEveryTriedLimited() || ($this->isPinned() && $this->isEveryTriedLimitedOrRejected());
     }
 
     // A number only, never the provider's text: when the limit this account failed with ends, after the minimum, the default and the cap were applied, kept by the call because the stores can fail to save it and because a window that ended since is no wait.
@@ -97,16 +97,15 @@ final class SendFailures
         $this->limitedUntil[$account->key()] = $end;
     }
 
-    // Null when the account did not fail with a limit in this call; an end, never a whole-second wait, so callers compare ends and round only what they report.
+    // Null without a limit in this call; an end, so callers compare ends and round only what they report.
     public function limitedEnd(Account $account): ?DateTimeImmutable
     {
         return $this->limitedUntil[$account->key()] ?? null;
     }
 
-    // Null for an unpinned call, because it cools the account, whose window tier selection reads.
-    public function pinnedEnd(Account $account): ?DateTimeImmutable
+    public function isPinned(): bool
     {
-        return null === $this->routerProvider ? null : $this->limitedEnd($account);
+        return null !== $this->routerProvider;
     }
 
     // Kept apart from the account errors, because a transport error cools no account down.

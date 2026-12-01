@@ -34,7 +34,7 @@ final readonly class ModelWaits
         return PinnedProvider::pinnedBy($model instanceof Model ? $model->getName() : $model);
     }
 
-    // When each held account's later hold ends, by one read of each hold: the store's own end says both that it holds and until when, so no second read can disagree with it and no wait is added to a later clock read (issue #2861). A free account has no entry.
+    // When each held account's later hold ends, by one read of each hold: the store's end says both that it holds and until when, so no second read can disagree with it (issue #2861). A free account has no entry.
     public function withEnds(?string $routerProvider): AccountWaits
     {
         $ends = [];

@@ -20,7 +20,7 @@ final readonly class AccountWaits
     ) {
     }
 
-    // Rounded up, because a hold that ends within the second still holds; a stored window, a ceiling and the call's own limit are compared by this one measure, and one that has ended counts as 0.
+    // Rounded up, because a hold that ends within the second still holds; one that has ended counts as 0.
     public static function secondsLeft(DateTimeImmutable $end, DateTimeImmutable $now): int
     {
         return max(0, $end->getTimestamp() - $now->getTimestamp() + (int) ($end->format('u') > $now->format('u')));
