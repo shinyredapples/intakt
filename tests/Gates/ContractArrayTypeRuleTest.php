@@ -252,7 +252,8 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     public function testAContractTraitIsJudgedOnItsDeclarationAndInTheContractClassThatUsesIt(string $member, string $body, array $expected, string $folder = 'Sample/Contract'): void
     {
         $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ntrait Reads { {$member} }\n");
+        $templates = str_contains($member, ' T ') ? '/** @template T */' : '';
+        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n{$templates}\ntrait Reads { {$member} }\n");
         $sandbox->write("src/Core/{$folder}/Reader.php", "<?php\nnamespace Intakt\\Core\\".str_replace('/', '\\', $folder).";\nuse Intakt\\Core\\Sample\\Contract\\Reads;\nfinal class Reader { {$body} }\n");
 
         $findings = $this->ruleFindingsIn($sandbox);
