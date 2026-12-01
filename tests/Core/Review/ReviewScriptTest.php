@@ -542,7 +542,7 @@ final class ReviewScriptTest extends TestCase
         self::assertSame(0, $seen[0], $seen[1]);
         self::assertSame($seen, [$run->getExitCode(), $this->outputFile('review.log'), is_file($this->folder.'/environment') ? $this->recorded('environment') : '', is_file($this->folder.'/options') ? $this->recorded('options') : '']);
         self::assertFileDoesNotExist($this->folder.'/function');
-        // Symfony Process also hands the children what Dotenv put into $_ENV, which getenv() does not show.
+        // Leaves out $_ENV too, because Symfony Process hands the children what Dotenv put there and getenv() does not show it.
         $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
         $ofTheScript = array_values(array_diff($names, array_keys([...getenv(), ...$_ENV, ...$this->jobEnvironment()]), ['PWD']));
         self::assertSame(['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'], $ofTheScript);
