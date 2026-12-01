@@ -16,6 +16,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountWaits;
 use Intakt\Core\Ai\Infrastructure\CoolingAccounts;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Ai\Infrastructure\LoginReading;
 use Intakt\Core\Budget\Contract\AccountPick;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
@@ -39,6 +40,7 @@ use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(EnvironmentAccountLogins::class)]
 #[CoversClass(AccountLogin::class)]
+#[CoversClass(LoginReading::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(EveryKeyRejected::class)]
@@ -241,6 +243,36 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $ranking->method('rank')->willReturn(new RankedAccounts([new Account(Provider::ClaudeCode, 'team')], [$left]));
 
         self::assertSame(300, $this->waitOf($this->logins($this->cooldownsBesideARejectedKey(0), ranking: $ranking)));
+    }
+
+    #[TestWith([0, 172800], 'no cooldown')]
+    #[TestWith([60, 60], 'a running cooldown')]
+    public function testARejectedKeyAtACeilingWithoutAResetIsOnlyTheWaitOfItsCooldown(int $cooldown, int $wait): void
+    {
+        $ceiling = fn (string $name, ?DateTimeImmutable $reset): LeftOutAccount => new LeftOutAccount(new Account(Provider::ClaudeCode, $name), LeftOutCause::AtWeeklyCeiling, $reset);
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturn(new RankedAccounts([], [$ceiling('default', null), $ceiling('team', $this->inSeconds(172800))]));
+        $ends = ['default' => $this->inSeconds($cooldown), 'team' => null];
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => $ends[$account->name]);
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
+
+        self::assertSame($wait, $this->waitOf($this->logins($cooldowns, ranking: $ranking)));
+    }
+
+    #[TestWith([false], 'no cooldown')]
+    #[TestWith([true], 'an expired cooldown')]
+    public function testARejectedKeyThatNothingHoldsIsRecordedWithoutAReset(bool $hasExpired): void
+    {
+        $ends = ['default' => $hasExpired ? $this->clock->now()->modify('-1 second') : null, 'team' => $this->inSeconds(300)];
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => $ends[$account->name]);
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
+
+        self::assertSame(300, $this->waitOf($this->logins($cooldowns)));
+        $resets = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left->resetsAt], $this->picks->recorded[0]->leftOut), 1, 0);
+        ksort($resets);
+        self::assertEquals(['default' => null, 'team' => $ends['team']], $resets);
     }
 
     // The hold ends inside the cooldown read of the decision that is recorded, because only there has the ranking left the account out of a pick that its login then differs from.

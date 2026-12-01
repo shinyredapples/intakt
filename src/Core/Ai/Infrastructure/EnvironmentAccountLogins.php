@@ -16,7 +16,6 @@ use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use Intakt\Core\Budget\Contract\LeftOutAccount;
-use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Override;
 use SensitiveParameter;
@@ -58,28 +57,38 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
             throw new NoAccountEnabled(Provider::ClaudeCode);
         }
 
+        $this->ranking->record($this->pickOf($this->decided()));
+
+        // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
+        $readings = $this->decided();
+        $now = $this->clock->now();
+        $first = array_first($this->openOf($readings, $now));
+        if (null === $first) {
+            throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsToWait($readings, $now));
+        }
+
+        return $this->logins[$first->name];
+    }
+
+    // The rejections last, and the cooldown of a key seen rejected again after them, because nothing read before a rejection may decide it.
+    /**
+     * @return array<string, LoginReading>
+     */
+    private function decided(): array
+    {
         $ranked = $this->ranked();
         $ends = $this->freeInstants($ranked);
         $rejected = $this->rejected();
         // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
         $this->refuseWhenEveryKeyIsIn($rejected);
-        $ends = $this->withRejectedReadAgain($ends, $rejected);
-        $this->ranking->record($this->pickOf($ranked, $ends, $rejected));
 
-        // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
-        $ranked = $this->ranked();
-        $ends = $this->freeInstants($ranked);
-        $rejected = $this->rejected();
-        $this->refuseWhenEveryKeyIsIn($rejected);
-        $ends = $this->withRejectedReadAgain($ends, $rejected);
-
-        $seconds = $this->secondsUntilStart($ends, $ranked, $this->clock->now());
-        $first = array_first($this->openOf($seconds, $ranked, $rejected));
-        if (null === $first) {
-            throw new EveryAccountCoolingDown(Provider::ClaudeCode, $this->secondsToWait($seconds, $rejected));
+        $left = array_column(array_map(static fn (LeftOutAccount $left): array => [$left->account->name, $left], $ranked->leftOut), 1, 0);
+        $readings = [];
+        foreach ($this->withRejectedReadAgain($ends, $rejected) as $name => $end) {
+            $readings[$name] = new LoginReading($this->logins[$name]->account, $left[$name] ?? null, $end, in_array($name, $rejected, true));
         }
 
-        return $this->logins[$first];
+        return $readings;
     }
 
     // Every usable login, also one that cools down, because the order must not depend on a cooldown read before it.
@@ -137,85 +146,43 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return $ends;
     }
 
-    // An account whose hold ended before the clock read is open and no longer left out, because the login is given by the same count. A key seen rejected waits as one that cools down, so the pick never names it and lists it as left out.
+    // Left out is every account the login below would not be, because an account whose hold ended before the clock read is open for both.
     /**
-     * @param array<string, DateTimeImmutable|null> $ends
-     * @param list<string>                          $rejected
+     * @param array<string, LoginReading> $readings
      */
-    private function pickOf(RankedAccounts $ranked, array $ends, array $rejected): RankedAccounts
+    private function pickOf(array $readings): RankedAccounts
     {
         $now = $this->clock->now();
-        $open = $this->openOf($this->secondsUntilStart($ends, $ranked, $now), $ranked, $rejected);
-        $leftOut = array_values(array_filter($ranked->leftOut, static fn (LeftOutAccount $left): bool => !in_array($left->account->name, $open, true)));
+        $leftOut = array_map(static fn (LoginReading $reading): ?LeftOutAccount => $reading->leftOutBesideACooldown($now), array_values($readings));
+        $read = new AccountWaits(
+            array_map(static fn (LoginReading $reading): int => $reading->secondsCooling($now), $readings),
+            array_map(static fn (LoginReading $reading): DateTimeImmutable => $reading->freeAt ?? $now, $readings),
+        );
 
-        $cooling = $this->secondsCooling($ends, $now);
-        foreach ($rejected as $name) {
-            $cooling[$name] = max(1, $cooling[$name]);
-        }
-
-        $read = new AccountWaits($cooling, array_map(static fn (?DateTimeImmutable $end): DateTimeImmutable => $end ?? $now, $ends));
-
-        return new CoolingAccounts(Provider::ClaudeCode, $this->ranking)->pickOf(new RankedAccounts(array_map(fn (string $name): Account => $this->logins[$name]->account, $open), $leftOut), $read);
+        return new CoolingAccounts(Provider::ClaudeCode, $this->ranking)->pickOf(new RankedAccounts($this->openOf($readings, $now), array_values(array_filter($leftOut))), $read);
     }
 
-    // Zero once nothing holds the account any more, also one whose cooldown ended meanwhile. All from one clock read after every other read, because a wait read earlier is too long by what the later reads took. However far a reset is, because a shorter wait would only be refused again.
+    // For the recorded pick and the login alike, because two ways to choose would let them name different accounts.
     /**
-     * @param array<string, DateTimeImmutable|null> $ends
+     * @param array<string, LoginReading> $readings
      *
-     * @return array<string, int>
+     * @return list<Account>
      */
-    private function secondsUntilStart(array $ends, RankedAccounts $ranked, DateTimeImmutable $now): array
+    private function openOf(array $readings, DateTimeImmutable $now): array
     {
-        $seconds = $this->secondsCooling($ends, $now);
-        foreach ($ranked->leftOut as $left) {
-            // The longest cooldown for an unknown end, because no shorter one is known to be enough. A Budget hold's end too, because the cooldown read does not know it.
-            $held = $left->resetsAt instanceof DateTimeImmutable ? $this->secondsTo($left->resetsAt, $now) : AccountCooldowns::LONGEST_SECONDS;
-            $seconds[$left->account->name] = max($seconds[$left->account->name], $held);
-        }
+        $open = array_filter($readings, static fn (LoginReading $reading): bool => $reading->isOpen($now));
 
-        return $seconds;
+        return array_values(array_map(static fn (LoginReading $reading): Account => $reading->account, $open));
     }
 
+    // At least a second, because a ceiling that has ended still needs a new ranking; the longest cooldown when no account has a wait, because no end is known then.
     /**
-     * @param array<string, DateTimeImmutable|null> $ends
-     *
-     * @return array<string, int>
+     * @param array<string, LoginReading> $readings
      */
-    private function secondsCooling(array $ends, DateTimeImmutable $now): array
+    private function secondsToWait(array $readings, DateTimeImmutable $now): int
     {
-        return array_map(fn (?DateTimeImmutable $end): int => $this->secondsTo($end ?? $now, $now), $ends);
-    }
-
-    // For the recorded pick and the login alike, because two ways to choose would let them name different accounts. Never a key seen rejected, and never an account at a ceiling, because only a ranking can say that one is free again; an ended cooldown frees the account, because its end is all that held it.
-    /**
-     * @param array<string, int> $seconds
-     * @param list<string>       $rejected
-     *
-     * @return list<string>
-     */
-    private function openOf(array $seconds, RankedAccounts $ranked, array $rejected): array
-    {
-        $ceilings = array_filter($ranked->leftOut, static fn (LeftOutAccount $left): bool => LeftOutCause::CoolingDown !== $left->cause);
-        $atCeiling = array_map(static fn (LeftOutAccount $left): string => $left->account->name, $ceilings);
-
-        return array_values(array_diff(array_keys($seconds, 0, true), $rejected, $atCeiling));
-    }
-
-    // Without a rejected key that nothing holds, because no wait brings that one back; at least a second, because a ceiling that has ended still needs a new ranking; the longest cooldown when the ranking names no account, because no end is known then.
-    /**
-     * @param array<string, int> $seconds
-     * @param list<string>       $rejected
-     */
-    private function secondsToWait(array $seconds, array $rejected): int
-    {
-        $waits = array_diff_key($seconds, array_flip(array_intersect(array_keys($seconds, 0, true), $rejected)));
+        $waits = array_filter(array_map(static fn (LoginReading $reading): ?int => $reading->secondsToWait($now), $readings), is_int(...));
 
         return [] === $waits ? AccountCooldowns::LONGEST_SECONDS : max(1, min($waits));
-    }
-
-    // Rounded up, because a wait that ends a fraction of a second before the end is refused once more.
-    private function secondsTo(DateTimeImmutable $end, DateTimeImmutable $now): int
-    {
-        return max(0, $end->getTimestamp() - $now->getTimestamp() + ($end->format('u') > $now->format('u') ? 1 : 0));
     }
 }
