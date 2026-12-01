@@ -59,9 +59,9 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    Under the lock of step 1 it refuses that head with `BranchNotPushed` when no `branch_pushed` record of this project, branch and head exists ("this head of `<branch>` is not pushed yet, so no pull request is opened") or when the remote branch, read again, is not that head ("the remote branch `<branch>` moved since this head was pushed").
 
-   It refuses the head too when the ledger holds more `change_intended` and `change_opened` records of this project and branch than when `push()` returned (`PushedBranch::$changeRecords`). A later run wrote the pull request since, for this head or another, and its text is the newer one ("a later run wrote the pull request of `<branch>` since this head was pushed"). None of these appends a record or calls the forge.
+   It refuses the head too when the ledger holds more `change_intended` and `change_opened` records of this project and branch than when `push()` returned (`PushedBranch::$changeRecords`). Another run wrote the pull request since, or tried to, for this head or another ("a later run wrote the pull request of `<branch>` since this head was pushed"). None of these appends a record or calls the forge.
 
-   The pull request also depends on the text: the forge is skipped only when the last record of this project, branch and head among `change_intended` and `change_opened`, in ledger order (`Ledger::readInOrder()`), is a `change_opened` that carries the digest of the text at hand. A rework that corrects only the title or the body and keeps the commits therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`.
+   The pull request also depends on the text: the forge is skipped only when the last record of this project, branch and head among `change_intended` and `change_opened`, in ledger order and narrowed to the branch (`Ledger::readOfKindsMentioning()`), is a `change_opened` that carries the digest of the text at hand. A rework that corrects only the title or the body and keeps the commits therefore calls `openOrUpdate` again, which updates the open pull request, and appends another `change_intended` and `change_opened`.
 
 The last record decides, not the first, so a text that goes back to an earlier wording reaches the forge again; a record without a digest counts for no text, and neither does one without a known `opening` (`created` or `updated`, a line written before openings were recorded), so a retry of the same head and text asks the forge again and records how it got there ([Pull requests handed to Intakt](handed-to-intakt.md)).
 
@@ -93,6 +93,6 @@ The message of the Process exception is never used and the exception is never ch
 
 ## What is not here
 
-The pre-push check job (T51) runs before this use case is called, and `intakt:build:task` calls it in its push and pull request steps ([Build task](build-task.md)). The workflow approval (T55) is not yet in that command's path: the command pushes without it. The merge itself (T62) and the build lane (T56) come later.
+The pre-push check job (T51) finishes before `intakt:build:task` calls this use case in its push and pull request steps ([Build task](build-task.md)). The workflow approval (T55) is not yet in that command's path: the command pushes without it. The merge itself (T62) and the build lane (T56) come later.
 
 GitHub does not show these commits as "Verified": it checks an SSH signature against a signing key registered on a user account whose verified email is the commit's committer email, a GitHub App's account holds no SSH signing keys, and the push keeps the builder's committer. The signatures verify with git itself against the orchestrator's public key (`gpg.ssh.allowedSignersFile` and `git log --format=%G?`), which is what step 3 checks.

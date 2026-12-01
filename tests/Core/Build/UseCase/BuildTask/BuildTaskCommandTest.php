@@ -135,6 +135,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(PushStep::class)]
 #[UsesClass(PullRequestStep::class)]
 #[UsesClass(AcceptedChange::class)]
+#[UsesClass(ForgeWriteFailed::class)]
 #[UsesClass(ParkedTasks::class)]
 #[UsesClass(PushRemoteCheck::class)]
 #[UsesClass(PushRemoteRefused::class)]

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Dashboard\Infrastructure\FinalBuildStep;
 use Intakt\Core\Dashboard\Infrastructure\LatestBuildRun;
 use Intakt\Core\Dashboard\Infrastructure\LedgerBuildSteps;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -20,6 +21,7 @@ use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(LedgerBuildSteps::class)]
 #[CoversClass(LatestBuildRun::class)]
+#[UsesClass(FinalBuildStep::class)]
 #[UsesClass(PayloadFields::class)]
 final class LedgerBuildStepsTest extends TestCase
 {
