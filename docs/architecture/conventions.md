@@ -35,7 +35,7 @@
 
   Intakt runs on Symfony 8.2: `composer.json` requires the Symfony components and bundles at `^8.2` (Symfony AI, Flex, UX and the Mercure bundle have versions of their own) and PHP at `>=8.5.12`.
 
-  8.2.0 was released on 2026-11-28 and is taken once it is past the release cooldown. `minimum-stability` is `beta` (with `prefer-stable`), and the lock holds `8.2.0-RC1` (`8.2.0-BETA1` or `8.2.0-BETA2` where the cooldown withheld a component's RC1 on 2026-11-29).
+  8.2.0 was released on 2026-11-28 and is past the 3-hour release cooldown, but the lock does not hold it yet. `minimum-stability` is `beta` (with `prefer-stable`), and the lock holds `8.2.0-RC1` (`8.2.0-BETA1` or `8.2.0-BETA2` where the cooldown withheld a component's RC1 on 2026-11-29).
 
   Update the framework components by name, the ones `composer.json` requires at `^8.2`, never with the pattern `symfony/*`, which also selects the Symfony AI, Flex, UX and Mercure packages.
 
