@@ -31,6 +31,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
 // Writes run inside the caller's transaction on the change's locked row, because two rounds of one change must not interleave their updates of its ledger.
 final readonly class StoredFindings
 {
+    private const string CREATION_SAVEPOINT = 'change_findings_creation';
+
     public function __construct(
         private EntityManagerInterface $entities,
         #[Target('stored')]
@@ -207,12 +209,31 @@ final readonly class StoredFindings
             return;
         }
 
-        try {
-            // In a savepoint, because PostgreSQL refuses every further statement of a transaction in which one failed.
-            $connection->transactional(static fn (Connection $inner): int|string => $inner->insert('change_findings', ['project' => $project, 'change_ref' => $change, 'rounds' => ChangeFindings::NO_ROUNDS, 'findings' => ChangeFindings::NO_FINDINGS, 'recorded_round' => ChangeFindings::NO_ROUNDS]));
-        } catch (UniqueConstraintViolationException) {
-            // Ignored, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+        $insert = static fn (Connection $inner): int|string => $inner->insert('change_findings', ['project' => $project, 'change_ref' => $change, 'rounds' => ChangeFindings::NO_ROUNDS, 'findings' => ChangeFindings::NO_FINDINGS, 'recorded_round' => ChangeFindings::NO_ROUNDS]);
+
+        if (!$connection->isTransactionActive()) {
+            try {
+                $connection->transactional($insert);
+            } catch (UniqueConstraintViolationException) {
+                // Ignored, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+            }
+
+            return;
         }
+
+        // In a savepoint, because PostgreSQL refuses every further statement of a transaction in which one failed; rolled back only for the lost race, because a deadlock ends the whole transaction and its savepoint with it, and a nested transactional() would then fail on the vanished savepoint, hide the retryable failure and leave the connection counted inside a transaction.
+        $connection->createSavepoint(self::CREATION_SAVEPOINT);
+
+        try {
+            $insert($connection);
+        } catch (UniqueConstraintViolationException) {
+            // Undone, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+            $connection->rollbackSavepoint(self::CREATION_SAVEPOINT);
+
+            return;
+        }
+
+        $connection->releaseSavepoint(self::CREATION_SAVEPOINT);
     }
 
     /**
