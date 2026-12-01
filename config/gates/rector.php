@@ -3,13 +3,14 @@
 declare(strict_types=1);
 
 use Intakt\Gates\GatesCache;
+use Intakt\Gates\RectorPathPatterns;
 use Intakt\Gates\RectorPathsFile;
 use Rector\Config\RectorConfig;
 use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
 
 $pathsFile = getenv(RectorPathsFile::VARIABLE);
 // Because the gate names its files in a paths file, a run started by hand without one takes its paths from the command line instead
-$paths = is_string($pathsFile) ? array_map(static fn (string $path): string => getcwd().'/'.$path, RectorPathsFile::read($pathsFile)) : [];
+$paths = is_string($pathsFile) ? RectorPathPatterns::of(array_map(static fn (string $path): string => getcwd().'/'.$path, RectorPathsFile::read($pathsFile))) : [];
 
 return RectorConfig::configure()
     ->withPaths($paths)

@@ -20,7 +20,7 @@ The run checks every file, as it does without `withParallel()` or with fewer pat
 
 ## Effect in Intakt
 
-The `rector` gate passed every selected file on Rector's command line; a full run over the repository (2,513 paths) failed on main once more files were added (#3129). The gate now writes the paths to a JSON file and passes its absolute path in `INTAKT_RECTOR_PATHS_FILE`; `config/gates/rector.php` reads it with `withPaths()`, which never reaches the worker command line. Once this passes, the gate can pass its files on the command line again.
+The `rector` gate passed every selected file on Rector's command line; a full run over the repository (2,513 paths) failed on main once more files were added (#3129). The gate now writes the paths to a JSON file and passes its absolute path in `INTAKT_RECTOR_PATHS_FILE`; `config/gates/rector.php` reads it with `withPaths()`, which never reached the worker command line up to 2.8.5. Since 2.9.0 (rectorphp/rector-src#9031) it does, so the config gives Rector one pattern for each folder whose every PHP file is selected. Once this passes, the gate can pass its files on the command line again.
 
 ## Upstream status
 
