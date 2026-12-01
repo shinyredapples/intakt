@@ -6,7 +6,9 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
-The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` puts into the CLI's environment only. Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
+The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` puts into the CLI's environment only.
+
+Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
 
 The verdict's own JSON may escape any character, so `VerdictInText` writes that JSON again without escapes and redacts its keys and values (`ReviewJobRequest::withoutLogin()`) before it maps them; JSON that cannot be read or written again is refused.
 
@@ -61,7 +63,9 @@ Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise 
 
 When the log cannot be opened or the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
-The start line is the last step before the CLI. After the checks below and before it, the script refuses a job without `HOME` (`the job has no HOME`), opens the prompt, enters the checkout (`the checkout cannot be entered`), looks for `claude` or `codex` (`the image has no <cli>`), sends errors to the log (`the log cannot be written`) and opens `answer` (`the answer cannot be written`). The prompt and `answer` are opened once, and the CLI gets what was opened; the script appends to the log for each of its lines.
+The start line is the last step before the CLI. After the checks below and before it, the script refuses a job without `HOME` (`the job has no HOME`), opens the prompt, enters the checkout (`the checkout cannot be entered`), looks for `claude` or `codex` (`the image has no <cli>`), sends errors to the log (`the log cannot be written`) and opens `answer` (`the answer cannot be written`).
+
+The prompt and `answer` are opened once, and the CLI gets what was opened; the script appends to the log for each of its lines.
 
 The sixth, `<login file>`, is optional and for `claude_code` alone (with `codex` it is `a login is for claude_code only`, and `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account are `claude_code`). After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs.
 
