@@ -13,7 +13,6 @@ use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\ModelClientInterface;
 use Symfony\AI\Platform\Result\RawResultInterface;
 use Symfony\Component\Process\Process;
-use Symfony\Component\Uid\Uuid;
 
 // The CLI runs in the account's call home with a read-only copy of its login, so it never writes the kept one, and with the pinned model and effort and the confinement, so no caller changes them.
 final readonly class IsolatedCodexCli implements ModelClientInterface
@@ -31,8 +30,6 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
     ];
 
     private const string EPHEMERAL = 'ephemeral';
-
-    private const string THREAD_STARTED = 'thread.started';
 
     // Matched as the CLI's own text, because Codex 0.171.0 reports a resume of an unknown id only on its error output (exit code 1), with no event in its stream.
     private const string SESSION_NOT_FOUND = 'no rollout found for thread id';
@@ -83,7 +80,11 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
         }
 
         $run = $client->request($model, $this->promptOf($payload), $kept);
-        $this->recordSessionOf($run, $session);
+        $process = $run->getObject();
+
+        if ($process instanceof Process) {
+            new StartedCodexThread($process)->recordInto($session);
+        }
 
         return $run;
     }
@@ -148,49 +149,5 @@ final readonly class IsolatedCodexCli implements ModelClientInterface
     private function toml(string|array $value): string
     {
         return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    }
-
-    // Read from the CLI's first event, which it writes before it sends anything to the model, so the id is stored while the call has barely started.
-    private function recordSessionOf(RawResultInterface $run, AgentSession $session): void
-    {
-        $process = $run->getObject();
-
-        if (!$process instanceof Process) {
-            return;
-        }
-
-        $process->waitUntil(fn (): bool => null !== $this->threadStartedIn($process->getOutput()));
-        $id = $this->threadStartedIn($process->getOutput());
-
-        // A failed CLI is left to the bridge's own failure and the account errors read from it; a turn that completed without the event fails, because its review could never be resumed.
-        if (null === $id && $process->isSuccessful()) {
-            throw CodexSessionIdUnreadable::missing();
-        }
-
-        if (null === $id) {
-            return;
-        }
-
-        if (!Uuid::isValid($id)) {
-            $process->stop(0);
-
-            throw CodexSessionIdUnreadable::from($id);
-        }
-
-        $session->record($id);
-    }
-
-    // Matched on the event and field names of a recorded stream of the pinned CLI (tests/Fixtures/Codex/first-run.jsonl), because a guessed name would store no id and leave the step unresumable.
-    private function threadStartedIn(string $output): ?string
-    {
-        foreach (explode(PHP_EOL, $output) as $line) {
-            $event = json_decode($line, true);
-
-            if (is_array($event) && self::THREAD_STARTED === ($event['type'] ?? null)) {
-                return is_string($event['thread_id'] ?? null) ? $event['thread_id'] : '';
-            }
-        }
-
-        return null;
     }
 }
