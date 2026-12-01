@@ -33,6 +33,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
 
 final readonly class ReviewJob
@@ -132,11 +133,10 @@ final readonly class ReviewJob
         if (!is_dir($this->promptFolder) || !is_readable($this->promptFolder)) {
             return;
         }
-        $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
-
         try {
-            $this->filesystem->remove($leftBehind);
-        } catch (IOException) {
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $this->filesystem->remove(iterator_to_array($leftBehind));
+        } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
         }
     }

@@ -6,9 +6,27 @@
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
-# Before anything reads the login, because bash as the image's sh takes its options from SHELLOPTS: tracing would write the login to the log, allexport would put it into the environment of every command.
-set +xv
-set +a
+# First, because bash as the image's sh takes its options from SHELLOPTS and BASHOPTS: tracing would write the login to the log, allexport would put it into the environment of every command,
+# errexit, noclobber, pipefail and lastpipe would end the script or lose a reason where it expects to go on. The letters are those every POSIX shell knows; the loop turns off whatever else is on.
+# posix stays as the shell was started, and globasciiranges, a default, keeps [0-9a-f] to these bytes. noexec cannot be turned off: such a shell runs nothing, so the job ends with 0, no log and no CLI.
+set +abCefmuvx
+for option in $(set -o | sed -n 's/[[:space:]][[:space:]]*on$//p') $(shopt -s 2> /dev/null | sed 's/[[:space:]].*//'); do
+    case "$option" in
+        posix | globasciiranges) ;;
+        *)
+            # Tried in a subshell, because a shell without the option ends at a failed set, and bash cannot change a few that are read-only.
+            if (set +o "$option") 2> /dev/null; then
+                set +o "$option"
+            elif (shopt -u "$option") 2> /dev/null; then
+                shopt -u "$option"
+            fi
+            ;;
+    esac
+done
+# Where the shell knows export -n, so the shells the script and the CLI start get neither the image's options nor the ones below.
+if (export -n SHELLOPTS BASHOPTS) 2> /dev/null; then
+    export -n SHELLOPTS BASHOPTS
+fi
 set -u
 set -f
 

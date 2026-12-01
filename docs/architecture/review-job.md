@@ -2,16 +2,6 @@
 
 Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (#1862, part 2 of #1840; design: [overview](../design/05-architecture/01-overview.md), [reviews](../design/05-architecture/07-reviews.md)). A review job runs one reviewer in a [job container](job-containers.md) built from [the review job image](job-images.md#the-review-job-image), against a read-only checkout of the exact head, reaching only its vendor through the job's proxy ([Egress](job-containers.md#egress)).
 
-`ReviewJob` runs one, but nothing calls it yet: the choice between review jobs and the in-process reviewer comes with the next part of #2017.
-
-A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
-
-The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` puts into the CLI's environment only.
-
-Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
-
-The verdict's own JSON may escape any character, so `VerdictInText` writes that JSON again without escapes and redacts its keys and values (`ReviewJobRequest::withoutLogin()`) before it maps them; JSON that cannot be read or written again is refused.
-
 ## In short
 
 - **Login:** one input file, only for `claude_code`, put into the CLI's environment alone and redacted from all that is stored or posted.
@@ -22,6 +12,16 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 ## The job
 
 `Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` (a `ReportableFailure`). The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
+
+`ReviewJob` runs one, but nothing calls it yet: the choice between review jobs and the in-process reviewer comes with the next part of #2017.
+
+A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
+
+The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` puts into the CLI's environment only.
+
+Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
+
+The verdict's own JSON may escape any character, so `VerdictInText` writes that JSON again without escapes and redacts its keys and values (`ReviewJobRequest::withoutLogin()`) before it maps them; JSON that cannot be read or written again is refused.
 
 1. **Provider:** `claude_code` allows `api.anthropic.com`, `codex` allows `chatgpt.com` (the host of a Codex subscription login), each alone (builder's choice): the review image installs nothing and the CLI talks to no other host. Any other provider is `No review job runs a reviewer on the provider <provider>` before anything else.
 2. **Image:** `ReviewJobImages::imageFor(<project>)` reads the project's `review_job.image` from the owner's configuration (`ReviewJobConfiguration`, its own tree beside the projects tree, set by `config/packages/ai.php` as the parameter `ReviewServices::JOB_IMAGES`); a project without one is `The project "<project>" has no review job image`. The image is the one `intakt:job:build-image --kind=review` tagged ([Job images](job-images.md#the-review-job-image)); nothing checks here that it is one.
@@ -49,7 +49,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
      An event whose usage has no figures, or a token count (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `cached_input_tokens`) that is not a whole number of zero or more, counts as no usage, so its call stays unsettled instead of being settled as zero or below what it spent.
-   - A failure after the CLI ran (out of memory, out of time, no exit line, a failing exit, an unreadable answer) carries the usage the events report (`ReviewJobFailure::$usage`, read after the login is redacted), so the call can be settled with it. Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event, or there is no usage.
+   - A failure after the CLI ran (out of memory, out of time, no exit line, a failing exit, an unreadable answer) carries the usage the events report (`ReviewJobFailure::$usage`, read after the login is redacted), so the call can be settled with it.
+
+     Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event or blank (only spaces, tabs and `\r`, which JSON allows), or there is no usage.
 
      A refusal, a missing CLI or an output the runner refuses keeps its own reason.
 
@@ -71,7 +73,11 @@ The sixth, `<login file>`, is optional and for `claude_code` alone (with `codex`
 
 The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, set on its own command, so no other command of the script sees it.
 
-The script turns tracing (`set +xv`) and `allexport` (`set +a`) off first, because bash as the image's `sh` takes its options from `SHELLOPTS`: tracing would write the login to the log, `allexport` would export it to every command. What the CLI itself writes to its errors stays in the raw log, of which `ReviewJob` reports a refusal's reason only, redacted.
+The script first turns off every shell option that is on, because bash as the image's `sh` takes its options from `SHELLOPTS` and `BASHOPTS`: tracing would write the login to the log, `allexport` would export it to every command, and `errexit`, `noclobber` or `lastpipe` would end the script without its reason or its exit line. Only `posix` and bash's default `globasciiranges` stay.
+
+Then it sets `nounset` and `noglob`, and stops exporting the two variables, so no shell that it or the CLI starts inherits options. A shell with `noexec`, or with `onecmd` in the start check, runs none of it: the job ends with 0 without a log, which counts as after the CLI.
+
+What the CLI itself writes to its errors stays in the raw log, of which `ReviewJob` reports a refusal's reason only, redacted.
 
 1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so are `NODE_OPTIONS` and `BASH_ENV`, which would load code into the CLI. Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file.
 2. **Proxy only.** `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy` are unset, so no request of the CLI bypasses the proxy. `HTTPS_PROXY` must be set, and `https_proxy`, `HTTP_PROXY` and `http_proxy` must equal it (`the job has no egress proxy`); `INTAKT_JOB_EGRESS` must not be empty (`the job has no egress allowlist`); and a job in its reduced mode is refused (`the start check failed: <INTAKT_REDUCED_MODE>`). The job's internal network has no way out but its proxy, which lets through only the allowlist.

@@ -225,6 +225,7 @@ final class ReviewJobEndsTest extends TestCase
     #[TestWith(['', ''])]
     #[TestWith([self::USAGE.self::CUT_LINE, ' 100'])]
     #[TestWith([self::USAGE.self::CUT_LINE."\n", ''])]
+    #[TestWith([self::USAGE."\0\n", ''])]
     #[TestWith(["noise\n".self::USAGE, ''])]
     #[TestWith([self::USAGE, ' 100'])]
     public function testACliThatSucceededWithoutAReadableAnswerIsAfterTheCli(?string $answer, string $tokens): void

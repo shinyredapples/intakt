@@ -17,6 +17,9 @@ final readonly class ReviewJobAnswer
 {
     private const string TYPE = 'type';
 
+    // Exactly the whitespace JSON allows inside a line, because trim() on its own also drops NUL and the vertical tab, and a line of those is no line of the CLI's.
+    private const string BLANK = " \t\r";
+
     /**
      * @param list<string>              $readFiles
      * @param list<TokenUsageInterface> $usage
@@ -92,7 +95,7 @@ final readonly class ReviewJobAnswer
         $lines = explode("\n", $output);
         $last = array_pop($lines);
 
-        return '' === trim($last) || null !== self::eventOf($last) ? $output : implode("\n", $lines);
+        return '' === trim($last, self::BLANK) || null !== self::eventOf($last) ? $output : implode("\n", $lines);
     }
 
     /**
@@ -100,7 +103,7 @@ final readonly class ReviewJobAnswer
      */
     private static function linesOf(#[SensitiveParameter] string $output): array
     {
-        return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== trim($line)));
+        return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== trim($line, self::BLANK)));
     }
 
     /**

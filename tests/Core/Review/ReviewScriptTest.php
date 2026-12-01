@@ -8,6 +8,7 @@ use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Infrastructure\IsolatedCodexCli;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -454,6 +455,76 @@ final class ReviewScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode());
         self::assertStringContainsString("limit reached\n\nclaude_code exited with 1\n", $this->outputFile('review.log'));
+    }
+
+    // The stand-in leaves out the lists of options, because the next test reads them, and HISTSIZE and HISTFILESIZE, because bash exports them before the script's first command when history and allexport are on.
+    /**
+     * @param array<string, string> $options
+     */
+    #[DataProvider('inheritedOptions')]
+    public function testAnOptionTheImageTurnsOnChangesNothing(array $options): void
+    {
+        $this->shell = [$this->bash(), '--posix'];
+        $this->givenTheCli('claude', 'env | sed -n "s/^\([A-Za-z_][A-Za-z_0-9]*\)=.*/\1/p" | grep -Ev "^((SHELL|BASH)OPTS|HIST(FILE)?SIZE)$" | sort > "$RECORD/environment"; echo "limit reached" >&2; echo answered; exit 1');
+
+        $usual = [$this->outcomeOf([]), $this->refusalsWith([])];
+
+        self::assertStringEndsWith("limit reached\n\nclaude_code exited with 1\n", $usual[0]['log']);
+        self::assertSame([0, "answered\n"], [$usual[0]['exit'], $usual[0]['answer']]);
+        self::assertSame([
+            [1, "\nrefused: the checkout has a setting a clone does not write\n", "of an earlier run\n", ''],
+            [1, "\nrefused: the checkout has a .gitignore the head does not hold\n", "of an earlier run\n", ''],
+        ], array_map(array_values(...), $usual[1]));
+        self::assertSame($usual, [$this->outcomeOf($options), $this->refusalsWith($options)]);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function inheritedOptions(): iterable
+    {
+        $listed = new Process(['bash', '-c', 'set -o; echo --; shopt']);
+        $listed->run();
+        if (!$listed->isSuccessful()) {
+            yield 'no bash' => [[]];
+
+            return;
+        }
+        foreach (array_combine(['SHELLOPTS', 'BASHOPTS'], explode("--\n", $listed->getOutput())) as $variable => $lines) {
+            preg_match_all('/^\w[\w-]*/m', $lines, $names);
+            // noexec is tested apart, because such a shell runs nothing that could turn it off.
+            $options = array_values(array_diff($names[0], ['noexec']));
+            // Each option of set on its own; of shopt only the two that change a pipeline's loop or a case of the script, because all of them together hold the rest.
+            foreach ('SHELLOPTS' === $variable ? $options : ['lastpipe', 'nocasematch'] as $option) {
+                yield $variable.'='.$option => [[$variable => $option]];
+            }
+            yield 'all of '.$variable => [[$variable => implode(':', $options)]];
+        }
+    }
+
+    public function testNoOptionTheImageTurnsOnReachesACliThatIsAShellScript(): void
+    {
+        $this->shell = [$this->bash(), '--posix'];
+        $this->givenTheCli('claude', 'printf "%s\n" "$-" "$BASHOPTS" > "$RECORD/options"', $this->bash());
+        $this->whenTheReviewRuns();
+        $usual = $this->recorded('options');
+
+        new Filesystem()->remove($this->folder.'/options');
+        $this->whenTheReviewRuns(['SHELLOPTS' => 'physical', 'BASHOPTS' => 'nullglob']);
+
+        self::assertSame($usual, $this->recorded('options'));
+    }
+
+    public function testAShellThatRunsNothingEndsWithZeroAndLeavesNoLogAndNoAnswer(): void
+    {
+        $this->shell = [$this->bash(), '--posix'];
+
+        $run = $this->whenTheReviewRuns(['SHELLOPTS' => 'noexec']);
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertFileDoesNotExist($this->output.'/review.log');
+        self::assertFileDoesNotExist($this->output.'/answer');
+        self::assertFileDoesNotExist($this->folder.'/ran');
     }
 
     public function testFilesTheHeadsGitignoreIgnoresAreAllowedAlsoWithAGitignoreOfTheirOwn(): void
@@ -1022,6 +1093,49 @@ final class ReviewScriptTest extends TestCase
     private function whenTheReviewRuns(array $environment = []): Process
     {
         return $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5'], $environment);
+    }
+
+    // Over the files of an earlier run, because noclobber changes only the opening of a file that exists.
+    /**
+     * @param array<string, string> $options
+     *
+     * @return array{exit: int|null, log: string, answer: string, environment: string}
+     */
+    private function outcomeOf(array $options): array
+    {
+        new Filesystem()->remove($this->folder.'/environment');
+        foreach (['review.log', 'answer'] as $file) {
+            file_put_contents($this->output.'/'.$file, "of an earlier run\n");
+        }
+        $run = $this->whenTheReviewRuns($options);
+
+        return [
+            'exit' => $run->getExitCode(),
+            'log' => $this->outputFile('review.log'),
+            'answer' => $this->outputFile('answer'),
+            'environment' => is_file($this->folder.'/environment') ? $this->recorded('environment') : '',
+        ];
+    }
+
+    // These two, because one comes from inside a pipeline's loop and the other after a command whose expected status is 1.
+    /**
+     * @param array<string, string> $options
+     *
+     * @return list<array{exit: int|null, log: string, answer: string, environment: string}>
+     */
+    private function refusalsWith(array $options): array
+    {
+        $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode | 0o200);
+        $this->git($this->checkout, 'config', 'core.fsmonitor', 'false');
+        $setting = $this->outcomeOf($options);
+        $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode | 0o200);
+        $this->git($this->checkout, 'config', '--unset', 'core.fsmonitor');
+        new Filesystem()->dumpFile($this->checkout.'/src/.gitignore', "*\n");
+        $ignored = $this->outcomeOf($options);
+        $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode | 0o200);
+        new Filesystem()->remove($this->checkout.'/src/.gitignore');
+
+        return [$setting, $ignored];
     }
 
     private function whenTheReviewRunsWith(string $provider, string $model): Process

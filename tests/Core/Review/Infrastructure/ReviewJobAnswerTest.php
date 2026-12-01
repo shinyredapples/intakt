@@ -258,6 +258,28 @@ final class ReviewJobAnswerTest extends TestCase
         }
     }
 
+    // Because PHP's trim() takes NUL and the vertical tab for blank too, and other readers the form feed, a byte order mark or a no-break space, but JSON allows none of them between values.
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    #[TestWith([Provider::Codex, '{"type":"item.completed","item":{"type":"agent_message","text":"fine"}}'."\n".'{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testOnlyTheWhitespaceOfJsonIsBlank(Provider $provider, string $events): void
+    {
+        foreach (["\0", "\v", "\f", "\u{FEFF}", "\u{A0}", "\xA0", "\u{2028}", "\u{85}", "\x1B", " \0\r"] as $bytes) {
+            foreach ([$events."\n".$bytes."\n", $bytes."\n".$events."\n", $events.$bytes."\n", $bytes.$events."\n", $events."\n".$bytes."\n\n", $events."\n".$bytes."\n{\"type\":"] as $output) {
+                self::assertSame([], ReviewJobAnswer::usageIn($provider, $output, strval(...)), rawurlencode($output));
+                self::assertTrue($this->refuses($provider, $output), rawurlencode($output));
+            }
+            self::assertCount(1, ReviewJobAnswer::usageIn($provider, $events."\n".$bytes, strval(...)), rawurlencode($bytes));
+            self::assertTrue($this->refuses($provider, $events."\n".$bytes), rawurlencode($bytes));
+        }
+        foreach (["\r", "\t", ' ', " \t\r"] as $blank) {
+            foreach ([$events."\n".$blank."\n", $blank."\n".$events, $events.$blank, $events."\n".$blank] as $output) {
+                self::assertCount(1, ReviewJobAnswer::read($provider, $output, strval(...))->usage, rawurlencode($output));
+            }
+        }
+        self::assertTrue($this->refuses($provider, $events."\r".$events."\n"));
+        self::assertSame([], ReviewJobAnswer::usageIn($provider, $events."\r".$events."\n", strval(...)));
+    }
+
     public function testACutOffLastLineStillRefusesTheAnswer(): void
     {
         $this->expectException(ReviewJobFailure::class);
@@ -334,5 +356,16 @@ final class ReviewJobAnswerTest extends TestCase
         $result = ['type' => 'result', 'is_error' => false, 'result' => 'looks fine'];
 
         return implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [...array_values($events), $result]))."\n";
+    }
+
+    private function refuses(Provider $provider, string $output): bool
+    {
+        try {
+            ReviewJobAnswer::read($provider, $output, strval(...));
+        } catch (ReviewJobFailure) {
+            return true;
+        }
+
+        return false;
     }
 }
