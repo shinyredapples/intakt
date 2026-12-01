@@ -189,7 +189,7 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         if ($this->isFallbackOfTheOwnModel($own, $answering)) {
-            $this->logger->info('Model {own} cannot be served right now, so the review goes to {fallback} on the same provider.', ['own' => $own->model, 'fallback' => $answering->model]);
+            $this->logger->info('Model {own} cannot be served right now, so the review goes to {fallback}, the same model on the same provider.', ['own' => $own->model, 'fallback' => $answering->model]);
 
             return;
         }

@@ -120,7 +120,7 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // A limit raised by the stream itself reaches the caller untyped, so the vendor's wait comes from here (AccountLimitedVendor).
+    // A limit raised by the stream before its first chunk cools only the pin, so the account reads free while tier selection reports the pin's wait.
     public function testAPinnedLimitReadFromAStreamIsReportedAsTheModelsWaitWhileTheAccountReadsFree(): void
     {
         $router = $this->router(MockPlatformFactory::createPlatform(static fn (): StreamResult => new StreamResult((static function (): Generator {

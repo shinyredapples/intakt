@@ -602,6 +602,25 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
+    // Forced order: another worker cools the account for 10 s while this call is in flight, then the answer's 429 asks for 120 s and the pin store refuses the save; the account keeps its shorter window, so the call waits the 120 s itself, marked as held by no store, instead of the stored 10 s after which the reviewer would send to the limited pin again.
+    public function testAPinnedLimitWhoseSaveFailsWaitsItsOwnResetWhenTheAccountAlreadyCoolsForLess(): void
+    {
+        // The current time, because the account window lives in an ArrayAdapter, which expires its items by the real clock.
+        $this->clock = new MockClock();
+        $locks = new LockFactory(new InMemoryStore());
+        $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
+        $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks);
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $answer = $platform->invoke(self::PINNED, 'Review.');
+        $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 10);
+
+        $out = $this->failureOf(static fn (): string => $answer->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame(120, $out->secondsUntilAnAccountIsFree);
+        self::assertFalse($out->isInAStore);
+    }
+
     // Forced order: the 429 is read from the answer and its one-second pin ends right after it was saved, before the call reads the waits again; the call still reports a typed wait, because the provider's 429 would let the reviewer call the limited pin again at once.
     public function testAPinWhoseWindowEndsBetweenTheSaveAndTheReadOfTheAnswerStillGivesATypedWait(): void
     {

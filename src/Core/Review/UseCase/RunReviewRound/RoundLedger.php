@@ -113,7 +113,7 @@ final readonly class RoundLedger
     }
 
     // Written with the verdict in one transaction, so a substitute's verdict never counts without its owed catch-up; the substitute's model goes with it, because the dashboard then names the reviewer by the model that answered.
-    public function catchUpOwed(RoundReviewer $reviewer, Provider $substitute, ?string $model = null): void
+    public function catchUpOwed(RoundReviewer $reviewer, Provider $substitute, ?string $model): void
     {
         $this->append(LedgerEventKind::CatchUpOwed, new CatchUpOwed(
             ...$this->identify($reviewer),
