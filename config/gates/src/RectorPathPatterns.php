@@ -21,7 +21,7 @@ final readonly class RectorPathPatterns
             $found = glob($pattern);
             $matched = false === $found ? [] : $found;
 
-            // Because a pattern that matches a file outside the selection would check files nobody selected, it replaces paths only when it matches nothing else.
+            // Because a pattern that matches a file outside the selection would check files nobody selected, it replaces paths only when it matches nothing else; a file created between this check and Rector's expansion of the pattern joins the run, which then checks one file more than selected, never one less.
             if (count($matched) < 2 || [] !== array_diff($matched, $selected)) {
                 $patterns = [...$patterns, ...$selected];
 

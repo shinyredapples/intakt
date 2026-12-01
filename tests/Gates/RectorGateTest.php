@@ -35,7 +35,7 @@ final class RectorGateTest extends SandboxTestCase
         self::assertStringContainsString('RemoveUnusedVariableAssignRector', $run->findingsOf('rector'));
     }
 
-    // Because an ignored file keeps the folder from being one pattern, and Rector's workers then cannot start: that run must fail, never pass unchecked.
+    // Because an ignored file keeps the folder from being one pattern, and Rector's workers then cannot start: that run must fail with the launch error, never pass unchecked; the dead code in the list alone would also fail it.
     public function testAListTooLongForAWorkerNeverPasses(): void
     {
         $sandbox = $this->emptySandbox();
@@ -44,9 +44,16 @@ final class RectorGateTest extends SandboxTestCase
         $sandbox->write('.gitignore', "Ignored.php\n");
         $sandbox->write($folder.'Ignored.php', "<?php\n");
 
-        $run = $sandbox->check('--only=rector');
+        $cache = $sandbox->root.'/gates-cache';
+
+        $run = $sandbox->checkWith(['INTAKT_GATES_CACHE' => $cache], '--only=rector');
+        $written = glob($cache.'/rector-paths/*.json');
 
         self::assertTrue($run->failed('rector'), $run->output());
+        self::assertStringStartsWith('tool failed: ', $run->findingsOf('rector'));
+        self::assertIsArray($written);
+        self::assertCount(1, $written);
+        self::assertStringContainsString('Argument list too long', $this->rectorErrorFor($sandbox, $written[0]));
     }
 
     // Because a run that died while writing could leave a partial list under the name the next run with the same files looks for.
@@ -78,12 +85,8 @@ final class RectorGateTest extends SandboxTestCase
     {
         $sandbox = $this->sandboxWith('dead-code');
         $sandbox->write('paths.json', '[]');
-        $home = dirname(__DIR__, 2);
 
-        $result = $sandbox->runScript($home.'/vendor/bin/rector process --dry-run --no-progress-bar --config='.$home.'/config/gates/rector.php', ['INTAKT_RECTOR_PATHS_FILE' => $sandbox->root.'/paths.json', 'INTAKT_GATES_CACHE' => $sandbox->root.'/gates-cache']);
-
-        self::assertNotSame(0, $result->exitCode, $result->output);
-        self::assertStringContainsString('holds no list of paths', $result->output.$result->errors);
+        self::assertStringContainsString('holds no list of paths', $this->rectorErrorFor($sandbox, $sandbox->root.'/paths.json'));
     }
 
     // Because a list with one path per line would split this name in two and check neither half.
@@ -131,6 +134,19 @@ final class RectorGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('rector'), $run->output());
         self::assertStringContainsString('cannot write the rector paths file', $run->findingsOf('rector'));
+    }
+
+    private function rectorErrorFor(Sandbox $sandbox, string $pathsFile): string
+    {
+        $home = dirname(__DIR__, 2);
+        // Because Symfony's console wraps an error at the terminal width, which would split the message a test looks for.
+        $environment = ['INTAKT_RECTOR_PATHS_FILE' => $pathsFile, 'INTAKT_GATES_CACHE' => $sandbox->root.'/gates-cache', 'COLUMNS' => '1000'];
+
+        $result = $sandbox->runScript($home.'/vendor/bin/rector process --dry-run --no-progress-bar --config='.$home.'/config/gates/rector.php', $environment);
+
+        self::assertNotSame(0, $result->exitCode, $result->output);
+
+        return $result->output.$result->errors;
     }
 
     private function writeMoreClassesThanOneShellArgumentNames(Sandbox $sandbox): string

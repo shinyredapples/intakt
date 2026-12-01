@@ -15,16 +15,28 @@ for ($index = 0; $index < 1_000; ++$index) {
     $filesystem->dumpFile(array_last($paths), "<?php\n\nfinal class Clean{$index}\n{\n}\n");
 }
 
-$filesystem->dumpFile($scratch.'/rector.php', "<?php\n\nreturn Rector\\Config\\RectorConfig::configure()->withParallel()->withPreparedSets(deadCode: true);\n");
+$config = "<?php\n\nreturn Rector\\Config\\RectorConfig::configure()->withParallel()->withPreparedSets(deadCode: true)";
+$filesystem->dumpFile($scratch.'/command-line.php', $config.";\n");
+$filesystem->dumpFile($scratch.'/configuration.php', $config.'->withPaths('.var_export($paths, true).");\n");
 
-$rector = new Process([PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/rector', 'process', '--dry-run', '--no-progress-bar', '--clear-cache', '--config='.$scratch.'/rector.php', ...$paths], $scratch);
-$rector->run();
+$cases = [
+    'Command-line paths' => ['command-line.php', $paths],
+    'Configuration paths' => ['configuration.php', []],
+];
+$passes = true;
+
+foreach ($cases as $name => [$file, $arguments]) {
+    $rector = new Process([PHP_BINARY, dirname(__DIR__, 2).'/vendor/bin/rector', 'process', '--dry-run', '--no-progress-bar', '--clear-cache', '--config='.$scratch.'/'.$file, ...$arguments], $scratch);
+    $rector->run();
+    $passes = $passes && $rector->isSuccessful();
+
+    echo $name, ': ', strlen(implode(' ', $paths)), ' bytes, exit code ', $rector->getExitCode(), PHP_EOL;
+    echo trim($rector->getOutput().$rector->getErrorOutput()), PHP_EOL;
+}
+
 $filesystem->remove($scratch);
 
-echo 'Command-line paths: ', strlen(implode(' ', $paths)), ' bytes', PHP_EOL;
-echo trim($rector->getOutput().$rector->getErrorOutput()), PHP_EOL;
-
-if (!$rector->isSuccessful()) {
+if (!$passes) {
     exit(1);
 }
 
