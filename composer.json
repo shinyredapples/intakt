@@ -112,7 +112,7 @@
     },
     "policy": {
       "cooldown": {
-        "period": "3 days",
+        "period": "3 hours",
         "block": true,
         "audit": "fail"
       }

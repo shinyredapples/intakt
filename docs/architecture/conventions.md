@@ -17,17 +17,19 @@
 
   Two release cooldowns apply to PHP dependencies, each deciding something else. The `cooldown` block of the `composer` entry in `.github/dependabot.yml` (3 days, 7 for a major) decides only when Dependabot opens its pull requests. A release the reviews found unsafe is skipped by name and exact version in that entry's `ignore` list (rector/rector 2.8.4, which removed a conditional assignment with side effects, review of #1285), so the next release is reviewed again.
 
-  The `github-actions` entry waits 7 days before it opens a pull request for a new action release, while the `docker` and `composer` entries keep 3 days, each with a `# zizmor: ignore[dependabot-cooldown]` that cites the 3-day composer cooldown.
+  The `github-actions` entry waits 7 days before it opens a pull request for a new action release, while the `docker`, `npm` and `composer` entries keep 3 days, each with a `# zizmor: ignore[dependabot-cooldown]` that cites this page. These waits are Dependabot's own and longer than the Composer period below.
 
-  `config.policy.cooldown` in `composer.json` (period `3 days`, `block` true, `audit` `fail`, which needs Composer 2.11 or later) decides what any `composer update` or `composer require` may lock, whoever runs it, and what the `audit` gate fails on: a locked release published less than 3 days ago (`tests/Application/ComposerCooldownPolicyTest.php`).
+  `config.policy.cooldown` in `composer.json` (period `3 hours`, `block` true, `audit` `fail`, which needs Composer 2.11 or later) decides what any `composer update` or `composer require` may lock, whoever runs it, and what the `audit` gate fails on: a locked release published less than 3 hours ago (`tests/Application/ComposerCooldownPolicyTest.php`).
 
-  An exception is written in `config.policy.cooldown.ignore` as a package pattern with a `constraint` and a `reason`, and the `audit` gate names every exception Composer applies to the audit. An exception is a one-time decision of the owner, removed again once its release is older than the 3-day cooldown. None is in force: `config.policy.cooldown` has no `ignore` key.
+  **Decision (owner, 2026-12-01):** the Composer period is 3 hours; it was 3 days before. The trade-off: a release that is pulled or found tampered with after 3 hours is no longer caught by the wait.
 
-  The JavaScript packages of `importmap.php` follow the same rule through two AssetMapper 8.2 settings in `config/packages/asset_mapper.yaml` (forwarded from `framework.asset_mapper` to the `AssetMapperBundle`).
+  An exception is written in `config.policy.cooldown.ignore` as a package pattern with a `constraint` and a `reason`, and the `audit` gate names every exception Composer applies to the audit. An exception is a one-time decision of the owner, removed again once its release is older than the period. None is in force: `config.policy.cooldown` has no `ignore` key.
 
-  `minimum_release_age: 259200` (3 days in seconds, the Composer period) makes `ImportMapUpdateChecker` read npm's full metadata and offer only the newest stable version published at least that long ago (a version exactly 3 days old is eligible). So `importmap:update` keeps a younger one out and `importmap:outdated` names it as withheld.
+  The JavaScript packages of `importmap.php` are covered by two AssetMapper 8.2 settings in `config/packages/asset_mapper.yaml` (forwarded from `framework.asset_mapper` to the `AssetMapperBundle`).
 
-  `importmap_integrity_algorithms: [sha384]` makes `ImportMapGenerator` add a sha384 hash of each module's served file to the rendered import map and its `modulepreload` links, and `asset-map:compile` stores it in `importmap.json`. So the browser refuses a module whose bytes changed after compilation. `tests/Application/ImportMapPolicyTest.php` covers both settings and checks the age against `config.policy.cooldown.period`.
+  `minimum_release_age: 259200` (3 days in seconds, set apart from the Composer period) makes `ImportMapUpdateChecker` read npm's full metadata and offer only the newest stable version published at least that long ago (a version exactly 3 days old is eligible). So `importmap:update` keeps a younger one out and `importmap:outdated` names it as withheld.
+
+  `importmap_integrity_algorithms: [sha384]` makes `ImportMapGenerator` add a sha384 hash of each module's served file to the rendered import map and its `modulepreload` links, and `asset-map:compile` stores it in `importmap.json`. So the browser refuses a module whose bytes changed after compilation. `tests/Application/ImportMapPolicyTest.php` covers both settings and pins the age.
 
   The hash is computed from the local file, so it does not check what `importmap:install` downloads from jsDelivr; AssetMapper 8.2 has no per-entry hash in `importmap.php`.
 
