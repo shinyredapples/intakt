@@ -37,24 +37,24 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     public function testTheIndexLinksTheFourGroupsInTheOrderTheyStand(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         self::assertResponseIsSuccessful();
         self::assertSame(['#general', '#defaults', '#notifications', '#danger'], $page->filter('nav.snav a')->each(static fn (Crawler $link): ?string => $link->attr('href')));
         self::assertSame(['general', 'defaults', 'notifications', 'danger'], $page->filter('section.sgroup')->each(static fn (Crawler $group): ?string => $group->attr('id')));
-        self::assertSame(['General', 'Project defaults', 'Notifications', 'Danger zone'], $page->filter('section.sgroup > h2')->each(static fn (Crawler $heading): string => $heading->text()));
+        self::assertSame(['General', 'Project defaults', 'Notifications', 'Danger zone'], $page->filter('section.sgroup > h2')->each($this->text(...)));
     }
 
     public function testEachGroupTakesTheKeyboardWhenTheIndexJumpsToIt(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         self::assertSame(['-1', '-1', '-1', '-1'], $page->filter('section.sgroup')->each(static fn (Crawler $group): ?string => $group->attr('tabindex')));
     }
 
     public function testThePortShowsTheValueInForceAndThatItComesFromConfig(): void
     {
-        $row = $this->browser->request('GET', '/settings')->filter('#s-port');
+        $row = $this->settings()->filter('#s-port');
 
         self::assertSame('7780', $row->filter('.ctl .v')->text());
         self::assertSame('Config', $row->filter('.ctl .from')->text());
@@ -63,47 +63,48 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     public function testWithNoProjectFileTheInstallWideValuesAreTheDefaults(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
-        self::assertSame(['90%', 'Default'], [$page->filter('#s-five-hour .v')->text(), $page->filter('#s-five-hour .from')->text()]);
-        self::assertSame(['20%', 'Default'], [$page->filter('#s-github-reserve .v')->text(), $page->filter('#s-github-reserve .from')->text()]);
-        self::assertSame(['30 days', 'Default'], [$page->filter('#s-conversations .v')->text(), $page->filter('#s-conversations .from')->text()]);
+        self::assertSame(['90%', 'Default'], $this->shown($page, 'five-hour'));
+        self::assertSame(['20%', 'Default'], $this->shown($page, 'github-reserve'));
+        self::assertSame(['30 days', 'Default'], $this->shown($page, 'conversations'));
+        self::assertStringContainsString('in the order Intakt prefers them', $page->filter('#s-accounts .d')->text());
     }
 
     public function testAValueTheProjectFileSetsSaysSoAndAProjectOverrideNamesItsProject(): void
     {
         $this->showSettings(['budget' => ['ceilings' => ['weekly' => 75]], 'projects' => ['alpha' => ['watch' => ['eligibility_label' => 'ready']]]]);
 
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
-        self::assertSame(['75%', 'Project file'], [$page->filter('#s-weekly .v')->text(), $page->filter('#s-weekly .from')->text()]);
-        self::assertSame(['intakt', 'Default'], [$page->filter('#s-label .v')->text(), $page->filter('#s-label .from')->text()]);
-        self::assertSame(['alpha uses ready (project file).'], $page->filter('#s-label .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
+        self::assertSame(['75%', 'Project file'], $this->shown($page, 'weekly'));
+        self::assertSame(['intakt', 'Default'], $this->shown($page, 'label'));
+        self::assertSame(['alpha uses ready (project file).'], $page->filter('#s-label .txt p.d + p.d')->each($this->text(...)));
     }
 
     public function testAProjectFileThatINTAKTCONFIGNamesSaysSoAndEachModelShowsItsRates(): void
     {
         $this->showSettings(['budget' => ['prices' => ['m' => ['input' => 3, 'output' => 15]]]], 'var/data/intakt.yaml', ['m' => ['input' => 3.0, 'output' => 15.0, 'cache_read' => 0.3, 'cache_write' => 3.75]]);
 
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
-        self::assertSame(['var/data/intakt.yaml', 'Set by INTAKT_CONFIG'], [$page->filter('#s-file .v')->text(), $page->filter('#s-file .from')->text()]);
-        self::assertSame(['m: $3 input, $15 output, $0.3 cache read, $3.75 cache write per million tokens.'], $page->filter('#s-prices .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
+        self::assertSame(['var/data/intakt.yaml', 'Set by INTAKT_CONFIG'], $this->shown($page, 'file'));
+        self::assertSame(['m: $3 input, $15 output, $0.3 cache read, $3.75 cache write per million tokens.'], $page->filter('#s-prices .txt p.d + p.d')->each($this->text(...)));
     }
 
     public function testACredentialInAWatchedRepositorysAddressIsRedacted(): void
     {
         $this->showSettings(['projects' => ['alpha' => ['watch' => ['repository' => 'x']]]]);
 
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
-        self::assertSame(['alpha uses https://[redacted]@example.com/alpha.git, base main, task: review (project file).'], $page->filter('#s-watch .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
+        self::assertSame(['alpha uses https://[redacted]@example.com/alpha.git, base main, task: review (project file).'], $page->filter('#s-watch .txt p.d + p.d')->each($this->text(...)));
         self::assertStringNotContainsString(self::SECRET, (string) $this->browser->getResponse()->getContent());
     }
 
     public function testEveryRowSaysWhereItsValueComesFromAndOffersNoControl(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         $rows = $page->filter('.sgroup .srow');
         self::assertGreaterThan(10, $rows->count());
@@ -113,22 +114,22 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     public function testNotificationsStateTheFixedRuleOfWhatNotifies(): void
     {
-        $group = $this->browser->request('GET', '/settings')->filter('#notifications');
+        $group = $this->settings()->filter('#notifications');
 
         self::assertSame('Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it, and every such item is notified. Everything else stays on the dashboard. This is not a setting.', $group->filter('.rule-note')->text());
-        self::assertSame(['Nowhere yet', 'Not built yet'], [$group->filter('#s-channels .v')->text(), $group->filter('#s-channels .from')->text()]);
+        self::assertSame(['Nowhere yet', 'Not built yet'], $this->shown($group, 'channels'));
     }
 
     public function testProtectedFilesShareAndReserveUseTheirGlossaryTerms(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         self::assertSame(['protected', 'share', 'reserve'], $page->filter('#defaults .term')->each(static fn (Crawler $term): ?string => $term->attr('data-term')));
     }
 
     public function testTheComponentsLinkStandsAtTheBottom(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         self::assertSame('/components', $page->filter('.settings > p.muted a')->last()->attr('href'));
         self::assertSame('component reference', $page->filter('.settings > *')->last()->filter('a')->text());
@@ -136,11 +137,29 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     public function testTheRailMarksSettingsUnderMoreWhileItIsOpen(): void
     {
-        $page = $this->browser->request('GET', '/settings');
+        $page = $this->settings();
 
         self::assertSame('page', $page->filter('.rail a.nav.in-more[data-k="settings"]')->attr('aria-current'));
         self::assertSame('page', $page->filter('.rail button.more')->attr('aria-current'));
         self::assertSame('/settings', $page->filter('#more a')->last()->attr('href'));
+    }
+
+    private function settings(): Crawler
+    {
+        return $this->browser->request('GET', '/settings');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function shown(Crawler $page, string $row): array
+    {
+        return $page->filter("#s-{$row} .ctl span")->each($this->text(...));
+    }
+
+    private function text(Crawler $element): string
+    {
+        return $element->text();
     }
 
     /**

@@ -154,32 +154,33 @@ async function openSearch(page, query, errors) {
 
 // The group index of /settings marks the group in view: after a jump with Enter, which also moves the keyboard into the group, and after a scroll with and without an input event. After the screenshot, so the shot shows the page as opened.
 async function followIndex(page, errors) {
-  await page.focus('.snav a[href="#notifications"]');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
-  const jumped = await page.evaluate(indexMarked);
-  if (jumped !== '#notifications') errors.push(`after Enter on Notifications in the index, ${jumped} is marked instead of #notifications`);
-  const focused = await page.evaluate(() => document.activeElement?.id ?? '');
-  if (focused !== 'notifications') errors.push(`after Enter on Notifications in the index, the focus is on "${focused}" instead of the group`);
-  await page.mouse.move(720, 450);
-  await page.mouse.wheel(0, -100000);
-  await page.waitForTimeout(300);
-  const later = await page.evaluate(() => document.querySelector('#defaults').getBoundingClientRect().top - 40);
-  await page.mouse.wheel(0, later);
-  await page.waitForTimeout(300);
-  const scrolled = await page.evaluate(indexMarked);
-  if (scrolled !== '#defaults') errors.push(`after a scroll to Project defaults, ${scrolled} is marked instead of #defaults`);
-  // A dragged scrollbar in a browser without scrollend, after the jump has ended and while it still runs.
-  await page.evaluate(() => window.addEventListener('scrollend', (event) => event.stopImmediatePropagation(), true));
-  for (const [group, wait] of [['defaults', 300], ['general', 0]]) {
+  const jump = async (group, wait) => {
     await page.focus(`.snav a[href="#${group}"]`);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(wait);
     if ((await page.evaluate(() => document.activeElement?.id)) !== group) errors.push(`${wait} ms after a jump to ${group}, the focus is not on it`);
+  };
+  const expectMark = async (group, after) => {
+    const marked = await page.evaluate(indexMarked);
+    if (marked !== group) errors.push(`after ${after}, ${marked} is marked instead of ${group}`);
+  };
+  const wheel = async (distance) => {
+    await page.mouse.wheel(0, distance);
+    await page.waitForTimeout(300);
+  };
+  await jump('notifications', 300);
+  await expectMark('#notifications', 'Enter on Notifications in the index');
+  await page.mouse.move(720, 450);
+  await wheel(-100000);
+  await wheel(await page.evaluate(() => document.querySelector('#defaults').getBoundingClientRect().top - 40));
+  await expectMark('#defaults', 'a scroll to Project defaults');
+  // A dragged scrollbar in a browser without scrollend, after the jump has ended and while it still runs.
+  await page.evaluate(() => window.addEventListener('scrollend', (event) => event.stopImmediatePropagation(), true));
+  for (const [group, wait] of [['defaults', 300], ['general', 0]]) {
+    await jump(group, wait);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(300);
-    const dragged = await page.evaluate(indexMarked);
-    if (dragged !== '#danger') errors.push(`without scrollend, after a jump to ${group} and, ${wait} ms later, a scroll to the end, ${dragged} is marked`);
+    await expectMark('#danger', `a jump to ${group} and, ${wait} ms later, a scroll to the end without scrollend`);
   }
 }
 

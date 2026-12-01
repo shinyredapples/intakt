@@ -58,7 +58,7 @@
     {{ _self.row('urgent-share', 'Urgent share', settings.urgentShare, "When more of the open tasks than this are urgent, the Maintainer's report says so. Set `maintainer.urgent_share` (0 to 1) in the project file.") }}
     {{ _self.row('vendors', 'Trusted package vendors', settings.trustedVendors, "A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set `composer_policy.trusted_vendors` in the project file.") }}
     {{ _self.row('package-types', 'Routine package types', settings.packageTypes, 'The Composer package types a routine update may have. Set `composer_policy.package_types` in the project file.') }}
-    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts the project file lists for each provider, in the order Intakt tries them; an account whose key is not set is skipped. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
+    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts the project file lists for each provider, in the order Intakt prefers them; an account whose key is not set is skipped. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
     {{ _self.row('codex', 'Codex model and effort', settings.codex, 'The model and reasoning effort every Codex call runs on. Set `codex.model` and `codex.effort` in the project file.') }}
 </section>
 
@@ -115,19 +115,15 @@
 <script>(() => {
     const links = [...document.querySelectorAll('.snav a')];
     const groups = [...document.querySelectorAll('.sgroup')];
-    if (links.length === 0) {
-        return;
-    }
     const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
-    // Pixels, so the line starts at the same place at every window size.
     const BAND = 120;
-    // Moves down to the window's bottom at the page's end, because a group near the end never reaches the top.
+    // Down to the window's bottom at the page's end, for the last groups.
     const line = () => BAND + (window.innerHeight - BAND) * window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    // A jump marks its own group until the reader scrolls, as another may be in view too.
+    // A jump's group, marked until the reader scrolls.
     let jumped = null;
-    // False while the jump's own scroll runs; after it, any scroll (a dragged scrollbar, a Tab) is the reader's.
+    // False while the jump's own scroll runs.
     let settled = true;
-    // Or 150 ms without a scroll, for browsers without scrollend.
+    // For browsers without scrollend.
     let quiet = 0;
     const settleWhenQuiet = () => {
         clearTimeout(quiet);
@@ -146,7 +142,7 @@
 
         return Math.abs(off) < 2 || (off > 0 && window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 2);
     };
-    // A group no longer there was scrolled away by the reader before the jump had ended.
+    // Only a group no longer there was scrolled away by the reader, as one jump may fire scroll and scrollend twice.
     const settle = () => {
         clearTimeout(quiet);
         settled = true;
@@ -156,24 +152,23 @@
         inView();
     };
     const left = new AbortController();
-    const signal = left.signal;
-    // A click fires for Enter on a link too, so one listener covers the mouse and the keyboard.
+    const { signal } = left;
     const jump = (hash) => {
         jumped = hash;
         settled = false;
         mark(hash);
         settleWhenQuiet();
     };
+    // Enter on a link clicks it too.
     links.forEach((link) => link.addEventListener('click', () => jump(link.hash), { signal }));
     ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
     window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
-    window.addEventListener('scroll', () => { if (settled) { jumped = null; } else { settleWhenQuiet(); } inView(); }, { passive: true, signal });
+    window.addEventListener('scroll', () => { (settled ? settle : settleWhenQuiet)(); inView(); }, { passive: true, signal });
     window.addEventListener('scrollend', settle, { signal });
     signal.addEventListener('abort', () => clearTimeout(quiet));
-    document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
-    document.addEventListener('turbo:before-render', () => left.abort(), { once: true, signal });
+    ['turbo:before-visit', 'turbo:before-render'].forEach((type) => document.addEventListener(type, () => left.abort(), { once: true, signal }));
     if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {
-        // The page scrolls to it after this ran, so that scroll is still the jump's own.
+        // The page scrolls to it only after this ran.
         jump(location.hash);
     } else {
         inView();

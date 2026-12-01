@@ -88,10 +88,11 @@ final class InstallSettingsTest extends TestCase
         self::assertSame([], $settings->modelPrices);
         self::assertEquals(new SettingInForce('2 GiB', SettingOrigin::Default), $settings->diskFreeSpace);
         self::assertEquals(new SettingInForce('100,000 files', SettingOrigin::Default), $settings->diskFreeFiles);
-        self::assertEquals(new SettingInForce('33.33%', SettingOrigin::Default), $settings->urgentShare);
+        self::assertEquals(new SettingInForce('33.33333333333333%', SettingOrigin::Default), $settings->urgentShare);
         self::assertEquals(new SettingInForce('symfony, doctrine', SettingOrigin::Default), $settings->trustedVendors);
         self::assertSame(SettingOrigin::Default, $settings->packageTypes->origin);
         self::assertSame('Not set', $settings->tiers->default->value);
+        self::assertSame('200,000 characters', $settings->reviewSizeLimit->default->value);
         self::assertSame('live', $settings->mode->default->value);
     }
 
@@ -109,21 +110,32 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals(new SettingInForce('20%', SettingOrigin::ProjectFile), $settings->githubReserve);
     }
 
-    public function testACeilingWindowKeepsTheDashInItsName(): void
-    {
-        $settings = $this->settingsOf(['budget' => ['ceilings' => ['five-hour' => 70]]]);
-
-        self::assertEquals(new SettingInForce('70%', SettingOrigin::ProjectFile), $settings->fiveHourCeiling);
-    }
-
     /**
      * @return iterable<string, array{array<string, mixed>, string, string}>
      */
-    public static function dashedSpellings(): iterable
+    public static function installRows(): iterable
     {
+        yield 'five-hour ceiling' => [['budget' => ['ceilings' => ['five-hour' => 70]]], 'fiveHourCeiling', '70%'];
+        yield 'weekly ceiling' => [['budget' => ['ceilings' => ['weekly' => 99.999]]], 'weeklyCeiling', '99.999%'];
+        yield 'smallest ceiling' => [['budget' => ['ceilings' => ['weekly' => 1]]], 'weeklyCeiling', '1%'];
+        yield 'no reserve' => [['github' => ['reserve_percent' => 0]], 'githubReserve', '0%'];
+        yield 'forever' => [['retention' => ['conversation_days' => 'forever']], 'conversationsKept', 'Forever'];
+        yield 'one day' => [['retention' => ['conversation_days' => 1]], 'conversationsKept', '1 day'];
+        yield 'prices without a day' => [['budget' => ['prices' => ['m' => ['input' => 1, 'output' => 1]]]], 'prices', '1 model, price date unknown'];
+        yield 'a byte above a GiB' => [['disk' => ['min_free_bytes' => 1024 ** 3 + 1]], 'diskFreeSpace', '1,073,741,825 bytes'];
+        yield 'one and a half GiB' => [['disk' => ['min_free_bytes' => 1536 * 1024 ** 2]], 'diskFreeSpace', '1,536 MiB'];
+        yield 'one KiB' => [['disk' => ['min_free_bytes' => 1024]], 'diskFreeSpace', '1 KiB'];
+        yield 'most bytes' => [['disk' => ['min_free_bytes' => PHP_INT_MAX]], 'diskFreeSpace', '9,223,372,036,854,775,807 bytes'];
+        yield 'most files' => [['disk' => ['min_free_inodes' => PHP_INT_MAX]], 'diskFreeFiles', '9,223,372,036,854,775,807 files'];
+        foreach ([[0.333335, '33.3335'], [0.07, '7'], [0.29, '29'], [0.005, '0.5'], [1e-7, '0.00001'], [1e-16, '0.00000000000001'], [0.1 + 0.2, '30.000000000000004'], [1, '100'], [0, '0']] as [$share, $shown]) {
+            yield 'urgent share '.$shown => [['maintainer' => ['urgent_share' => $share]], 'urgentShare', $shown.'%'];
+        }
+        yield 'no vendors' => [['composer_policy' => ['trusted_vendors' => []]], 'trustedVendors', 'None listed'];
+        yield 'accounts' => [['accounts' => ['claude_code' => ['main', 'spare'], 'codex' => ['team']]], 'accounts', 'claude_code: main, spare; codex: team'];
+        yield 'codex' => [['codex' => ['model' => 'gpt-5', 'effort' => 'high']], 'codex', 'gpt-5, high effort'];
         yield 'github reserve' => [['github' => ['reserve-percent' => 5]], 'githubReserve', '5%'];
         yield 'conversations kept' => [['retention' => ['conversation-days' => 7]], 'conversationsKept', '7 days'];
-        yield 'price date' => [['budget' => ['price-date' => '2026-11-13']], 'prices', 'None'];
+        yield 'price date' => [['budget' => ['price-date' => '2026-11-13']], 'prices', 'None, price date 2026-11-13'];
         yield 'free disk space' => [['disk' => ['min-free-bytes' => 1024 ** 3]], 'diskFreeSpace', '1 GiB'];
         yield 'free file slots' => [['disk' => ['min-free-inodes' => 5000]], 'diskFreeFiles', '5,000 files'];
         yield 'urgent share' => [['maintainer' => ['urgent-share' => 0.5]], 'urgentShare', '50%'];
@@ -134,8 +146,8 @@ final class InstallSettingsTest extends TestCase
     /**
      * @param array<string, mixed> $file
      */
-    #[DataProvider('dashedSpellings')]
-    public function testADashedKeyTheTreesAcceptComesFromTheProjectFile(array $file, string $row, string $value): void
+    #[DataProvider('installRows')]
+    public function testAValueTheTreesAcceptIsShownAsItIsAndComesFromTheProjectFile(array $file, string $row, string $value): void
     {
         self::assertEquals(new SettingInForce($value, SettingOrigin::ProjectFile), get_object_vars($this->settingsOf($file))[$row]);
     }
@@ -143,49 +155,53 @@ final class InstallSettingsTest extends TestCase
     /**
      * @return iterable<string, array{array<string, mixed>, string, string}>
      */
-    public static function dashedProjectSpellings(): iterable
+    public static function projectRows(): iterable
     {
         yield 'issue label' => [['watch' => self::WATCH + ['eligibility-label' => 'ready']], 'issueLabel', 'ready'];
         yield 'strong-tier files' => [['build' => ['sensitive-paths' => ['config/**']]], 'sensitivePaths', 'config/**'];
         yield 'setbacks that raise the tier' => [['build' => ['escalate-on' => ['stall']]], 'escalateOn', 'stall'];
         yield 'clean up other branches' => [['clean-other-branches' => true], 'cleanOtherBranches', 'On'];
         yield 'branches kept' => [['keep-branches' => ['release']], 'keepBranches', 'release'];
+        yield 'build tier' => [['build' => ['tier' => 'strong']], 'buildTier', 'strong'];
+        yield 'protected files' => [['protected_paths' => ['bin/check', '.github']], 'protectedFiles', 'bin/check, .github'];
+        yield 'no protected files' => [['protected_paths' => []], 'protectedFiles', 'None listed'];
+        yield 'largest review size limit' => [['review_size_limit' => PHP_INT_MAX], 'reviewSizeLimit', '9,223,372,036,854,775,807 characters'];
+        yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
+        yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
+        yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', 'r:5000/i@sha256:d'];
+        yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
     }
 
     /**
      * @param array<string, mixed> $project
      */
-    #[DataProvider('dashedProjectSpellings')]
-    public function testADashedKeyInAProjectsSectionIsListedAsItsOverride(array $project, string $row, string $value): void
+    #[DataProvider('projectRows')]
+    public function testAProjectsOwnValueIsListedAsItsOverride(array $project, string $row, string $value): void
     {
         $this->assertOverride($value, $project, $row);
     }
 
-    public function testAWatchSectionRenamedWithNameIsListedUnderThatName(): void
+    /**
+     * @return iterable<string, array{array<array-key, array<string, mixed>>, string, ProjectOverride}>
+     */
+    public static function namedProjects(): iterable
     {
-        $settings = $this->settingsOf(['projects' => ['original' => ['watch' => self::WATCH + ['name' => 'renamed', 'eligibility_label' => 'ready']]]]);
-
-        self::assertEquals([new ProjectOverride('renamed', 'ready')], $settings->issueLabel->overrides);
+        $watch = self::WATCH + ['name' => 'alpha', 'eligibility_label' => 'ready'];
+        yield 'watch, renamed' => [['original' => ['watch' => $watch]], 'issueLabel', new ProjectOverride('alpha', 'ready')];
+        yield 'watch, in a list' => [[['name' => 'alpha', 'watch' => $watch]], 'issueLabel', new ProjectOverride('alpha', 'ready')];
+        yield 'size limit, renamed' => [['original' => ['name' => 'alpha', 'review_size_limit' => 350000]], 'reviewSizeLimit', new ProjectOverride('alpha', '350,000 characters')];
+        yield 'size limit, in a list' => [[['name' => 'alpha', 'review_size_limit' => 350000]], 'reviewSizeLimit', new ProjectOverride('alpha', '350,000 characters')];
+        yield 'build tier, renamed' => [['original' => ['name' => 'alpha', 'build' => ['tier' => 'strong']]], 'buildTier', new ProjectOverride('original', 'strong')];
     }
 
-    public function testAProjectRenamedWithNameHasItsReviewSizeLimitListedUnderThatName(): void
+    /**
+     * @param array<array-key, array<string, mixed>> $projects
+     */
+    #[DataProvider('namedProjects')]
+    public function testAProjectIsListedUnderTheKeyItsTreeReads(array $projects, string $row, ProjectOverride $override): void
     {
-        $settings = $this->settingsOf(['projects' => ['original' => ['name' => 'renamed', 'review_size_limit' => 350000]]]);
-
-        self::assertEquals([new ProjectOverride('renamed', '350,000 characters')], $settings->reviewSizeLimit->overrides);
-        self::assertSame('200,000 characters', $settings->reviewSizeLimit->default->value);
-    }
-
-    public function testConversationsKeptForeverSaySo(): void
-    {
-        $settings = $this->settingsOf(['retention' => ['conversation_days' => 'forever']]);
-
-        self::assertEquals(new SettingInForce('Forever', SettingOrigin::ProjectFile), $settings->conversationsKept);
-    }
-
-    public function testOneDayOfConversationsIsSingular(): void
-    {
-        self::assertSame('1 day', $this->settingsOf(['retention' => ['conversation_days' => 1]])->conversationsKept->value);
+        $this->assertOverrides([$override], $projects, $row);
     }
 
     public function testThePricesNameHowManyModelsTheirDayAndEachModelsRates(): void
@@ -197,11 +213,6 @@ final class InstallSettingsTest extends TestCase
             new ModelPrice('m', '$1 input, $5 output, $1 cache read, $1 cache write per million tokens'),
             new ModelPrice('n', '$2.5 input, $10 output, $2.5 cache read, $2.5 cache write per million tokens'),
         ], $settings->modelPrices);
-    }
-
-    public function testPricesWithoutADaySayTheDayIsUnknown(): void
-    {
-        self::assertSame('1 model, price date unknown', $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 1, 'output' => 1]]]])->prices->value);
     }
 
     public function testAProjectThatSetsItsOwnIssueLabelIsListedAndOneOnTheDefaultIsNot(): void
@@ -221,13 +232,6 @@ final class InstallSettingsTest extends TestCase
         self::assertSame('failed-attempt, blocking-finding, stall', $settings->escalateOn->default->value);
         self::assertEquals([new ProjectOverride('alpha', 'Never')], $settings->escalateOn->overrides);
         self::assertSame([], $settings->sensitivePaths->overrides);
-    }
-
-    public function testAProjectsProtectedFilesAreListedAndAnEmptyListSaysNoneListed(): void
-    {
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['protected_paths' => ['bin/check', '.github']], 'beta' => ['protected_paths' => []]]]);
-
-        self::assertEquals([new ProjectOverride('alpha', 'bin/check, .github'), new ProjectOverride('beta', 'None listed')], $settings->protectedFiles->overrides);
     }
 
     public function testEveryRateOfANumericModelNameIsShown(): void
@@ -261,45 +265,13 @@ final class InstallSettingsTest extends TestCase
         self::assertStringStartsWith('$'.$shown.' input,', $settings->modelPrices[0]->rates);
     }
 
-    public function testACeilingIsNotRounded(): void
-    {
-        self::assertSame('99.999%', $this->settingsOf(['budget' => ['ceilings' => ['weekly' => 99.999]]])->weeklyCeiling->value);
-    }
-
-    public function testAProjectListWithNamedEntriesListsTheSizeLimitUnderTheName(): void
-    {
-        $settings = $this->settingsOf(['projects' => [['name' => 'alpha', 'review_size_limit' => 350000]]]);
-
-        self::assertEquals([new ProjectOverride('alpha', '350,000 characters')], $settings->reviewSizeLimit->overrides);
-    }
-
-    public function testAProjectListWithNamedEntriesListsTheWatchSectionUnderItsName(): void
-    {
-        $settings = $this->settingsOf(['projects' => [['name' => 'alpha', 'watch' => self::WATCH + ['name' => 'alpha', 'eligibility_label' => 'ready']]]]);
-
-        self::assertEquals([new ProjectOverride('alpha', 'ready')], $settings->issueLabel->overrides);
-    }
-
-    public function testARenamedProjectsBuildTierStaysUnderTheKeyTheBuildTreeReads(): void
-    {
-        $settings = $this->settingsOf(['projects' => ['original' => ['name' => 'renamed', 'build' => ['tier' => 'strong']]]]);
-
-        self::assertEquals([new ProjectOverride('original', 'strong')], $settings->buildTier->overrides);
-    }
-
-    public function testTheAccountsShowNamesAndProvidersOnly(): void
-    {
-        $settings = $this->settingsOf(['accounts' => ['claude_code' => ['main', 'spare'], 'codex' => ['team']]]);
-
-        self::assertEquals(new SettingInForce('claude_code: main, spare; codex: team', SettingOrigin::ProjectFile), $settings->accounts);
-    }
-
     public function testAnAccountTheFileDoesNotListIsShownAsADefault(): void
     {
-        $this->keyedProviders = ['anthropic'];
+        $this->keyedProviders = ['anthropic', 'codex'];
         $settings = $this->settingsOf(['accounts' => ['openai-compatible' => ['default']]]);
 
-        self::assertEquals(new SettingInForce('openai_compatible: default; anthropic: default (default account, its key is set)', SettingOrigin::ProjectFile), $settings->accounts);
+        // Codex's note names no key, because it signs in with a login file that listing an account does not check.
+        self::assertEquals(new SettingInForce('openai_compatible: default; anthropic: default (default account, its key is set); codex: default (default account)', SettingOrigin::ProjectFile), $settings->accounts);
     }
 
     public function testWithoutAccountsListedTheAccountsSayNone(): void
@@ -307,31 +279,9 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals(new SettingInForce('None', SettingOrigin::Default), $this->settingsOf([])->accounts);
     }
 
-    public function testTheCodexModelAndEffortAreShown(): void
+    public function testWithoutASectionCodexIsNotSet(): void
     {
         self::assertEquals(new SettingInForce('Not set', SettingOrigin::Default), $this->settingsOf([])->codex);
-        self::assertEquals(new SettingInForce('gpt-5, high effort', SettingOrigin::ProjectFile), $this->settingsOf(['codex' => ['model' => 'gpt-5', 'effort' => 'high']])->codex);
-    }
-
-    /**
-     * @return iterable<string, array{array<string, mixed>, string, string}>
-     */
-    public static function aiWiring(): iterable
-    {
-        yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
-        yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
-        yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
-        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', 'r:5000/i@sha256:d'];
-        yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
-    }
-
-    /**
-     * @param array<string, mixed> $project
-     */
-    #[DataProvider('aiWiring')]
-    public function testAProjectsAiWiringIsListed(array $project, string $row, string $value): void
-    {
-        $this->assertOverride($value, $project, $row);
     }
 
     /**
@@ -352,15 +302,22 @@ final class InstallSettingsTest extends TestCase
         yield 'transport' => ['x::https://u:v@h/a', '[redacted]@h/a'];
         yield 'encoded query' => ['https://h/a%3Fv', 'https://h/a%3F[redacted]'];
         yield 'encoded address' => ['https%3A%2F%2Fu%3Av%2540h', '[redacted]%2540h'];
+        yield 'scp form, another user' => ['u@h:a?v', '[redacted]@h:a?[redacted]'];
+        yield 'scp form, no user' => ['h:a.git?v', 'h:a.git?[redacted]'];
+        yield 'encoded scp form' => ['u%40h%3Aa', '[redacted]%40h%3Aa'];
+        yield 'user and host only' => ['t@h.xy/a', '[redacted]@h.xy/a'];
+        yield 'user and a .git path' => ['t@h/a.git', '[redacted]@h/a.git'];
+        yield '.git path' => ['h/a.git?v', 'h/a.git?[redacted]'];
+        yield 'no scheme' => ['h.x/a?k=v', 'h.x/a?[redacted]'];
         yield 'query or password' => ['https://u:v?v@h', '[redacted]'];
     }
 
     #[DataProvider('addresses')]
-    public function testNoCredentialInAnAddressIsShown(string $address, string $shown): void
+    public function testNoCredentialInAnAddressIsShownAloneOrInATask(string $address, string $shown): void
     {
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['watch' => ['repository' => $address] + self::WATCH]]]);
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['watch' => ['repository' => $address, 'base' => 'main', 'task' => 'Review '.$address]]]]);
 
-        self::assertSame($shown.', base main, task: review', $settings->watchedRepository->overrides[0]->value);
+        self::assertStringStartsWith($shown.', base main, task: Review '.$shown, $settings->watchedRepository->overrides[0]->value);
     }
 
     public function testAnAddressInAnyTextIsMaskedToo(): void
@@ -369,6 +326,21 @@ final class InstallSettingsTest extends TestCase
 
         self::assertSame('https://h/a?[redacted], [redacted]@h/a, [redacted]%40h/a', $settings->sensitivePaths->overrides[0]->value);
         self::assertSame('[redacted]@r/i', $settings->reviewJob->overrides[0]->value);
+    }
+
+    public function testATextWithNoAddressIsShownAsItIs(): void
+    {
+        $task = '@team: is it (git@h:a.git) or "https://h:80/a", a@b.example? Foo::bar() of acme/x@1.0 #12, a?b/*.php 12:30!';
+
+        $this->assertOverride('/fixture, base main, task: '.$task, ['watch' => ['task' => $task] + self::WATCH], 'watchedRepository');
+    }
+
+    public function testEveryRowOfThePageHasItsValuesInATable(): void
+    {
+        $tested = array_column([...iterator_to_array(self::installRows(), false), ...iterator_to_array(self::projectRows(), false)], 1);
+
+        // Not these, because they have tests of their own.
+        self::assertSame(['port', 'projectFile', 'modelPrices', 'reviewPanel'], array_values(array_diff(array_keys(get_object_vars($this->settingsOf([]))), $tested)));
     }
 
     public function testAPanelsRulesAndItsTechnicalWriterAreListedWithWhatTriggersThem(): void
@@ -413,9 +385,18 @@ final class InstallSettingsTest extends TestCase
      */
     private function assertOverride(string $value, array $project, string $row): void
     {
-        $setting = get_object_vars($this->settingsOf(['projects' => ['alpha' => $project]]))[$row];
+        $this->assertOverrides([new ProjectOverride('alpha', $value)], ['alpha' => $project], $row);
+    }
+
+    /**
+     * @param list<ProjectOverride>                  $overrides
+     * @param array<array-key, array<string, mixed>> $projects
+     */
+    private function assertOverrides(array $overrides, array $projects, string $row): void
+    {
+        $setting = get_object_vars($this->settingsOf(['projects' => $projects]))[$row];
         self::assertInstanceOf(ProjectDefault::class, $setting);
-        self::assertEquals([new ProjectOverride('alpha', $value)], $setting->overrides);
+        self::assertEquals($overrides, $setting->overrides);
     }
 
     /**
@@ -442,11 +423,11 @@ final class InstallSettingsTest extends TestCase
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: Routing}> $routing */
         // For every project, since config/packages/ai.php does so.
-        $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace(array_fill_keys($sections['names'], []), $sections['build']));
+        $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace($sections['names'], $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
-        $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);
+        $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected_paths']);
         /** @var array<string, Cleanup> $cleanups */
-        $cleanups = $this->processedProjects(new BranchCleanupConfiguration(), array_filter($sections['cleanup']));
+        $cleanups = $this->processedProjects(new BranchCleanupConfiguration(), array_filter($sections['cleanup'], static fn (mixed $cleanup): bool => [] !== $cleanup));
         $ai = $this->aiOf($file, $sections['tiers']);
         $tierProviders = array_map(static fn (array $project): array => array_map(static fn (array $tier): string => $tier['provider'], $project['tiers']), $ai['projects']);
         /** @var array<string, Panel> $panels */
@@ -477,7 +458,7 @@ final class InstallSettingsTest extends TestCase
             $watched,
             array_map(static fn (array $project): array => $project['build'], $routing),
             array_map(static fn (array $project): array => $project['protected_paths'], $protected),
-            ReviewSizeLimitConfiguration::limitsOf($sections['names'], $sections['size']),
+            ReviewSizeLimitConfiguration::limitsOf(array_keys($sections['names']), $sections[ReviewSizeLimitConfiguration::KEY]),
             $cleanups,
             $ai['listed'],
             $ai['codex'] ?? null,
@@ -493,49 +474,26 @@ final class InstallSettingsTest extends TestCase
     /**
      * @param array<array-key, mixed> $projects
      *
-     * @return array{watch: array<array-key, mixed>, build: array<array-key, mixed>, protected: array<array-key, mixed>, cleanup: array<array-key, array<array-key, mixed>>, size: array<array-key, mixed>, names: list<int|string>, tiers: array<array-key, mixed>, review: array<array-key, mixed>, review_job: array<array-key, mixed>, mode: array<array-key, mixed>}
+     * @return array<string, array<array-key, mixed>>
      */
     private function sectionsOf(array $projects): array
     {
-        $sections = ['watch' => [], 'build' => [], 'protected' => [], 'cleanup' => [], 'size' => [], 'names' => [], 'tiers' => [], 'review' => [], 'review_job' => [], 'mode' => []];
+        $sections = array_fill_keys(['names', 'watch', 'review', 'review_job', ReviewSizeLimitConfiguration::KEY, 'build', 'protected_paths', 'mode', 'tiers', 'cleanup'], []);
         foreach ($projects as $name => $project) {
             self::assertIsArray($project);
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
-            $sections['names'][] = $key;
-            $sections['watch'] += $this->keyed($project, 'watch', $name);
-            $sections['build'] += $this->wrapped($project, 'build', $name);
-            $sections['protected'] += $this->wrapped($project, 'protected_paths', $name);
+            $sections['names'][$key] = [];
+            foreach (array_intersect_key(['watch' => $name, 'review' => $name, 'review_job' => $name, ReviewSizeLimitConfiguration::KEY => $key], $project) as $section => $under) {
+                $sections[$section][$under] = $project[$section];
+            }
+            // Under its own key, because these trees get the setting inside a map of the project; no tiers unless the project maps them, because the projects tree needs every tier mapped.
+            foreach (array_intersect_key(['build' => $name, 'protected_paths' => $name, 'mode' => $name, 'tiers' => $key], $project) as $section => $under) {
+                $sections[$section][$under] = [$section => $project[$section]];
+            }
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
-            $sections['size'] += $this->keyed($project, ReviewSizeLimitConfiguration::KEY, $key);
-            // Only a project that maps its tiers, because the projects tree needs every tier mapped; under the name the tree keys it by.
-            $sections['tiers'] += $this->wrapped($project, 'tiers', $key);
-            $sections['review'] += $this->keyed($project, 'review', $name);
-            $sections['review_job'] += $this->keyed($project, 'review_job', $name);
-            $sections['mode'] += $this->wrapped($project, 'mode', $name);
         }
 
         return $sections;
-    }
-
-    /**
-     * @param array<array-key, mixed> $project
-     *
-     * @return array<array-key, mixed>
-     */
-    private function keyed(array $project, string $key, int|string $under): array
-    {
-        return array_key_exists($key, $project) ? [$under => $project[$key]] : [];
-    }
-
-    // Under its own key, because config/packages/ai.php hands these trees the setting inside a map of the project.
-    /**
-     * @param array<array-key, mixed> $project
-     *
-     * @return array<array-key, mixed>
-     */
-    private function wrapped(array $project, string $key, int|string $under): array
-    {
-        return array_map(static fn (mixed $value): array => [$key => $value], $this->keyed($project, $key, $under));
     }
 
     /**
