@@ -76,7 +76,8 @@ abstract class PhpStanRuleTestCase extends RuleTestCase
         return $this->ruleFindingsIn($this->sandboxWith($fixture));
     }
 
-    final protected function ruleFindingsIn(Sandbox $sandbox): string
+    // a path under the sandbox limits the analyzed files, because a changed-files run leaves the others out and still finds their classes
+    final protected function ruleFindingsIn(Sandbox $sandbox, string $only = ''): string
     {
         // because RuleTestCase keeps its analyser, and with it the first rule and container, for the whole test
         self::assertSame('', $this->root, 'A test analyzes one sandbox.');
@@ -87,7 +88,7 @@ abstract class PhpStanRuleTestCase extends RuleTestCase
 
         $findings = array_map(
             fn (Error $error): string => str_replace($this->root.'/', '', $error->getFile()).':'.$error->getLine().' '.$error->getIdentifier().' '.$error->getMessage(),
-            $this->gatherAnalyserErrors($files),
+            $this->gatherAnalyserErrors(array_values(array_filter($files, fn (string $file): bool => str_starts_with($file, $this->root.'/'.$only)))),
         );
 
         return implode("\n", $findings);
