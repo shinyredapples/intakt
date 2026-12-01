@@ -377,6 +377,8 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     #[TestWith(['use Result { read as private hidden; read as public exposed; }', ['exposed', 'read']], 'an original kept public')]
     #[TestWith(['use Result { READ as PRIVATE; }', []], 'a private original in another case')]
     #[TestWith(['use Result { read as final; }', ['read']], 'a modifier that is no visibility')]
+    #[TestWith(['use Guarded { read as public; read as final; }', []], 'a modifier without a visibility after one, which PHP applies to the original')]
+    #[TestWith(['use Result { read as protected; read as final; }', ['read']], 'the same with a public original')]
     #[TestWith(['use Result { read as private; } public function read(): int { return 1; }', []], 'a method of the class itself')]
     #[TestWith(['use Guarded { read as public; read as exposed; }', ['read']], 'a guarded original made public')]
     #[TestWith(['use Result, Other { Result::read insteadof Other; Other::read as private hidden; }', ['read']], 'insteadof')]
