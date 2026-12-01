@@ -10,8 +10,12 @@ final readonly class RectorPathBatches
     public const string VARIABLE = 'INTAKT_RECTOR_BATCH';
     // Because Linux refuses a longer argument (MAX_ARG_STRLEN), its closing NUL byte included
     public const int LONGEST_COMMAND = 128 * 1024;
-    // Because the string also names PHP, Rector's script, its configuration and PHPStan's extension twice: five paths of at most 4 KiB each, with room for the options and Rector's own changes.
-    public const int BYTES_FOR_THE_REST = 32 * 1024;
+    // Because Linux refuses a longer path (PATH_MAX, its closing NUL byte included)
+    public const int LONGEST_PATH = 4 * 1024;
+    // Because escapeshellarg() turns each quote of a path into four bytes, and PHPStan's extension also comes as `-d phpstan.turboExtensionPath='<path>'`
+    public const int LONGEST_ESCAPED_PATH = 4 * self::LONGEST_PATH + 64;
+    // Because the string also names PHP, Rector's script, its configuration and PHPStan's extension twice: five paths, each escaped at its longest, with room for the options and Rector's own changes.
+    public const int BYTES_FOR_THE_REST = 5 * self::LONGEST_ESCAPED_PATH + 4 * 1024;
 
     /**
      * @param list<string> $files

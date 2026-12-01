@@ -11,13 +11,12 @@ use Rector\FileSystem\FilePathHelper;
 use Rector\Parallel\Command\WorkerCommandLineFactory;
 use Rector\ValueObject\Configuration;
 use ReflectionClass;
+use ReflectionNamedType;
 
 #[CoversClass(RectorPathBatches::class)]
 final class RectorPathBatchesTest extends SandboxTestCase
 {
     private const string ROOT = '/no/such/root';
-    private const int LONGEST_PATH = 4_096;
-
     public function testAListThatFitsStaysOneBatch(): void
     {
         self::assertSame([['src/A.php', 'src/B.php']], RectorPathBatches::of(self::ROOT, ['src/A.php', 'src/B.php']));
@@ -44,7 +43,7 @@ final class RectorPathBatchesTest extends SandboxTestCase
         $files = array_map(static fn (int $number): string => 'src/'.str_repeat('a_long_folder/', 20).sprintf('F%04d.php', $number), range(1, 1_000));
         $batches = RectorPathBatches::of(self::ROOT, $files);
 
-        self::assertCount(4, $batches);
+        self::assertCount(7, $batches);
         self::assertSame($files, array_merge(...$batches));
         self::assertSame($batches, RectorPathBatches::of(self::ROOT, array_reverse($files)));
     }
@@ -59,7 +58,7 @@ final class RectorPathBatchesTest extends SandboxTestCase
             self::assertLessThanOrEqual(RectorPathBatches::LONGEST_COMMAND - RectorPathBatches::BYTES_FOR_THE_REST, strlen($escaped) + 1);
         }
 
-        self::assertCount(2, RectorPathBatches::of(self::ROOT, $files));
+        self::assertCount(3, RectorPathBatches::of(self::ROOT, $files));
     }
 
     // Because Rector's paths start at its working directory, which PHP names without symlinks.
@@ -78,25 +77,37 @@ final class RectorPathBatchesTest extends SandboxTestCase
         self::assertCount(2, RectorPathBatches::of($sandbox->root.'/l', $files));
     }
 
-    // Because Rector's own factory is what the limit is derived from, a full batch goes through it here with every other path as long as Linux allows one.
+    // Because Rector's own factory is what the limit is derived from, a full batch goes through it here with every other path as long as Linux allows one and made of quotes, which escaping makes four bytes each.
     #[BackupGlobals(true)]
     public function testTheLongestWorkerCommandOfAFullBatchStaysBelowTheLimit(): void
     {
         $files = $this->filesOfExactly(RectorPathBatches::LONGEST_COMMAND - RectorPathBatches::BYTES_FOR_THE_REST, self::ROOT);
-        $longest = '/'.str_repeat('p', self::LONGEST_PATH - 2);
-        $_SERVER['argv'] = ['rector', 'process'];
+        $quotes = str_repeat("'", RectorPathBatches::LONGEST_PATH - 1);
+        $_SERVER['argv'] = ['rector', 'process', '--config='.$quotes];
         $paths = array_map(static fn (string $file): string => self::ROOT.'/'.$file, $files);
-        $helper = new ReflectionClass(FilePathHelper::class)->newInstanceWithoutConstructor();
+        $helper = new ReflectionClass(FilePathHelper::class);
+        $filesystem = $helper->getConstructor()?->getParameters()[0]->getType();
+        self::assertInstanceOf(ReflectionNamedType::class, $filesystem);
+        $filesystemClass = $filesystem->getName();
 
         $configuration = new Configuration(
             isDryRun: true,
             paths: $paths,
         );
-        $command = new WorkerCommandLineFactory($helper)->create($longest, 'worker', $configuration, str_repeat('i', 100), 65_535);
+        $command = new WorkerCommandLineFactory($helper->newInstance(new $filesystemClass()))->create($quotes, 'worker', $configuration, str_repeat('i', 100), 65_535);
 
         self::assertStringContainsString(escapeshellarg(array_last($paths)), $command);
-        // The PHP binary of this run is short and it may have no extension of PHPStan, so those three paths and the configuration's count at their longest here.
-        self::assertLessThan(RectorPathBatches::LONGEST_COMMAND - 8 * 1024, strlen($command) + 4 * self::LONGEST_PATH);
+        self::assertStringContainsString(escapeshellarg($quotes), $command);
+        // The PHP binary of this run is short and it may have no extension of PHPStan, so those three paths count at their longest escaped length here.
+        self::assertLessThanOrEqual(RectorPathBatches::LONGEST_COMMAND, strlen($command) + 1 + 3 * RectorPathBatches::LONGEST_ESCAPED_PATH);
+    }
+
+    // Because PHPStan's extension comes twice, the second time inside a quoted ini setting, an extension path of quotes must fit the bytes kept for each path.
+    public function testAnExtensionPathOfQuotesFitsItsShareOfTheRest(): void
+    {
+        $path = str_repeat("'", RectorPathBatches::LONGEST_PATH - 1);
+
+        self::assertLessThanOrEqual(RectorPathBatches::LONGEST_ESCAPED_PATH, strlen(' '.escapeshellarg("phpstan.turboExtensionPath='".$path."'")));
     }
 
     /**
@@ -105,11 +116,14 @@ final class RectorPathBatchesTest extends SandboxTestCase
     private function filesOfExactly(int $bytes, string $root): array
     {
         $each = 512;
+        $count = intdiv($bytes, $each);
 
-        return array_map(static function (int $number) use ($each, $root): string {
+        // The last file also takes the bytes that do not fill a whole one, so the list is exactly $bytes long.
+        return array_map(static function (int $number) use ($each, $root, $count, $bytes): string {
             $name = sprintf('f%04d', $number);
+            $length = $each + ($number === $count ? $bytes % $each : 0);
 
-            return $name.str_repeat('x', $each - strlen($root.'/'.$name) - 3);
-        }, range(1, intdiv($bytes, $each)));
+            return $name.str_repeat('x', $length - strlen($root.'/'.$name) - 3);
+        }, range(1, $count));
     }
 }

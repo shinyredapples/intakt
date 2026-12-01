@@ -35,8 +35,17 @@ final readonly class RectorGate extends PhpFilesToolGate
         $findings = [];
 
         foreach ($batches as $index => $paths) {
+            // Because a list that cannot be written fails only its own batch, the findings of the other batches stay in the report.
+            try {
+                $pathsFile = RectorPathsFile::written($paths);
+            } catch (ScopeFailure $failure) {
+                $findings[] = self::TOOL_FAILED.$failure->getMessage();
+
+                continue;
+            }
+
             $findings = [...$findings, ...$this->findingsWith([
-                RectorPathsFile::VARIABLE => RectorPathsFile::written($paths),
+                RectorPathsFile::VARIABLE => $pathsFile,
                 RectorPathsFile::EVERY_FILE_VARIABLE => $everyFile,
                 RectorPathBatches::VARIABLE => (string) ($index + 1),
             ], $workspace, $selection)];
@@ -53,7 +62,8 @@ final readonly class RectorGate extends PhpFilesToolGate
             return [];
         }
 
-        $findings = array_map(static fn (JsonNode $error): string => $error->get('file')->text().' '.$error->get('message')->text(), $report->get('errors')->items());
+        // Because an error that names no file, such as a worker that crashed, is a failure of the tool, not a finding in a file
+        $findings = array_map(static fn (JsonNode $error): string => '' === $error->get('file')->text() ? self::TOOL_FAILED.$error->get('message')->text() : $error->get('file')->text().' '.$error->get('message')->text(), $report->get('errors')->items());
 
         foreach ($report->get('file_diffs')->items() as $diff) {
             $findings[] = $diff->get('file')->text().' would be changed by '.implode(', ', $this->rectorNames($diff));

@@ -193,6 +193,31 @@ final class RectorGateTest extends SandboxTestCase
         self::assertStringContainsString('cannot write the rector paths file', $run->findingsOf('rector'));
     }
 
+    // Because the first batch already found something, a second batch whose list cannot be written fails the gate first and keeps that finding.
+    public function testABatchListThatCannotBeWrittenKeepsTheFindingsOfTheBatchesBefore(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $this->writeClassesForTwoBatches($sandbox, 'tree/');
+        $sandbox->write('tree/src/A.php', $this->deadCode());
+        $this->writeRectorThatPrints($sandbox, '$paths = getenv("INTAKT_GATES_CACHE")."/rector-paths"; rename($paths, $paths."-old"); file_put_contents($paths, "a file where the folder belongs");', '{"file_diffs":[{"file":"src/A.php","applied_rectors":["ExampleRector"]}]}');
+
+        $findings = $this->findingsWithCache($sandbox);
+
+        self::assertCount(2, $findings);
+        self::assertStringStartsWith('tool failed: cannot write the rector paths file', $findings[0]);
+        self::assertSame('src/A.php would be changed by ExampleRector', $findings[1]);
+    }
+
+    // Because a worker that crashed is reported in the errors of Rector's JSON without a file, and must not sort in among the findings.
+    public function testAnErrorThatNamesNoFileIsAFailureOfTheToolAndComesFirst(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tree/src/A.php', $this->deadCode());
+        $this->writeRectorThatPrints($sandbox, '', '{"errors":[{"message":"Worker failed","file":null},{"message":"Syntax error","file":"src/B.php"}],"file_diffs":[{"file":"src/A.php","applied_rectors":["ExampleRector"]}]}');
+
+        self::assertSame(['tool failed: Worker failed', 'src/A.php would be changed by ExampleRector', 'src/B.php Syntax error'], $this->findingsWithCache($sandbox));
+    }
+
     private function rectorErrorFor(Sandbox $sandbox, string $pathsFile): string
     {
         $home = dirname(__DIR__, 2);
@@ -205,6 +230,27 @@ final class RectorGateTest extends SandboxTestCase
         return $result->output.$result->errors;
     }
 
+    private function writeRectorThatPrints(Sandbox $sandbox, string $before, string $report): void
+    {
+        $sandbox->write('home/vendor/bin/rector', '#!'.PHP_BINARY."\n<?php\n".$before."\necho ".var_export($report, true).";\nexit(2);\n");
+        chmod($sandbox->root.'/home/vendor/bin/rector', 0o755);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function findingsWithCache(Sandbox $sandbox): array
+    {
+        $previous = getenv('INTAKT_GATES_CACHE');
+        putenv('INTAKT_GATES_CACHE='.$sandbox->root.'/gates-cache');
+
+        try {
+            return new RectorGate()->run(new Workspace($sandbox->root.'/tree', $sandbox->root.'/home', Mode::Full, null))->findings;
+        } finally {
+            putenv(false === $previous ? 'INTAKT_GATES_CACHE' : 'INTAKT_GATES_CACHE='.$previous);
+        }
+    }
+
     private function deadCode(): string
     {
         return (string) file_get_contents(__DIR__.'/Fixtures/dead-code/src/Report.php.fixture');
@@ -214,7 +260,7 @@ final class RectorGateTest extends SandboxTestCase
     {
         $folder = 'src/'.str_repeat(str_repeat('b', 200).'/', 10);
 
-        for ($index = 10; $index < 60; ++$index) {
+        for ($index = 10; $index < 40; ++$index) {
             $sandbox->write($under.$folder.'Clean'.$index.'.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Intakt\\Sample;\n\nfinal class Clean{$index}\n{\n}\n");
         }
 
