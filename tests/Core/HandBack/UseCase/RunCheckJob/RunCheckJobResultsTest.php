@@ -145,6 +145,26 @@ final class RunCheckJobResultsTest extends KernelTestCase
         self::assertSame(CheckVerdict::MemoryKilled, $this->results()->ofHead($head)?->verdict);
     }
 
+    public function testACheckJobThatLeftNoWellFormedResultRecordsNoGatesAndNoCount(): void
+    {
+        $head = $this->history->commitFile('feature.txt', "new\n", 'Add a feature');
+
+        $this->whenTheJobLeaves($this->steps("\$ bin/check\n", "{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n"));
+
+        $result = $this->results()->ofHead($head);
+        self::assertSame([CheckVerdict::NoResult, null, null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+    }
+
+    public function testAJobKilledAfterItsLastStepPrintedAResultLineKeepsItsGatesAndCount(): void
+    {
+        $head = $this->history->commitFile('feature.txt', "new\n", 'Add a feature');
+
+        $this->whenTheJobLeaves($this->steps("\$ bin/check\n", "{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n"), new JobEnd(JobCause::TimedOut, 137));
+
+        $result = $this->results()->ofHead($head);
+        self::assertSame([CheckVerdict::TimedOut, ['cs'], 12], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+    }
+
     public function testARefusedHandBackRecordsNothing(): void
     {
         $head = $this->history->commit('Build work');

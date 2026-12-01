@@ -145,7 +145,7 @@ Once a check job returns, `RunCheckJob` stores its result under the accepted hea
 
 `Domain/CheckResultLine` reads the output of the last step. It takes the last line shaped like `bin/check`'s result line (`result`, `failed`) and the unbroken run of gate lines right before it, since `bin/check` prints nothing between them; a gate line that another step printed earlier, before other output, does not count.
 
-Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts. A last step without a result line (killed after a step that printed one) keeps only the verdict and the duration, as does a missing or empty `check-step` (its byte count failed) or one past the log's end.
+Only the last step counts: `RunCheckJob` reads the log from the offset in `check-step`, so a `$ ` line the step prints (a shell trace) is just output, and a readable result line followed by other output still counts. A last step without a result line (killed after a step that printed one) keeps only the verdict and the duration, as does a missing or empty `check-step` (its byte count failed), one past the log's end, and a check that left no well-formed `check-result` (no result), whose `check-step` may be an earlier step's that could not be removed. A check killed at its memory or time limit keeps its last step's result line.
 
 The passed gates are those whose line says `"ok":true` and which `failed` does not name; an optional `tests` count on the result line is kept too. `bin/check` prints no such count today, so it stays empty.
 

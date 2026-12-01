@@ -283,9 +283,10 @@ final readonly class RunCheckJob implements CheckJobs
         return substr($log, (int) $offset);
     }
 
+    // No gates and no count for a check that left no result, because its step start may be one an unmeasured later step could not remove; a killed check keeps its last step's line.
     private function resultOf(CheckJobOutcome $outcome, ?string $lastStep, int $milliseconds): HeadCheckResult
     {
-        $line = null === $lastStep ? null : CheckResultLine::in($lastStep);
+        $line = null === $lastStep || CheckVerdict::NoResult === $outcome->verdict ? null : CheckResultLine::in($lastStep);
 
         return new HeadCheckResult($outcome->verdict, $milliseconds, $line?->passedGates, $line?->testCount);
     }
