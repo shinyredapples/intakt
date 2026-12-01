@@ -117,6 +117,30 @@ The "In short" heading may be quoted and may close with hashes after a space (`#
 
 The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Nor does it handle constructs nested inside list items beyond plain prose and indented or fenced code.
 
+### Typed objects across module boundaries
+
+`ContractArrayTypeRule` (`intakt.contractArrayType`, a PHPStan rule of the `phpstan` gate) judges every class, interface and enum in a file under `src/<Core or Plugin>/<Module>/Contract/` or a folder below it. `ContractTraitArrayTypeRule` judges each trait declared there on its own declaration, whoever uses it.
+
+It judges the PHPDoc-resolved parameter, by-reference output (`@param-out`) and return types of every public method the class exposes as its own, static ones too, read through PHPStan's native reflection, and the type of every promoted public property the class has.
+
+A contract class judges every member it exposes as PHP and PHPStan resolve it in that class, also the members of a contract trait, so a type that only the class fills or resolves (`@use`, `self::ITEMS`) is refused there, also in a run over changed files that leaves the trait out. The same violation is therefore reported at the trait and at the class, on purpose: one fix clears both.
+
+A member a trait brings is reported on the class's line. Each name of a trait method, also a new public alias, is checked on the class with the visibility `TraitMethodVisibility` reads from the source's `use` blocks, composed by `TraitCompositionRules`. Its types come from the PHPDoc of the declaration PHP keeps, also for a method the class aliases and for an abstract one that `insteadof` excludes.
+
+`TraitComposition` of `testMethodSentence` uses the same rules: a change without a visibility, such as `method as final;`, gives back the visibility the used trait gives the method, as PHP 8.5's reflection shows.
+
+A public method or promoted public property that a parent under `src/` outside every `Contract/` folder brings is reported on the class's line too. A member of a parent under `Contract/` is judged in the parent's own file, and in this class too when that parent is generic, with the types its `@extends` or `@implements` passes. What a built-in or vendor class or a vendor trait declares is not judged.
+
+Each member of a union or nullable type, and each branch of a conditional return type, is judged on its own, after PHPStan merges the union while it resolves the PHPDoc. So a shape that an allowed collection absorbs, such as `array{}|list<Foo>`, is not reported, and two allowed forms that merge into one array, such as `array<string, Foo>|list<Foo>`, are refused.
+
+A `list<T>` (`non-empty-list<T>` too) or an `array<string, T>` (any string key type) whose `T` is an object or enum passes. An array shape (`array{...}`), an untyped `array`, an array of scalars or mixed, and an `array<int, T>` or `array<array-key, T>` that is not a list are refused. A template-typed value is judged by its declared bound, also in a conditional branch that narrows it, so a contract names the concrete object type.
+
+A promoted public property is judged as the property. When a public constructor's `@param` gives it another type than the property keeps (`@var`), callers pass that type, so it is judged as the parameter too, and each is reported only when its own type is refused. A private constructor's `@param` is not judged.
+
+A promoted private or protected property is judged by the `@param` of a public constructor (in any letter case), whatever its `@var` says. The `@param` is read with PHPStan's `FileTypeMapper` where the constructor is declared, because PHPStan types the parameter like the property. A constructor parameter that only shares its name with a property a parent promotes is an ordinary parameter.
+
+Not judged are private and protected methods, a method that a built-in PHP interface of the class declares (such as `JsonSerializable::jsonSerialize()`), declared (not promoted) properties, arrays nested in a generic object type (`iterable<...>`, `Traversable<...>`) and files outside a `Contract/` folder. The finding names the member and its type and says how to comply. Tests: `tests/Gates/ContractArrayTypeRuleTest.php`.
+
 ### Route names follow use cases
 
 `Intakt\Gates\Routing\RouteNamesFollowUseCases` reads a route collection and checks every route whose `_controller` class is in the `Intakt\` namespace, compared without regard to case as PHP does. The class is given as `Class`, `Class::method` or a two-element list `[Class, method]`, with at most one leading `\` dropped, because the gate requires the canonical spelling.

@@ -68,7 +68,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $failures = new SendFailures($routerProvider);
         $read = $this->modelWaits->withEnds($routerProvider);
         $decision = $this->cooling->rankedWith(array_keys($this->platforms), $read);
-        $free = $this->freeAccounts(AgentSession::holderFirst($options, $decision->inOrder), $failures, $routerProvider);
+        $session = $options[AgentSession::OPTION] ?? null;
+        $free = $this->freeAccounts(AgentSession::holderFirst($session instanceof AgentSession ? $session : null, $decision->inOrder), $failures, $routerProvider);
         if ([] === $free) {
             throw $this->recordedRefusal($this->outOfAccounts($decision, $read, $failures), $decision, $read);
         }
