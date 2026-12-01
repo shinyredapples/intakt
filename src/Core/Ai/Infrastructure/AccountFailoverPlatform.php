@@ -287,7 +287,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
     private function typed(RuntimeException $everyAccountFailed, SendFailures $failures, ?string $routerProvider): Throwable
     {
-        // A 429 read from the answer ends here too once no untried account is left (continued()), because it carries no Retry-After (issue #2861).
+        // A 429 read from the answer ends here too once no untried account is left (continued(), issue #2861).
         if ($failures->isEveryTriedUnreachable()) {
             return new EveryEndpointUnreachable($this->provider);
         }
