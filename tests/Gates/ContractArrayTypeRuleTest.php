@@ -157,7 +157,7 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 
     public function testAPromotedPublicPropertyATraitBringsFailsStaticAnalysis(): void
     {
-        $this->assertRuleRejects('contract-array-trait-promoted', 'src/Core/Sample/Contract/Carried.php:18 intakt.contractArrayType Property Intakt\Core\Sample\Contract\Carried::$items is typed array<int, DateTimeImmutable>');
+        $this->assertRuleRejects('contract-array-trait-promoted', 'src/Core/Sample/Contract/Carried.php:13 intakt.contractArrayType Property Intakt\Core\Sample\Contract\CarriesItems::$items is typed array<int, DateTimeImmutable>');
     }
 
     public function testARefusedParameterOfAConstructorATraitFromAnotherFileBringsFailsStaticAnalysis(): void
@@ -245,6 +245,29 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 
         self::assertStringStartsWith('src/Core/Sample/Contract/Reads.php:5 intakt.contractArrayType Method Intakt\\Core\\Sample\\Contract\\Reads::read() returns list<int>:', $findings);
         self::assertCount(1, explode("\n", $findings));
+    }
+
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', 'list<int>', 'Reader::read() returns list<int>'])]
+    #[TestWith(['/** @param T $items */ public function __construct(private mixed $items) {}', 'list<int>', 'Reader::__construct() parameter $items is typed list<int>'])]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', 'list<\\stdClass>', ''])]
+    public function testAClassFillingAContractTraitsTemplatesJudgesItsMembers(string $member, string $argument, string $expected): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ntrait Reads { {$member} }\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader { /** @use Reads<{$argument}> */ use Reads; }\n");
+        $findings = $this->ruleFindingsIn($sandbox);
+
+        self::assertSame('' === $expected, '' === $findings, $findings);
+        self::assertStringContainsString($expected, $findings);
+    }
+
+    public function testAPromotedPropertyOfAContractTraitIsReportedOnce(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads { public function __construct(/** @var list<int> */ public array \$items) {} }\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader { use Reads; }\n");
+
+        self::assertSame(1, substr_count($this->ruleFindingsIn($sandbox), 'intakt.contractArrayType'));
     }
 
     public function testATraitUnderContractReturningAListOfObjectsPassesStaticAnalysis(): void

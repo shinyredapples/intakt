@@ -16,11 +16,12 @@ use PHPStan\Type\UnionType;
 
 final class ContractArrayTypes
 {
-    // the file of the trait a method keeps public under its own name, because a trait under Contract/ reports such a member itself; an alias is the class's own name
+    // the file of the trait a method keeps public under its own name, because a trait under Contract/ reports such a member itself; an alias is the class's own name, and so is a member @use fills
     public static function keptTraitFileOf(ReflectionMethod $method, ClassReflection $class): string
     {
         $origin = $method->getBetterReflection()->getDeclaringClass();
-        $kept = $origin->getName() !== $class->getName() && $origin->isTrait() && true === $origin->getMethod($method->getBetterReflection()->getName())?->isPublic();
+        $filled = $class->getAncestorWithClassName($origin->getName())?->getActiveTemplateTypeMap()->getTypes() ?? [];
+        $kept = $origin->getName() !== $class->getName() && $origin->isTrait() && true === $origin->getMethod($method->getBetterReflection()->getName())?->isPublic() && !array_any($filled, static fn (Type $type): bool => !$type instanceof ErrorType);
 
         return $kept ? (string) $origin->getFileName() : '';
     }
