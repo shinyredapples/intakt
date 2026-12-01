@@ -8,15 +8,18 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
-// Decided on the newest readable head of the change that has a finished judging, because a round that is only opened on a newer head (a merge of main is enough) has judged nothing and must not lift the refusal: a head whose rounds are collecting, waiting, failed or parked is skipped. Only a judged round on a head first seen after the handed-over round that no longer flags the key releases a hand-over.
+// Decided on the newest readable head of the change that has a finished judging, because a round that is only opened on a newer head (a merge of main is enough) has judged nothing and must not lift the refusal: a head whose rounds are collecting, waiting, failed or parked is skipped. Only a judged round on a head first seen after the newest round that was handed over or flags a handed-over key releases a hand-over.
 final readonly class StandingHandOvers
 {
+    private const int READS = 3;
+
     public function __construct(
         private Ledger $ledger,
         private LedgerPayloads $payloads,
@@ -26,10 +29,21 @@ final readonly class StandingHandOvers
     // Returned, not thrown, so the caller throws it only after reading the change's rounds again: a refusal decided on a list a newer judged head has since outgrown must not stand.
     /**
      * @param list<ReviewRound> $newestFirst
+     *
+     * @throws EscalationStillPending
      */
     public function refusalStandingIn(array $newestFirst, string $change): ?TaskHandedOverOnRecurringP1
     {
-        return [] !== $newestFirst && $this->standIn($this->headsOf($newestFirst)) ? TaskHandedOverOnRecurringP1::of($change) : null;
+        $heads = $this->headsOf($newestFirst);
+
+        $events = $this->settledEventsOf($heads);
+
+        // Refused either way, because a change that keeps moving shows no state a hand-over was released in; only one with a hand-over names it.
+        if (null === $events && [] === $this->handOversIn($this->eventsOf($heads))) {
+            throw EscalationStillPending::of($change);
+        }
+
+        return null === $events || $this->standIn($heads, $events) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
     // True when the round's head was handed over for any key, in any round of the change on that head, because the hand-over is written for the head's first flagging round, a queued escalation of the head must find it, and a head handed over for one P1 gets no escalation work for another.
@@ -65,59 +79,30 @@ final readonly class StandingHandOvers
         return $heads;
     }
 
+    // Two reads with the same number of events are one state, because the ledger only appends: a judging committed between two queries of one read (the ledger reads many rounds in parts) shows in the next read. Null when the change keeps moving.
     /**
-     * @param array<string, ?string> $heads
-     */
-    private function standIn(array $heads): bool
-    {
-        $events = $this->eventsOf($heads);
-        $handOvers = array_filter($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver);
-
-        if ([] === $handOvers) {
-            return false;
-        }
-
-        $flagged = $this->flaggedIn($events);
-        $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
-
-        if (null === $newestReadable) {
-            return true;
-        }
-
-        $onItsHead = $this->roundsOnTheHeadOf($newestReadable, $heads);
-        $stillFlagged = $this->keysFlaggedIn($onItsHead, $flagged);
-        $position = array_flip(array_keys($heads));
-        $firstOnItsHead = max($position[$newestReadable], ...array_values(array_intersect_key($position, $onItsHead)));
-
-        // A judged round whose head cannot be read still names the keys it flags. One that flags a handed-over key keeps or restores the hand-over until a head first seen after it is judged without the key, because it may be on any head; one that flags none neither releases nor restores anything, and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
-        $flaggingUnread = array_filter($flagged, fn (array $keys, string $id): bool => null === $heads[$id] && $this->handedOverIn($keys, $handOvers), ARRAY_FILTER_USE_BOTH);
-
-        // A head that already had a round at or before the handed-over one never releases it, clean or not, since returning to an earlier commit fixes nothing; also by key, because a newer head can be judged and flag the key again before its own hand-over is written (an earlier round still waits for its judging), and that head has not fixed the P1 either.
-        return $this->handedOverIn($stillFlagged, $handOvers)
-            || array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round])
-            || array_any($flaggingUnread, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id]);
-    }
-
-    /**
-     * @param array<string, ?string> $heads
+     * @param array<string, mixed> $rounds
      *
-     * @return array<string, true>
+     * @return list<JudgeDone|RecurringP1HandedOver>|null
      */
-    private function roundsOnTheHeadOf(string $round, array $heads): array
+    private function settledEventsOf(array $rounds): ?array
     {
-        $head = $heads[$round];
-        $onHead = [$round => true];
+        $events = $this->eventsOf($rounds);
 
-        foreach ($heads as $id => $other) {
-            if (null !== $head && $other === $head) {
-                $onHead[$id] = true;
+        for ($read = 1; $read < self::READS; ++$read) {
+            $again = $this->eventsOf($rounds);
+
+            if (count($again) === count($events)) {
+                return $again;
             }
+
+            $events = $again;
         }
 
-        return $onHead;
+        return null;
     }
 
-    // One read of the ledger for both kinds, so the judged rounds and the hand-overs are of one moment; only the events of the given rounds, because the ledger holds the events of every round.
+    // One read for both kinds; only the events of the given rounds, because the ledger holds the events of every round.
     /**
      * @param array<string, mixed> $rounds
      *
@@ -140,6 +125,65 @@ final readonly class StandingHandOvers
         }
 
         return $events;
+    }
+
+    /**
+     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     *
+     * @return array<int, RecurringP1HandedOver>
+     */
+    private function handOversIn(array $events): array
+    {
+        return array_filter($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver);
+    }
+
+    /**
+     * @param array<string, ?string>                $heads
+     * @param list<JudgeDone|RecurringP1HandedOver> $events
+     */
+    private function standIn(array $heads, array $events): bool
+    {
+        $handOvers = $this->handOversIn($events);
+
+        if ([] === $handOvers) {
+            return false;
+        }
+
+        $flagged = $this->flaggedIn($events);
+        $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
+
+        // Refused, because without a readable judged head nothing shows that the hand-over is released.
+        if (null === $newestReadable) {
+            return true;
+        }
+
+        $position = array_flip(array_keys($heads));
+        $firstOnItsHead = max($position[$newestReadable], ...array_values(array_intersect_key($position, $this->roundsOnTheHeadOf($newestReadable, $heads))));
+
+        // A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (an earlier round can still wait for its judging) and whether its head can be read (it may be on any head); one whose head cannot be read and that flags none is skipped. A head that already had a round at or before such a round never releases it, clean or not, since returning to an earlier commit fixes nothing.
+        $holding = array_filter($flagged, fn (array $keys): bool => $this->handedOverIn($keys, $handOvers));
+
+        return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round])
+            || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id]);
+    }
+
+    /**
+     * @param array<string, ?string> $heads
+     *
+     * @return array<string, true>
+     */
+    private function roundsOnTheHeadOf(string $round, array $heads): array
+    {
+        $head = $heads[$round];
+        $onHead = [$round => true];
+
+        foreach ($heads as $id => $other) {
+            if (null !== $head && $other === $head) {
+                $onHead[$id] = true;
+            }
+        }
+
+        return $onHead;
     }
 
     /**
@@ -174,23 +218,6 @@ final readonly class StandingHandOvers
             if (null !== $key) {
                 $keys[$key] = true;
             }
-        }
-
-        return $keys;
-    }
-
-    /**
-     * @param array<string, true>                $rounds
-     * @param array<string, array<string, true>> $flagged
-     *
-     * @return array<string, true>
-     */
-    private function keysFlaggedIn(array $rounds, array $flagged): array
-    {
-        $keys = [];
-
-        foreach (array_intersect_key($flagged, $rounds) as $ofRound) {
-            $keys += $ofRound;
         }
 
         return $keys;

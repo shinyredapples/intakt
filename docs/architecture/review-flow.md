@@ -161,9 +161,11 @@ A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no 
 
 The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` asks `StandingHandOvers::refusalStandingIn()` and throws the `Contract\TaskHandedOverOnRecurringP1` it returns before any outcome or pending check, so `intakt:build:tier` and `intakt:build:model` choose no tier. `StandingHandOvers` decides on the newest readable head of the change that has a `judge_done`, not on the newest opened round: a head whose rounds are collecting, waiting, failed or parked is skipped, so a round only opened on a fourth head (a merge of main is enough) keeps the refusal.
 
-A hand-over stands while one of its rounds is on that newest judged head, or while a judged round on that head still flags its key (a head can be judged before its own hand-over is written). Only a judged round on a head first seen after the handed-over round that no longer flags the key releases it, so a return to an earlier commit never does.
+A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it.
 
-A judged round whose head cannot be read still names the keys it flags. When it flags a handed-over key, the hand-over stands, also after an earlier release, until a head first seen after that round is judged without the key. When it flags none, it neither releases nor restores anything: it is skipped, and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
+A judged round whose head cannot be read still names the keys it flags, so it holds the hand-over in the same way, also after an earlier release. When it flags none, it neither releases nor restores anything: it is skipped, and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
+
+The judged rounds and the hand-overs are read until two reads in a row are equal (three at most), because the ledger reads a change of more than 200 rounds in parts and a judging can commit in between. For a change that keeps moving the hand-over stands; one without a hand-over throws `Contract\EscalationStillPending`.
 
 An escalation review can be queued for a round before its head becomes the third (heads B and C judged while the round on head A still collects, then A). `EscalateRecurringP1Handler` asks `EscalationsOfChange::handedOver(round)` (`StandingHandOvers::coverHeadOf()`: a hand-over of any key in any round on the round's head, so an escalation of another key on that head does nothing either) before it settles, and again under the round's and the change's locks before every write.
 
@@ -292,7 +294,7 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-After the latest head's events are read, `StandingHandOvers` decides whether a hand-over stands on the change's newest judged head (see [The third time](#the-third-time)). If that check returns, the latest head's events and the change's rounds are read again, and a new event or round means another pass.
+After the latest head's events are read, `StandingHandOvers` decides whether a hand-over stands: the change's newest readable judged head decides, unless a judged round at or after its first round flags the handed-over key (see [The third time](#the-third-time)). If that check returns, the latest head's events and the change's rounds are read again, and a new event or round means another pass.
 
 Only when neither changed does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, so a refusal decided on a stale list (an older head handed over while a newer head was judged clean) is dropped, not thrown.
 

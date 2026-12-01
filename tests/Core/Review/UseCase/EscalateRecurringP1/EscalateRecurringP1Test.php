@@ -670,7 +670,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->escalateQueued(new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Confirmed, 'The bus drops it.')));
 
         $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read): void {
-            $this->fixture->startAtHead(self::CHANGE, str_repeat((string) $read, 40));
+            $this->fixture->startAtHead(self::CHANGE, str_repeat(dechex($read), 40));
         });
 
         $this->expectException(EscalationStillPending::class);

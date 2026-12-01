@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
+use Doctrine\ORM\Events;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\EscalationStillPending;
@@ -17,6 +18,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use stdClass;
 
@@ -166,6 +168,7 @@ final class StandingHandOversTest extends KernelTestCase
         yield 'the key back on a later readable head after an unreadable round with it' => [[['d', null], [null, self::KEY], ['e', self::KEY]]];
         yield 'back on the handed-over head after a clean unreadable round' => [[['d', null], [null, null], ['c', null]]];
         yield 'back on a clean head that is older than an unreadable round with the key' => [[['d', null], [null, self::KEY], ['d', null]]];
+        yield 'back on a clean head that is older than a readable head with the key' => [[['d', null], ['e', self::KEY], ['d', null]]];
         yield 'the same, with a clean unreadable round after it' => [[['d', null], [null, self::KEY], ['d', null], [null, null]]];
     }
 
@@ -189,6 +192,7 @@ final class StandingHandOversTest extends KernelTestCase
         yield 'several unreadable rounds without the key after the clean head' => [[['d', null], [null, null], [null, 'another-key'], [null, null]]];
         yield 'a clean unreadable round before the clean head' => [[[null, null], ['d', null]]];
         yield 'an unreadable round with the key before the first clean head' => [[[null, self::KEY], ['d', null]]];
+        yield 'a new clean head after a readable head with the key' => [[['d', null], ['e', self::KEY], ['0', null]]];
         yield 'a new clean head after an unreadable round with the key' => [[['d', null], [null, self::KEY], ['e', null]]];
     }
 
@@ -333,6 +337,106 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
     }
 
+    public function testAHandOverWhoseRoundsAllHaveUnreadableHeadsStandsWhileANewerRoundIsOnlyOpened(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+        $this->makeUnreadable(1, 2, 3, 4);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
+    #[TestWith([null])]
+    #[TestWith(['a'])]
+    public function testAHandOverHoldsFromItsOwnRoundAlsoWhenNoReadableJudgingOfItNamesTheKey(?string $backOn): void
+    {
+        $this->judgedAt('a', null);
+        $payload = ['round' => $this->judgedAt('c', null), 'finding' => 'F1', 'key' => self::KEY, 'earlier_rounds' => []];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::RecurringP1HandedOver, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+
+        if (null !== $backOn) {
+            $this->judgedAt($backOn, null);
+        }
+
+        $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
+    public function testAJudgingThatFlagsTheKeyBetweenTwoStandingReadsRefuses(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->judgedAt('d', null);
+        $fifth = $this->fixture->startAtHead(self::CHANGE, str_repeat('e', 40));
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($fifth): void {
+            if (3 === $read) {
+                $this->judgedOn($fifth, self::KEY);
+            }
+        });
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
+    public function testAHandedOverChangeJudgedDuringEveryStandingReadRefuses(): void
+    {
+        $this->handedOverOnTheThirdHead();
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcomeWhileJudgedDuringEveryRead();
+    }
+
+    public function testAChangeWithoutAHandOverJudgedDuringEveryStandingReadIsStillPending(): void
+    {
+        $this->expectException(EscalationStillPending::class);
+
+        $this->outcomeWhileJudgedDuringEveryRead();
+    }
+
+    public function testBackOnACleanHeadAfterANewerReadableHeadFlaggedTheKeyWithoutItsOwnHandOverRefuses(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->judgedAt('d', null);
+        $this->judgedAt('e', self::KEY);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        $this->judgedAt('d', null);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
+    // Over 200 rounds, because the ledger then reads them in more than one query: the newest before the fourth, and both judgings commit in between.
+    public function testJudgingsCommittedBetweenTwoPartsOfOneStandingReadRefuse(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $clean = $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+        $rounds = array_map(fn (int $number): string => $this->fixture->startAtHead(self::CHANGE, sprintf('%040x', $number)), range(5, 207));
+        $this->judgedOn($rounds[200], null);
+        $this->makeUnreadable(205, 206);
+        $listener = new OnFirstLoadOf($rounds[200], function () use ($clean, $rounds): void {
+            $this->judgedOn($rounds[201], self::KEY);
+            $this->judgedOn($clean, null);
+        });
+        $this->fixture->entities->getEventManager()->addEventListener(Events::postLoad, $listener);
+        $refused = false;
+
+        try {
+            $this->outcome();
+        } catch (TaskHandedOverOnRecurringP1) {
+            $refused = true;
+        }
+
+        self::assertTrue($listener->done);
+        self::assertTrue($refused);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -370,6 +474,18 @@ final class StandingHandOversTest extends KernelTestCase
         return $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
+    private function outcomeWhileJudgedDuringEveryRead(): void
+    {
+        $opened = array_map(fn (string $head): string => $this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40)), ['d', 'e', '0', '1', '2']);
+        $ledger = new BeforeEachReadMentioning($this->fixture->ledger(), function (int $read) use ($opened): void {
+            if ($read <= 4) {
+                $this->judgedOn($opened[$read - 1], null);
+            }
+        });
+
+        $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
+    }
+
     // Only the judge_done, without the recording of recurrences, so a head can flag a key before its own hand-over is written.
     private function judgedAt(string $head, ?string $key): string
     {
@@ -388,10 +504,17 @@ final class StandingHandOversTest extends KernelTestCase
     private function judgedOnAnUnreadableHead(int $roundNumber, array $keys): void
     {
         $unreadable = $this->fixture->startAtHead(self::CHANGE, str_repeat((string) $roundNumber, 40));
-        $updated = $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = ?", [$roundNumber]);
-        self::assertSame(1, $updated);
-        $this->fixture->entities->clear();
+        $this->makeUnreadable($roundNumber);
         $this->judgedWith($unreadable, $keys);
+    }
+
+    private function makeUnreadable(int ...$roundNumbers): void
+    {
+        foreach ($roundNumbers as $number) {
+            self::assertSame(1, $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = ?", [$number]));
+        }
+
+        $this->fixture->entities->clear();
     }
 
     private function judgedOnPullRequest(string $head): string
