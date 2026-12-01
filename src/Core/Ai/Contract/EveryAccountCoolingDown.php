@@ -18,7 +18,7 @@ final class EveryAccountCoolingDown extends RuntimeException
         parent::__construct(sprintf('Every account of provider "%s" is cooling down.', $provider->value));
     }
 
-    // A wait no account or pin window holds, because the stores refused the save or the window ended meanwhile, so the catcher alone knows how long to wait.
+    // While a pinned limit that no store saved still runs, so the catcher alone knows how long to wait.
     public static function inNoStore(Provider $provider, int $seconds): self
     {
         $out = new self($provider, $seconds);

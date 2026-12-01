@@ -51,7 +51,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Throwable;
 
-// A wait is judged at the moment the call ends, never by a read made earlier in the same call: a hold or a ceiling that ended in between must neither shorten nor hide the wait an unsaved pinned limit still owes.
+// A wait is judged as the call ends, never by an earlier read: a hold or a ceiling that ended in between must neither shorten nor hide the wait an unsaved pinned limit still owes.
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(AccountPlatform::class)]
 #[CoversClass(LimitedStarts::class)]
@@ -153,7 +153,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(2, false, $this->failureOf($answer));
     }
 
-    // An account at a ceiling cannot take the retry before it resets, so its shorter limit never names the wait.
+    // Its shorter limit never names the wait, because its ceiling holds the retry.
     public function testALimitedAccountAtACeilingDoesNotNameAShorterWait(): void
     {
         $team = $this->limitedFor(120);
@@ -163,7 +163,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(120, false, $this->failureOf($platform));
     }
 
-    // A stored pin that ends half a second before the unsaved limit ties with it at one whole second, so the ends decide.
+    // The ends decide, because the stored pin and the unsaved limit round to one same second.
     public function testAStoredPinThatEndsBeforeTheUnsavedLimitDoesNotTieWithIt(): void
     {
         $platform = $this->platform([Account::DEFAULT => $this->limitedFor(120)], null, $this->rankingFor(119.25));
@@ -175,7 +175,6 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(1, false, $this->failureOf($answer));
     }
 
-    // A pin that ends right after it was read holds nothing, so it never covers the later limit that no store saved.
     public function testAPinThatEndsRightAfterItWasReadDoesNotCoverALaterUnsavedLimit(): void
     {
         $platform = $this->platform([Account::DEFAULT => $this->limitedFor(2)], new ClockMovingAfterARead($this->pins, $this->clock, $this->pin(Account::DEFAULT), 1));
@@ -196,7 +195,6 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(120, false, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor(5), 'team' => $this->limitedFor(120)], null, $ceiling)));
     }
 
-    // Its ceiling ends before the limit of the account that was sent to, so the call waits for it.
     public function testAnAccountTheCallNeverSentToNamesTheEndOfItsCeiling(): void
     {
         $ceiling = $this->leavingOut(new Account(Provider::OpenAiCompatible, 'team'), $this->clock->now()->modify('+30 seconds'));
@@ -204,7 +202,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(30, false, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(5)], null, $ceiling)));
     }
 
-    // The account's store takes over from the pin store that refuses the save, so a tier with substitutes moves on; at a fraction of a second, because the limiter closes a window at a whole one, and at the longest cooldown.
+    // The account's store takes over from the pin store that refuses the save; at a fraction of a second, because the limiter closes a window at a whole one, and at the longest cooldown.
     #[TestWith([120, 121])]
     #[TestWith([AccountCooldowns::LONGEST_SECONDS, AccountCooldowns::LONGEST_SECONDS])]
     #[TestWith([AccountCooldowns::LONGEST_SECONDS + 1, AccountCooldowns::LONGEST_SECONDS])]
@@ -216,7 +214,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait($wait, true, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor($limit)])));
     }
 
-    // The rejected account's cooldown was not saved, so it is startable but names no wait.
+    // The rejected account's cooldown was not saved, so it names no wait.
     public function testACeilingBeyondTheLongestCooldownNamesNoLongerWait(): void
     {
         $team = $this->limitedFor(120);
@@ -226,7 +224,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(AccountCooldowns::LONGEST_SECONDS, false, $this->failureOf($platform));
     }
 
-    // Both holds end while the accounts are ranked, or the other one before, because the call then reads the limited account as free (issue #4350).
+    // Both holds end while the accounts are ranked, or the other one before, because the call then reads the limited account as free.
     #[TestWith([5, 0])]
     #[TestWith([5, 2])]
     #[TestWith([1, 2])]
@@ -286,6 +284,31 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $this->assertWait(119, false, $this->failureOf($answer));
     }
 
+    #[TestWith([30, 0, 30])]
+    #[TestWith([null, 0, 120])]
+    #[TestWith([1, 2, 1])]
+    public function testAShorterStoredHoldDoesNotCoverAnUnsavedLimit(?int $teamHeld, int $readAfter, int $wait): void
+    {
+        if (null !== $teamHeld) {
+            $this->hold('team', $teamHeld);
+        }
+
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => new FailingWhenRead(new AuthenticationException('rejected'))])->invoke(self::MODEL, 'Review.');
+        $this->clock->sleep($readAfter);
+        $this->hold(Account::DEFAULT, 60);
+
+        $this->assertWait($wait, false, $this->failureOf($answer));
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testALimitBesideARejectedKeyIsInAStoreOnlyWhenOneSavedIt(bool $isSaved): void
+    {
+        $this->pool->refuses = !$isSaved;
+
+        $this->assertWait(120, $isSaved, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new AuthenticationException('rejected')), 'team' => $this->limitedFor(120)])));
+    }
+
     public function testADecisionReadsEachHoldOnceAndRanksEveryAccountOnce(): void
     {
         $clock = $this->clock;
@@ -308,7 +331,6 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         self::assertSame([10, [2]], [$platform->secondsUntilStart(self::MODEL), $asked]);
     }
 
-    // Read as held, so the start is refused, and over once the wait is named: a second, never 0.
     public function testAHoldThatEndsWhileTheAccountsAreRankedRefusesTheStartForASecond(): void
     {
         $this->hold(Account::DEFAULT, 5);

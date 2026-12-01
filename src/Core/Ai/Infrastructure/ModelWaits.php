@@ -34,7 +34,7 @@ final readonly class ModelWaits
         return PinnedProvider::pinnedBy($model instanceof Model ? $model->getName() : $model);
     }
 
-    // When each held account's later hold ends, by one read of each hold: the store's end says both that it holds and until when, so no second read can disagree with it (issue #2861). A free account has no entry.
+    // When each held account's later hold ends, by one read of each hold, so no second read can disagree with it (issue #2861). A free account has no entry.
     public function withEnds(?string $routerProvider): AccountWaits
     {
         $ends = [];
@@ -51,7 +51,7 @@ final readonly class ModelWaits
         return new AccountWaits($ends);
     }
 
-    // One account's wait, so AccountPlatform can check every account again right before it sends, the first free one too, since the scan that found it free goes on reading the others (issue #2860).
+    // One account's wait, so AccountPlatform can check every account again right before it sends, since the scan that found it free goes on (issue #2860).
     public function ofAccount(Account $account, ?string $routerProvider): int
     {
         $own = $this->cooldowns->secondsUntilFree($account);

@@ -85,7 +85,7 @@ final class SendFailures
         return isset($this->tried[$account->key()]);
     }
 
-    // True when each account the call was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait beside a rejected key too.
+    // True when each account the call was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait too.
     public function endedByLimits(): bool
     {
         return $this->isEveryTriedLimited() || ($this->isPinned() && $this->isEveryTriedLimitedOrRejected());
