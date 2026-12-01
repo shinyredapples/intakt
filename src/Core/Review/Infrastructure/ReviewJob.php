@@ -47,7 +47,8 @@ final readonly class ReviewJob
 
     public const string LOG = 'review.log';
 
-    private const string REFUSAL = 'refused: ';
+    // A shell reports an end by a signal as more than this, so such a code is never the script's own.
+    private const int LAST_OWN_EXIT_CODE = 128;
 
     private const int MEMORY_BYTES = 4 * 1024 ** 3;
 
@@ -127,7 +128,8 @@ final readonly class ReviewJob
     // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no job that runs, or that its engine is still starting, reads the file.
     private function removeInputsLeftBehind(): void
     {
-        if (!is_dir($this->promptFolder)) {
+        // A folder that cannot be listed is left as it is, because Finder would fail the review for a cleanup that only has to happen some time.
+        if (!is_dir($this->promptFolder) || !is_readable($this->promptFolder)) {
             return;
         }
         $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
@@ -139,7 +141,7 @@ final readonly class ReviewJob
         }
     }
 
-    // A file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone; the handle is closed after the check, which lets the lock go before the file is removed.
+    // A file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone, so @ hides no reason that matters; the handle is closed after the check, which lets the lock go before the file is removed.
     private function isFree(SplFileInfo $file): bool
     {
         $handle = @fopen($file->getPathname(), 'r');
@@ -228,12 +230,13 @@ final readonly class ReviewJob
         return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
-    // Before the CLI only without the script's start line, because the script writes it just before the CLI runs; any doubt counts as after, because that leaves the call unsettled instead of settling a paid call as free.
+    // Before the CLI only in a log without the script's start line, because the script writes it just before the CLI runs; any doubt, a missing log too, counts as after, because that leaves the call unsettled instead of settling a paid call as free.
     private function stageOf(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
     {
-        $started = preg_match('/^'.preg_quote($request->model->provider->value, '/').' started$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''));
+        $log = $output->contents(self::LOG);
+        $before = null !== $log && [] === $this->linesIn($request, $log, preg_quote($request->model->provider->value, '/').' (started)');
 
-        return 1 === $started ? ReviewJobStage::AfterTheCli : ReviewJobStage::BeforeTheCli;
+        return $before ? ReviewJobStage::BeforeTheCli : ReviewJobStage::AfterTheCli;
     }
 
     private function answered(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobAnswer
@@ -248,10 +251,12 @@ final readonly class ReviewJob
         return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
-    // The CLI cannot set the script's exit code, which is not 0 only for a refusal before the CLI ran; with the start line, something from outside ended the job.
+    // The CLI cannot set the script's exit code, which is not 0 only before the CLI ran or when the log could not be written; with the start line, the CLI ran. Without a log, a signal may have ended a job that had one, and any other code is the script's own or that of the start check before it.
     private function endedWith(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, int $exitCode): ReviewJobFailure
     {
-        return match ($this->stageOf($request, $output)) {
+        $neverLogged = null === $output->contents(self::LOG) && $exitCode <= self::LAST_OWN_EXIT_CODE;
+
+        return match ($neverLogged ? ReviewJobStage::BeforeTheCli : $this->stageOf($request, $output)) {
             ReviewJobStage::AfterTheCli => ReviewJobFailure::ended($request->model->provider, $exitCode, $this->usageIn($request, $output)),
             ReviewJobStage::BeforeTheCli => ReviewJobFailure::refused($this->refusalIn($request, $output) ?? sprintf('it exited with %d', $exitCode)),
         };
@@ -260,18 +265,25 @@ final readonly class ReviewJob
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.
     private function refusalIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?string
     {
-        $refusals = array_filter(explode("\n", $request->withoutLogin($output->contents(self::LOG) ?? '')), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
-        $last = array_last($refusals);
-
-        return null === $last ? null : substr($last, strlen(self::REFUSAL));
+        return array_last($this->linesIn($request, $output->contents(self::LOG) ?? '', 'refused: (.*)'));
     }
 
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.
     private function cliStatusIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?int
     {
-        preg_match_all('/^'.preg_quote($request->model->provider->value, '/').' exited with (\d+)$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''), $exits);
-        $status = array_last($exits[1]);
+        $status = array_last($this->linesIn($request, $output->contents(self::LOG) ?? '', preg_quote($request->model->provider->value, '/').' exited with (\d+)'));
 
         return null === $status ? null : (int) $status;
+    }
+
+    // Whole lines only, with their line end, because a write that failed leaves part of a line, which says nothing.
+    /**
+     * @return list<string>
+     */
+    private function linesIn(ReviewJobRequest $request, #[SensitiveParameter] string $log, string $pattern): array
+    {
+        preg_match_all('/^'.$pattern.'\n/m', $request->withoutLogin($log), $lines);
+
+        return $lines[1];
     }
 }

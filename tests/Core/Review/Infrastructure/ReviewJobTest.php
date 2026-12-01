@@ -8,15 +8,18 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobOutputRefused;
+use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -58,6 +61,9 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobEnd::class)]
 #[UsesClass(JobOutput::class)]
 #[UsesClass(JobOutputFile::class)]
+#[UsesClass(DockerEngineFailed::class)]
+#[UsesClass(JobEventNotRecorded::class)]
+#[UsesClass(JobRefused::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
 final class ReviewJobTest extends TestCase
@@ -318,7 +324,7 @@ final class ReviewJobTest extends TestCase
             (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 137), $output))->run($this->request());
             self::fail('A job that was cut off was taken as an answer.');
         } catch (ReviewJobFailure $failure) {
-            self::assertSame('The review job ended with 137 after it started the reviewer\'s CLI claude_code.', $failure->getMessage());
+            self::assertSame('The review job ended with 137 and may have run the reviewer\'s CLI claude_code.', $failure->getMessage());
             self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
             self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
         }
@@ -345,6 +351,42 @@ final class ReviewJobTest extends TestCase
             self::assertSame(ReviewJobStage::BeforeTheCli, $failure->stage);
             self::assertSame([], $failure->usage);
         }
+    }
+
+    /**
+     * @return iterable<string, array{RuntimeException|InvalidArgumentException}>
+     */
+    public static function runnerFailures(): iterable
+    {
+        yield 'the engine fails' => [DockerEngineFailed::unexpected('wait')];
+        yield 'the job is refused' => [JobRefused::forLimits()];
+        yield 'an event is not recorded' => [JobEventNotRecorded::for('job_ended', 'the disk is full')];
+    }
+
+    // Not a ReviewJobFailure with a stage, because only the runner knows how far the job came.
+    #[DataProvider('runnerFailures')]
+    public function testAFailureOfTheRunnerReachesTheCallerAsItIs(RuntimeException|InvalidArgumentException $failure): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException($failure);
+
+        $this->expectExceptionObject($failure);
+
+        (void) $this->useCase($runner)->run($this->request());
+    }
+
+    public function testAPromptFolderThatCannotBeListedDoesNotFailTheReview(): void
+    {
+        new Filesystem()->mkdir($this->folder.'/prompts', 0o700);
+        chmod($this->folder.'/prompts', 0o300);
+
+        try {
+            $answer = $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());
+        } finally {
+            chmod($this->folder.'/prompts', 0o700);
+        }
+
+        self::assertSame('{"verdict":"approve"}', $answer->text);
     }
 
     public function testInputFilesAKilledWorkerLeftBehindAreRemovedAndFreshOnesStay(): void

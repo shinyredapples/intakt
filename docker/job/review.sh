@@ -2,18 +2,25 @@
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
 # Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
 # Refuses with exit 1, before the CLI runs, a login for codex or one that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
-# is not at <head> or differs from it, and a job without the proxy; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
-# Also exits with 1 before the CLI runs when its start line cannot be written.
-# Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors) and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
+# is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
+# Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
+# Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
+# Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
 set -u
 set -f
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
+# Made absolute, because the CLI runs in the checkout and the script writes the log after it as well.
+case "$output" in
+    /*) ;;
+    *) output="$PWD/$output" ;;
+esac
 log="$output/review.log"
-: > "$log" || exit 1
+# true instead of :, because a redirection that fails on a special built-in ends the shell with a status of its own.
+true > "$log" || exit 1
 
 refuse() {
-    printf 'refused: %s\n' "$1" >> "$log"
+    printf '\nrefused: %s\n' "$1" >> "$log"
     exit 1
 }
 
@@ -69,7 +76,7 @@ checkout_git() {
 
 # Made anew, so nothing the job folder held before can stand in for them.
 prepare_empty_git_files() {
-    { rm -rf -- "$hooks" "$attributes" && mkdir -- "$hooks" && : > "$attributes"; } 2>> "$log" \
+    { rm -rf -- "$hooks" "$attributes" && mkdir -- "$hooks" && true > "$attributes"; } 2>> "$log" \
         || refuse 'the job folder cannot hold the empty hooks folder and attributes file'
 }
 
@@ -166,9 +173,12 @@ require_no_change() {
         refuse 'the checkout has untracked files'
     fi
     ignored="$(checkout_git ls-files --others --ignored --directory --exclude-per-directory=.gitignore 2>> "$log")" || refuse 'the ignored files cannot be listed'
-    if printf '%s\n' "$ignored" | grep -Eq '(^|/)\.gitignore"?$'; then
-        refuse 'the checkout has a .gitignore the head does not hold'
-    fi
+    printf '%s\n' "$ignored" | grep -Eq '(^|/)\.gitignore"?$'
+    case "$?" in
+        0) refuse 'the checkout has a .gitignore the head does not hold' ;;
+        1) ;;
+        *) refuse 'the ignored files cannot be searched' ;;
+    esac
     rm -f -- "$index"
 }
 
@@ -183,9 +193,6 @@ read_the_login() {
 # Into the CLI's environment alone, never on a command line; an API key or another address of the image would win over the login.
 use_the_login() {
     if [ -n "$login" ]; then
-        if [ -z "${token:-}" ]; then
-            refuse 'the login cannot be read'
-        fi
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
         CLAUDE_CODE_OAUTH_TOKEN="$token"
         export CLAUDE_CODE_OAUTH_TOKEN
@@ -197,9 +204,6 @@ use_the_login() {
 # name where the login is (its file, the CLI's environment) and what else the job holds, so no read of them works whatever another rule allows.
 # In a rule, // starts an absolute path.
 run_claude_code() {
-    use_the_login
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-    export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
     claude -p --model "$model" --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk \
         --allowedTools "Read(/$checkout/**)" \
         --disallowedTools "Read(/${login:-/input/login})" "Read(/$prompt)" "Read(/$output/**)" "Read(/$HOME/**)" 'Read(//proc/**)' 'Read(//dev/**)' 'Read(//sys/**)' \
@@ -212,6 +216,28 @@ run_codex() {
         --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable browser_use \
         --disable in_app_browser --disable computer_use --disable multi_agent --disable image_generation \
         --disable view_image --disable hooks --model "$model" --config 'web_search="disabled"' -
+}
+
+# The last step that can refuse, so what is opened here is what the CLI gets, and nothing but the start line stands between this and the CLI.
+prepare_the_cli() {
+    case "$provider" in
+        claude_code) cli=claude ;;
+        *) cli=codex ;;
+    esac
+    if [ -z "${HOME:-}" ]; then
+        refuse 'the job has no HOME'
+    fi
+    true < "$prompt" || refuse 'the prompt cannot be read'
+    exec < "$prompt"
+    cd -- "$checkout" || refuse 'the checkout cannot be entered'
+    command -v "$cli" > /dev/null || refuse "the image has no $cli"
+    true > "$output/answer" || refuse 'the answer cannot be written'
+    exec > "$output/answer" 2>> "$log"
+    if [ "$provider" = claude_code ]; then
+        use_the_login
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+        export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+    fi
 }
 
 harden_environment
@@ -239,19 +265,20 @@ if [ -n "$login" ]; then
     read_the_login
 fi
 
-# Written before the CLI starts, so a job the engine stops later is known to have run it and may have spent tokens; no line, no CLI.
-# After a newline, because an error of git's that was cut off could otherwise share the line.
-printf '\n%s started\n' "$provider" >> "$log" || exit 1
-# The redirections are opened before the subshell enters the checkout, so a relative path names the same file as above.
-(
-    cd "$checkout" || exit 1
-    if [ "$provider" = claude_code ]; then
-        run_claude_code
-    else
-        run_codex
-    fi
-) < "$prompt" > "$output/answer" 2>> "$log"
-printf '%s exited with %d\n' "$provider" "$?" >> "$log"
+prepare_the_cli
+
+# The last thing before the CLI, so a job the engine stops later is known to have run it and may have spent tokens; no line, no CLI.
+if ! printf '\n%s started\n' "$provider" >> "$log"; then
+    rm -f -- "$output/answer"
+    exit 1
+fi
+if [ "$provider" = claude_code ]; then
+    run_claude_code
+else
+    run_codex
+fi
+# A failed write ends the job with 1, so a line of the CLI's own never stands in for this one; the start line in the log tells it from a refusal.
+printf '\n%s exited with %d\n' "$provider" "$?" >> "$log" || exit 1
 
 # Not the CLI's status, which the log holds, so the CLI can never end the job with the code of a refused checkout.
 exit 0

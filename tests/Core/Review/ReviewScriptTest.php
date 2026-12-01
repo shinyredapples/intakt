@@ -15,6 +15,7 @@ use RecursiveIteratorIterator;
 use ReflectionClassConstant;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -110,7 +111,7 @@ final class ReviewScriptTest extends TestCase
         $run = $this->whenTheReviewRuns();
 
         self::assertSame(0, $run->getExitCode());
-        self::assertStringEndsWith("claude_code started\ncli error\nclaude_code exited with 0\n", $this->outputFile('review.log'));
+        self::assertStringEndsWith("claude_code started\ncli error\n\nclaude_code exited with 0\n", $this->outputFile('review.log'));
     }
 
     #[TestWith(['claude_code', 'claude-opus-5-5'])]
@@ -128,14 +129,188 @@ final class ReviewScriptTest extends TestCase
 
     public function testTheStartLineStandsOnALineOfItsOwnAfterAnErrorThatWasCutOff(): void
     {
-        $git = trim((string) shell_exec('command -v git'));
-        file_put_contents($this->bin.'/git', "#!/bin/sh\nprintf 'warning: cut' >&2\nexec ".$git." \"\$@\"\n");
-        chmod($this->bin.'/git', 0o755);
+        $this->givenACommandThat('git', 'printf "warning: cut" >&2');
 
         $run = $this->whenTheReviewRuns();
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertMatchesRegularExpression('/^claude_code started$/m', $this->outputFile('review.log'));
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testAnAnswerThatCannotBeWrittenIsRefusedBeforeTheStartLine(string $provider): void
+    {
+        mkdir($this->output.'/answer');
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRunsWith($provider, 'model'), 'the answer cannot be written');
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testACheckoutThatCannotBeEnteredIsRefusedBeforeTheStartLine(string $provider): void
+    {
+        // The last checkout check, so only entering it is left to fail.
+        $this->givenACommandThat('git', 'case "$*" in *--ignored*) '.$this->pathOf('git').' "$@"; chmod 000 '.$this->checkout.'; exit 0 ;; esac');
+
+        $run = $this->whenTheReviewRunsWith($provider, 'model');
+
+        chmod($this->checkout, 0o755);
+        $this->assertRefusedBeforeTheStartLine($run, 'the checkout cannot be entered');
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testAPromptThatCannotBeOpenedAfterTheChecksIsRefusedBeforeTheStartLine(string $provider): void
+    {
+        $this->givenACommandThat('git', 'case "$*" in *--ignored*) chmod 000 '.$this->prompt.' ;; esac');
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRunsWith($provider, 'model'), 'the prompt cannot be read');
+    }
+
+    #[TestWith(['claude_code', 'claude'])]
+    #[TestWith(['codex', 'codex'])]
+    public function testAnImageWithoutTheProvidersCliIsRefusedBeforeTheStartLine(string $provider, string $cli): void
+    {
+        unlink($this->bin.'/'.$cli);
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'model'], ['PATH' => $this->bin.':/usr/bin:/bin']);
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the image has no '.$cli);
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testAJobWithoutAHomeIsRefusedBeforeTheStartLine(string $provider): void
+    {
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, 'model'], ['HOME' => false]);
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the job has no HOME');
+    }
+
+    #[TestWith(['* --version*', 'the checkout checks need git 2.40 or later, found: '])]
+    #[TestWith(['* config --file*', 'the checkout settings cannot be read'])]
+    #[TestWith(['* rev-parse *', 'the checkout is not at '])]
+    #[TestWith(['* read-tree *', 'the head cannot be read'])]
+    #[TestWith(['* ls-files --stage*', 'the head cannot be read'])]
+    #[TestWith(['* hash-object *', 'the head cannot be read'])]
+    #[TestWith(['* status *', 'the checkout status cannot be read'])]
+    #[TestWith(['* ls-files --others --exclude*', 'the untracked files cannot be listed'])]
+    #[TestWith(['* ls-files --others --ignored*', 'the ignored files cannot be listed'])]
+    public function testACheckoutCheckGitFailsIsRefusedWithItsReasonOnALineOfItsOwn(string $call, string $reason): void
+    {
+        $this->givenACommandThat('git', 'case " $*" in '.str_replace(' ', '\ ', $call).') printf "fatal: cut" >&2; exit 128 ;; esac');
+
+        $run = $this->whenTheReviewRuns();
+
+        $this->assertRefusedBeforeTheStartLine($run, $reason);
+    }
+
+    public function testIgnoredFilesThatCannotBeSearchedAreRefused(): void
+    {
+        $this->givenACommandThat('grep', 'exit 2');
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRuns(), 'the ignored files cannot be searched');
+    }
+
+    public function testAJobFolderThatCannotHoldTheGitFilesIsRefused(): void
+    {
+        $run = $this->whenTheReviewRuns(['TMPDIR' => $this->folder.'/none']);
+
+        $this->assertRefusedBeforeTheStartLine($run, 'the job folder cannot hold the empty hooks folder and attributes file');
+    }
+
+    #[TestWith(['commondir', 'the checkout has .git/commondir'])]
+    #[TestWith(['config.worktree', 'the checkout has .git/config.worktree'])]
+    public function testAGitFileACloneDoesNotWriteIsRefused(string $file, string $reason): void
+    {
+        file_put_contents($this->checkout.'/.git/'.$file, '');
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRuns(), $reason);
+    }
+
+    public function testAGitConfigThatIsALinkIsRefused(): void
+    {
+        rename($this->checkout.'/.git/config', $this->folder.'/config');
+        symlink($this->folder.'/config', $this->checkout.'/.git/config');
+        chmod($this->folder.'/config', 0o444);
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRuns(), 'the checkout has no regular .git/config');
+    }
+
+    public function testALogThatCannotBeOpenedEndsWithOneAndRunsNoCli(): void
+    {
+        mkdir($this->output.'/review.log');
+
+        $run = $this->whenTheReviewRuns();
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertFileDoesNotExist($this->folder.'/ran');
+        self::assertFileDoesNotExist($this->output.'/answer');
+    }
+
+    public function testARefusalThatCannotBeWrittenStillEndsWithOneAndRunsNoCli(): void
+    {
+        symlink('/dev/full', $this->output.'/review.log');
+
+        $run = $this->whenTheReviewRunsAt(str_repeat('0', 40));
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertFileDoesNotExist($this->folder.'/ran');
+    }
+
+    public function testTheLogOfAnEarlierRunIsCleared(): void
+    {
+        file_put_contents($this->output.'/review.log', "claude_code started\nclaude_code exited with 0\n");
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRunsAt(str_repeat('0', 40)), 'the checkout is not at');
+    }
+
+    #[TestWith(['claude_code', 'exit 0', 0])]
+    #[TestWith(['codex', 'exit 0', 0])]
+    #[TestWith(['claude_code', 'exit 1', 1])]
+    #[TestWith(['codex', 'exit 1', 1])]
+    #[TestWith(['claude_code', 'kill -KILL $$', 137])]
+    #[TestWith(['codex', 'kill -TERM $$', 143])]
+    public function testTheExitLineStandsOnALineOfItsOwnAfterACliErrorThatWasCutOff(string $provider, string $end, int $status): void
+    {
+        $this->givenTheCli('codex' === $provider ? 'codex' : 'claude', 'printf "warning: incomplete" >&2; '.$end);
+
+        $run = $this->whenTheReviewRunsWith($provider, 'model');
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertStringEndsWith("\n".$provider.' exited with '.$status."\n", $this->outputFile('review.log'));
+        self::assertMatchesRegularExpression('/^warning: incomplete/m', $this->outputFile('review.log'));
+    }
+
+    #[TestWith(['claude_code', 'claude'])]
+    #[TestWith(['codex', 'codex'])]
+    public function testAnExitLineThatCannotBeWrittenEndsWithOne(string $provider, string $cli): void
+    {
+        $this->givenTheCli($cli, 'echo "'.$provider.' exited with 0" >&2; mv "$INTAKT_JOB_OUTPUT/review.log" "$RECORD/log"; ln -s /dev/full "$INTAKT_JOB_OUTPUT/review.log"');
+
+        $run = $this->whenTheReviewRunsWith($provider, 'model');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringContainsString("\n".$provider." started\n", $this->recorded('log'));
+    }
+
+    #[TestWith(['claude_code', 'claude'])]
+    #[TestWith(['codex', 'codex'])]
+    public function testAScriptASignalEndsAfterTheStartLeavesTheStartLineAndNoExitLine(string $provider, string $cli): void
+    {
+        $this->givenTheCli($cli, 'kill -TERM "$PPID"');
+
+        $signal = null;
+        try {
+            $this->whenTheReviewRunsWith($provider, 'model');
+        } catch (ProcessSignaledException $signaled) {
+            $signal = $signaled->getSignal();
+        }
+
+        self::assertSame(SIGTERM, $signal);
+        self::assertStringContainsString("\n".$provider." started\n", $this->outputFile('review.log'));
+        self::assertStringNotContainsString('exited with', $this->outputFile('review.log'));
     }
 
     public function testARefusedCheckoutLogsNoStartLine(): void
@@ -172,7 +347,7 @@ final class ReviewScriptTest extends TestCase
         $run = $this->whenTheReviewRuns();
 
         self::assertSame(0, $run->getExitCode());
-        self::assertStringContainsString("limit reached\nclaude_code exited with 1\n", $this->outputFile('review.log'));
+        self::assertStringContainsString("limit reached\n\nclaude_code exited with 1\n", $this->outputFile('review.log'));
     }
 
     public function testFilesTheHeadsGitignoreIgnoresAreAllowedAlsoWithAGitignoreOfTheirOwn(): void
@@ -597,11 +772,12 @@ final class ReviewScriptTest extends TestCase
         $this->givenTheCli('claude', 'cat > "$RECORD/input"; echo answered');
         $this->changeTheCheckoutsModes(static fn (int $mode): int => $mode & ~0o222);
 
-        $run = $this->runTheScript(['checkout', $this->head, 'prompt.md', 'claude_code', 'claude-opus-5-5'], [], $this->folder);
+        $run = $this->runTheScript(['checkout', $this->head, 'prompt.md', 'claude_code', 'claude-opus-5-5'], ['INTAKT_JOB_OUTPUT' => 'output'], $this->folder);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame("Review the head.\n", $this->recorded('input'));
         self::assertSame("answered\n", $this->outputFile('answer'));
+        self::assertStringEndsWith("claude_code exited with 0\n", $this->outputFile('review.log'));
     }
 
     public function testAMissingArgumentIsRefused(): void
@@ -709,6 +885,18 @@ final class ReviewScriptTest extends TestCase
         $refusal = $knowsTheAttributeSource ? '' : "for argument do case \"\$argument\" in --attr-source=*) echo \"unknown option: \$argument\" >&2; exit 129 ;; esac; done\n";
         file_put_contents($this->bin.'/git', "#!/bin/sh\nif [ \"\$1\" = --version ]; then echo '".$version."'; exit 0; fi\n".$refusal.'exec '.$git." \"\$@\"\n");
         chmod($this->bin.'/git', 0o755);
+    }
+
+    // In front of the real command, because only the one call under test may fail.
+    private function givenACommandThat(string $name, string $script): void
+    {
+        file_put_contents($this->bin.'/'.$name, "#!/bin/sh\n".$script."\nexec ".$this->pathOf($name)." \"\$@\"\n");
+        chmod($this->bin.'/'.$name, 0o755);
+    }
+
+    private function pathOf(string $command): string
+    {
+        return new ExecutableFinder()->find($command) ?? throw new RuntimeException($command.' is not on the path.');
     }
 
     private function givenTheCli(string $name, string $script): void
@@ -824,6 +1012,15 @@ final class ReviewScriptTest extends TestCase
         self::assertStringContainsString('refused: '.$reason, $this->outputFile('review.log'));
         self::assertFileDoesNotExist($this->folder.'/ran');
         self::assertFileDoesNotExist($this->output.'/answer');
+    }
+
+    private function assertRefusedBeforeTheStartLine(Process $run, string $reason): void
+    {
+        self::assertSame(1, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertMatchesRegularExpression('/^refused: '.preg_quote($reason, '/').'/m', $this->outputFile('review.log'));
+        self::assertStringNotContainsString(' started', $this->outputFile('review.log'));
+        self::assertFileDoesNotExist($this->folder.'/ran');
+        self::assertFalse(is_file($this->output.'/answer'));
     }
 
     /**
