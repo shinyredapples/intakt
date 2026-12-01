@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldownNotSaved;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
@@ -63,7 +64,7 @@ final readonly class AccountPlatform implements PlatformInterface
         $this->failures->tried($this->account);
 
         try {
-            $result = $this->platform->invoke($model, $input, $options);
+            $result = $this->platform->invoke($model, $input, $this->sessionBoundHere($options));
             // Boundary: records every failure of the account and rethrows it, because a cooldown or a log must follow whatever the platform threw.
         } catch (Throwable $failure) {
             $accountError = $this->recordFailure($failure);
@@ -95,6 +96,19 @@ final readonly class AccountPlatform implements PlatformInterface
     public function getModelCatalog(): ModelCatalogInterface
     {
         return $this->platform->getModelCatalog();
+    }
+
+    // Bound here, because only this platform knows the account the call goes to, whose CLI home holds the session (AgentSession::on()).
+    /**
+     * @param array<string, mixed> $options
+     *
+     * @return array<string, mixed>
+     */
+    private function sessionBoundHere(array $options): array
+    {
+        $session = $options[AgentSession::OPTION] ?? null;
+
+        return $session instanceof AgentSession ? [...$options, AgentSession::OPTION => $session->on($this->account)] : $options;
     }
 
     // True when the failure itself is an account error, also one already recorded, because the send path logs every other failure itself; the raw answer is known only once the call was sent, so a failure while sending has none.

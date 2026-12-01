@@ -61,9 +61,7 @@
       "fa4a6f022f603ee7": 121
     },
     "docs/architecture/build-allowance.md": {
-      "0c9d1a81b2469edf": 690,
       "1315cd0075d7a4da": 162,
-      "28d1f16d2a8871ec": 95,
       "49e8d23c6aa2f205": 176,
       "710d533f627b3e65": 305,
       "e0dacf9cf25b78bf": 303
@@ -141,7 +139,6 @@
       "2aa857fbb51b4e1a": 102,
       "443fa08c5a914fd7": 104,
       "462776949d873f5a": 407,
-      "472c5a7479b6e77b": 253,
       "526b42ee5128dd3d": 122,
       "545e15c8440fed57": 223,
       "5ea43d7bb5283126": 274,
@@ -170,27 +167,21 @@
       "fca783f4c6b25af0": 172
     },
     "docs/architecture/ci.md": {
-      "020f355d2d29e1c4": 422,
       "05f21a16821ed862": 248,
-      "19c08832a51708c2": 233,
       "1a6978172e99f057": 148,
-      "25cd4af707a0a9bd": 228,
       "3f68320326ed09c4": 344,
       "46bed9dc2b2cccc3": 197,
       "476179e2d389f3e3": 129,
       "48c63b7016174f39": 95,
       "4da4fdde48ef1f0f": 185,
-      "4ec3f6636b489dfe": 322,
       "4f813fa4476751de": 112,
       "562a2c1a3a1fc392": 269,
       "6a23ce8eb618046a": 145,
       "7797d6b181f30ba2": 109,
       "7d9a9fd1a5d0c694": 230,
       "8334304f8cf4175b": 175,
-      "c725052f8e5473c6": 733,
       "d6e28cbc9207b06d": 97,
-      "f3e4860303f126d9": 329,
-      "ff1af7db5159798f": 148
+      "f3e4860303f126d9": 329
     },
     "docs/architecture/container-image.md": {
       "05cce17ec8177dda": 560,
@@ -226,7 +217,6 @@
       "252e4bc7f9d64d3f": 278,
       "2611199bc76de7f7": 1027,
       "2b172677750a9c8c": 749,
-      "2b4ea8f77c80f101": 267,
       "2f47c26180fbfc37": 323,
       "31112d15c1d3f55e": 697,
       "3378317e0e6604c2": 93,
@@ -251,7 +241,6 @@
       "7b94eca714018f39": 415,
       "81396d3e56eba8e1": 1511,
       "86f77937319ea61a": 579,
-      "89c3155ae1c3782e": 361,
       "9beb46c3ee3df54b": 362,
       "9de77f6618365392": 183,
       "a21a45d6b891b278": 1208,
@@ -262,7 +251,6 @@
       "b192078f1de06376": 259,
       "b2ea3ede81739827": 183,
       "b5a4afdccf6dfd12": 2117,
-      "b795eb2d09873c2e": 505,
       "b9e785d8734d7644": 341,
       "bb341a6d40bdd6ef": 1647,
       "bcae03e028d6cce8": 499,
@@ -520,7 +508,6 @@
       "0a416037dd0614a3": 174,
       "17c8788dbf7f6833": 632,
       "3fd9b84879921cef": 514,
-      "40b6e7be37942b18": 852,
       "512aa46e5b7bf3cf": 219,
       "6d0bfe32043fccd9": 727,
       "8732f2925e18f230": 408,
@@ -565,8 +552,6 @@
       "4b98a3415310c474": 605,
       "684eeca025143910": 97,
       "6c317ed83eeed85b": 133,
-      "6cdadee9e55cc965": 307,
-      "6e3baa9b1ae8434c": 467,
       "8268838374def4af": 194,
       "8368fa27705cbd11": 196,
       "96243ee9e5e3a8c4": 835,
@@ -577,8 +562,7 @@
       "c23c3f10bf2dd5bc": 668,
       "c5456478398ac260": 298,
       "e91046955af3f633": 302,
-      "f6f49ac8df924173": 863,
-      "f9e84120c8e6ec84": 2203
+      "f6f49ac8df924173": 863
     },
     "docs/architecture/maintainer.md": {
       "91723e807c30bc78": 177
@@ -598,7 +582,6 @@
       "05ce9100651fde47": 266,
       "0784e2926ce6845f": 95,
       "0a3aafae686801bd": 133,
-      "13885c9d441ed5aa": 603,
       "2ae9ddb06c75d9d0": 127,
       "2d3c1b11a2fba1f8": 222,
       "3e12879498940c63": 89,
@@ -651,9 +634,6 @@
       "b56e8df4cf7d586d": 155,
       "d0954f45daa3a6d9": 417,
       "f755b4e4bfb1807f": 487
-    },
-    "docs/architecture/persistence.md": {
-      "9823b0af3c63da56": 648
     },
     "docs/architecture/project-memory.md": {
       "510fd0deeea3d2f4": 249,
@@ -1031,7 +1011,6 @@
       "0a8c3d8e1c9cbbb4": 155,
       "0d2f4ed136d78885": 524,
       "0e39d0a0db6459ed": 173,
-      "0e8047f31bf5e04c": 284,
       "10022ca0643a84de": 386,
       "13da02719b902743": 114,
       "1d4b661b42f9274c": 150,
@@ -1136,7 +1115,6 @@
       "ddb9648c4f0aa26d": 147,
       "e0a43d49c1eecb9b": 162,
       "e63e2ad8ca9fcb7d": 142,
-      "e654610ffc193834": 389,
       "ed319518ab559f86": 170,
       "ef5a062e8d68539d": 139,
       "f438e02341cfc44b": 108
@@ -1325,7 +1303,6 @@
       "2ec58b50610a6b28": 146,
       "2f3ea2a15b14451b": 284,
       "2f8b57e710f084b0": 252,
-      "31f1afb4d3393c3f": 92,
       "348451b020a09a01": 1001,
       "383f6000fce87c95": 128,
       "3a9a20b33c4b1e11": 84,
@@ -1448,7 +1425,6 @@
       "0ef563ccf31a9da5": 444,
       "1596914c9bc18029": 104,
       "19fd49b5b25a8d4a": 93,
-      "28969fdbb9f3cc9b": 104,
       "2aa879fa0e2381d1": 84,
       "2eca932c3fe3d3ce": 264,
       "3ec424d005f938b9": 232,
@@ -1456,7 +1432,6 @@
       "41ab34a3ac54b39f": 136,
       "48c3b57344537a70": 170,
       "4909323edccfe91a": 632,
-      "511ab63e06c15896": 83,
       "59a7c653350169d9": 125,
       "5f0fbe378ec32deb": 2044,
       "6181cab9ac429ae7": 214,
@@ -1470,11 +1445,9 @@
       "8dde46bf250ec287": 266,
       "99b2819e5f4a904f": 135,
       "9b5135289f17b3f6": 84,
-      "a7fc602416b67c5a": 131,
       "aaa55225bd28d97e": 85,
       "ad9483ca651f424e": 164,
       "b6037e722e1162df": 118,
-      "bc609c35e16168b0": 278,
       "bfa4935b2d9f1c63": 150,
       "c70ead00ed5b68ae": 86,
       "cf0af9129df8fe0b": 253,
@@ -1507,7 +1480,6 @@
       "21648eab53f51e11": 183,
       "41b6b0c2f15e813d": 122,
       "6f63c8583df365c1": 114,
-      "7f0974c0dd8bb82d": 106,
       "92f560d9ee5990e0": 144
     },
     "docs/guide/containers-and-services.md": {
@@ -1590,11 +1562,9 @@
       "066179d6cd53f168": 376,
       "087639036206f683": 123,
       "0c80bb3ab5619a92": 167,
-      "0ceddf54e6bbc83e": 186,
       "0d2d8d7fd2b9025b": 277,
       "0ead1e8575f1482b": 297,
       "23239700fa8dab33": 110,
-      "23301cd4a401a139": 81,
       "26adf27ab5dd8e52": 84,
       "274ae08c40d7f059": 128,
       "2c2085286662fcf2": 139,
@@ -1604,7 +1574,6 @@
       "4b28ed82bd4f0f30": 106,
       "6632825e1fb31b2b": 130,
       "7039dd5cec9a5289": 90,
-      "afbd4f963eb18009": 153,
       "b2aaafd5fe76bcbf": 177,
       "ba2ca7faf786dcc0": 163,
       "c1aff672e4269221": 104,
@@ -1827,7 +1796,6 @@
     },
     "docs/reference/self-hosted-ci.md": {
       "191723406048e7cd": 192,
-      "4d6365c8b1143c0f": 126,
       "6d5ea9c7df228eda": 195,
       "7a5d75512209bcd9": 99,
       "a41e7435a3a9ccd8": 128,
@@ -1850,12 +1818,10 @@
       "020729b4be7cc5ab": 195,
       "027f075367d48bb2": 223,
       "02ccd0ed655fe4ff": 170,
-      "02fb7072c717b8d8": 1540,
       "037ecbcc33526ce8": 152,
       "05307830ce4ab595": 190,
       "053d56d177ace639": 210,
       "06082db2063d2a95": 117,
-      "06a055c5b6db62ca": 188,
       "06d7c076e82b844d": 222,
       "07b349edc69eaf9d": 87,
       "08c1e8cc8d62629f": 209,
@@ -1883,7 +1849,6 @@
       "1e5af9ed94a783f2": 475,
       "1f99fe456ad81138": 182,
       "2009ee4203a6fc75": 105,
-      "211ee2ae9b9707d6": 163,
       "21911a6e338af7e1": 351,
       "219f8c616b1aa2e8": 103,
       "22807c3764d970e1": 278,
@@ -1902,7 +1867,6 @@
       "297d8df74503ab7f": 252,
       "29aa52b046aefff5": 190,
       "2a68b7a71ee7d31c": 102,
-      "2aedf2e55e8cb48b": 109,
       "2b827a8078bc2438": 250,
       "2bd8e9527886d4c1": 236,
       "2bfa2ffc36e99a7d": 237,
@@ -1914,11 +1878,9 @@
       "311b59b38dc66d93": 280,
       "31e875815cf873e6": 141,
       "32976441721a825c": 194,
-      "3469b43425226de8": 155,
       "35e6d95d4d5c516d": 274,
       "3798fe016460ae53": 262,
       "38c377a03d58cc3f": 142,
-      "39b4821dc52d6d86": 108,
       "3a1718bf93ef6587": 107,
       "3cdfd9d60d57609f": 153,
       "3d535d96026f7c92": 127,
@@ -1995,11 +1957,9 @@
       "710e0d4f1afd6924": 101,
       "71b2d42a6e3e286d": 111,
       "71d50d4e2f873246": 274,
-      "7231f718dac62818": 378,
       "7247e7d0b21c18b2": 93,
       "734b577fb92c5329": 502,
       "74738ad0a6780841": 266,
-      "769094450154f301": 111,
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
       "7aad081053e458c4": 157,
@@ -2181,10 +2141,8 @@
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
-      "805d5b1146b0a737": 112,
       "b515b3c2bb734f0d": 111,
-      "c067e011bb02e2f1": 278,
-      "d783460156a8101e": 89
+      "c067e011bb02e2f1": 278
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
@@ -2203,14 +2161,14 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14728,
+    "docs/guide/a-tour-of-the-dashboard.md": 14725,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
-    "docs/guide/glossary.md": 2253,
+    "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2649,
-    "docs/guide/the-engine-room.md": 6209,
+    "docs/guide/the-engine-room.md": 6199,
     "docs/guide/the-journey-of-a-task.md": 5395,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
@@ -2218,7 +2176,7 @@
     "docs/guide/your-data.md": 1518,
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
-    "docs/user/09-running-it-for-a-team.md": 1504,
+    "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2517
   }
 }

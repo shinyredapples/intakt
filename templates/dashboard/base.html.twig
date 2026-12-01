@@ -316,6 +316,15 @@
                 };
                 return;
             }
+            if (['waiting-list', 'waiting-side'].includes(event.target.getAttribute('target')) && replaced) {
+                const render = event.detail.render;
+                // A pushed Waiting on you list or panel carries every project's rows, so the project choice is put back on them; the morph keeps the keyboard focus.
+                event.detail.render = (stream) => {
+                    render(stream);
+                    showProject();
+                };
+                return;
+            }
             if (['history-rows', 'history-empty'].includes(event.target.getAttribute('target')) && replaced) {
                 const render = event.detail.render;
                 // A pushed History row comes shown, so the project choice is put back on it; assets/history-filter.js hears of the run and applies the pressed chip and the text too.

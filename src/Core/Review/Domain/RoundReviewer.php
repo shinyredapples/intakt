@@ -57,6 +57,10 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $agentSessionId = null;
 
+    // The key of the account whose CLI holds that session, because a resume is sent only there; another account's CLI would not find it.
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $agentSessionAccount = null;
+
     // Shown on the card only, because an outage is a wait and no limit may count it.
     #[ORM\Column(options: ['default' => 0])]
     private int $interruptions = 0;
@@ -98,6 +102,7 @@ final class RoundReviewer implements HasPlace
     {
         ++$this->restarts;
         $this->agentSessionId = null;
+        $this->agentSessionAccount = null;
     }
 
     public function recordInterruption(): void
@@ -105,9 +110,10 @@ final class RoundReviewer implements HasPlace
         ++$this->interruptions;
     }
 
-    public function recordAgentSession(string $agentSessionId): void
+    public function recordAgentSession(string $agentSessionId, ?string $account): void
     {
         $this->agentSessionId = $agentSessionId;
+        $this->agentSessionAccount = $account;
     }
 
     public function recordVerdict(string $verdictJson, ?Provider $substitute): void
@@ -177,6 +183,11 @@ final class RoundReviewer implements HasPlace
     public function agentSessionId(): ?string
     {
         return $this->agentSessionId;
+    }
+
+    public function agentSessionAccount(): ?string
+    {
+        return $this->agentSessionAccount;
     }
 
     public function interruptions(): int

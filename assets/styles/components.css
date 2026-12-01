@@ -1123,6 +1123,7 @@ a.lane:hover { background: var(--tint-2); }
 .acct-name { margin: 0; font-size: var(--t17); overflow-wrap: anywhere; }
 .acct-kind { margin: var(--s4) 0 calc(var(--s8) + 2px); color: var(--muted); font-size: var(--t13); overflow-wrap: anywhere; }
 .acct-roles { margin: 0; overflow-wrap: anywhere; }
+.acct-spend, .acct-windows { margin: 0 0 var(--s12); overflow-wrap: anywhere; }
 #accounts-h { margin-bottom: var(--s16); }
 .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s8); }
 .role { padding: calc(var(--s12) + 2px) var(--s16); border-radius: var(--r-card); background: var(--tint); }

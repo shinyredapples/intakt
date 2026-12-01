@@ -354,7 +354,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     public function testABuildScriptItsWatchStopsForNoProgressPastTheIdleLimitHandsBackItsCommitAndIsStoredWithTheCauseInTheBuildJobLedgerRow(): void
     {
         // The 42 tokens pass the allowance and stay below the ceiling, because only a build over its allowance is stopped for no progress and the stop must be the idle limit's.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
             echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
@@ -391,7 +391,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     public function testABuildScriptWhoseGitBreaksAfterAReportOfARunningCommandIsStillStoppedForNoProgress(): void
     {
         // The CLI breaks git only once a report shows its commit's fingerprint with a command running (the first report, taken before the commit, shows the CLI itself running with no fingerprint), so the order is forced: a report kept from then on would show the ended command as running for good, the runner's first look waits for one with that fingerprint and no command running, and the CLI waits far past the looks, because only the watch's stop may end it.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $history = new BuildHistory();
         $runner = new WatchedBuildScriptRunner($history, <<<'SH'
             echo '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":40,"output_tokens":2,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'
@@ -430,7 +430,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
     {
         $this->stops = new RecordedBuildStops();
         $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
-        $this->limits = new BuildLimits(1, 1, 1, 1);
+        $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
         $this->folder = sys_get_temp_dir().'/intakt-build-task-parks-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         // A bundle and a text beside the question, because a question ends the build whatever else the job left.
