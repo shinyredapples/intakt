@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 final class RegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
+    private const string ENDPOINT = 'Intakt\Core\Probe\UseCase\ShowProbe\Endpoint';
     private const string MARKER = 'markeroftheenvironment';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
@@ -73,6 +74,117 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
+    }
+
+    #[DataProvider('copiesOfAnAttributeNobodyImports')]
+    public function testAConfigRouteThatCopiesAnAttributeNobodyImportsFailsTheGate(string $import, string $file, string $routes): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, $import);
+        $sandbox->write($file, $routes);
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function copiesOfAnAttributeNobodyImports(): iterable
+    {
+        $yaml = "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n";
+
+        yield 'no import' => ['', 'config/routes/probe.yaml', $yaml];
+        yield 'no import and a service ID' => ['', 'config/routes/probe.yaml', str_replace(self::CONTROLLER, 'probe.show', $yaml)];
+        yield 'no import and PHP config' => ['', 'config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."');\n};\n"];
+        yield 'an import for another environment' => ['', 'config/routes/probe.yaml', $yaml."when@dev:\n    probe_import:\n        resource: ../../src/ShowProbeController.php\n        type: attribute\n"];
+        yield 'an import that leaves the class out' => ["\$routes->import(__DIR__.'/*.php', 'attribute', false, __DIR__.'/ShowProbeController.php');", 'config/routes/probe.yaml', $yaml];
+        yield 'a PSR-4 import that leaves the class out' => ["\$routes->import(['path' => __DIR__.'/', 'namespace' => 'Intakt\\Core\\Probe\\UseCase\\ShowProbe'], 'attribute', false, __DIR__.'/ShowProbeController.php');", 'config/routes/probe.yaml', $yaml];
+    }
+
+    public function testAConfigRouteThatCopiesAnAttributeOfAClassTheImportOfItsFileDoesNotLoadFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $controller = $sandbox->root.'/src/ShowProbeController.php';
+        file_put_contents($controller, "\nfinal class Second\n{\n    #[Route('/second', name: 'probe_second')]\n    public function __invoke(): void\n    {\n    }\n}\n", FILE_APPEND);
+        $second = str_replace('ShowProbeController', 'Second', self::CONTROLLER);
+        $sandbox->write('config/routes/probe.yaml', "probe_second:\n    path: /second\n    controller: ".$second."\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings);
+        self::assertStringStartsWith('Route "probe_second" of '.$second.' is registered in config', $result->findings[0]);
+    }
+
+    #[DataProvider('importsOfTheControllersAttributes')]
+    public function testEveryFormOfAttributeImportPassesTheGate(string $import, string $routes): void
+    {
+        $sandbox = $this->attributeSandbox();
+        symlink('src', $sandbox->root.'/linked');
+        $this->importControllerWith($sandbox, $import);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '->public();', '->autoconfigure()->public();');
+        $sandbox->write('config/routes/probe.yaml', $routes);
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame([], $result->findings);
+        self::assertSame('/probe', $this->listedPathIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function importsOfTheControllersAttributes(): iterable
+    {
+        yield 'the tagged controller services' => ["\$routes->import('routing.controllers');", ''];
+        yield 'a class' => ["\$routes->import('".self::CONTROLLER."', 'attribute');", ''];
+        yield 'a folder' => ["\$routes->import(__DIR__.'/', 'attribute');", ''];
+        yield 'a symlinked folder' => ["\$routes->import(__DIR__.'/../linked/', 'attribute');", ''];
+        yield 'a PSR-4 folder' => ["\$routes->import(['path' => __DIR__.'/', 'namespace' => 'Intakt\\Core\\Probe\\UseCase\\ShowProbe'], 'attribute');", ''];
+        yield 'a file in config/routes' => ['', "probe_import:\n    resource: ../../src/ShowProbeController.php\n    type: attribute\n"];
+        yield 'a file for this environment' => ['', "when@prod:\n    probe_import:\n        resource: ../../src/ShowProbeController.php\n        type: attribute\n"];
+    }
+
+    public function testAFactoryOfAServiceDeclaredWithAnAbstractApplicationClassIsJudgedByTheObjectItReturns(): void
+    {
+        $sandbox = $this->abstractEndpointSandbox();
+        $this->addService($sandbox, "set('probe.vendor', '".self::ENDPOINT."')->factory([self::class, 'makeController'])", 'return new \Symfony\Bundle\FrameworkBundle\Controller\RedirectController();');
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', "\$container->services()->set('probe.own', '".self::ENDPOINT."')->factory([self::class, 'makeOwn'])->public();\n        \$container->services()->set(");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureRoutes', "public static function makeOwn(): object\n    {\n        return new \\".self::CONTROLLER."();\n    }\n\n    protected function configureRoutes");
+        $sandbox->write('config/routes/probe.yaml', "fixture_redirect:\n    path: /old\n    controller: 'probe.vendor::urlRedirectAction'\n    defaults:\n        path: /probe\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+
+        $sandbox->write('config/routes/own.yaml', "fixture_own:\n    path: /own\n    controller: probe.own\n");
+        $findings = $sandbox->gateResult(new RegistrationGate())->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('Route "fixture_own" of '.self::CONTROLLER.' is registered in config', $findings[0]);
+    }
+
+    #[DataProvider('spellingsOfAnAbstractController')]
+    public function testAConfigRouteNamingAnAbstractApplicationClassFailsTheGateWithAFindingThatNamesTheRoute(string $controller): void
+    {
+        $sandbox = $this->abstractEndpointSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', "\$container->services()->set('probe.abstract', '".self::ENDPOINT."')->public();\n        \$container->services()->set(");
+        $sandbox->write('config/routes/probe.yaml', "probe_abstract:\n    path: /abstract\n    controller: '".$controller."'\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings);
+        self::assertStringStartsWith('Route "probe_abstract" of '.self::ENDPOINT.' is registered in config', $result->findings[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function spellingsOfAnAbstractController(): iterable
+    {
+        yield 'the class' => [self::ENDPOINT];
+        yield 'a method with the attribute the route copies' => [self::ENDPOINT.'::show'];
+        yield 'a service without a factory' => ['probe.abstract::show'];
     }
 
     public function testAConfigRouteNamingItsControllerByServiceIdFailsTheGate(): void
@@ -689,6 +801,19 @@ final class RegistrationGateTest extends SandboxTestCase
         return $sandbox;
     }
 
+    private function abstractEndpointSandbox(): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        file_put_contents($sandbox->root.'/src/ShowProbeController.php', "\nabstract class Endpoint\n{\n    #[Route('/abstract', name: 'probe_abstract')]\n    public static function show(): void\n    {\n    }\n}\n", FILE_APPEND);
+
+        return $sandbox;
+    }
+
+    private function importControllerWith(Sandbox $sandbox, string $import): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
+    }
+
     private function sandboxWithAttributePath(string $path): Sandbox
     {
         $sandbox = $this->attributeSandbox();
@@ -697,20 +822,6 @@ final class RegistrationGateTest extends SandboxTestCase
         $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "'/probe',", var_export($path, true).',');
 
         return $sandbox;
-    }
-
-    private function listedPathIn(Sandbox $sandbox): ?string
-    {
-        $cache = ScratchDirectory::create('intakt-registration-test');
-        self::assertInstanceOf(ScratchDirectory::class, $cache);
-
-        try {
-            $routes = new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache)->routes();
-        } finally {
-            $cache->discard();
-        }
-
-        return is_string($routes) ? $routes : $routes->get('probe_show_probe')?->getPath();
     }
 
     private function addService(Sandbox $sandbox, string $definition, string $factoryBody): void
@@ -725,5 +836,19 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertStringContainsString($search, $source);
         file_put_contents($file, str_replace($search, $replacement, $source));
+    }
+
+    private function listedPathIn(Sandbox $sandbox): ?string
+    {
+        $cache = ScratchDirectory::create('intakt-registration-test');
+        self::assertInstanceOf(ScratchDirectory::class, $cache);
+
+        try {
+            $routes = new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache)->routes();
+        } finally {
+            $cache->discard();
+        }
+
+        return is_string($routes) ? $routes : $routes->get('probe_show_probe')?->getPath();
     }
 }
