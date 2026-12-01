@@ -312,9 +312,10 @@ final class ReviewerInJobTest extends TestCase
             throw ReviewJobFailure::withoutResult();
         });
         $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
 
         try {
-            $this->jobVerdictOf($runner, open: [$open], escalations: ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
+            $this->jobVerdictOf($runner, request: $this->requestIn(ReviewLane::Code, brief: $brief));
         } catch (ReviewJobFailure) {
         }
 
@@ -485,13 +486,9 @@ final class ReviewerInJobTest extends TestCase
         return $this->answering("```json\n".self::APPROVE."\n```", $before, $usage);
     }
 
-    /**
-     * @param list<Finding>                    $open
-     * @param array<string, EscalationVerdict> $escalations
-     */
-    private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness', array $open = [], array $escalations = []): JobVerdict
+    private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness', ?ReviewRequest $request = null): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.', $open, $escalations), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function reviewer(JobRunner $runner): ReviewerInJob
@@ -508,20 +505,16 @@ final class ReviewerInJobTest extends TestCase
         );
     }
 
-    /**
-     * @param list<Finding>                    $open
-     * @param array<string, EscalationVerdict> $escalations
-     */
-    private function requestIn(ReviewLane $lane, string $task, array $open = [], array $escalations = []): ReviewRequest
+    private function requestIn(ReviewLane $lane, string $task = 'Add a cart.', ?ReviewBrief $brief = null): ReviewRequest
     {
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), $open, 1, $escalations);
+        $brief ??= new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), [], 1);
 
         return new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7(), lane: $lane));
     }
 
     private function docsJobVerdictOf(JobRunner $runner, string $task = 'Add a cart.'): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Docs, $task), new JobReview(new CommitId($this->head), 'technical-writer', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->jobVerdictOf($runner, role: 'technical-writer', request: $this->requestIn(ReviewLane::Docs, $task));
     }
 
     private function loggedIn(): AccountLogins
@@ -557,8 +550,7 @@ final class ReviewerInJobTest extends TestCase
             'PATH' => $this->folder.'/bin:'.getenv('PATH'),
             'RECORD' => $this->folder,
         ];
-        $prompts = new Filesystem();
-        $prompts->copy($prompt, $this->folder.'/prompt.md');
+        new Filesystem()->copy($prompt, $this->folder.'/prompt.md');
         $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', 'claude_code', 'claude-sonnet-5-5', $login], null, $environment, timeout: 20);
         $run->run();
 
