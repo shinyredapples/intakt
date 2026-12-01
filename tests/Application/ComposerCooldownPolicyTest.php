@@ -6,6 +6,7 @@ namespace Intakt\Tests\Application;
 
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
@@ -37,6 +38,20 @@ final class ComposerCooldownPolicyTest extends TestCase
         self::assertSame('1.1.0', $this->lockedVersionAfterAnUpdate());
     }
 
+    public function testAnUpdateWithTheRepositoryPolicyLeavesOutAReleasePublishedTwoHoursAgo(): void
+    {
+        $this->projectRequiringAPackageReleasedAt($this->hoursAgo(2));
+
+        self::assertSame('1.0.0', $this->lockedVersionAfterAnUpdate());
+    }
+
+    public function testAnUpdateWithTheRepositoryPolicyLocksAReleasePublishedFourHoursAgo(): void
+    {
+        $this->projectRequiringAPackageReleasedAt($this->hoursAgo(4));
+
+        self::assertSame('1.1.0', $this->lockedVersionAfterAnUpdate());
+    }
+
     public function testTheRepositoryPolicyHoldsNoCooldownExceptions(): void
     {
         $policy = $this->repositoryPolicy();
@@ -44,7 +59,7 @@ final class ComposerCooldownPolicyTest extends TestCase
         self::assertIsArray($policy['cooldown'] ?? null);
 
         self::assertArrayNotHasKey('ignore', $policy['cooldown']);
-        self::assertSame('3 days', $policy['cooldown']['period'] ?? null);
+        self::assertSame('3 hours', $policy['cooldown']['period'] ?? null);
         self::assertTrue($policy['cooldown']['block'] ?? null);
         self::assertSame('fail', $policy['cooldown']['audit'] ?? null);
     }
@@ -58,6 +73,11 @@ final class ComposerCooldownPolicyTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->directory);
+    }
+
+    private function hoursAgo(int $hours): string
+    {
+        return new NativeClock('UTC')->now()->modify('-'.$hours.' hours')->format(DATE_ATOM);
     }
 
     private function projectRequiringAPackageReleasedAt(string $newerRelease): void

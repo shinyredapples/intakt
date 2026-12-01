@@ -138,10 +138,10 @@ As a second safety net, a worker (one loaded copy of Intakt) does not live forev
 
 ## Waiting before taking a new release
 
-A brand-new release of a package is the one most likely to be broken or, rarely, tampered with: such problems are usually spotted and the release pulled within a few days. So Intakt holds every fresh release back for 3 days, a **cooldown**. *(built)*
+A brand-new release is the one most likely to be broken or, rarely, tampered with. So Intakt holds every fresh release back, a **cooldown**: 3 hours for PHP, 3 days for JavaScript. A PHP release pulled or found tampered with after 3 hours is no longer caught by the wait. *(built)*
 
-- **PHP packages:** Composer leaves out any version published less than 3 days ago, and the checks fail when the lock file holds one. Only the owner can make an exception for one package version, written down in `composer.json` with the reason; none is in force now.
-- **The dashboard's JavaScript packages:** the import map (the list in `importmap.php` that tells the browser where each JavaScript module of the dashboard lives) follows the same rule: while the newest release is less than 3 days old, `bin/console importmap:update` holds it back and can move the pin to an older release that is old enough.
+- **PHP packages:** Composer leaves out versions published less than 3 hours ago, and the checks fail when the lock file holds one. Only the owner can make an exception, written in `composer.json` with the reason; none is in force.
+- **The dashboard's JavaScript packages:** the import map (the list in `importmap.php` that tells the browser where each JavaScript module of the dashboard lives) has its own rule: while the newest release is less than 3 days old, `bin/console importmap:update` holds it back and can move the pin to an older release that is old enough.
 - **A fingerprint on every module:** the import map the browser receives pins each module by its **integrity hash** (sha384), a fingerprint of the exact file Intakt serves. If the file's bytes change after the fingerprint was taken, the browser refuses to run it.
 
 Both are set in `config/packages/asset_mapper.yaml`; the exact rules are in [the user guide](../reference/user-manual.md#the-release-cooldown-for-dependencies).
