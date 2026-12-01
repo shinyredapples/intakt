@@ -149,7 +149,7 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         $locked = [];
 
         foreach (array_column($ran, 'sql') as $index => $sql) {
-            if (is_string($sql) && str_starts_with($sql, 'UPDATE change_findings') && is_array($bound[$index])) {
+            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($bound[$index])) {
                 $locked[] = $bound[$index][1] ?? null;
             }
         }

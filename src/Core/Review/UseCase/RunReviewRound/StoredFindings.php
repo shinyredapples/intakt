@@ -136,13 +136,13 @@ final readonly class StoredFindings
         return true;
     }
 
-    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored, which is canonical unless an old spelling collided with another (Version20261122100000) and then names its own row; without the plain existence read, because under MySQL's REPEATABLE READ that read would fix the snapshot before the wait and hide the other judging's judge_done (a judged round completed through this row, so it exists). The canonical row too for a round left under an old spelling, because judgings of both sequences read each other's rounds; always after its own, so no two of them wait for each other.
+    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored (its own row where an old spelling collided, Version20261122100000), then for a round left under an old spelling the canonical row too, because judgings of both sequences read each other's rounds. Each lock comes before any plain read, because under MySQL's REPEATABLE READ the first plain read fixes the snapshot, and one taken before the wait would hide the other judging's judge_done; so the canonical row is created only when its lock found none (on MySQL a judging creating it meanwhile meets ours in a deadlock, so neither commits while the other waits).
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
         $canonical = ChangeAddress::canonical($round->change());
 
-        if ($canonical !== $round->change()) {
+        if ($canonical !== $round->change() && !$this->lockedRow($round->project(), $canonical) instanceof ChangeFindings) {
             $this->locked($round->project(), $canonical);
         }
     }

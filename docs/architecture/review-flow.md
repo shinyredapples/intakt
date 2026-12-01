@@ -131,7 +131,7 @@ A recurring P1 records one event per round that flags it again on another head t
 
 What acts on the events is the reuse of a kept verdict, or else the queued escalation review (below).
 
-`lockChangeOf()` locks the existing row without the plain existence read `StoredFindings` does before creating a row, because under MySQL's `REPEATABLE READ` the first plain read fixes the snapshot, and one taken before the wait would hide the other judging's `judge_done`. For a round left under an old spelling it also locks the canonical row, because the judgings of both sequences read each other's rounds (`RoundsAcrossSpellingsTest`).
+`lockChangeOf()` locks the existing row without the plain existence read `StoredFindings` does before creating a row, because under MySQL's `REPEATABLE READ` the first plain read fixes the snapshot, and one taken before the wait would hide the other judging's `judge_done`. For a round left under an old spelling it also locks the canonical row, because the judgings of both sequences read each other's rounds, and creates it only when that lock found none (`RoundsAcrossSpellingsTest`).
 
 Tests:
 
