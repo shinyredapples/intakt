@@ -156,7 +156,7 @@ final readonly class ReviewJob
         $this->filesystem->mkdir($this->promptFolder, 0o700);
         $file = $this->filesystem->tempnam($this->promptFolder, $prefix, $suffix);
         $held = new SplFileObject($file);
-        if (!$held->flock(LOCK_SH)) {
+        if (!$held->flock(LOCK_EX)) {
             throw $this->notWritten($file, 'The input file cannot be locked.');
         }
 
