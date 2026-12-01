@@ -19,7 +19,11 @@ use Intakt\Core\Dashboard\Domain\SettingOrigin;
 use Intakt\Core\Dashboard\Domain\SettingsInForce;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Git\Contract\GitServices;
+use Intakt\Core\Ai\Contract\AiServices;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Watcher\Contract\WatcherServices;
@@ -32,18 +36,25 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class InstallSettings
 {
     private const string NO_PATHS = 'None listed';
+    private const string NOT_SET = 'Not set';
 
     /**
      * @param list<list<string>>                                                                              $fileKeys
      * @param array<string, float>                                                                            $ceilings
-     * @param array<string, array{input: float, output: float}>                                               $prices
+     * @param array<array-key, array{input: float, output: float, cache_read: float, cache_write: float}>    $prices
      * @param list<string>                                                                                    $trustedVendors
      * @param list<string>                                                                                    $packageTypes
-     * @param array<array-key, array{eligibility_label: string}>                                              $watched
+     * @param array<array-key, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $watched
      * @param array<array-key, array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}> $routing
      * @param array<array-key, list<string>>                                                                  $protectedPaths
      * @param array<array-key, int>                                                                           $sizeLimits
      * @param array<array-key, array{clean_other_branches: bool, keep_branches: list<string>}>                $branchCleanups
+     * @param array<string, list<string>>                                                                     $accounts
+     * @param array{model: string, effort: string}|null                                                       $codex
+     * @param array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}> $tierProjects
+     * @param array<array-key, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string}>, technical_writer?: array{tier: string, provider: string}}> $panels
+     * @param array<array-key, string>                                                                        $jobImages
+     * @param array<array-key, string>                                                                        $modes
      */
     public function __construct(
         private DashboardHost $host,
@@ -83,6 +94,18 @@ final readonly class InstallSettings
         private array $sizeLimits,
         #[Autowire(param: BranchCleanupServices::PROJECTS)]
         private array $branchCleanups,
+        #[Autowire(param: AiServices::LISTED_ACCOUNTS)]
+        private array $accounts,
+        // Bound in config/packages/ai.php, because an attribute cannot call Provider::parameter(), which holds the parameter's name.
+        private ?array $codex,
+        #[Autowire(param: AiServices::PROJECTS)]
+        private array $tierProjects,
+        #[Autowire(param: ReviewServices::PANELS)]
+        private array $panels,
+        #[Autowire(param: ReviewServices::JOB_IMAGES)]
+        private array $jobImages,
+        #[Autowire(param: ReviewerForLoopServices::MODES)]
+        private array $modes,
     ) {
     }
 
@@ -102,6 +125,8 @@ final readonly class InstallSettings
             $this->fromFile($this->percent($this->urgentShare * 100), 'maintainer', 'urgent_share'),
             $this->fromFile($this->listed($this->trustedVendors), 'composer_policy', 'trusted_vendors'),
             $this->fromFile($this->listed($this->packageTypes), 'composer_policy', 'package_types'),
+            $this->fromFile($this->accountList(), 'accounts'),
+            $this->fromFile(null === $this->codex ? 'Not set' : sprintf('%s, %s effort', $this->codex['model'], $this->codex['effort']), Provider::Codex->configKey()),
             $this->perProject(WorkLabels::ELIGIBILITY, array_map(static fn (array $watch): string => $watch['eligibility_label'], $this->watched), 'watch', 'eligibility_label'),
             $this->perProject(BuildRouting::DEFAULT_TIER->value, array_map(static fn (array $build): string => $build['tier'], $this->routing), 'build', 'tier'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $build): string => $this->listed($build['sensitive_paths']), $this->routing), 'build', 'sensitive_paths'),
@@ -110,6 +135,11 @@ final readonly class InstallSettings
             $this->perProject($this->characters(ReviewSizeLimit::DEFAULT_CHARACTERS), array_map($this->characters(...), $this->sizeLimits), 'review_size_limit'),
             $this->perProject('Off', array_map(static fn (array $cleanup): string => $cleanup['clean_other_branches'] ? 'On' : 'Off', $this->branchCleanups), 'clean_other_branches'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $cleanup): string => $this->listed($cleanup['keep_branches']), $this->branchCleanups), 'keep_branches'),
+            $this->perProject(self::NOT_SET, array_map($this->watchedAt(...), $this->watched), 'watch'),
+            $this->perProject(self::NOT_SET, array_map($this->tierList(...), $this->tierProjects), 'tiers'),
+            $this->perProject(self::NOT_SET, array_map($this->panel(...), $this->panels), 'review'),
+            $this->perProject(self::NOT_SET, $this->jobImages, 'review_job'),
+            $this->perProject(ProjectMode::Live->value, $this->modes, 'mode'),
         );
     }
 
@@ -152,10 +182,64 @@ final readonly class InstallSettings
     {
         $prices = [];
         foreach ($this->prices as $model => $rates) {
-            $prices[] = new ModelPrice($model, sprintf('$%s input, $%s output per million tokens', $this->amount($rates['input']), $this->amount($rates['output'])));
+            // Cast because PHP turns a numeric model name into an integer key; each rate exactly as configured, so $0.004 never reads $0.
+            $prices[] = new ModelPrice((string) $model, sprintf('$%s input, $%s output, $%s cache read, $%s cache write per million tokens', $this->exact($rates['input']), $this->exact($rates['output']), $this->exact($rates['cache_read']), $this->exact($rates['cache_write'])));
         }
 
         return $prices;
+    }
+
+    private function exact(float $rate): string
+    {
+        $written = (string) $rate;
+
+        return str_contains($written, 'E') ? rtrim(rtrim(sprintf('%.15F', $rate), '0'), '.') : $written;
+    }
+
+    // Names and providers only: a credential never reaches the page, not even masked.
+    private function accountList(): string
+    {
+        $listed = [];
+        foreach ($this->accounts as $provider => $names) {
+            $listed[] = $provider.': '.implode(', ', $names);
+        }
+
+        return $this->listed($listed, 'None');
+    }
+
+    /**
+     * @param array{repository: string, base: string, task: string, github?: string, eligibility_label: string} $watch
+     */
+    private function watchedAt(array $watch): string
+    {
+        return sprintf('%s, base %s, task branch %s', $watch['repository'], $watch['base'], $watch['task']).(isset($watch['github']) ? ', GitHub '.$watch['github'] : '');
+    }
+
+    /**
+     * @param array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>} $project
+     */
+    private function tierList(array $project): string
+    {
+        $tiers = [];
+        foreach ($project['tiers'] as $tier => $mapping) {
+            $substitutes = array_map(static fn (array $substitute): string => $substitute['provider'].' '.$substitute['model'], $mapping['substitutes']);
+            $tiers[] = sprintf('%s: %s %s, up to %s output tokens', $tier, $mapping['provider'], $mapping['model'], number_format($mapping['max_output'])).([] === $substitutes ? '' : ', then '.implode(', then ', $substitutes));
+        }
+
+        return implode('; ', $tiers);
+    }
+
+    /**
+     * @param array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string}>, technical_writer?: array{tier: string, provider: string}} $panel
+     */
+    private function panel(array $panel): string
+    {
+        $reviewers = array_map(static fn (array $reviewer): string => sprintf('%s (%s, %s)', $reviewer['role'], $reviewer['tier'], $reviewer['provider']), $panel['reviewers']);
+        if (isset($panel['technical_writer'])) {
+            $reviewers[] = sprintf('technical writer (%s, %s)', $panel['technical_writer']['tier'], $panel['technical_writer']['provider']);
+        }
+
+        return sprintf('Quorum %s: %s', $panel['quorum'], implode(', ', $reviewers));
     }
 
     private function bytes(int $bytes): string

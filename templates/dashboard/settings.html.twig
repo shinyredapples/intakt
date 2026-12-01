@@ -32,7 +32,7 @@
         {{ _self.value(settings.port.value, settings.port.origin.words) }}
     </div>
     <div class="srow" id="s-phone">
-        <div class="txt"><span class="l">Phone access</span><p class="d">Planned: you publish the port to a network you trust, such as a VPN, and add the name your phone uses to the dashboard names. No setting adds a name yet, so the dashboard answers only to <code>localhost</code> and <code>127.0.0.1</code> today.</p></div>
+        <div class="txt"><span class="l">Phone access</span><p class="d">Planned: you publish the port to a network you trust, such as a VPN, and add the name your phone uses to the dashboard names. No setting adds a name yet, so the dashboard answers only to <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code> today.</p></div>
         {{ _self.value('Off', 'Not built yet') }}
     </div>
     <div class="srow" id="s-file">
@@ -72,12 +72,20 @@
         {{ _self.value(settings.urgentShare.value, settings.urgentShare.origin.words) }}
     </div>
     <div class="srow" id="s-vendors">
-        <div class="txt"><span class="l">Trusted package vendors</span><p class="d">A dependency update from these vendors counts as routine. Set <code>composer_policy.trusted_vendors</code> in the project file.</p></div>
+        <div class="txt"><span class="l">Trusted package vendors</span><p class="d">A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set <code>composer_policy.trusted_vendors</code> in the project file.</p></div>
         {{ _self.value(settings.trustedVendors.value, settings.trustedVendors.origin.words) }}
     </div>
     <div class="srow" id="s-package-types">
         <div class="txt"><span class="l">Routine package types</span><p class="d">The Composer package types a routine update may have. Set <code>composer_policy.package_types</code> in the project file.</p></div>
         {{ _self.value(settings.packageTypes.value, settings.packageTypes.origin.words) }}
+    </div>
+    <div class="srow" id="s-accounts">
+        <div class="txt"><span class="l">AI accounts</span><p class="d">The accounts of each provider, in the order they are tried. Only names and providers are shown, never a key. List them under <code>accounts</code> in the project file; each account's key goes in its own variable.</p></div>
+        {{ _self.value(settings.accounts.value, settings.accounts.origin.words) }}
+    </div>
+    <div class="srow" id="s-codex">
+        <div class="txt"><span class="l">Codex model and effort</span><p class="d">The model and reasoning effort every Codex call runs on. Set <code>codex.model</code> and <code>codex.effort</code> in the project file.</p></div>
+        {{ _self.value(settings.codex.value, settings.codex.origin.words) }}
     </div>
 </section>
 
@@ -115,6 +123,26 @@
     <div class="srow" id="s-keep-branches">
         <div class="txt"><span class="l">Branches always kept</span><p class="d">Branches the cleanup never deletes. List them under <code>keep_branches</code> in a project's section.</p>{{ _self.overrides(settings.keepBranches) }}</div>
         {{ _self.value(settings.keepBranches.default.value, settings.keepBranches.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-watch">
+        <div class="txt"><span class="l">Repository watched</span><p class="d">The repository a project's issues come from, its base branch and the branch prefix of its tasks. Set <code>watch.repository</code>, <code>watch.base</code>, <code>watch.task</code> and <code>watch.github</code> in a project's section.</p>{{ _self.overrides(settings.watchedRepository) }}</div>
+        {{ _self.value(settings.watchedRepository.default.value, settings.watchedRepository.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-tiers">
+        <div class="txt"><span class="l">Tier models</span><p class="d">The provider and model of each tier, their output limit and the substitutes tried in order. Set <code>tiers</code> in a project's section.</p>{{ _self.overrides(settings.tiers) }}</div>
+        {{ _self.value(settings.tiers.default.value, settings.tiers.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-panel">
+        <div class="txt"><span class="l">Review panel</span><p class="d">Who reviews a pull request and how many must approve. Set <code>review</code> in a project's section.</p>{{ _self.overrides(settings.reviewPanel) }}</div>
+        {{ _self.value(settings.reviewPanel.default.value, settings.reviewPanel.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-review-job">
+        <div class="txt"><span class="l">Review job image</span><p class="d">The container image a project's review checks run in. Set <code>review_job.image</code> in a project's section.</p>{{ _self.overrides(settings.reviewJob) }}</div>
+        {{ _self.value(settings.reviewJob.default.value, settings.reviewJob.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-mode">
+        <div class="txt"><span class="l">Project mode</span><p class="d"><code>live</code> builds and reviews; <code>reviewer-for-loop</code> only reviews another loop's pull requests. Set <code>mode</code> in a project's section.</p>{{ _self.overrides(settings.mode) }}</div>
+        {{ _self.value(settings.mode.default.value, settings.mode.default.origin.words) }}
     </div>
     <div class="srow" id="s-share">
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
@@ -158,6 +186,8 @@
     const BAND = 120;
     // A jump marks its own group until the reader scrolls, because a group near the end of the page never reaches the band.
     let jumped = null;
+    // False while the jump's own scroll runs; once it has ended, any scroll (a dragged scrollbar, a Tab that scrolls) is the reader's.
+    let settled = true;
     const inView = () => {
         if (jumped !== null) {
             return;
@@ -168,10 +198,18 @@
     const left = new AbortController();
     const signal = left.signal;
     // A click fires for Enter on a link too, so one listener covers the mouse and the keyboard.
-    links.forEach((link) => link.addEventListener('click', () => { jumped = link.hash; mark(link.hash); }, { signal }));
+    links.forEach((link) => link.addEventListener('click', () => {
+        jumped = link.hash;
+        settled = false;
+        mark(link.hash);
+        // A jump to a group already in place scrolls nowhere and fires no scrollend.
+        const from = window.scrollY;
+        setTimeout(() => { if (window.scrollY === from) { settled = true; } }, 150);
+    }, { signal }));
     ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
     window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
-    window.addEventListener('scroll', inView, { passive: true, signal });
+    window.addEventListener('scroll', () => { if (settled) { jumped = null; } inView(); }, { passive: true, signal });
+    window.addEventListener('scrollend', () => { settled = true; }, { signal });
     document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
     document.addEventListener('turbo:before-cache', () => left.abort(), { once: true, signal });
     if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {

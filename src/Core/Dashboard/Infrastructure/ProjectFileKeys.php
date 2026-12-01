@@ -7,8 +7,14 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 // Read when the container is built, because the compiled container holds the values until the cache is cleared, so the file as it is now could name a key the values in force never saw.
 final readonly class ProjectFileKeys
 {
-    // Maps whose keys are values (project, window and model names): their trees keep these keys as written (normalizeKeys(false)).
-    private const array KEYS_AS_WRITTEN = [['projects'], ['budget', 'ceilings'], ['budget', 'prices']];
+    // Maps whose keys are values (window and model names): their trees keep these keys as written (normalizeKeys(false)).
+    private const array KEYS_AS_WRITTEN = [['budget', 'ceilings'], ['budget', 'prices']];
+
+    // Read by trees that key a project by the entry's own name attribute: the projects tree (tiers) and the size limit (ReviewSizeLimitConfiguration::keyOf()).
+    private const array KEYED_BY_ENTRY_NAME = ['tiers', 'review_size_limit'];
+
+    // Sections handed to their tree on their own, so the tree keys them by the section's name attribute, not the entry's.
+    private const array KEYED_BY_SECTION_NAME = ['watch', 'review', 'review_job'];
 
     /**
      * @param array<array-key, mixed> $contents
@@ -17,7 +23,48 @@ final readonly class ProjectFileKeys
      */
     public static function of(array $contents): array
     {
-        return self::below($contents, []);
+        $paths = [];
+        foreach ($contents as $key => $value) {
+            $name = self::normalized((string) $key, $contents);
+            if ('projects' === $name && is_array($value)) {
+                $paths = [...$paths, ['projects'], ...self::projects($value)];
+
+                continue;
+            }
+            $paths = [...$paths, ...self::withChildren([$name], $value)];
+        }
+
+        return $paths;
+    }
+
+    // The way each tree keys a project: the build, mode, protected files and cleanup trees get the section under the entry's key in the file (a list entry's index), the others take a name attribute (useAttributeAsKey('name')).
+    /**
+     * @param array<array-key, mixed> $projects
+     *
+     * @return list<list<string>>
+     */
+    private static function projects(array $projects): array
+    {
+        $paths = [];
+        foreach ($projects as $key => $entry) {
+            if (!is_array($entry)) {
+                $paths[] = ['projects', (string) $key];
+
+                continue;
+            }
+            $entryName = self::nameOf($entry) ?? (string) $key;
+            foreach ($entry as $setting => $value) {
+                $setting = self::normalized((string) $setting, $entry);
+                $project = match (true) {
+                    in_array($setting, self::KEYED_BY_ENTRY_NAME, true) => $entryName,
+                    in_array($setting, self::KEYED_BY_SECTION_NAME, true) => self::nameOf($value) ?? (string) $key,
+                    default => (string) $key,
+                };
+                $paths = [...$paths, ...self::withChildren(['projects', $project, $setting], $value)];
+            }
+        }
+
+        return $paths;
     }
 
     /**
@@ -31,9 +78,7 @@ final readonly class ProjectFileKeys
         $asWritten = in_array($above, self::KEYS_AS_WRITTEN, true);
         $paths = [];
         foreach ($contents as $key => $value) {
-            $path = [...$above, $asWritten ? (string) $key : self::normalized((string) $key, $contents)];
-            $paths = [...$paths, ...self::withChildren($path, $value)];
-            $paths = [...$paths, ...self::aliases($above, $path, $value)];
+            $paths = [...$paths, ...self::withChildren([...$above, $asWritten ? (string) $key : self::normalized((string) $key, $contents)], $value)];
         }
 
         return $paths;
@@ -65,29 +110,6 @@ final readonly class ProjectFileKeys
         }
 
         return [$path];
-    }
-
-    // The trees key a project entry by its name attribute (useAttributeAsKey('name')), so its keys are listed under that name too: the projects tree reads the entry's own name, the watch tree the watch section's.
-    /**
-     * @param list<string> $above
-     * @param list<string> $path
-     *
-     * @return list<list<string>>
-     */
-    private static function aliases(array $above, array $path, mixed $value): array
-    {
-        $name = self::nameOf($value);
-        if (null === $name) {
-            return [];
-        }
-        if (['projects'] === $above) {
-            return self::withChildren(['projects', $name], $value);
-        }
-        if (2 === count($above) && 'projects' === $above[0] && 'watch' === $path[2]) {
-            return self::withChildren(['projects', $name, 'watch'], $value);
-        }
-
-        return [];
     }
 
     private static function nameOf(mixed $entry): ?string

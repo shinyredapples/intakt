@@ -152,7 +152,7 @@ async function openSearch(page, query, errors) {
   if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a shown link to /${query.toLowerCase()} in its Pages group`);
 }
 
-// The group index of /settings marks the group in view: after a jump with Enter, which also moves the keyboard into the group, and after a scroll to a later group. After the screenshot, so the shot shows the page as opened.
+// The group index of /settings marks the group in view: after a jump with Enter, which also moves the keyboard into the group, after a wheel scroll to a later group, and after a scroll with no input event once a jump has ended. After the screenshot, so the shot shows the page as opened.
 async function followIndex(page, errors) {
   await page.focus('.snav a[href="#notifications"]');
   await page.keyboard.press('Enter');
@@ -169,6 +169,14 @@ async function followIndex(page, errors) {
   await page.waitForTimeout(300);
   const scrolled = await page.evaluate(indexMarked);
   if (scrolled !== '#defaults') errors.push(`after a scroll to Project defaults, ${scrolled} is marked instead of #defaults`);
+  // A scroll that fires no wheel, touch or key event, as a dragged scrollbar does, once the jump's own scroll has ended.
+  await page.focus('.snav a[href="#defaults"]');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, window.scrollY + document.querySelector('#notifications').getBoundingClientRect().top - 40));
+  await page.waitForTimeout(300);
+  const dragged = await page.evaluate(indexMarked);
+  if (dragged !== '#notifications') errors.push(`after a jump to Project defaults and a scroll with no input event to Notifications, ${dragged} is marked instead of #notifications`);
 }
 
 // The hash of the one index link marked current, or what is wrong instead.

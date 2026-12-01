@@ -32,6 +32,7 @@ use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Infrastructure\BuildRoutingConfiguration;
 use Intakt\Core\Dashboard\Contract\DashboardServices;
+use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
 use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
@@ -420,6 +421,9 @@ return static function (ContainerConfigurator $container): void {
     $container->services()->set(ProbeCodexLoginCommand::class)
         ->autowire()
         ->autoconfigure()
+        ->arg('$codex', new Parameter(Provider::Codex->parameter()));
+    $container->services()->set(InstallSettings::class)
+        ->autowire()
         ->arg('$codex', new Parameter(Provider::Codex->parameter()));
     // Built from the watch sections here, because the Contract class takes typed labels and the parameter holds arrays.
     $container->services()->set(EligibilityLabels::class)

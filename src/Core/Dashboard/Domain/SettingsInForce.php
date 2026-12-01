@@ -23,6 +23,8 @@ final readonly class SettingsInForce
         public SettingInForce $urgentShare,
         public SettingInForce $trustedVendors,
         public SettingInForce $packageTypes,
+        public SettingInForce $accounts,
+        public SettingInForce $codex,
         public ProjectDefault $issueLabel,
         public ProjectDefault $buildTier,
         public ProjectDefault $sensitivePaths,
@@ -31,6 +33,11 @@ final readonly class SettingsInForce
         public ProjectDefault $reviewSizeLimit,
         public ProjectDefault $cleanOtherBranches,
         public ProjectDefault $keepBranches,
+        public ProjectDefault $watchedRepository,
+        public ProjectDefault $tiers,
+        public ProjectDefault $reviewPanel,
+        public ProjectDefault $reviewJob,
+        public ProjectDefault $mode,
     ) {
     }
 }

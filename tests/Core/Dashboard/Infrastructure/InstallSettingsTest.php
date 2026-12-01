@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
 use Closure;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\ProjectsConfiguration;
 use Intakt\Core\BranchCleanup\Infrastructure\BranchCleanupConfiguration;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Infrastructure\BuildRoutingConfiguration;
@@ -20,8 +22,11 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
+use Intakt\Core\Review\Infrastructure\PanelConfiguration;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
+use Intakt\Core\Review\Infrastructure\ReviewJobConfiguration;
 use Intakt\Core\Review\Infrastructure\ReviewSizeLimitConfiguration;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ProjectModeConfiguration;
 use Intakt\Core\Watcher\Infrastructure\WatchConfiguration;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubConfiguration;
 use Intakt\Plugin\PhpLanguage\Infrastructure\ComposerPolicyConfiguration;
@@ -165,8 +170,8 @@ final class InstallSettingsTest extends TestCase
 
         self::assertEquals(new SettingInForce('2 models, prices of 2026-11-13', SettingOrigin::ProjectFile), $settings->prices);
         self::assertEquals([
-            new ModelPrice('m', '$1 input, $5 output per million tokens'),
-            new ModelPrice('n', '$2.5 input, $10 output per million tokens'),
+            new ModelPrice('m', '$1 input, $5 output, $1 cache read, $1 cache write per million tokens'),
+            new ModelPrice('n', '$2.5 input, $10 output, $2.5 cache read, $2.5 cache write per million tokens'),
         ], $settings->modelPrices);
     }
 
@@ -208,6 +213,80 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals([new ProjectOverride('alpha', 'bin/check, .github'), new ProjectOverride('beta', 'None listed')], $settings->protectedFiles->overrides);
     }
 
+    public function testANumericModelNameIsShownAsWritten(): void
+    {
+        $settings = $this->settingsOf(['budget' => ['prices' => ['42' => ['input' => 1, 'output' => 2]]]]);
+
+        self::assertEquals([new ModelPrice('42', '$1 input, $2 output, $1 cache read, $1 cache write per million tokens')], $settings->modelPrices);
+    }
+
+    public function testEveryRateIsShownExactlyAsConfigured(): void
+    {
+        $settings = $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 0.004, 'output' => 0.016, 'cache_read' => 0.0004, 'cache_write' => 0.005]]]]);
+
+        self::assertEquals([new ModelPrice('m', '$0.004 input, $0.016 output, $0.0004 cache read, $0.005 cache write per million tokens')], $settings->modelPrices);
+    }
+
+    public function testAProjectListWithNamedEntriesListsTheSizeLimitUnderTheName(): void
+    {
+        $settings = $this->settingsOf(['projects' => [['name' => 'alpha', 'review_size_limit' => 350000]]]);
+
+        self::assertEquals([new ProjectOverride('alpha', '350,000 characters')], $settings->reviewSizeLimit->overrides);
+    }
+
+    public function testAProjectListWithNamedEntriesListsTheWatchSectionUnderItsName(): void
+    {
+        $settings = $this->settingsOf(['projects' => [['name' => 'alpha', 'watch' => self::WATCH + ['name' => 'alpha', 'eligibility_label' => 'ready']]]]);
+
+        self::assertEquals([new ProjectOverride('alpha', 'ready')], $settings->issueLabel->overrides);
+    }
+
+    public function testARenamedProjectsBuildTierStaysUnderTheKeyTheBuildTreeReads(): void
+    {
+        $settings = $this->settingsOf(['projects' => ['original' => ['name' => 'renamed', 'build' => ['tier' => 'strong']]]]);
+
+        self::assertEquals([new ProjectOverride('original', 'strong')], $settings->buildTier->overrides);
+    }
+
+    public function testTheAccountsShowNamesAndProvidersOnly(): void
+    {
+        $settings = $this->settingsOf(['accounts' => ['claude_code' => ['main', 'spare']]]);
+
+        self::assertEquals(new SettingInForce('claude_code: main, spare', SettingOrigin::ProjectFile), $settings->accounts);
+    }
+
+    public function testWithoutAccountsListedTheAccountsSayNone(): void
+    {
+        self::assertEquals(new SettingInForce('None', SettingOrigin::Default), $this->settingsOf([])->accounts);
+    }
+
+    public function testTheCodexModelAndEffortAreShown(): void
+    {
+        self::assertEquals(new SettingInForce('Not set', SettingOrigin::Default), $this->settingsOf([])->codex);
+        self::assertEquals(new SettingInForce('gpt-5, high effort', SettingOrigin::ProjectFile), $this->settingsOf(['codex' => ['model' => 'gpt-5', 'effort' => 'high']])->codex);
+    }
+
+    public function testAProjectsAiWiringIsListed(): void
+    {
+        $tiers = [
+            'fast' => ['provider' => 'anthropic', 'model' => 'f'],
+            'standard' => ['provider' => 'anthropic', 'model' => 's'],
+            'strong' => ['provider' => 'anthropic', 'model' => 'g', 'substitutes' => [['provider' => 'openai', 'model' => 'o']]],
+        ];
+        $review = ['quorum' => 'all', 'reviewers' => [['role' => 'code', 'tier' => 'strong', 'provider' => 'anthropic', 'prompt' => 'Review.', 'budget' => 10]]];
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['tiers' => $tiers, 'review' => $review, 'review_job' => ['image' => 'php:8.5'], 'mode' => 'reviewer-for-loop', 'watch' => self::WATCH + ['github' => 'acme/alpha']]]]);
+
+        self::assertSame('Not set', $settings->tiers->default->value);
+        self::assertCount(1, $settings->tiers->overrides);
+        self::assertStringContainsString('strong: anthropic g, up to', $settings->tiers->overrides[0]->value);
+        self::assertStringContainsString('then openai o', $settings->tiers->overrides[0]->value);
+        self::assertEquals([new ProjectOverride('alpha', 'Quorum all: code (strong, anthropic)')], $settings->reviewPanel->overrides);
+        self::assertEquals([new ProjectOverride('alpha', 'php:8.5')], $settings->reviewJob->overrides);
+        self::assertSame('live', $settings->mode->default->value);
+        self::assertEquals([new ProjectOverride('alpha', 'reviewer-for-loop')], $settings->mode->overrides);
+        self::assertEquals([new ProjectOverride('alpha', '/fixture, base main, task branch review, GitHub acme/alpha')], $settings->watchedRepository->overrides);
+    }
+
     /**
      * @param array<string, mixed> $file
      */
@@ -236,6 +315,14 @@ final class InstallSettingsTest extends TestCase
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);
         /** @var array<string, array{clean_other_branches: bool, keep_branches: list<string>}> $cleanups */
         $cleanups = $this->processedProjects(new BranchCleanupConfiguration(), array_filter($sections['cleanup']));
+        $ai = $this->aiOf($file, $sections['tiers']);
+        $tierProviders = array_map(static fn (array $project): array => array_map(static fn (array $tier): string => $tier['provider'], $project['tiers']), $ai['projects']);
+        /** @var array<string, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string}>}> $panels */
+        $panels = $this->processedProjects(new PanelConfiguration($tierProviders), $sections['review']);
+        /** @var array<string, array{image: string}> $jobs */
+        $jobs = $this->processedProjects(new ReviewJobConfiguration(), $sections['review_job']);
+        /** @var array<string, array{mode: string}> $modes */
+        $modes = $this->processedProjects(new ProjectModeConfiguration(), $sections['mode']);
 
         return new InstallSettings(
             new DashboardHost(7781),
@@ -257,6 +344,12 @@ final class InstallSettingsTest extends TestCase
             array_map(static fn (array $project): array => $project['protected_paths'], $protected),
             ReviewSizeLimitConfiguration::limitsOf($sections['names'], $sections['size']),
             $cleanups,
+            $ai['listed'],
+            $ai['codex'] ?? null,
+            $ai['projects'],
+            $panels,
+            ReviewJobConfiguration::imagesOf($jobs),
+            array_map(static fn (array $project): string => $project['mode'], $modes),
         )->inForce();
     }
 
@@ -264,11 +357,11 @@ final class InstallSettingsTest extends TestCase
     /**
      * @param array<array-key, mixed> $projects
      *
-     * @return array{watch: array<array-key, mixed>, build: array<array-key, mixed>, protected: array<array-key, mixed>, cleanup: array<array-key, array<array-key, mixed>>, size: array<array-key, mixed>, names: list<int|string>}
+     * @return array{watch: array<array-key, mixed>, build: array<array-key, mixed>, protected: array<array-key, mixed>, cleanup: array<array-key, array<array-key, mixed>>, size: array<array-key, mixed>, names: list<int|string>, tiers: array<array-key, mixed>, review: array<array-key, mixed>, review_job: array<array-key, mixed>, mode: array<array-key, mixed>}
      */
     private function sectionsOf(array $projects): array
     {
-        $sections = ['watch' => [], 'build' => [], 'protected' => [], 'cleanup' => [], 'size' => [], 'names' => []];
+        $sections = ['watch' => [], 'build' => [], 'protected' => [], 'cleanup' => [], 'size' => [], 'names' => [], 'tiers' => [], 'review' => [], 'review_job' => [], 'mode' => []];
         foreach ($projects as $name => $project) {
             self::assertIsArray($project);
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
@@ -278,9 +371,31 @@ final class InstallSettingsTest extends TestCase
             $sections['protected'] += array_key_exists('protected_paths', $project) ? [$name => ['protected_paths' => $project['protected_paths']]] : [];
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
             $sections['size'] += array_key_exists(ReviewSizeLimitConfiguration::KEY, $project) ? [$key => $project[ReviewSizeLimitConfiguration::KEY]] : [];
+            // The projects tree needs every tier mapped, so only a project that maps them goes to it here.
+            $sections['tiers'] += array_key_exists('tiers', $project) ? [$name => array_intersect_key($project, ['tiers' => true, 'name' => true])] : [];
+            $sections['review'] += array_key_exists('review', $project) ? [$name => $project['review']] : [];
+            $sections['review_job'] += array_key_exists('review_job', $project) ? [$name => $project['review_job']] : [];
+            $sections['mode'] += array_key_exists('mode', $project) ? [$name => ['mode' => $project['mode']]] : [];
         }
 
         return $sections;
+    }
+
+    // The accounts the file lists, as config/packages/ai.php lists them for a provider the file names.
+    /**
+     * @param array<string, mixed>    $file
+     * @param array<array-key, mixed> $tierProjects
+     *
+     * @return array{listed: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>}
+     */
+    private function aiOf(array $file, array $tierProjects): array
+    {
+        /** @var array{accounts: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>} $ai */
+        $ai = new Processor()->processConfiguration(new ProjectsConfiguration(), [array_intersect_key($file, ['accounts' => true, Provider::Codex->configKey() => true]) + ['projects' => $tierProjects]]);
+        $named = is_array($file['accounts'] ?? null) ? array_map(static fn (int|string $key): string => str_replace('-', '_', (string) $key), array_keys($file['accounts'])) : [];
+        $ai['listed'] = array_intersect_key($ai['accounts'], array_flip($named));
+
+        return $ai;
     }
 
     /**
