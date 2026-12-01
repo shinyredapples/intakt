@@ -68,6 +68,7 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'an error without counts after a message' => [$message.$error('{}')];
         yield 'an error with an invalid count after a message' => [$message.$error('{"input_tokens":-1}')];
         yield 'an error that counts nothing after a message' => [$message.$error('{"input_tokens":0,"output_tokens":0}')];
+        yield 'a last line cut off after a message' => [$message.'{"type":"result"'];
         yield 'a message repeated without a valid count' => [$message.'{"type":"assistant","message":{"id":"msg_1","usage":{"output_tokens":null}}}'."\n".'{"type":"assistant","message":{"id":"msg_1"}}'."\n".$error('{}')];
     }
 

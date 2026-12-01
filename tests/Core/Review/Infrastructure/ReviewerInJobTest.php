@@ -68,6 +68,7 @@ use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
+use Throwable;
 
 // The job runner is scripted, because the build sandbox has no Docker daemon, but what it runs is the real job script on the clone the reviewer is given, made read-only as the job's mount makes it.
 #[CoversClass(ReviewerInJob::class)]
@@ -102,6 +103,8 @@ final class ReviewerInJobTest extends TestCase
     private const array IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false'];
 
     private const string TOKEN = 'PLANT-login-token';
+
+    private const string ESCAPED_TOKEN = '\u0050LANT-login-token';
 
     private const string APPROVE = '{"verdict":"approve","findings":[],"resolved":[],"follow_ups":[]}';
 
@@ -320,6 +323,29 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/'.preg_quote(ReviewerPrompt::ESCALATIONS_INTRO, '/').'\s+<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt'] ?? '');
     }
 
+    // The inner JSON may escape any character, so only its decoded form shows the login.
+    public function testALoginEscapedInTheVerdictsOwnJsonComesOutRedacted(): void
+    {
+        $verdict = $this->jobVerdictOf($this->quoting(str_replace(['"Split the chapter."', '"follow_ups":[]'], ['"It is '.self::ESCAPED_TOKEN.'."', '"follow_ups":["'.self::ESCAPED_TOKEN.'"]'], self::PROPOSAL_ONLY)))->verdict();
+
+        self::assertSame('It is [redacted].', $verdict->findings[0]->text);
+        self::assertStringNotContainsString(self::TOKEN, print_r($verdict, true));
+    }
+
+    public function testALoginEscapedInAVerdictThatCannotBeReadIsInNoExceptionOfItsChain(): void
+    {
+        $refused = null;
+        try {
+            $this->reviewInJob($this->quoting(str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1,"resolved"', self::APPROVE)));
+        } catch (VerdictUnreadable $refused) {
+        }
+
+        self::assertNotNull($refused);
+        for ($failure = $refused; $failure instanceof Throwable; $failure = $failure->getPrevious()) {
+            self::assertStringNotContainsString(self::TOKEN, $failure->getMessage());
+        }
+    }
+
     public function testTheCloneIsRemovedAfterTheJob(): void
     {
         $this->reviewInJob($this->approving());
@@ -453,6 +479,18 @@ final class ReviewerInJobTest extends TestCase
 
             return new JobResult(new JobEnd(JobCause::Exited, $run->getExitCode() ?? 1), new JobOutput(new JobOutputFile(ReviewJob::ANSWER, (string) @file_get_contents($this->folder.'/output/'.ReviewJob::ANSWER)), new JobOutputFile(ReviewJob::LOG, $this->seen['log'])));
         });
+
+        return $runner;
+    }
+
+    // Without the script, because only what the job's CLI answered matters.
+    private function quoting(string $json): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(
+            new JobOutputFile(ReviewJob::ANSWER, json_encode(['type' => 'result', 'is_error' => false, 'result' => "```json\n".$json."\n```"], JSON_THROW_ON_ERROR)),
+            new JobOutputFile(ReviewJob::LOG, "claude_code exited with 0\n"),
+        )));
 
         return $runner;
     }

@@ -92,7 +92,8 @@ final class ReviewJobTest extends TestCase
 
     public function testTheHeadTheProviderAndTheModelReachTheReviewScript(): void
     {
-        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());
+        // With the tier's output limit, which no subscription CLI takes (Provider::limitsOutput()), in a job or in the app's own process.
+        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5', 8000)));
 
         self::assertNotNull($this->ran);
         self::assertSame(
@@ -316,6 +317,28 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
 
         self::assertSame(['login-fresh', 'other-old', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+    }
+
+    // The engine can take longer to start a job than the age a killed worker's file is removed at, so only the lock tells the two apart.
+    public function testTheInputsOfAJobThatIsStillStartingStayWhileAnotherReviewRemovesOldOnes(): void
+    {
+        $first = [];
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$first, &$runner): JobResult {
+            $first[] = [$spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath];
+            if (1 === count($first)) {
+                new Filesystem()->touch($first[0], new MockClock(self::NOW)->now()->getTimestamp() - 1870);
+                (void) $this->useCase($runner)->run($this->requestWithLogin());
+                self::assertSame([true, true], array_map(is_file(...), $first[0]));
+            }
+
+            return $this->answered(self::CLAUDE_ANSWER);
+        });
+
+        (void) $this->useCase($runner)->run($this->requestWithLogin());
+
+        self::assertCount(2, $first);
+        self::assertSame([], glob($this->folder.'/prompts/*'));
     }
 
     public function testAnOutputTheRunnerRefusesIsNoResult(): void
