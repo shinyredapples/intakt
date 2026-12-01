@@ -127,7 +127,7 @@ An escalation review can be queued for a round before its head becomes the third
 
 A handed-over round then asks no model, records nothing and starts no re-review.
 
-Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, another key judged on it with and without a kept verdict, also in `JudgingAfterHeadHandOverTest` with every round started before the first judging, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, no key or the same key, a return to an earlier clean head, another change).
+Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, another key judged on it with and without a kept verdict, also in `JudgingAfterHeadHandOverTest` with every round started before the first judging, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, no key or the same key, an earlier clean head again, another change).
 
 Also: `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses; another key on a head handed over for the first: no re-review, no outcome, no failure record).
 
