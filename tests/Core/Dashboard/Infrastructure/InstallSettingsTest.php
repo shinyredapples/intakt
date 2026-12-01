@@ -295,7 +295,7 @@ final class InstallSettingsTest extends TestCase
         $projects = $file['projects'] ?? [];
         self::assertIsArray($projects);
         $sections = $this->sectionsOf($projects);
-        /** @var array{ceilings: array<string, float>, prices: array<string, array{input: float, output: float}>, price_date: string|null} $budget */
+        /** @var array{ceilings: array<string, float>, prices: array<string, array{input: float, output: float, cache_read: float, cache_write: float}>, price_date: string|null} $budget */
         $budget = $this->processed(new BudgetConfiguration(), $file, 'budget');
         /** @var array{min_free_bytes: int, min_free_inodes: int} $disk */
         $disk = $this->processed(new DiskConfiguration(), $file, 'disk');
@@ -307,7 +307,7 @@ final class InstallSettingsTest extends TestCase
         $github = $this->processed(new GitHubConfiguration(), $file, 'github');
         /** @var array{urgent_share: float} $maintainer */
         $maintainer = $this->processed(new MaintainerConfiguration(), $file, 'maintainer');
-        /** @var array<string, array{eligibility_label: string}> $watched */
+        /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $routing */
         // Filled in for every configured project, because config/packages/ai.php does so and a project without a build section routes by the defaults.
@@ -367,36 +367,33 @@ final class InstallSettingsTest extends TestCase
             self::assertIsArray($project);
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
             $sections['names'][] = $key;
-            $sections['watch'] += array_key_exists('watch', $project) ? [$name => $project['watch']] : [];
-            $sections['build'] += array_key_exists('build', $project) ? [$name => ['build' => $project['build']]] : [];
-            $sections['protected'] += array_key_exists('protected_paths', $project) ? [$name => ['protected_paths' => $project['protected_paths']]] : [];
+            $sections['watch'] += self::keyed($project, 'watch', $name);
+            $sections['build'] += self::keyed($project, 'build', $name, true);
+            $sections['protected'] += self::keyed($project, 'protected_paths', $name, true);
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
-            $sections['size'] += array_key_exists(ReviewSizeLimitConfiguration::KEY, $project) ? [$key => $project[ReviewSizeLimitConfiguration::KEY]] : [];
-            // The projects tree needs every tier mapped, so only a project that maps them goes to it here.
-            $sections['tiers'] += array_key_exists('tiers', $project) ? [$name => array_intersect_key($project, ['tiers' => true, 'name' => true])] : [];
-            $sections['review'] += array_key_exists('review', $project) ? [$name => $project['review']] : [];
-            $sections['review_job'] += array_key_exists('review_job', $project) ? [$name => $project['review_job']] : [];
-            $sections['mode'] += array_key_exists('mode', $project) ? [$name => ['mode' => $project['mode']]] : [];
+            $sections['size'] += self::keyed($project, ReviewSizeLimitConfiguration::KEY, $key);
+            // Only a project that maps its tiers, because the projects tree needs every tier mapped; under the name the tree keys it by.
+            $sections['tiers'] += self::keyed($project, 'tiers', $key, true);
+            $sections['review'] += self::keyed($project, 'review', $name);
+            $sections['review_job'] += self::keyed($project, 'review_job', $name);
+            $sections['mode'] += self::keyed($project, 'mode', $name, true);
         }
 
         return $sections;
     }
 
-    // Only the providers the file names, because config/packages/ai.php lists no implicit default account of a provider without a key.
     /**
-     * @param array<string, mixed>    $file
-     * @param array<array-key, mixed> $tierProjects
+     * @param array<array-key, mixed> $project
      *
-     * @return array{listed: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>}
+     * @return array<array-key, mixed>
      */
-    private function aiOf(array $file, array $tierProjects): array
+    private static function keyed(array $project, string $key, int|string $under, bool $wrapped = false): array
     {
-        /** @var array{accounts: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>} $ai */
-        $ai = new Processor()->processConfiguration(new ProjectsConfiguration(), [array_intersect_key($file, ['accounts' => true, Provider::Codex->configKey() => true]) + ['projects' => $tierProjects]]);
-        $named = is_array($file['accounts'] ?? null) ? array_map(static fn (int|string $key): string => str_replace('-', '_', (string) $key), array_keys($file['accounts'])) : [];
-        $ai['listed'] = array_intersect_key($ai['accounts'], array_flip($named));
+        if (!array_key_exists($key, $project)) {
+            return [];
+        }
 
-        return $ai;
+        return [$under => $wrapped ? [$key => $project[$key]] : $project[$key]];
     }
 
     /**
@@ -425,5 +422,22 @@ final class InstallSettingsTest extends TestCase
         self::assertIsArray($processed);
 
         return $processed;
+    }
+
+    // Only the providers the file names, because config/packages/ai.php lists no implicit default account of a provider without a key.
+    /**
+     * @param array<string, mixed>    $file
+     * @param array<array-key, mixed> $tierProjects
+     *
+     * @return array{listed: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>}
+     */
+    private function aiOf(array $file, array $tierProjects): array
+    {
+        /** @var array{accounts: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>} $ai */
+        $ai = new Processor()->processConfiguration(new ProjectsConfiguration(), [array_intersect_key($file, ['accounts' => true, Provider::Codex->configKey() => true]) + ['projects' => $tierProjects]]);
+        $named = is_array($file['accounts'] ?? null) ? array_map(static fn (int|string $key): string => str_replace('-', '_', (string) $key), array_keys($file['accounts'])) : [];
+        $ai['listed'] = array_intersect_key($ai['accounts'], array_flip($named));
+
+        return $ai;
     }
 }
