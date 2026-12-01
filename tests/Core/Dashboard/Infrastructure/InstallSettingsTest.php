@@ -22,6 +22,7 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Infrastructure\PanelConfiguration;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
 use Intakt\Core\Review\Infrastructure\ReviewJobConfiguration;
@@ -50,6 +51,12 @@ use Symfony\Component\Config\Definition\Processor;
 final class InstallSettingsTest extends TestCase
 {
     private const array WATCH = ['repository' => '/fixture', 'base' => 'main', 'task' => 'review'];
+    private const array TIERS = [
+        'light' => ['provider' => 'anthropic', 'model' => 'f'],
+        'standard' => ['provider' => 'anthropic', 'model' => 's'],
+        'strong' => ['provider' => 'anthropic', 'model' => 'g', 'substitutes' => [['provider' => 'openai', 'model' => 'o']]],
+    ];
+    private const string SECRET = 'fixture_credential';
 
     public function testWithAnEmptyProjectFileEveryValueIsTheDefaultAndThePortComesFromConfig(): void
     {
@@ -250,9 +257,9 @@ final class InstallSettingsTest extends TestCase
 
     public function testTheAccountsShowNamesAndProvidersOnly(): void
     {
-        $settings = $this->settingsOf(['accounts' => ['claude_code' => ['main', 'spare']]]);
+        $settings = $this->settingsOf(['accounts' => ['claude_code' => ['main', 'spare'], 'codex' => ['team']]]);
 
-        self::assertEquals(new SettingInForce('claude_code: main, spare', SettingOrigin::ProjectFile), $settings->accounts);
+        self::assertEquals(new SettingInForce('claude_code: main, spare; codex: team', SettingOrigin::ProjectFile), $settings->accounts);
     }
 
     public function testWithoutAccountsListedTheAccountsSayNone(): void
@@ -268,29 +275,61 @@ final class InstallSettingsTest extends TestCase
 
     public function testAProjectsAiWiringIsListed(): void
     {
-        $tiers = [
-            'light' => ['provider' => 'anthropic', 'model' => 'f'],
-            'standard' => ['provider' => 'anthropic', 'model' => 's'],
-            'strong' => ['provider' => 'anthropic', 'model' => 'g', 'substitutes' => [['provider' => 'openai', 'model' => 'o']]],
-        ];
         $review = ['quorum' => 'all', 'reviewers' => [['role' => 'code', 'tier' => 'strong', 'provider' => 'anthropic', 'prompt' => 'Review.', 'budget' => 10]]];
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['tiers' => $tiers, 'review' => $review, 'review_job' => ['image' => 'php:8.5'], 'mode' => 'reviewer-for-loop', 'watch' => self::WATCH + ['github' => 'acme/alpha']]]]);
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['tiers' => self::TIERS, 'review' => $review, 'review_job' => ['image' => 'php:8.5'], 'mode' => 'reviewer-for-loop', 'watch' => self::WATCH + ['github' => 'acme/alpha']]]]);
 
         self::assertSame('Not set', $settings->tiers->default->value);
         self::assertCount(1, $settings->tiers->overrides);
         self::assertStringContainsString('strong: anthropic g, up to', $settings->tiers->overrides[0]->value);
         self::assertStringContainsString('then openai o', $settings->tiers->overrides[0]->value);
-        self::assertEquals([new ProjectOverride('alpha', 'Quorum all: code (strong, anthropic)')], $settings->reviewPanel->overrides);
+        self::assertEquals([new ProjectOverride('alpha', 'Quorum all; code (strong, anthropic, budget 10, "Review.")')], $settings->reviewPanel->overrides);
         self::assertEquals([new ProjectOverride('alpha', 'php:8.5')], $settings->reviewJob->overrides);
         self::assertSame('live', $settings->mode->default->value);
         self::assertEquals([new ProjectOverride('alpha', 'reviewer-for-loop')], $settings->mode->overrides);
-        self::assertEquals([new ProjectOverride('alpha', '/fixture, base main, task branch review, GitHub acme/alpha')], $settings->watchedRepository->overrides);
+        self::assertEquals([new ProjectOverride('alpha', '/fixture, base main, GitHub acme/alpha, task: review')], $settings->watchedRepository->overrides);
+    }
+
+    public function testAPanelsRulesAndItsTechnicalWriterAreListedWithWhatTriggersThem(): void
+    {
+        $code = ['role' => 'code', 'tier' => 'strong', 'provider' => 'anthropic', 'prompt' => 'Review.', 'budget' => 10];
+        $review = ['quorum' => 'majority', 'reviewers' => [$code], 'rules' => [['min_lines' => 400, 'paths' => ['config/**'], 'reviewers' => [['role' => 'security'] + $code]]], 'technical_writer' => array_diff_key($code, ['role' => true]) + ['paths' => ['docs/**']]];
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['tiers' => self::TIERS, 'review' => $review]]]);
+
+        self::assertSame('Quorum majority; code (strong, anthropic, budget 10, "Review."); from 400 changed lines or on config/**: security (strong, anthropic, budget 10, "Review."); on docs/**: technical writer (strong, anthropic, budget 10, "Review.")', $settings->reviewPanel->overrides[0]->value);
+    }
+
+    // Every text a project file can hold carries the marker, so a row that shows a text unredacted fails here.
+    public function testNoTextOfTheProjectFileReachesThePageUnredacted(): void
+    {
+        $member = ['tier' => 'strong', 'provider' => 'anthropic', 'prompt' => self::SECRET, 'budget' => 1];
+        $reviewer = ['role' => self::SECRET] + $member;
+        $tier = ['provider' => 'anthropic', 'model' => self::SECRET, 'substitutes' => [['provider' => 'openai', 'model' => self::SECRET]]];
+        $settings = $this->settingsOf([
+            'accounts' => ['claude_code' => [self::SECRET]],
+            'codex' => ['model' => self::SECRET, 'effort' => 'high'],
+            'budget' => ['prices' => [self::SECRET => ['input' => 1, 'output' => 2]]],
+            'composer_policy' => ['trusted_vendors' => [self::SECRET], 'package_types' => [self::SECRET]],
+            'projects' => [self::SECRET => [
+                'watch' => ['repository' => 'https://user:'.self::SECRET.'@example.com/acme.git', 'base' => self::SECRET, 'task' => self::SECRET, 'github' => 'acme/'.self::SECRET, 'eligibility_label' => self::SECRET],
+                'build' => ['sensitive_paths' => [self::SECRET]],
+                'protected_paths' => [self::SECRET],
+                'keep_branches' => [self::SECRET],
+                'tiers' => array_fill_keys(['strong', 'standard', 'light'], $tier),
+                'review' => ['quorum' => 'all', 'reviewers' => [$reviewer], 'rules' => [['paths' => [self::SECRET], 'reviewers' => [$reviewer]]], 'technical_writer' => $member + ['paths' => [self::SECRET]]],
+                'review_job' => ['image' => 'registry.example.com/'.self::SECRET],
+            ]],
+        ], null, 'var/'.self::SECRET.'.yaml');
+        $shown = json_encode($settings, JSON_THROW_ON_ERROR);
+
+        self::assertStringNotContainsString(self::SECRET, $shown);
+        $redacted = array_filter(get_object_vars($settings), static fn (mixed $row): bool => str_contains(json_encode($row, JSON_THROW_ON_ERROR), '[redacted]'));
+        self::assertSame(['projectFile', 'modelPrices', 'trustedVendors', 'packageTypes', 'accounts', 'codex', 'issueLabel', 'sensitivePaths', 'protectedFiles', 'keepBranches', 'watchedRepository', 'tiers', 'reviewPanel', 'reviewJob'], array_keys($redacted));
     }
 
     /**
      * @param array<string, mixed> $file
      */
-    private function settingsOf(array $file, ?string $variable = null): SettingsInForce
+    private function settingsOf(array $file, ?string $variable = null, string $path = 'var/data/intakt.yaml'): SettingsInForce
     {
         $projects = $file['projects'] ?? [];
         self::assertIsArray($projects);
@@ -318,16 +357,19 @@ final class InstallSettingsTest extends TestCase
         $cleanups = $this->processedProjects(new BranchCleanupConfiguration(), array_filter($sections['cleanup']));
         $ai = $this->aiOf($file, $sections['tiers']);
         $tierProviders = array_map(static fn (array $project): array => array_map(static fn (array $tier): string => $tier['provider'], $project['tiers']), $ai['projects']);
-        /** @var array<string, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string}>}> $panels */
+        /** @var array<string, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string, prompt: string, budget: int}>, rules: list<array{min_lines?: int, paths: list<string>, reviewers: list<array{role: string, tier: string, provider: string, prompt: string, budget: int}>}>}> $panels */
         $panels = $this->processedProjects(new PanelConfiguration($tierProviders), $sections['review']);
         /** @var array<string, array{image: string}> $jobs */
         $jobs = $this->processedProjects(new ReviewJobConfiguration(), $sections['review_job']);
         /** @var array<string, array{mode: string}> $modes */
         $modes = $this->processedProjects(new ProjectModeConfiguration(), $sections['mode']);
 
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace(self::SECRET, '[redacted]', $text));
+
         return new InstallSettings(
             new DashboardHost(7781),
-            'var/data/intakt.yaml',
+            $path,
             $variable,
             ProjectFileKeys::of($file),
             $budget['ceilings'],
@@ -351,6 +393,7 @@ final class InstallSettingsTest extends TestCase
             $panels,
             ReviewJobConfiguration::imagesOf($jobs),
             array_map(static fn (array $project): string => $project['mode'], $modes),
+            $redactor,
         )->inForce();
     }
 
@@ -367,16 +410,16 @@ final class InstallSettingsTest extends TestCase
             self::assertIsArray($project);
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
             $sections['names'][] = $key;
-            $sections['watch'] += self::keyed($project, 'watch', $name);
-            $sections['build'] += self::wrapped($project, 'build', $name);
-            $sections['protected'] += self::wrapped($project, 'protected_paths', $name);
+            $sections['watch'] += $this->keyed($project, 'watch', $name);
+            $sections['build'] += $this->wrapped($project, 'build', $name);
+            $sections['protected'] += $this->wrapped($project, 'protected_paths', $name);
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
-            $sections['size'] += self::keyed($project, ReviewSizeLimitConfiguration::KEY, $key);
+            $sections['size'] += $this->keyed($project, ReviewSizeLimitConfiguration::KEY, $key);
             // Only a project that maps its tiers, because the projects tree needs every tier mapped; under the name the tree keys it by.
-            $sections['tiers'] += self::wrapped($project, 'tiers', $key);
-            $sections['review'] += self::keyed($project, 'review', $name);
-            $sections['review_job'] += self::keyed($project, 'review_job', $name);
-            $sections['mode'] += self::wrapped($project, 'mode', $name);
+            $sections['tiers'] += $this->wrapped($project, 'tiers', $key);
+            $sections['review'] += $this->keyed($project, 'review', $name);
+            $sections['review_job'] += $this->keyed($project, 'review_job', $name);
+            $sections['mode'] += $this->wrapped($project, 'mode', $name);
         }
 
         return $sections;
@@ -387,7 +430,7 @@ final class InstallSettingsTest extends TestCase
      *
      * @return array<array-key, mixed>
      */
-    private static function keyed(array $project, string $key, int|string $under): array
+    private function keyed(array $project, string $key, int|string $under): array
     {
         return array_key_exists($key, $project) ? [$under => $project[$key]] : [];
     }
@@ -398,9 +441,9 @@ final class InstallSettingsTest extends TestCase
      *
      * @return array<array-key, mixed>
      */
-    private static function wrapped(array $project, string $key, int|string $under): array
+    private function wrapped(array $project, string $key, int|string $under): array
     {
-        return array_map(static fn (mixed $value): array => [$key => $value], self::keyed($project, $key, $under));
+        return array_map(static fn (mixed $value): array => [$key => $value], $this->keyed($project, $key, $under));
     }
 
     /**
