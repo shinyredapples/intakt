@@ -9,6 +9,7 @@ use Intakt\Gates\PhpStan\ContractArrayTypes;
 use Intakt\Gates\PhpStan\ContractSignatureTypes;
 use Intakt\Gates\PhpStan\TraitCompositionRules;
 use Intakt\Gates\PhpStan\TraitMethodVisibility;
+use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -234,6 +235,27 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $sandbox->write('src/Core/Sample/Contract/Selection.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ninterface Selection {\n    /**\n     * @template T of int|\\stdClass\n     * @param T \$value\n     * @return (T is \\stdClass ? list<T> : \\stdClass)\n     */\n    public function select(int|\\stdClass \$value): array|\\stdClass;\n}\n");
 
         self::assertStringContainsString('Method Intakt\Core\Sample\Contract\Selection::select() returns', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testATraitUnderContractReturningAListOfIntsFailsWhereverItIsUsed(): void
+    {
+        $findings = $this->ruleFindingsIn($this->contractTraitSandbox('list<int>', 'Consumer\\Domain'));
+
+        self::assertStringStartsWith('src/Core/Sample/Contract/Reads.php:5 intakt.contractArrayType Method Intakt\\Core\\Sample\\Contract\\Reads::read() returns list<int>:', $findings);
+        self::assertCount(1, explode("\n", $findings));
+    }
+
+    public function testATraitUnderContractReturningAListOfObjectsPassesStaticAnalysis(): void
+    {
+        self::assertSame('', $this->ruleFindingsIn($this->contractTraitSandbox('list<\\stdClass>', 'Consumer\\Domain')));
+    }
+
+    public function testAContractClassUsingAContractTraitDoesNotReportTheTraitsMembersAgain(): void
+    {
+        $findings = $this->ruleFindingsIn($this->contractTraitSandbox('list<int>', 'Sample\\Contract'));
+
+        self::assertStringStartsWith('src/Core/Sample/Contract/Reads.php:5 intakt.contractArrayType Method Intakt\\Core\\Sample\\Contract\\Reads::read() returns list<int>:', $findings);
+        self::assertCount(1, explode("\n", $findings));
     }
 
     public function testAContractSpecializingAnInheritedContractSignatureToAListOfIntsFailsStaticAnalysis(): void
@@ -463,7 +485,16 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 
     protected function ruleFor(string $root): ContractArrayTypeRule
     {
-        return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class));
+        return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class), self::getContainer()->getByType(ReflectionProvider::class));
+    }
+
+    private function contractTraitSandbox(string $returned, string $userNamespace): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return {$returned} */\n    public function read(): array { return []; }\n}\n");
+        $sandbox->write('src/Core/'.str_replace('\\', '/', $userNamespace).'/Reader.php', "<?php\nnamespace Intakt\\Core\\{$userNamespace};\nfinal class Reader { use \\Intakt\\Core\\Sample\\Contract\\Reads; }\n");
+
+        return $sandbox;
     }
 
     private function findingsOfAReader(string $method, string $tag): string
