@@ -173,26 +173,17 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryKeyRejected($this->provider);
         }
 
-        $stored = $this->secondsUntilStartable($decision, $waits);
-        $named = $this->secondsUntilStartable($decision, $this->withNamedLimits($waits, $failures));
-
-        return $named > $stored ? EveryAccountCoolingDown::inNoStore($this->provider, $named) : new EveryAccountCoolingDown($this->provider, $stored);
-    }
-
-    // A running account window keeps its shorter end, so the call's own limit counts too; a longer wait no store holds.
-    /**
-     * @param array<string, int> $waits
-     *
-     * @return array<string, int>
-     */
-    private function withNamedLimits(array $waits, SendFailures $failures): array
-    {
+        // A running account window keeps its shorter end, so the call's own limit counts too, as a wait no store holds.
         $now = $this->clock->now()->getTimestamp();
-        foreach ($waits as $name => $wait) {
-            $waits[$name] = max($wait, $failures->limitedWait(new Account($this->provider, $name), $now) ?? 0);
+        $named = $waits;
+        foreach ($named as $name => $wait) {
+            $named[$name] = max($wait, $failures->limitedWait(new Account($this->provider, $name), $now) ?? 0);
         }
 
-        return $waits;
+        $stored = $this->secondsUntilStartable($decision, $waits);
+        $longer = $this->secondsUntilStartable($decision, $named);
+
+        return $longer > $stored ? EveryAccountCoolingDown::inNoStore($this->provider, $longer) : new EveryAccountCoolingDown($this->provider, $stored);
     }
 
     // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. At least a second, so a refused call never waits 0 s, and at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
