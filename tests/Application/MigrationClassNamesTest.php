@@ -15,7 +15,7 @@ final class MigrationClassNamesTest extends TestCase
     // Doctrine records the class name as the version, so a file declaring another file's class is skipped where that version ran.
     public function testEveryMigrationDeclaresTheClassItsFileNames(): void
     {
-        $directory = \dirname(__DIR__, 2).'/migrations';
+        $directory = dirname(__DIR__, 2).'/migrations';
         $files = glob($directory.'/Version*.php');
         self::assertNotFalse($files);
 
