@@ -1470,7 +1470,9 @@ When the same P1 (on a key as above) is flagged on a third head of the change, I
 
 A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 
-An escalation review that was already queued for that round is dropped: it asks no model and records nothing. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a review round on a newer head is judged and no longer flags that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)).
+An escalation review that was already queued for that round is dropped: it asks no model and records nothing. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a review round on a head first seen after the hand-over is judged and no longer flags that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)); a round back on an earlier commit never lifts it.
+
+A hand-over that lands after the escalation worker's first check can still let one escalation model call run; its result is discarded and records nothing.
 
 Heads count in the order they first flagged the P1, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts. The Maintainer's decision on a handed-over task is not built yet.
 
