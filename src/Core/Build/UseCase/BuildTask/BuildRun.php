@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Symfony\Component\Uid\Uuid;
 
 // One run of a task, named by an id every step row of the run carries, because two runs of the same task can overlap and the task page shows the steps of one run only.
@@ -37,6 +39,8 @@ final readonly class BuildRun
             'stop_cause' => $ended->stopCause?->value,
             'usage' => $ended->usage?->payload(),
             ...$checked,
+            // Only on a passed push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.
+            ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome ? ['next' => BuildStep::PullRequest->value] : []),
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 

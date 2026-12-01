@@ -112,11 +112,13 @@ Every page sits in the same frame. On the left, the menu shows the Intakt logo, 
 
   Under the title "Task 42 in alpha", a meta line names the project, the issue number and when the latest step ended (UTC).
 
-  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed), `Every step passed.` when the `push` step passed, `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, or `Last recorded step: task passed.` otherwise.
+  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed, or when an older run, recorded before that step existed, passed `push` as its last step (its timeline has no `Pull request` row).
+
+  It says `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, and `Last recorded step: <step> passed.` otherwise.
 
   A parked task also shows a "Parked question" section with the question, its choices, `Recommended:` and the recommended choice, and when it was parked (UTC), each text shown as plain text with any credential replaced by `[redacted]`; the section is left out when the question is no longer stored, and a later run whose build job built removes the stored question.
 
-  Under "Timeline", each recorded step (`Task`, `Mirror`, `Clone`, `Build job`, `Hand back check`, `Pre push check`, `Push`, in the order the command runs them) has a **Passed**, **Failed** or (for the build job of a parked task) **Asked** label, the time it ended (UTC) and, for a failed step, its reason, with any credential in it replaced by `[redacted]`; each step after the latest one says **Not reached**.
+  Under "Timeline", each recorded step (`Task`, `Mirror`, `Clone`, `Build job`, `Hand back check`, `Pre push check`, `Push`, `Pull request`, in the order the command runs them) has a **Passed**, **Failed** or (for the build job of a parked task) **Asked** label, the time it ended (UTC) and, for a failed step, its reason, with any credential in it replaced by `[redacted]`; each step after the latest one says **Not reached**.
 
   A step row the command does not write (an unknown step or outcome, a failed step without a reason, an `asked` step other than the build job) is left out. The page shows what the ledger held when it loaded; reload it to see a later step. Nothing links to it yet (the board has no build cards), so type its address. A project and issue number with no recorded step gets `404 Not Found`.
 
@@ -288,11 +290,11 @@ Intakt can describe what it is doing as one JSON document, the status, which the
 - `projects`: one entry per project the watcher watches or a section names, by name. Each has:
   - `mark`: `replay` for a project stored as a replay (a recording played back for the demo, whose verdicts never count), else `live`. Each entry of `lanes.review`, `waiting_for_owner` and `last_outcomes` carries the `mark` of the round it names, as that round was stored: `lanes.review` and `waiting_for_owner` that of the latest round, `last_outcomes` that of the last ended round. A round started before its project was marked stays `live`, and a replay round started after a live round of the same change is `replay` while the live round's outcome stays `live`.
   - `lanes.review`: the review rounds in progress, newest first, each with its change, round id and number, start, its number of reviewers and one step per reviewer a worker has started (role, tier and `running`, `verdict`, `failed`, `blocked` or `stopped`). The schema also accepts `interrupted` (a reviewer waiting for the network), but the status does not report it yet, because it does not read the ledger's `step_interrupted` rows yet. Fewer steps than reviewers means the others still wait for a worker.
-  - `lanes.build`: each task `intakt:build:task` worked on, newest first, with the latest step of its latest run (`task`, `mirror`, `clone`, `build_job`, `hand_back_check`, `pre_push_check` or `push`), whether that step `passed`, `failed` or `asked`, the failure's reason (or `null`), when the step ended and `question`.
+  - `lanes.build`: each task `intakt:build:task` worked on, newest first, with the latest step of its latest run (`task`, `mirror`, `clone`, `build_job`, `hand_back_check`, `pre_push_check`, `push` or `pull_request`), whether that step `passed`, `failed` or `asked`, the failure's reason (or `null`), when the step ended and `question`.
 
     A task parked on a question shows its `build_job` step as `asked`, and `question` then holds the question it is parked with: its `text`, its `choices`, the `recommendation` and `parked_at`, each text with any credential replaced by `[redacted]`; `question` is `null` for every other step, and for an `asked` one whose question is no longer stored.
 
-    A failed step is where the run stopped; a passed `push` means every step of the command passed. A task built again shows its latest run.
+    A failed step is where the run stopped; a passed `pull_request` means every step of the command passed. A task built again shows its latest run.
   - `guard_decisions`: the pull requests the watcher holds back: `pending` (CI still runs, with when it reads again), `red` (CI failed) or `failed` (the head could not be read, with the cause, the failures in a row and the next try).
   - `waiting_for_owner`: the changes on the board's Waiting on you column; empty for now, since Intakt places nothing there yet.
   - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures.
@@ -674,6 +676,12 @@ An object that can be changed after it is built can be seen half set up, and any
 
 A test name that reads as a sentence says what behavior broke when it fails, so the `phpstan` gate of `bin/check` reports a finding `intakt.testMethodSentence` for every public method whose name starts with `test`, or that carries PHPUnit's `#[Test]` attribute, and that is not named `test` followed by at least three camel-case words, in a class under `tests/` that extends PHPUnit's `TestCase` (directly or through a parent, abstract classes included). `testFormIsSent()` passes; `testFormSent()`, `test_it_sends_mail()`, `testsendsmail()` and a `#[Test]` method named `works()` are reported. A run of capitals (`HTTP`) is one word, also when it starts with `A` or `I` (`testASCIIWorks()` and `testAURLWorks()` have two; write `testAUrlIsSent()`), and digits belong to the word before them (`testA96PxIconIsShown()` has five), so a name whose first word starts with a digit (`test2xxAnswersAreFine()`) is reported. Interfaces, anonymous classes and classes that do not extend `TestCase`, such as a double with `testConnection()`, are not judged. A data provider is exempt when a `#[DataProvider]` or `#[DataProviderExternal]` attribute names it on a test that a class PHPUnit runs (a concrete one) declares or inherits (an attribute on a method PHPUnit does not run as a test, such as a private helper, or on a parent's test that every concrete subclass overrides without it, does not count), so a subclass may implement `testCases()` for its abstract base, and a subclass's test may name a provider its parent class declares. A concrete class that runs the provider without naming it itself ends the exemption: its own tests must name it with `#[DataProvider]`, or a `#[DataProviderExternal]` must name exactly that class and the provider. PHPUnit also runs an exempt static provider whose name starts with `test` as a test; renaming it without that prefix avoids this. Only a static method without `#[Test]` that may return provider rows can be exempt: an instance method, a method that carries `#[Test]` and a static method returning `void` are judged as tests, since PHPUnit runs them as tests even when another method names them as a provider. When `bin/check` checks only the changed files, a static method that may return provider rows (one without `#[Test]` and not declared to return a type that cannot be iterated, such as `void`) is not reported, since the test that names it as a provider may not be among them; the full check judges it. A trait's method is judged in the test classes that use it and reported once, in the trait. A name that a test class, or a trait under `tests/` it uses, gives a trait method with an alias, such as `verify as testVerify;`, is judged as PHPUnit runs it and reported at the alias line, also when the trait lives under `src/`; an alias that a trait outside `tests/` gives a method of another trait outside `tests/` is not reported; for a trait under `src/`, the alias line also reports the method's own name when the class still runs it, and a trait under `tests/` reports its own name in the trait. When a trait outside `tests/` gives a test method of a trait under `tests/` an alias, the alias is reported at the test class that uses it. When `insteadof` picks one of two traits for a name, only the picked trait's method is judged under that name. A trait test that the class hides (`testItUsesRows as private;`) is not run, so its `#[DataProvider]` or `#[DataProviderExternal]` does not make the method it names a provider, while a public `test*` alias of it (`testItUsesRows as private; testItUsesRows as testTheRowsAreUsed;`) is run and does. To resolve a finding, rename the method to state the behavior, such as `testTheFormIsSent()`.
 
+Declaring your own method under the name of an alias does not hide the trait's method: your method is judged where you declare it, and the trait's own name is still reported where it would be without it (at the alias line for a trait outside `tests/`, in the trait for a trait under `tests/`).
+
+When one trait declares a method as abstract and another brings a concrete one of that name, PHP runs the concrete one, so that one is judged, with its own visibility. This also holds inside a wrapper trait. A changed-files run that leaves the wrapper's file out still judges the wrapper's aliases, and the names they keep beside them, at the same lines as a run with it.
+
+A file that declares one trait name twice, such as in both branches of an `if`, is a finding of its own (`intakt.traitDeclaredOnce`), because static analysis cannot tell which one PHP loads. This checks the PHP files static analysis reads, so not those in excluded folders such as `tests/Gates/Fixtures/`. Declare the trait once, or under two names.
+
 ## When `bin/check` reports a route name
 
 A route's name says where its controller lives, so the `routes` gate of `bin/check` reads the routes of the `prod` environment (`php bin/console debug:router --format=json --env=prod`, also with `--fast`) and checks every route whose controller class is in the `Intakt\` namespace (in any letter case). The route's name must be `<module>_<use_case>`: the module folder under `src/Core/` or `src/Plugin/` and the `UseCase/<Name>/` folder directly inside it, both in snake case. So `Intakt\Core\Dashboard\UseCase\ShowReviewRecord\ShowReviewRecordController` serves `dashboard_show_review_record`.
@@ -789,7 +797,30 @@ The gate fails when your change adds a PHP, Twig, JavaScript, shell or YAML comm
 
 The `ignored` gate of `bin/check` (also with `--fast`) fails when git tracks a file that a `.gitignore` file excludes, anywhere in the repository, not only in your change. Each finding names one path, for example `var/debug.log: tracked, but .gitignore excludes it`. Your own `.git/info/exclude` and `core.excludesFile` do not count.
 
-The gate judges the `.gitignore` rules that will be committed, as CI does. A tracked `.gitignore` that you changed or deleted without staging it fails with `<path>: working-tree .gitignore differs from the index; stage or revert it so the gate judges the rules that will be committed`, also when the edit kept the file's size and time. What your checkout itself wrote does not count: a `.gitignore` that it wrote with CRLF (for example through `eol=crlf` in `.gitattributes`) or with an expanded `$Id$` (the `ident` attribute) passes. Stage the change with `git --literal-pathspecs add -- '<path>'`, or revert it with `git --literal-pathspecs restore -- '<path>'`: as with `rm` below, `--literal-pathspecs` keeps `git restore -- 'build[1]/.gitignore'` from also discarding your edit of `build1/.gitignore`. Git refuses to stage a new, untracked `.gitignore` that excludes itself (`The following paths are ignored`), so remove that exclusion first, or stage it with `git add -f`. A `.gitignore` that is a symbolic link is not read by git, so an untracked one does not count.
+The gate judges the `.gitignore` rules that will be committed, as CI does. A tracked `.gitignore` that you changed or deleted without staging it fails with `<path>: working-tree .gitignore differs from the index; stage or revert it so the gate judges the rules that will be committed`, also when the edit kept the file's size and time.
+
+What your checkout itself wrote does not count. A `.gitignore` passes when the checkout wrote it with CRLF (for example through `eol=crlf` in `.gitattributes`), with an expanded `$Id$` (the staged `ident` attribute), or in the charset its staged `working-tree-encoding` attribute names. A `$Id: ... $` you write into a `.gitignore` without the `ident` attribute is a rule edit.
+
+Some checkouts cannot be computed exactly, so these files count as differing even when you changed nothing:
+
+- under `ident`, a file that holds `$Id` and any other `$` sign, such as `$Id: ... $` or `$$Id$`;
+- a `working-tree-encoding` that is the attribute alone, `-working-tree-encoding`, the text `set`, `unset` or `unspecified`, or a value holding any character other than ASCII letters, digits, `-`, `_`, `.` and `:`, such as `ASCII//IGNORE`;
+- a character that a stateful charset writes with a shift, such as Japanese text under `ISO-2022-JP`;
+- a non-empty file in a charset that starts with a byte order mark, such as plain `UTF-16` (an empty file passes, since checkout writes zero bytes, and `UTF-16LE-BOM` passes);
+- a non-empty file in a charset `iconv` does not know, or with a character its charset cannot write;
+- an encoded file whose last line has no line end;
+- a file in a charset that writes line ends as other bytes than CR and LF, such as IBM037, under `eol=crlf` with `text=auto` (or with `crlf=auto`, when `text` leaves the line ends to `crlf`), or when your own git settings (`core.eol=crlf` or `core.autocrlf=true`) wrote it with CRLF.
+
+Git reports the attribute `ident` and the text `ident=set` alike, and `-text` and `text=unset` alike. So the gate looks for such a text anywhere in the staged `.gitattributes`, outside a `#` comment line: `ident=set`, `text=set`, `text=unset`, `crlf=set`, `crlf=unset` or `working-tree-encoding=unspecified`. When it finds one, these files count as differing too:
+
+- a file holding `$Id` under that `ident` value;
+- a file under that `text` value with `eol=crlf`, in a charset such as IBM037;
+- a file under that `crlf` value with `eol=crlf`, in such a charset, when `text` leaves the line ends to `crlf` (it is unspecified, or a text other than `auto` and `input`);
+- for `working-tree-encoding=unspecified`, every `.gitignore` without another value of that attribute.
+
+Stage the change with `git --literal-pathspecs add -- '<path>'`, or revert it with `git --literal-pathspecs restore -- '<path>'`: as with `rm` below, `--literal-pathspecs` keeps `git restore -- 'build[1]/.gitignore'` from also discarding your edit of `build1/.gitignore`. Git refuses to stage a new, untracked `.gitignore` that excludes itself (`The following paths are ignored`), so remove that exclusion first, or stage it with `git add -f`.
+
+A `.gitignore` that is a symbolic link is not read by git, so an untracked one does not count. Neither does a tracked symbolic link or submodule at a `.gitignore` path, unless you put a regular file in its place: git reads that file, so the gate reports it as differing.
 
 To fix a tracked file that `.gitignore` excludes, either:
 
@@ -1735,7 +1766,7 @@ The outcomes go to Intakt's log at info level (`The regression tests of a bug he
 
 A branch that adds no test, or whose new test passes on the base, fails this step with that reason and pushes nothing, like a red check; every other outcome leaves the step as the check job gave it ([Check job](../architecture/check-job.md#regression-tests-of-a-bug)).
 
-Last comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build), then opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
+Then comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build). The `pull_request` step comes last: it opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
 
 For an issue with the `bug` label whose pre-push check passed with the outcomes of its regression tests, that text also gets three lines: `- Regression tests: <paths>`, `- On the base: <outcome>` and `- On the head: <outcome>` (an outcome is one of the five above, or `not run`).
 
@@ -1755,15 +1786,19 @@ It fails with `project "<project>" has no open issue <n>` when the issue is clos
 
 While one run of an issue reads it and records this step, a second run of the same issue does not wait: it fails this step at once with `another run of this task is starting` and runs no other step, so the dashboard can tell which run recorded its `task` step last; a lock that cannot be taken fails this step with `the start of the run could not be locked`.
 
-It prints each step that passed (`task passed`, `mirror passed`, `clone passed`, `build_job passed`, `hand_back_check passed`, `pre_push_check passed`, `push passed`) and the issue's title (once it was read; a control character in the title is printed as `?`, because the title is text anyone who can open an issue writes).
+It prints each step that passed (`task passed`, `mirror passed`, `clone passed`, `build_job passed`, `hand_back_check passed`, `pre_push_check passed`, `push passed`, `pull_request passed`) and the issue's title (once it was read; a control character in the title is printed as `?`, because the title is text anyone who can open an issue writes).
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
-An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the push and exits with 0.
+An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
-The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle. The push writes its own ledger events (`push_intended`, `branch_pushed` or `push_refused`, `change_intended`, `change_opened`) before the push step's `build_step_ended`.
+The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
+
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text and a recognized `opening` (no events then). The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+
+The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`).
 
 Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
@@ -1866,15 +1901,15 @@ An accepted bundle loses its attribution: from each new commit (main's own commi
 
 ## Pushing an accepted build
 
-Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its last step; the build lane that will call it is not built yet.
+Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its push step and opens the pull request in the step after it; the build lane that will call it is not built yet.
 
 The push signs every new commit with Intakt's own SSH key (the file `/app/var/data/keys/signing_key`, on the volume you mount at `/app/var/data`, which `ssh-keygen` from OpenSSH reads; a build never sees it; it must be an ed25519 key, any other type stops the push) and checks that every commit of the branch carries a signature of that key alone, so a commit signed by another key, or not signed, stops the push.
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
 
-Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the push step as failed with `the lock store failed:` and the store's message.
+Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the step that took the lock, the push or the pull request step, as failed with `the lock store failed:` and the store's message.
 
-That can also happen after the branch was pushed and the pull request written, when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
+That can also happen after that step's work was done (the branch pushed, or the pull request written), when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
 
 When the push already failed for another reason, that reason is recorded instead. The push is never forced: a remote branch that is not where the build was checked is refused. Intakt reads the branch on the remote every time, also for a build whose push is already in the ledger.
 
@@ -1892,7 +1927,7 @@ Its own pull request of the branch to another branch is never retargeted: Intakt
 
 A rework that corrects only the title or the text and keeps the commits updates the pull request too: with `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
 
-Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next push sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
+Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
 When the remote refuses the push (for example a local git forge repository that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
 
