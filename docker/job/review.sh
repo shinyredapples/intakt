@@ -182,20 +182,20 @@ require_no_change() {
     rm -f -- "$index"
 }
 
-# Read before the CLI starts and kept unexported, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
+# Read before the CLI starts, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
+# Kept unexported, and unset first, because a variable the image exports under this name would stay exported with the login in it.
 read_the_login() {
+    unset token
     token="$(cat -- "$login" 2>> "$log")" || refuse 'the login cannot be read'
     if [ -z "$token" ]; then
         refuse 'the login cannot be read'
     fi
 }
 
-# Into the CLI's environment alone, never on a command line; an API key or another address of the image would win over the login.
-use_the_login() {
+# An API key or another address of the image would win over the login.
+drop_the_images_logins() {
     if [ -n "$login" ]; then
-        unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
-        CLAUDE_CODE_OAUTH_TOKEN="$token"
-        export CLAUDE_CODE_OAUTH_TOKEN
+        unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
     fi
 }
 
@@ -204,10 +204,16 @@ use_the_login() {
 # name where the login is (its file, the CLI's environment) and what else the job holds, so no read of them works whatever another rule allows.
 # In a rule, // starts an absolute path.
 run_claude_code() {
-    claude -p --model "$model" --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk \
+    set -- -p --model "$model" --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk \
         --allowedTools "Read(/$checkout/**)" \
         --disallowedTools "Read(/${login:-/input/login})" "Read(/$prompt)" "Read(/$output/**)" "Read(/$HOME/**)" 'Read(//proc/**)' 'Read(//dev/**)' 'Read(//sys/**)' \
         --setting-sources '' --strict-mcp-config --no-session-persistence
+    # Into the CLI's environment alone, never on a command line and in no other command's environment.
+    if [ -n "$login" ]; then
+        CLAUDE_CODE_OAUTH_TOKEN="$token" claude "$@"
+    else
+        claude "$@"
+    fi
 }
 
 # Codex enables its shell and other tools by default, so each is switched off by name, as for the in-process Codex reviewer.
@@ -219,6 +225,7 @@ run_codex() {
 }
 
 # The last step that can refuse, so what is opened here is what the CLI gets, and nothing but the start line stands between this and the CLI.
+# Each file is opened once, and with command, because a redirection that fails on exec itself ends the shell with 2 and no reason.
 prepare_the_cli() {
     case "$provider" in
         claude_code) cli=claude ;;
@@ -227,14 +234,13 @@ prepare_the_cli() {
     if [ -z "${HOME:-}" ]; then
         refuse 'the job has no HOME'
     fi
-    true < "$prompt" || refuse 'the prompt cannot be read'
-    exec < "$prompt"
+    command exec < "$prompt" || refuse 'the prompt cannot be read'
     cd -- "$checkout" || refuse 'the checkout cannot be entered'
     command -v "$cli" > /dev/null || refuse "the image has no $cli"
-    true > "$output/answer" || refuse 'the answer cannot be written'
-    exec > "$output/answer" 2>> "$log"
+    command exec 2>> "$log" || refuse 'the log cannot be written'
+    command exec > "$output/answer" || refuse 'the answer cannot be written'
     if [ "$provider" = claude_code ]; then
-        use_the_login
+        drop_the_images_logins
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
         export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
     fi

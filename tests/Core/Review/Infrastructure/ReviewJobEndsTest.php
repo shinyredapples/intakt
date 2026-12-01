@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\JobCause;
@@ -37,6 +39,8 @@ use Symfony\Component\Filesystem\Filesystem;
 // The ways a job of either provider ends without an answer, because each tells the caller whether the call may have been paid.
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(AccountLogin::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]
 #[UsesClass(ClaudeCodeJobEvents::class)]
@@ -106,6 +110,57 @@ final class ReviewJobEndsTest extends TestCase
         $this->assertEach([JobCause::TimedOut->value => [137]], $files, 'after_the_cli: The review job ran out of time. 100');
         $this->assertEach([JobCause::MemoryKilled->value => [137]], $files, 'after_the_cli: The review job ran out of memory. 100');
         $this->assertEach([JobCause::Exited->value => [1, 64, 137, 143]], $files, 'after_the_cli: The review job ended with {code} and may have run the reviewer\'s CLI {cli}. 100');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function outputsThatShowTheCliWithoutAStartLine(): iterable
+    {
+        yield 'an empty log and usage' => [[ReviewJob::LOG => '', ReviewJob::ANSWER => self::USAGE], ' 100'];
+        yield 'no log and usage' => [[ReviewJob::ANSWER => self::USAGE], ' 100'];
+        yield 'a start line cut off and usage' => [[ReviewJob::LOG => "\n{cli} start", ReviewJob::ANSWER => self::USAGE], ' 100'];
+        yield 'another provider\'s start line and usage' => [[ReviewJob::LOG => "{other} started\n", ReviewJob::ANSWER => self::USAGE], ' 100'];
+        yield 'a refusal and usage' => [[ReviewJob::LOG => "refused: the head\n", ReviewJob::ANSWER => self::USAGE], ' 100'];
+        yield 'an empty log and an event without usage' => [[ReviewJob::LOG => '', ReviewJob::ANSWER => "{\"type\":\"system\"}\n"], ''];
+        yield 'no log and an event without usage' => [[ReviewJob::ANSWER => "{\"type\":\"system\"}\n"], ''];
+        yield 'an empty log and an event cut off' => [[ReviewJob::LOG => '', ReviewJob::ANSWER => self::CUT_LINE], ''];
+        yield 'an empty log and no events' => [[ReviewJob::LOG => '', ReviewJob::ANSWER => "noise\n"], ''];
+        yield 'an exit line alone' => [[ReviewJob::LOG => self::EXITED], ''];
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    #[DataProvider('outputsThatShowTheCliWithoutAStartLine')]
+    public function testAnEndWithASignOfTheCliButNoStartLineIsAfterTheCliAndKeepsTheUsage(array $files, string $tokens): void
+    {
+        $this->assertEach([JobCause::TimedOut->value => [137]], $files, 'after_the_cli: The review job ran out of time.'.$tokens);
+        $this->assertEach([JobCause::MemoryKilled->value => [137]], $files, 'after_the_cli: The review job ran out of memory.'.$tokens);
+        $this->assertEach([JobCause::Exited->value => [1, 64, 137, 143]], $files, 'after_the_cli: The review job ended with {code} and may have run the reviewer\'s CLI {cli}.'.$tokens);
+    }
+
+    public function testAnEmptyAnswerIsNoSignOfTheCli(): void
+    {
+        $this->assertEach([JobCause::TimedOut->value => [137]], [ReviewJob::LOG => '', ReviewJob::ANSWER => ''], 'before_the_cli: The review job ran out of time.');
+    }
+
+    public function testALoginThatIsPartOfAMarkerHidesNeitherTheStartNorTheExit(): void
+    {
+        $login = new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'claude_code');
+
+        self::assertSame('after_the_cli: The review job ran out of time.', $this->toldOf($this->requestOf(Provider::ClaudeCode, $login), new JobEnd(JobCause::TimedOut, 137), [ReviewJob::LOG => self::STARTED]));
+        self::assertSame('after_the_cli: The reviewer\'s CLI claude_code exited with 1.', $this->toldOf($this->requestOf(Provider::ClaudeCode, $login), new JobEnd(JobCause::Exited, 0), [ReviewJob::LOG => self::STARTED."claude_code exited with 1\n"]));
+    }
+
+    public function testARefusalsReasonHidesTheLogin(): void
+    {
+        $login = new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token');
+
+        $told = $this->toldOf($this->requestOf(Provider::ClaudeCode, $login), new JobEnd(JobCause::Exited, 1), [ReviewJob::LOG => "refused: PLANT-login-token\n"]);
+
+        self::assertStringStartsWith('before_the_cli: The review job refused to run the reviewer: ', $told);
+        self::assertStringNotContainsString('PLANT', $told);
     }
 
     public function testAnEndWithoutALogIsAfterTheCliUnlessTheScriptEndedItself(): void
@@ -181,7 +236,7 @@ final class ReviewJobEndsTest extends TestCase
         foreach ([Provider::ClaudeCode, Provider::Codex] as $provider) {
             foreach ($codesByCause as $cause => $codes) {
                 foreach ($codes as $code) {
-                    self::assertSame($this->filledIn($told, $provider, $code), $this->toldOf($provider, new JobEnd(JobCause::from($cause), $code), $files));
+                    self::assertSame($this->filledIn($told, $provider, $code), $this->toldOf($this->requestOf($provider), new JobEnd(JobCause::from($cause), $code), $files));
                 }
             }
         }
@@ -199,18 +254,23 @@ final class ReviewJobEndsTest extends TestCase
         ]);
     }
 
+    private function requestOf(Provider $provider, ?AccountLogin $login = null): ReviewJobRequest
+    {
+        return new ReviewJobRequest('demo', $this->folder.'/checkout', str_repeat('0', 40), 'correctness', new ResolvedModel($provider, 'model'), 'prompt', $login);
+    }
+
     /**
      * @param array<string, string|null> $files
      */
-    private function toldOf(Provider $provider, JobEnd $end, array $files): string
+    private function toldOf(ReviewJobRequest $request, JobEnd $end, array $files): string
     {
         $runner = self::createStub(JobRunner::class);
         $written = array_filter($files, is_string(...));
-        $runner->method('run')->willReturn(new JobResult($end, OutputFiles::of(array_map(fn (string $content): string => $this->filledIn($content, $provider, $end->exitCode), $written))));
+        $runner->method('run')->willReturn(new JobResult($end, OutputFiles::of(array_map(fn (string $content): string => $this->filledIn($content, $request->model->provider, $end->exitCode), $written))));
         $job = new ReviewJob(new ReviewJobImages(['demo' => 'image']), $runner, new Filesystem(), new MockClock(), self::SCRIPT, $this->folder.'/prompts');
 
         try {
-            (void) $job->run(new ReviewJobRequest('demo', $this->folder.'/checkout', str_repeat('0', 40), 'correctness', new ResolvedModel($provider, 'model'), 'prompt'));
+            (void) $job->run($request);
         } catch (ReviewJobFailure $failure) {
             $tokens = array_map(static fn (TokenUsageInterface $usage): string => ' '.$usage->getPromptTokens(), $failure->usage);
 

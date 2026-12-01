@@ -15,6 +15,7 @@ use RecursiveIteratorIterator;
 use ReflectionClassConstant;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -68,6 +69,38 @@ final class ReviewScriptTest extends TestCase
         self::assertStringNotContainsString('PLANT-login-token', $this->recorded('arguments'));
         self::assertContains('Read(/'.$login.')', $this->recordedLines('arguments'));
         new Filesystem()->remove($login);
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[TestWith([true, []])]
+    #[TestWith([true, ['token' => 'of the image']])]
+    #[TestWith([false, ['token' => 'of the image']])]
+    public function testNoCommandButTheCliSeesTheLogin(bool $startLineFails, array $environment): void
+    {
+        foreach (['cat', 'env', 'find', 'git', 'grep', 'rm', 'sed'] as $name) {
+            $this->givenACommandThat($name, 'export -p > "$RECORD/environment-'.$name.'-$$"');
+        }
+        $this->givenTheCli('claude', 'printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${token-unset}" > "$RECORD/environment"');
+        if ($startLineFails) {
+            symlink('/dev/full', $this->output.'/review.log');
+        }
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, 'PLANT-login-token');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], $environment);
+
+        new Filesystem()->remove($login);
+        self::assertSame($startLineFails ? 1 : 0, $run->getExitCode(), $this->outputFile('review.log'));
+        $environments = iterator_to_array(new Finder()->files()->in($this->folder)->depth('== 0')->name('environment-*'));
+        foreach (['cat', 'rm'] as $name) {
+            self::assertNotSame([], preg_grep('/environment-'.$name.'-/', array_keys($environments)));
+        }
+        foreach ($environments as $file) {
+            self::assertStringNotContainsString('PLANT-login-token', $file->getContents(), $file->getFilename());
+        }
+        self::assertSame($startLineFails ? [] : ['PLANT-login-token', 'unset'], is_file($this->folder.'/environment') ? $this->recordedLines('environment') : []);
     }
 
     public function testALoginThatCannotBeReadIsRefused(): void
@@ -144,6 +177,46 @@ final class ReviewScriptTest extends TestCase
         mkdir($this->output.'/answer');
 
         $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRunsWith($provider, 'model'), 'the answer cannot be written');
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testAnAnswerThatTurnsIntoAFolderAfterTheChecksIsRefusedBeforeTheStartLine(string $provider): void
+    {
+        $this->givenACommandThat('git', 'case "$*" in *--ignored*) mkdir '.$this->output.'/answer ;; esac');
+
+        $this->assertRefusedBeforeTheStartLine($this->whenTheReviewRunsWith($provider, 'model'), 'the answer cannot be written');
+    }
+
+    // With this umask a file the script makes cannot be opened for writing again, so only the first open of answer works.
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testTheAnswerIsOpenedOnceForTheCheckAndForTheCli(string $provider): void
+    {
+        touch($this->output.'/review.log');
+        $umask = umask(0o222);
+
+        try {
+            $run = $this->whenTheReviewRunsWith($provider, 'model');
+        } finally {
+            umask($umask);
+        }
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertNotSame('', $this->outputFile('answer'));
+    }
+
+    #[TestWith(['claude_code'])]
+    #[TestWith(['codex'])]
+    public function testALogThatTurnsIntoAFolderAfterTheChecksEndsWithOneAndRunsNoCli(string $provider): void
+    {
+        $this->givenACommandThat('rm', 'case "$*" in *review-index) [ -e "$RECORD/once" ] && mv "$INTAKT_JOB_OUTPUT/review.log" "$RECORD/log" && mkdir "$INTAKT_JOB_OUTPUT/review.log"; touch "$RECORD/once" ;; esac');
+
+        $run = $this->whenTheReviewRunsWith($provider, 'model');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertFileDoesNotExist($this->folder.'/ran');
+        self::assertFileDoesNotExist($this->output.'/answer');
     }
 
     #[TestWith(['claude_code'])]
