@@ -545,7 +545,9 @@ The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`with
 
 The gate hands Rector its files in a list file named by `INTAKT_RECTOR_PATHS_FILE`. A list file that is missing or incomplete fails the gate; it never checks fewer files. To run Rector by hand, name the paths on its command line.
 
-Since Rector 2.9 each worker receives the paths of Rector's configuration on its own command line, up to 128 KiB in all. The gate therefore runs Rector in batches, one after another, each small enough for that limit, and reports the findings of all batches together. A file that disappears before its batch starts, a batch whose file list cannot be written, or a batch in which Rector cannot run (also a worker error that names no file) fails the gate with `tool failed`; those lines come first, and the findings of the other batches stay. Each batch leaves room for the other paths on the worker's command line at their longest, every character a quote, so a batch holds at most 44,736 bytes of escaped paths.
+Since Rector 2.9 each worker receives the paths of Rector's configuration on its own command line, up to 128 KiB in all. The gate therefore runs Rector in batches, one after another, each small enough for that limit, and reports the findings of all batches together.
+
+A file that disappears before its batch starts, a batch whose file list cannot be written, or a batch in which Rector cannot run (also a worker error that names no file) fails the gate with `tool failed`; those lines come first, and the findings of the other batches stay. Each batch leaves room for the other paths of the worker's command at their longest, all quotes, so it holds at most 44,736 bytes of escaped paths.
 
 ## Reading the whole report of `bin/check`
 

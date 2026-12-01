@@ -17,6 +17,7 @@ use ReflectionNamedType;
 final class RectorPathBatchesTest extends SandboxTestCase
 {
     private const string ROOT = '/no/such/root';
+
     public function testAListThatFitsStaysOneBatch(): void
     {
         self::assertSame([['src/A.php', 'src/B.php']], RectorPathBatches::of(self::ROOT, ['src/A.php', 'src/B.php']));
