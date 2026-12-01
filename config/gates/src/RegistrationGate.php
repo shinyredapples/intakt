@@ -25,8 +25,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         register_shutdown_function(static function (): void {
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernelClass = array_shift($names);
-            $parameters = static function () use ($kernelClass): ContainerBag {
-                static $bag = null;
+            $bag = null;
+            $parameters = static function () use ($kernelClass, &$bag): ContainerBag {
                 if (null === $bag) {
                     $kernel = new $kernelClass(%3$s, false);
                     $kernel->boot();
@@ -113,9 +113,9 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 try {
                     $service = $booted()->get($id);
                     $answer['served'][$id] = $nameOf($service instanceof LazyObjectInterface ? $service->initializeLazyObject() : $service);
-                    // Boundary: answers with the service and the error's class only and ends the hook, because any failure of a factory must fail the gate without its message, which may hold a password.
+                    // Boundary: answers with the error's class only and ends the hook, because any failure of a factory must fail the gate without its message, which may hold a password, and without the service ID, which the console resolved from the route's controller.
                 } catch (Throwable $error) {
-                    $answer = ['failed' => 'service '.$id.' cannot be built: '.strtok(get_class($error), "\0")];
+                    $answer = ['failed' => 'a controller service a route names cannot be built: '.strtok(get_class($error), "\0")];
                     break;
                 }
             }

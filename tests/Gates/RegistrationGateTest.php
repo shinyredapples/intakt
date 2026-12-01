@@ -208,7 +208,7 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         yield 'a class name' => [self::CONTROLLER, '', 'is served by a service that is a closure'];
         yield 'a service ID' => ['probe.unlisted', '', 'is served by a service that is a closure'];
-        yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names console_only, which is both a function and a service or class'];
+        yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names a controller that is both a function and a service or class'];
     }
 
     public function testAFactoryThatReplacesTheServiceOfAnotherRouteDoesNotHideIt(): void
@@ -246,9 +246,9 @@ final class RegistrationGateTest extends SandboxTestCase
      */
     public static function failuresThatHoldASecret(): iterable
     {
-        yield 'a message' => ["throw new \\RuntimeException('password=fixture-sensitive-value');", 'service probe.failure cannot be built: RuntimeException'];
-        yield 'the message of a previous error' => ["throw new \\LogicException('outer', 0, new \\RuntimeException('password=fixture-sensitive-value'));", 'service probe.failure cannot be built: LogicException'];
-        yield 'an anonymous class, whose name holds its path' => ["throw new class('password=fixture-sensitive-value') extends \\RuntimeException {};", 'service probe.failure cannot be built: RuntimeException@anonymous'];
+        yield 'a message' => ["throw new \\RuntimeException('password=fixture-sensitive-value');", 'a controller service a route names cannot be built: RuntimeException'];
+        yield 'the message of a previous error' => ["throw new \\LogicException('outer', 0, new \\RuntimeException('password=fixture-sensitive-value'));", 'a controller service a route names cannot be built: LogicException'];
+        yield 'an anonymous class, whose name holds its path' => ["throw new class('password=fixture-sensitive-value') extends \\RuntimeException {};", 'a controller service a route names cannot be built: RuntimeException@anonymous'];
         yield 'a warning before the error' => ["trigger_error('password=fixture-sensitive-value', E_USER_WARNING); throw new \\RuntimeException('failed');", 'cannot be told: '];
         yield 'the error output of a factory that ends the console' => ["fwrite(STDERR, 'password=fixture-sensitive-value'); exit(1);", 'the console run that looks them up and builds them failed'];
     }
@@ -319,7 +319,8 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: service probe.broken cannot be built: RuntimeException', $run->findingsOf('registration'));
+        self::assertStringContainsString('the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: a controller service a route names cannot be built: RuntimeException', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('probe.broken', $run->output());
     }
 
     public function testAConfigRouteNamingAFunctionThatSharesAnApplicationServiceIdFailsTheGate(): void
@@ -335,7 +336,23 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertStringContainsString("'fixture_vendor_endpoint'", (string) file_get_contents($kernel));
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "vendor_function" names fixture_vendor_endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "vendor_function" names a controller that is both a function and a service or class', $run->findingsOf('registration'));
+    }
+
+    public function testTheFindingOfAControllerThatIsBothAFunctionAndAServiceRepeatsNoResolvedParameter(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "'probe.show'", "'fixture_resolved_endpoint'");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', "\$container->parameters()->set('env(PROBE_ENDPOINT)', 'fixture_resolved_endpoint');\n        \$container->parameters()->set('probe_endpoint', '%env(PROBE_ENDPOINT)%');\n        \$container->services()->set(");
+        $sandbox->write('src/functions.php', "<?php\n\nfunction fixture_resolved_endpoint(): void\n{\n}\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "require_once __DIR__.'/ShowProbeController.php';", "require_once __DIR__.'/ShowProbeController.php';\nrequire_once __DIR__.'/functions.php';");
+        $sandbox->write('config/routes/probe.yaml', "probe_ambiguous:\n    path: /ambiguous\n    controller: '%probe_endpoint%'\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('Route "probe_ambiguous" names a controller that is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture_resolved_endpoint', $run->output());
     }
 
     public function testAConfigRouteNamingAFunctionThatSharesTheIdOfAServiceWithAThrowingFactoryIsRefusedWithoutBuildingIt(): void
@@ -351,7 +368,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertStringContainsString('unusedFactory', (string) file_get_contents($kernel));
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "vendor_function" names Fixture\endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "vendor_function" names a controller that is both a function and a service or class', $run->findingsOf('registration'));
     }
 
     /**
@@ -386,10 +403,10 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $judged = 'Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config';
         $function = "probe_function:\n    path: /function\n    controller: 'Fixture\\endpoint'\n";
-        $ambiguous = 'Route "probe_function" names Fixture\endpoint, which is both a function and a service or class';
+        $ambiguous = 'Route "probe_function" names a controller that is both a function and a service or class';
 
         yield 'a route that names a function' => ['Fixture\endpoint', $function, [$ambiguous, $judged]];
-        yield 'a route that names a function with a leading backslash' => ['Fixture\endpoint', str_replace("'Fix", "'\\Fix", $function), [str_replace('names Fix', 'names \Fix', $ambiguous), $judged]];
+        yield 'a route that names a function with a leading backslash' => ['Fixture\endpoint', str_replace("'Fix", "'\\Fix", $function), [$ambiguous, $judged]];
         // Because the second route is served by the service, whatever the function is, a factory that throws fails closed for it.
         yield 'a method of the service beside the function' => ['Fixture\endpoint', $function."probe_method:\n    path: /method\n    controller: 'Fixture\\endpoint::__invoke'\n", []];
         yield 'a route that names no function' => ['probe.lazy', "probe_lazy:\n    path: /lazy\n    controller: probe.lazy\n", []];
@@ -407,7 +424,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_web" names '.$controller.', which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_web" names a controller that is both a function and a service or class', $run->findingsOf('registration'));
     }
 
     /**

@@ -131,7 +131,7 @@ final readonly class RoutesUseTheirAttributes
         };
     }
 
-    // Because a function may be declared where the console boots and not where the application serves requests, which then serves the service or class of that name, a name that is both a function and one of those is refused.
+    // Because a function may be declared where the console boots and not where the application serves requests, which then serves the service or class of that name, a name that is both a function and one of those is refused; the finding names only the route, since the console lists the controller with its container parameters resolved.
     private function ambiguous(string $name, Route $route): ?string
     {
         $function = $route->getDefault('_controller');
@@ -140,7 +140,7 @@ final readonly class RoutesUseTheirAttributes
             return null;
         }
 
-        return sprintf('Route "%s" names %s, which is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name, $function);
+        return sprintf('Route "%s" names a controller that is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name);
     }
 
     private function unnamed(string $name): string
