@@ -92,7 +92,7 @@ final class ReviewJobTest extends TestCase
 
     public function testTheHeadTheProviderAndTheModelReachTheReviewScript(): void
     {
-        // With the tier's output limit, which no subscription CLI takes (Provider::limitsOutput()), in a job or in the app's own process.
+        // With the tier's output limit, because no subscription CLI takes one (Provider::limitsOutput()), in a job or in the app's own process.
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5', 8000)));
 
         self::assertNotNull($this->ran);
