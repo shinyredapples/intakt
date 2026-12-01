@@ -163,7 +163,7 @@ final readonly class RoutesUseTheirAttributes
         }
 
         // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->registeredInConfig($name, $class) : null;
+        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
     }
 
     private function classIn(mixed $read): ?string
@@ -191,9 +191,9 @@ final readonly class RoutesUseTheirAttributes
     }
 
     // Because the console lists a path and a controller with their container parameters resolved, which may come from a secret, a finding names the route and its loaded class and repeats neither the path nor the method.
-    private function registeredInConfig(string $name, string $class): string
+    private function unverified(string $name, string $class): string
     {
-        return sprintf('Route "%s" of %s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(name: %s)] with its path on the controller method and remove the route from config.', $name, $class, var_export($name, true));
+        return sprintf('Route "%s" of %s could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: %s)] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].', $name, $class, var_export($name, true));
     }
 
     private function declares(mixed $attribute, string $name, string $path): bool
