@@ -6,8 +6,11 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\ConsoleErrors;
+use Intakt\Gates\Mode;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use Intakt\Gates\ScratchDirectory;
+use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -19,6 +22,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 final class RegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
+    private const string MARKER = 'markeroftheenvironment';
 
     public function testRoutesRegisteredWithTheRouteAttributePassTheGate(): void
     {
@@ -36,7 +40,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_by_yaml" (path /from-yaml) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_by_yaml" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testTheFindingOfAConfigRouteNamesTheRuleAndTheAttributeToDeclare(): void
@@ -46,7 +50,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertSame(['Route "probe_by_yaml" (path /from-yaml) of '.self::CONTROLLER.'::__invoke is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(\'/from-yaml\', name: \'probe_by_yaml\')] on that controller and remove the route from config.'], $result->findings);
+        self::assertSame(['Route "probe_by_yaml" of '.self::CONTROLLER.' is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(name: \'probe_by_yaml\')] with its path on the controller method and remove the route from config.'], $result->findings);
     }
 
     public function testARouteOfAnApplicationClassRegisteredInPhpConfigFailsTheGate(): void
@@ -57,7 +61,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_by_php" (path /from-php) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_by_php" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteWithAnAttributeRoutesNameAndPathButAnotherMethodFailsTheGate(): void
@@ -68,7 +72,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /probe) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingItsControllerByServiceIdFailsTheGate(): void
@@ -79,7 +83,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_by_service" (path /from-service) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_by_service" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingItsControllerByABackslashedServiceIdFailsTheGate(): void
@@ -90,7 +94,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_by_backslash" (path /from-backslash) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_by_backslash" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAServiceWhoseFactoryBuildsAnApplicationControllerFailsTheGate(): void
@@ -108,7 +112,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_factory" (path /edge) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_factory" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAServiceDeclaredWithAnApplicationClassWhoseFactoryBuildsAVendorControllerPassesTheGate(): void
@@ -133,7 +137,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
     }
 
     /**
@@ -157,7 +161,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     #[DataProvider('servicesSetAtRunTime')]
@@ -171,7 +175,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /probe) is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
     }
 
     /**
@@ -194,7 +198,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /probe) '.$finding, $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" '.$finding, $run->findingsOf('registration'));
     }
 
     /**
@@ -219,7 +223,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     #[DataProvider('failuresThatHoldASecret')]
@@ -261,7 +265,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
         self::assertStringNotContainsString('probe_lazy', $run->findingsOf('registration'));
     }
 
@@ -287,7 +291,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_lazy" (path /lazy) of '.self::CONTROLLER.'::__invoke is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_lazy" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAnArrayControllerWhoseServiceIdHoldsADoubleColonFailsTheGate(): void
@@ -299,8 +303,8 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_array" (path /array) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
-        self::assertStringContainsString('Route "probe_reversed" (path /reversed) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_array" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_reversed" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAServiceWhoseFactoryThrowsFailsTheGateWithTheClassOfItsError(): void
@@ -331,7 +335,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertStringContainsString("'fixture_vendor_endpoint'", (string) file_get_contents($kernel));
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "vendor_function" (path /vendor) names fixture_vendor_endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "vendor_function" names fixture_vendor_endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAFunctionThatSharesTheIdOfAServiceWithAThrowingFactoryIsRefusedWithoutBuildingIt(): void
@@ -347,7 +351,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertStringContainsString('unusedFactory', (string) file_get_contents($kernel));
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "vendor_function" (path /vendor) names Fixture\endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "vendor_function" names Fixture\endpoint, which is both a function and a service or class', $run->findingsOf('registration'));
     }
 
     /**
@@ -380,9 +384,9 @@ final class RegistrationGateTest extends SandboxTestCase
      */
     public static function routesNamingALazyService(): iterable
     {
-        $judged = 'Route "probe_show_probe" (path /config-only) of '.self::CONTROLLER.'::__invoke is registered in config';
+        $judged = 'Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config';
         $function = "probe_function:\n    path: /function\n    controller: 'Fixture\\endpoint'\n";
-        $ambiguous = 'Route "probe_function" (path /function) names Fixture\endpoint, which is both a function and a service or class';
+        $ambiguous = 'Route "probe_function" names Fixture\endpoint, which is both a function and a service or class';
 
         yield 'a route that names a function' => ['Fixture\endpoint', $function, [$ambiguous, $judged]];
         yield 'a route that names a function with a leading backslash' => ['Fixture\endpoint', str_replace("'Fix", "'\\Fix", $function), [str_replace('names Fix', 'names \Fix', $ambiguous), $judged]];
@@ -403,7 +407,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_web" (path /web) names '.$controller.', which is both a function and a service or class', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_web" names '.$controller.', which is both a function and a service or class', $run->findingsOf('registration'));
     }
 
     /**
@@ -448,6 +452,86 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->passed('registration'), $run->output());
     }
 
+    #[DataProvider('attributePathsTheRouterResolves')]
+    public function testAnImportedAttributeRouteWhosePathTheRouterResolvesPassesTheGate(string $path, string $listed): void
+    {
+        $sandbox = $this->sandboxWithAttributePath($path);
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertSame($listed, $this->listedPathIn($sandbox));
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function attributePathsTheRouterResolves(): iterable
+    {
+        yield 'a parameter' => ['%probe_path%', '/configured'];
+        yield 'a parameter inside a path' => ['/{id}/%probe_number%/x', '/{id}/7/x'];
+        yield 'a parameter whose value is an inline requirement' => ['/%probe_inline%', '/{id}'];
+        yield 'a parameter from an environment variable' => ['/%probe_env%', '/'.self::MARKER];
+        yield 'an escaped percent sign' => ['/50%%', '/50%'];
+        yield 'an escaped parameter' => ['/%%probe_path%%', '/%probe_path%'];
+        yield 'a lone percent sign' => ['/50%', '/50%'];
+    }
+
+    #[DataProvider('rawAttributePaths')]
+    public function testAConfigRouteWhosePathIsTheRawTextOfAnAttributeFailsTheGate(string $path, string $escaped): void
+    {
+        $sandbox = $this->sandboxWithAttributePath($path);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "        \$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n", '');
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: '".$escaped."'\n    controller: ".self::CONTROLLER."\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings);
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' is registered in config', $result->findings[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function rawAttributePaths(): iterable
+    {
+        yield 'a parameter' => ['/%probe_path%', '/%%probe_path%%'];
+        yield 'a parameter that does not exist' => ['/%probe_gone%', '/%%probe_gone%%'];
+        yield 'a parameter that is no string' => ['/%probe_list%', '/%%probe_list%%'];
+        yield 'an environment placeholder' => ['/%env(PROBE_SECRET)%', '/%%env(PROBE_SECRET)%%'];
+    }
+
+    public function testAFindingRepeatsNoResolvedParameter(): void
+    {
+        $sandbox = $this->sandboxWithAttributePath('/probe');
+        $controller = self::CONTROLLER;
+        $sandbox->write('config/routes/probe.yaml', <<<YAML
+        probe_path:
+            path: '/%probe_env%'
+            controller: {$controller}
+        probe_method:
+            path: /method
+            controller: '{$controller}::%probe_env%'
+        probe_gone:
+            path: /gone
+            controller: 'Intakt\\%probe_env%'
+        probe_closure:
+            path: '/closure/%probe_env%'
+            controller: probe.synthetic
+        probe_function:
+            path: '/function/%probe_env%'
+            controller: fixture_endpoint
+        YAML);
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', "\$container->services()->set('probe.synthetic', \\Closure::class)->synthetic()->public();\n        \$container->services()->set('fixture_endpoint', \\stdClass::class)->public();\n        \$container->services()->set(");
+        $sandbox->write('src/functions.php', "<?php\nfunction fixture_endpoint(): void\n{\n}\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "require_once __DIR__.'/ShowProbeController.php';", "require_once __DIR__.'/ShowProbeController.php';\nrequire_once __DIR__.'/functions.php';");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(5, $result->findings, implode("\n", $result->findings));
+        self::assertStringNotContainsString(self::MARKER, implode("\n", $result->findings));
+    }
+
     public function testAConfigRouteOfAClassTheConsoleCannotLoadFailsTheGate(): void
     {
         $sandbox = $this->attributeSandbox();
@@ -456,7 +540,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_gone" (path /gone) is served by Intakt\Core\Probe\UseCase\Gone\GoneController, which the booted console cannot load', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_gone" is served by a controller class the booted console cannot load', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAnApplicationControllerByAClassAliasOutsideTheNamespaceFailsTheGate(): void
@@ -469,7 +553,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_config_alias" (path /from-alias) of Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_config_alias" of Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConfigRouteNamingAnAliasThatLoadingALaterRoutesClassDeclaresFailsTheGate(): void
@@ -482,7 +566,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_alias" (path /alias) of '.self::CONTROLLER.'::raw is registered in config', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_alias" of '.self::CONTROLLER.' is registered in config', $run->findingsOf('registration'));
     }
 
     public function testAConsoleWhoseAttributeReadingBootFailsFailsTheGateWithoutRepeatingItsErrorOutput(): void
@@ -586,6 +670,30 @@ final class RegistrationGateTest extends SandboxTestCase
         $sandbox->useInstalledSymfony();
 
         return $sandbox;
+    }
+
+    private function sandboxWithAttributePath(string $path): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        $parameters = ['probe_path' => '/configured', 'probe_number' => 7, 'probe_inline' => '{id<\d+>}', 'probe_list' => ['/probe'], 'env(PROBE_SECRET)' => self::MARKER, 'probe_env' => '%env(PROBE_SECRET)%'];
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->services()->set(', 'array_map($container->parameters()->set(...), array_keys('.var_export($parameters, true).'), '.var_export($parameters, true).");\n        \$container->services()->set(");
+        $this->replaceIn($sandbox->root.'/src/ShowProbeController.php', "'/probe',", var_export($path, true).',');
+
+        return $sandbox;
+    }
+
+    private function listedPathIn(Sandbox $sandbox): ?string
+    {
+        $cache = ScratchDirectory::create('intakt-registration-test');
+        self::assertInstanceOf(ScratchDirectory::class, $cache);
+
+        try {
+            $routes = new BootedConsole(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null), $cache)->routes();
+        } finally {
+            $cache->discard();
+        }
+
+        return is_string($routes) ? $routes : $routes->get('probe_show_probe')?->getPath();
     }
 
     private function addService(Sandbox $sandbox, string $definition, string $factoryBody): void

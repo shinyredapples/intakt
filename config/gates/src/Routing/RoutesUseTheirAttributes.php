@@ -126,7 +126,7 @@ final readonly class RoutesUseTheirAttributes
         // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved.
         return match (true) {
             null === $controller => $this->ambiguous($name, $route),
-            '' === $controller[0] => $this->unnamed($name, $route),
+            '' === $controller[0] => $this->unnamed($name),
             default => $this->findingOn($name, $route, $controller),
         };
     }
@@ -140,12 +140,12 @@ final readonly class RoutesUseTheirAttributes
             return null;
         }
 
-        return sprintf('Route "%s" (path %s) names %s, which is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name, $route->getPath(), $function);
+        return sprintf('Route "%s" names %s, which is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name, $function);
     }
 
-    private function unnamed(string $name, Route $route): string
+    private function unnamed(string $name): string
     {
-        return sprintf('Route "%s" (path %s) is served by a service that is a closure, an object of an anonymous class or set at run time, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name, $route->getPath());
+        return sprintf('Route "%s" is served by a service that is a closure, an object of an anonymous class or set at run time, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name);
     }
 
     /**
@@ -153,17 +153,17 @@ final readonly class RoutesUseTheirAttributes
      */
     private function findingOn(string $name, Route $route, array $controller): ?string
     {
-        [$target, $method] = $controller;
+        [$target] = $controller;
         $read = $this->attributeRoutes[$target] ?? null;
         $class = $this->classIn($read);
 
         // Because a name the console cannot load as a class is a vendor's function or service unless it is spelled in the Intakt\ namespace, only then does its route fail closed.
         if (null === $class) {
-            return null === $read && !$this->isOwn($target) ? null : $this->unloadable($name, $route, $target);
+            return null === $read && !$this->isOwn($target) ? null : $this->unloadable($name);
         }
 
         // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->registeredInConfig($name, $route, $class.'::'.$method) : null;
+        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->registeredInConfig($name, $class) : null;
     }
 
     private function classIn(mixed $read): ?string
@@ -177,9 +177,9 @@ final readonly class RoutesUseTheirAttributes
         return 0 === strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE));
     }
 
-    private function unloadable(string $name, Route $route, string $target): string
+    private function unloadable(string $name): string
     {
-        return sprintf('Route "%s" (path %s) is served by %s, which the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name, $route->getPath(), $target);
+        return sprintf('Route "%s" is served by a controller class the booted console cannot load, so its #[Route] attributes cannot be read: name an existing controller class, and register the route with #[Route] on it instead of in config.', $name);
     }
 
     private function isDeclaredIn(mixed $read, string $name, Route $route): bool
@@ -190,9 +190,10 @@ final readonly class RoutesUseTheirAttributes
         return array_any($declared, fn ($attribute) => null !== $method && $this->declares($attribute, $name, $route->getPath()) && $this->sameMethod($attribute, $method));
     }
 
-    private function registeredInConfig(string $name, Route $route, string $controller): string
+    // Because the console lists a path and a controller with their container parameters resolved, which may come from a secret, a finding names the route and its loaded class and repeats neither the path nor the method.
+    private function registeredInConfig(string $name, string $class): string
     {
-        return sprintf('Route "%s" (path %s) of %s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(%s, name: %s)] on that controller and remove the route from config.', $name, $route->getPath(), $controller, var_export($route->getPath(), true), var_export($name, true));
+        return sprintf('Route "%s" of %s is registered in config, but a route of an Intakt\ class is registered with Symfony\'s #[Route] attribute: declare #[Route(name: %s)] with its path on the controller method and remove the route from config.', $name, $class, var_export($name, true));
     }
 
     private function declares(mixed $attribute, string $name, string $path): bool

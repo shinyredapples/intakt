@@ -224,6 +224,8 @@ The rule sends every controller class name, and each `_controller` without `::` 
 
 For each class it answers the class the name reflects to, so a class alias outside `Intakt\` still names the application class it stands for. Only for a class in the `Intakt\` namespace, compared without regard to case, does it load the attribute routes with Symfony's `AttributeRouteControllerLoader` for `prod`. It answers each one's name (as a string, also a numeric one such as `123`), path and `_controller`.
 
+The path is answered as the router lists it. A path that holds a `%` goes through Symfony's `Router` with the parameters of a kernel booted for it, so `%name%` becomes its value and `%%` becomes `%`. A path the router cannot resolve (a missing parameter, one that is no string or number, or `%env(...)%`) is answered with none, so no route matches it.
+
 A factory may return another class than its service declares. So the gate builds each route service that a factory makes, whatever class it declares, and each one whose listed class is outside `Intakt\`. One more `debug:router` run with the hook `RegistrationGate::BUILD_SERVICES` boots the kernel class of the `kernel` service for `prod`, anew for each service or lazy object it builds, so no factory changes what another route is judged by, and answers with the class of each object.
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
@@ -232,10 +234,10 @@ Before anything is built, that run looks up every class or service ID a route wi
 
 These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
-A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else was registered in config. The finding names the route, its path, its controller and the rule, and gives the attribute to declare:
+A route of an `Intakt\` class passes only when the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else was registered in config. The finding names the route, its class and the rule, and gives the attribute to declare. It repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
 
 ```
-Route "x" (path /y) of <Class>::<method> is registered in config, but a route of an Intakt\ class is registered with Symfony's #[Route] attribute: declare #[Route('/y', name: 'x')] on that controller and remove the route from config.
+Route "x" of <Class> is registered in config, but a route of an Intakt\ class is registered with Symfony's #[Route] attribute: declare #[Route(name: 'x')] with its path on the controller method and remove the route from config.
 ```
 
 A route whose class the console cannot load gets a finding that asks for an existing controller class. These are never findings:
@@ -260,7 +262,9 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), and one whose factory builds an application controller, directly or behind a lazy proxy of an interface;
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
-- passing: attribute routes only, a numeric attribute route name `123`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
+- rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
+- rejected without repeating a parameter's value: a resolved path, method or class name;
+- passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
 - passing: a function that shares no name;
 - failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws.
 

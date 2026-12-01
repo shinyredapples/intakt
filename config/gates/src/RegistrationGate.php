@@ -9,14 +9,47 @@ use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is.
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
     private const string READ_ATTRIBUTES = <<<'PHP'
         <?php
 
+        use Symfony\Component\DependencyInjection\Container;
+        use Symfony\Component\DependencyInjection\Exception\ExceptionInterface;
+        use Symfony\Component\DependencyInjection\ParameterBag\ContainerBag;
+        use Symfony\Component\Routing\DependencyInjection\Router;
         use Symfony\Component\Routing\Loader\AttributeRouteControllerLoader;
+        use Symfony\Component\Routing\Loader\ClosureLoader;
+        use Symfony\Component\Routing\Route;
+        use Symfony\Component\Routing\RouteCollection;
 
         register_shutdown_function(static function (): void {
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $kernelClass = array_shift($names);
+            $parameters = static function () use ($kernelClass): ContainerBag {
+                static $bag = null;
+                if (null === $bag) {
+                    $kernel = new $kernelClass(%3$s, false);
+                    $kernel->boot();
+                    $bag = new ContainerBag($kernel->getContainer());
+                }
+
+                return $bag;
+            };
+            $listedPath = static function (string $path) use ($parameters): ?string {
+                if (!str_contains($path, '%%')) {
+                    return $path;
+                }
+                $routes = new RouteCollection();
+                $routes->add('route', new Route($path));
+                $loaders = new Container();
+                $loaders->set('routing.loader', new ClosureLoader());
+                try {
+                    return new Router($loaders, static fn (): RouteCollection => $routes, [], null, $parameters())->getRouteCollection()->get('route')?->getPath();
+                    // Boundary: answers with no path, because the router lists no route whose parameters it cannot resolve, so no listed route can match it.
+                } catch (ExceptionInterface) {
+                    return null;
+                }
+            };
             $read = ['functions' => array_values(array_filter($names, function_exists(...))), 'routes' => []];
             $loader = new AttributeRouteControllerLoader(%3$s);
             array_map(class_exists(...), $names);
@@ -25,7 +58,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $routes = [];
                 if (0 === strncasecmp($class, 'Intakt\\', 7)) {
                     foreach ($loader->load($class)->all() as $name => $route) {
-                        $routes[] = ['name' => (string) $name, 'path' => $route->getPath(), 'controller' => $route->getDefault('_controller')];
+                        $routes[] = ['name' => (string) $name, 'path' => $listedPath($route->getPath()), 'controller' => $route->getDefault('_controller')];
                     }
                 }
                 $read['routes'][$spelled] = ['class' => $class, 'routes' => $routes];
@@ -144,7 +177,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $console);
+        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed, $console);
 
         if (is_string($read)) {
             return self::UNREADABLE.$read;
@@ -162,7 +195,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         if ([] !== array_diff_assoc($classOfService, $listed)) {
-            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $console);
+            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $listed, $console);
         }
 
         if (is_string($read)) {
@@ -189,17 +222,18 @@ final readonly class RegistrationGate implements RunsTheChangesCode
     }
 
     /**
-     * @param list<string> $names
+     * @param list<string>              $names
+     * @param array<int|string, string> $listed
      *
      * @return array{routes: array<mixed>, functions: list<string>}|string
      */
-    private function attributeRoutesOf(array $names, BootedConsole $console): array|string
+    private function attributeRoutesOf(array $names, array $listed, BootedConsole $console): array|string
     {
         if ([] === $names) {
             return ['routes' => [], 'functions' => []];
         }
 
-        $answer = $this->answerTo(self::READ_ATTRIBUTES, $names, $console);
+        $answer = $this->answerTo(self::READ_ATTRIBUTES, [$listed['kernel'] ?? '', ...$names], $console);
 
         if (is_string($answer)) {
             return $answer;
