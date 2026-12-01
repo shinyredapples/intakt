@@ -1606,7 +1606,6 @@
       "7b4e63838ae1ae5f": 269,
       "7c9731da0f0f314f": 171,
       "8efbb250c681d9c5": 87,
-      "a44f50806e2bb969": 89,
       "a9a367c507419ca0": 127,
       "af8321be90330d5d": 220,
       "e459959848662e2f": 495,
@@ -2173,7 +2172,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14793,
+    "docs/guide/a-tour-of-the-dashboard.md": 14791,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
@@ -2181,7 +2180,7 @@
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2649,
     "docs/guide/the-engine-room.md": 6199,
-    "docs/guide/the-journey-of-a-task.md": 5395,
+    "docs/guide/the-journey-of-a-task.md": 5390,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
@@ -2189,6 +2188,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2517
+    "docs/user/README.md": 2493
   }
 }
