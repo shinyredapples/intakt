@@ -26,4 +26,13 @@ final readonly class RecordedProcess
     {
         return new ProcParents()->startOf($this->pid) === $this->started;
     }
+
+    public function readAs(?ProcessEntry $entry): string
+    {
+        return match (true) {
+            !$entry instanceof ProcessEntry => sprintf('PID %d is gone', $this->pid),
+            $entry->start !== $this->started => sprintf('PID %d belongs to another process', $this->pid),
+            default => sprintf('PID %d has the state %s and the parent %d', $this->pid, $entry->state, $entry->parent),
+        };
+    }
 }

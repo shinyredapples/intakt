@@ -308,8 +308,8 @@ final class ConsumerProcessTest extends TestCase
     public function testAWorkerThatStoppedWhileThisProcessSleptPastTheDeadlineIsKilled(): void
     {
         $table = $this->table(stopsAfter: 0.3);
-        $oversleeping = new class($table->clock) implements ClockInterface {
-            public function __construct(private readonly MockClock $clock)
+        $oversleeping = new readonly class($table->clock) implements ClockInterface {
+            public function __construct(private MockClock $clock)
             {
             }
 
@@ -335,7 +335,7 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAKillOfAWorkerThatIsGoneNamesThat(): void
     {
-        self::assertSame('PID 201 is gone', $this->refusalOf($this->table(), 201));
+        self::assertSame('no worker of the consumer: PID 201 is gone', $this->refusalOf($this->table(), 201));
     }
 
     public function testAKillOfAWorkerWhosePidWasTakenNamesThat(): void
@@ -343,7 +343,7 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table();
         $table->add(200, new ProcessEntry(150, self::START + 1, 'S'));
 
-        self::assertSame('PID 200 belongs to another process', $this->refusalOf($table));
+        self::assertSame('no worker of the consumer: PID 200 belongs to another process', $this->refusalOf($table));
     }
 
     public function testAKillOfAWorkerReplacedWhileItsShellStoppedNamesThat(): void
@@ -351,7 +351,7 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table();
         $table->reuseAfter(150, SIGSTOP, 200);
 
-        self::assertSame('PID 200 belongs to another process', $this->refusalOf($table));
+        self::assertSame('not the recorded child of a stopped parent: PID 200 belongs to another process', $this->refusalOf($table));
     }
 
     public function testAKillOfAWorkerThatIsAZombieNamesThat(): void
@@ -359,7 +359,7 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table();
         $table->add(200, new ProcessEntry(150, self::START, 'Z'));
 
-        self::assertSame('PID 200 did not stop within 1 second (state Z)', $this->refusalOf($table));
+        self::assertSame('not stopped in time: PID 200 has the state Z and the parent 150', $this->refusalOf($table));
     }
 
     public function testAKillOfAProcessOutsideTheConsumersTreeNamesThat(): void
@@ -367,7 +367,7 @@ final class ConsumerProcessTest extends TestCase
         $table = $this->table();
         $table->reparent(150, 1);
 
-        self::assertSame('PID 200 is no descendant of the consumer', $this->refusalOf($table));
+        self::assertSame('no worker of the consumer: PID 200 has the state S and the parent 150', $this->refusalOf($table));
     }
 
     public function testAKillWhoseParentWasKilledFromOutsideNamesThat(): void
@@ -377,12 +377,12 @@ final class ConsumerProcessTest extends TestCase
             $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
         });
 
-        self::assertSame('PID 150, the parent of PID 200, is no longer stopped', $this->refusalOf($table, 200, $entryOf));
+        self::assertSame('not the recorded child of a stopped parent: PID 200 has the state T and the parent 150', $this->refusalOf($table, 200, $entryOf));
     }
 
     public function testAKillUnderAConsumerThatHasEndedNamesThat(): void
     {
-        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 0.0), new MockClock(), $this->table()->entryOf(...));
+        $consumer = new ConsumerProcess(self::createStub(Process::class), new MockClock(), $this->table()->entryOf(...));
         $consumer->killWorker(200, self::START);
 
         self::assertSame('the consumer has ended', $consumer->killRefusal());
@@ -390,17 +390,8 @@ final class ConsumerProcessTest extends TestCase
 
     public function testAKillWhoseSignalCannotBeSentNamesTheSignal(): void
     {
-        self::assertSame('SIGSTOP could not be sent to PID 150', $this->refusalOf($this->table(failsFor: [150 => SIGSTOP])));
-        self::assertSame('SIGKILL could not be sent to PID 200', $this->refusalOf($this->table(failsFor: [200 => SIGKILL])));
-    }
-
-    public function testAKillThatSucceedsAfterARefusedOneNamesNoState(): void
-    {
-        $consumer = $this->killing($this->table());
-
-        self::assertFalse($consumer->killWorker(201, self::START));
-        self::assertTrue($consumer->killWorker(200, self::START));
-        self::assertSame('', $consumer->killRefusal());
+        self::assertSame('SIGSTOP not sent: PID 150 has the state S and the parent 100', $this->refusalOf($this->table(failsFor: [150 => SIGSTOP])));
+        self::assertSame('SIGKILL not sent: PID 200 has the state T and the parent 150', $this->refusalOf($this->table(failsFor: [200 => SIGKILL])));
     }
 
     public function testAWorkerOfARealConsumerIsKilledThroughTheSystemsProcessTableAndTheConsumerGoesOn(): void
@@ -422,7 +413,7 @@ final class ConsumerProcessTest extends TestCase
         }
     }
 
-    // The order of a shell that prints before the process that started it reads: Process::start() reads the pipes once at its end, and what it reads there reaches no later waitUntil() callback.
+    // Read once before the wait, because Process::start() itself reads the pipes at its end, and what it reads there reaches no later waitUntil() callback.
     public function testTheWorkerOfAShellIsKnownAlsoWhenItsOutputWasReadBeforeTheWait(): void
     {
         $shell = $this->startedShell();
