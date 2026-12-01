@@ -269,7 +269,7 @@ final class InstallSettingsTest extends TestCase
     public function testAProjectsAiWiringIsListed(): void
     {
         $tiers = [
-            'fast' => ['provider' => 'anthropic', 'model' => 'f'],
+            'light' => ['provider' => 'anthropic', 'model' => 'f'],
             'standard' => ['provider' => 'anthropic', 'model' => 's'],
             'strong' => ['provider' => 'anthropic', 'model' => 'g', 'substitutes' => [['provider' => 'openai', 'model' => 'o']]],
         ];
@@ -310,7 +310,8 @@ final class InstallSettingsTest extends TestCase
         /** @var array<string, array{eligibility_label: string}> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $routing */
-        $routing = $this->processedProjects(new BuildRoutingConfiguration(), $sections['build']);
+        // Every configured project routes by the defaults when it has no build section, as config/packages/ai.php fills them in.
+        $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace(array_fill_keys($sections['names'], []), $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);
         /** @var array<string, array{clean_other_branches: bool, keep_branches: list<string>}> $cleanups */
@@ -367,7 +368,7 @@ final class InstallSettingsTest extends TestCase
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
             $sections['names'][] = $key;
             $sections['watch'] += array_key_exists('watch', $project) ? [$name => $project['watch']] : [];
-            $sections['build'][$name] = array_intersect_key($project, ['build' => true]);
+            $sections['build'] += array_key_exists('build', $project) ? [$name => ['build' => $project['build']]] : [];
             $sections['protected'] += array_key_exists('protected_paths', $project) ? [$name => ['protected_paths' => $project['protected_paths']]] : [];
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
             $sections['size'] += array_key_exists(ReviewSizeLimitConfiguration::KEY, $project) ? [$key => $project[ReviewSizeLimitConfiguration::KEY]] : [];
