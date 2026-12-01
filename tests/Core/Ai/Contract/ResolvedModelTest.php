@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Contract;
 
+use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ResolvedModel::class)]
+#[UsesClass(PinnedProvider::class)]
+#[UsesClass(Provider::class)]
 final class ResolvedModelTest extends TestCase
 {
     public function testAnotherPinnedProviderOfTheSameModelIsTheSameModel(): void
