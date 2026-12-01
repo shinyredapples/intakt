@@ -65,8 +65,7 @@ final class ProcessQueueTest extends SandboxTestCase
         $sandbox = $this->emptySandbox();
         $started = hrtime(true);
 
-        // Enough, because plain PHP starts in a few hundredths of a second; a slower start would fail the last-output assertion, not pass unnoticed.
-        $results = new ProcessQueue(30, 0.3)->run(['hang' => $this->php('echo "waiting for the server\n"; sleep(30);'), 'waiting' => $this->appending('waiting')], 1, $sandbox->root);
+        $results = new ProcessQueue(30, 0.3)->run(['hang' => $this->hanging(), 'waiting' => $this->appending('waiting')], 1, $sandbox->root);
 
         self::assertSame([ProcessRunner::TIMED_OUT, ProcessRunner::TIMED_OUT], [$results['hang']->exitCode, $results['waiting']->exitCode]);
         self::assertSame('timed out: the test pass reached its overall limit of 0.3 seconds, last output: waiting for the server', $results['hang']->firstErrorLine());
@@ -77,7 +76,7 @@ final class ProcessQueueTest extends SandboxTestCase
 
     public function testAJobWhoseOwnTimeoutEqualsTheOverallLimitIsStoppedAtItsOwnTimeout(): void
     {
-        $results = new ProcessQueue(0.3, 0.3)->run(['sqlite' => $this->php('echo "waiting for the server\n"; sleep(30);')], 2, $this->emptySandbox()->root);
+        $results = new ProcessQueue(0.3, 0.3)->run(['sqlite' => $this->hanging()], 2, $this->emptySandbox()->root);
 
         self::assertSame(ProcessRunner::TIMED_OUT, $results['sqlite']->exitCode);
         self::assertSame('timed out after 0.3 seconds, last output: waiting for the server', $results['sqlite']->firstErrorLine());
@@ -135,7 +134,7 @@ final class ProcessQueueTest extends SandboxTestCase
     {
         $started = hrtime(true);
 
-        $results = new ProcessQueue(0.3, 60)->run(['hang' => $this->php('echo "waiting for the server\n"; sleep(30);')], 1, $this->emptySandbox()->root);
+        $results = new ProcessQueue(0.3, 60)->run(['hang' => $this->hanging()], 1, $this->emptySandbox()->root);
 
         self::assertSame(ProcessRunner::TIMED_OUT, $results['hang']->exitCode);
         self::assertSame('timed out after 0.3 seconds, last output: waiting for the server', $results['hang']->firstErrorLine());
@@ -148,7 +147,7 @@ final class ProcessQueueTest extends SandboxTestCase
             // The pass started before this build, so after the gap between both limits less than the job's own limit is left; a late scheduler only shrinks it further.
             usleep(20_000);
 
-            return [['php', '-r', 'echo "started\n"; sleep(30);'], []];
+            return [['sh', '-c', 'echo started; exec sleep 30'], []];
         };
 
         $results = new ProcessQueue(0.48, 0.5)->run(['late' => $late], 1, $this->emptySandbox()->root);
@@ -194,6 +193,15 @@ final class ProcessQueueTest extends SandboxTestCase
     private function php(string $code): Closure
     {
         return static fn (int $worker): array => [['php', '-r', $code], []];
+    }
+
+    // A shell, because PHP's own start would use up a good part of the limits on a busy machine, and two lines, because only the last one is reported.
+    /**
+     * @return Closure(int): array{list<string>, array<string, string>}
+     */
+    private function hanging(): Closure
+    {
+        return static fn (int $worker): array => [['sh', '-c', 'echo starting; echo "waiting for the server"; exec sleep 30'], []];
     }
 
     /**
