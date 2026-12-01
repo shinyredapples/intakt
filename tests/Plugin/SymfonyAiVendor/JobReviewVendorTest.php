@@ -114,14 +114,9 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAnUnreadableVerdictWithReportedUsageSettlesTheCallWithIt(): void
     {
-        $spent = new TokenUsage(
-            promptTokens: 100,
-            completionTokens: 20,
-        );
-
-        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$spent], new Account(Provider::ClaudeCode, 'team'))));
+        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], new Account(Provider::ClaudeCode, 'team'))));
         $row = $this->settledRow();
-        self::assertSame(['claude_code.team', 100, 20], [$row['account'], $row['prompt'], $row['completion']]);
+        self::assertSame(['claude_code.team', 10, 2], [$row['account'], $row['prompt'], $row['completion']]);
     }
 
     public function testAFailedJobWithReportedUsageSettlesTheCallWithItAndFails(): void
