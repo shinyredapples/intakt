@@ -172,10 +172,10 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
         // By the ends at one clock read, because each wait is as old as its lookup; at least a second only after the comparison, because a limit's last second outlasts an ended window.
         $now = $this->clock->now();
-        $stored = $named = [];
-        foreach ($read->ends as $name => $end) {
-            $stored[$name] = $end->getTimestamp() - $now->getTimestamp() + (int) ($end->format('u') > $now->format('u'));
-            $named[$name] = max($stored[$name], $failures->pinnedUntil(new Account($this->provider, $name)) - $now->getTimestamp());
+        $stored = $this->storedWaits($read, $now);
+        $named = [];
+        foreach ($stored as $name => $wait) {
+            $named[$name] = max($wait, $failures->pinnedUntil(new Account($this->provider, $name)) - $now->getTimestamp());
         }
 
         $inAStore = $this->secondsUntilStartable($decision, $stored);
@@ -184,7 +184,21 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $own > $inAStore ? EveryAccountCoolingDown::inNoStore($this->provider, max(1, $own)) : new EveryAccountCoolingDown($this->provider, max(1, $inAStore));
     }
 
-    // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. At least a second, so a refused call never waits 0 s, and at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
+    // What each account's stored hold still has to run at $now, from its end and never from the whole-second wait of the read, because time passes between that read and this comparison; zero or less once the hold has ended.
+    /**
+     * @return array<string, int>
+     */
+    private function storedWaits(AccountWaits $read, DateTimeImmutable $now): array
+    {
+        $stored = [];
+        foreach ($read->ends as $name => $end) {
+            $stored[$name] = $end->getTimestamp() - $now->getTimestamp() + (int) ($end->format('u') > $now->format('u'));
+        }
+
+        return $stored;
+    }
+
+    // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. Its callers make that at least a second, so a refused call never waits 0 s, and only after outOfAccounts() compared the stored and the own waits, because an ended ceiling rounded up to a second would hide an unsaved limit's last second; at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
     /**
      * @param array<string, int> $waits
      */
@@ -209,7 +223,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $now = $this->clock->now()->getTimestamp();
         $waits = [];
         foreach ($leftOut as $left) {
-            $waits[$left->account->name] = $left->resetsAt instanceof DateTimeImmutable ? max(1, $left->resetsAt->getTimestamp() - $now) : AccountCooldowns::LONGEST_SECONDS;
+            $waits[$left->account->name] = $left->resetsAt instanceof DateTimeImmutable ? $left->resetsAt->getTimestamp() - $now : AccountCooldowns::LONGEST_SECONDS;
         }
 
         return $waits;
@@ -302,7 +316,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the shortest time the limits named, because a flat second would let the caller send every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest although another account may be limited longer, because no store tells the next call which: that costs one 429, and continued() answers it.
-        $named = null === $routerProvider && !$freed ? null : $this->shortestWaitNamed($waits, $failures);
+        $named = null === $routerProvider && !$freed ? null : $this->shortestWaitNamed($read, $failures);
 
         return null === $named ? $everyAccountFailed : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
@@ -317,18 +331,16 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return array_any($ranked->inOrder, static fn (Account $account): bool => $failures->wasLimited($account));
     }
 
-    // Per limited account the longer of what its limit still has to run and the window now stored for it, because another worker can have extended a window that this call's own limit names shorter. An account the call never sent to counts with its stored wait above zero, as in outOfAccounts(), so the wait does not depend on whether a limited account's window was saved. Null when no account of the call recorded a limit.
-    /**
-     * @param array<string, int> $waits
-     */
-    private function shortestWaitNamed(array $waits, SendFailures $failures): ?int
+    // Per limited account the longer of what its limit still has to run and the window now stored for it, because another worker can have extended a window that this call's own limit names shorter. An account the call never sent to counts with what its stored hold still has to run now, above zero, as in outOfAccounts(), so a hold that ended during the scan never shortens the wait, so the wait does not depend on whether a limited account's window was saved. Null when no account of the call recorded a limit.
+    private function shortestWaitNamed(AccountWaits $read, SendFailures $failures): ?int
     {
-        $now = $this->clock->now()->getTimestamp();
+        $now = $this->clock->now();
+        $waits = $this->storedWaits($read, $now);
         $named = [];
         $stored = [];
         foreach (array_keys($this->platforms) as $name) {
             $account = new Account($this->provider, $name);
-            $left = $failures->limitedWait($account, $now);
+            $left = $failures->limitedWait($account, $now->getTimestamp());
             if (null !== $left) {
                 $named[] = max($left, $waits[$name] ?? 0);
             } elseif (!$failures->wasTried($account) && ($waits[$name] ?? 0) > 0) {
@@ -374,7 +386,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         // As in typed(), because KeyRejected starts the call again at once, on the limited account.
-        $named = null !== $routerProvider && $this->isALimitedOneStartable($ranked, $failures) ? $this->shortestWaitNamed($waits, $failures) : null;
+        $named = null !== $routerProvider && $this->isALimitedOneStartable($ranked, $failures) ? $this->shortestWaitNamed($read, $failures) : null;
 
         return null === $named ? new KeyRejected($this->accountThatAnswered($answer)) : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
