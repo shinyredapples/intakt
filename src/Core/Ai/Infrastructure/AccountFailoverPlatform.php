@@ -173,7 +173,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryKeyRejected($this->provider);
         }
 
-        // A running window keeps its shorter end, so the call's own limit counts too.
+        // A running window keeps its end, so the call's own limit counts too.
         $now = $this->clock->now()->getTimestamp();
         $named = $waits;
         foreach ($named as $name => $wait) {
@@ -181,9 +181,9 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         $stored = $this->secondsUntilStartable($decision, $waits);
-        $longer = $this->secondsUntilStartable($decision, $named);
+        $own = $this->secondsUntilStartable($decision, $named);
 
-        return $longer > $stored ? EveryAccountCoolingDown::inNoStore($this->provider, $longer) : new EveryAccountCoolingDown($this->provider, $stored);
+        return $own > $stored ? EveryAccountCoolingDown::inNoStore($this->provider, $own) : new EveryAccountCoolingDown($this->provider, $stored);
     }
 
     // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. At least a second, so a refused call never waits 0 s, and at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
