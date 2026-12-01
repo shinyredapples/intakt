@@ -14,7 +14,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\Migrations\AbstractMigration;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 
-final class Version20261130100000 extends AbstractMigration
+final class Version20261130110000 extends AbstractMigration
 {
     public function getDescription(): string
     {
