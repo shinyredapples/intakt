@@ -27,19 +27,26 @@ final class RectorGateTest extends SandboxTestCase
     public function testAFileListLongerThanOneShellArgumentStillReachesEveryWorker(): void
     {
         $sandbox = $this->emptySandbox();
-        $folder = 'src/'.str_repeat('a_folder_with_a_long_name/', 5);
-
-        for ($index = 0; $index < 1_000; ++$index) {
-            $sandbox->write($folder.'Clean'.$index.'.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Intakt\\Sample;\n\nfinal class Clean{$index}\n{\n}\n");
-        }
-
-        $sandbox->write($folder.'Report.php', (string) file_get_contents(__DIR__.'/Fixtures/dead-code/src/Report.php.fixture'));
+        $this->writeMoreClassesThanOneShellArgumentNames($sandbox);
 
         $run = $sandbox->check('--only=rector');
 
-        self::assertGreaterThan(128 * 1024, 1_001 * strlen($folder.'Clean1000.php '));
         self::assertTrue($run->failed('rector'), $run->output());
         self::assertStringContainsString('RemoveUnusedVariableAssignRector', $run->findingsOf('rector'));
+    }
+
+    // Because an ignored file keeps the folder from being one pattern, and Rector's workers then cannot start: that run must fail, never pass unchecked.
+    public function testAListTooLongForAWorkerNeverPasses(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->startRepository();
+        $folder = $this->writeMoreClassesThanOneShellArgumentNames($sandbox);
+        $sandbox->write('.gitignore', "Ignored.php\n");
+        $sandbox->write($folder.'Ignored.php', "<?php\n");
+
+        $run = $sandbox->check('--only=rector');
+
+        self::assertTrue($run->failed('rector'), $run->output());
     }
 
     // Because a run that died while writing could leave a partial list under the name the next run with the same files looks for.
@@ -124,5 +131,20 @@ final class RectorGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('rector'), $run->output());
         self::assertStringContainsString('cannot write the rector paths file', $run->findingsOf('rector'));
+    }
+
+    private function writeMoreClassesThanOneShellArgumentNames(Sandbox $sandbox): string
+    {
+        $folder = 'src/'.str_repeat('a_folder_with_a_long_name/', 5);
+
+        for ($index = 0; $index < 1_000; ++$index) {
+            $sandbox->write($folder.'Clean'.$index.'.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace Intakt\\Sample;\n\nfinal class Clean{$index}\n{\n}\n");
+        }
+
+        $sandbox->write($folder.'Report.php', (string) file_get_contents(__DIR__.'/Fixtures/dead-code/src/Report.php.fixture'));
+
+        self::assertGreaterThan(128 * 1024, 1_001 * strlen($folder.'Clean1000.php '));
+
+        return $folder;
     }
 }
