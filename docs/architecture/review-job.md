@@ -51,7 +51,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
      An event whose usage has no figures, or a token count (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `cached_input_tokens`) that is not a whole number of zero or more, counts as no usage, so its call stays unsettled instead of being settled as zero or below what it spent.
    - A failure after the CLI ran (out of memory, out of time, no exit line, a failing exit, an unreadable answer) carries the usage the events report (`ReviewJobFailure::$usage`, read after the login is redacted), so the call can be settled with it.
 
-     Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event or blank (only spaces, tabs and `\r`, which JSON allows), or there is no usage.
+     Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event (a JSON object with a `type`) or blank (only spaces, tabs and `\r`, which JSON allows), or there is no usage.
 
      A refusal, a missing CLI or an output the runner refuses keeps its own reason.
 

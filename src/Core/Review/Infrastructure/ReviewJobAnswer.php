@@ -113,7 +113,9 @@ final readonly class ReviewJobAnswer
     {
         $event = json_decode($line, true);
 
-        return is_array($event) && !array_is_list($event) ? $event : null;
+        $type = is_array($event) ? $event['type'] ?? null : null;
+
+        return is_array($event) && is_string($type) && '' !== $type ? $event : null;
     }
 
     // After decoding, because JSON may escape any character of a value, and before anything else reads the events.
