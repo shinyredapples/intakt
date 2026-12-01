@@ -22,13 +22,13 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
-use Intakt\Core\Platform\Contract\HeldCredentialSpans;
-use Intakt\Core\Platform\Contract\RedactedSpans;
-use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
+use RuntimeException;
 use SensitiveParameter;
+use SplFileInfo;
+use SplFileObject;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -95,12 +95,12 @@ final readonly class ReviewJob
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
-            $inputs = [$checkout, new JobInput($prompt, self::PROMPT), ...(null === $login ? [] : [new JobInput($login, self::LOGIN)])];
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...(null === $login ? [] : [new JobInput($login->getPathname(), self::LOGIN)])];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
         } finally {
-            $this->filesystem->remove(array_filter([$prompt, $login], is_string(...)));
+            $this->filesystem->remove(array_map(static fn (SplFileObject $held): string => $held->getPathname(), array_filter([$prompt, $login])));
         }
     }
 
@@ -125,13 +125,13 @@ final readonly class ReviewJob
         return $absolute;
     }
 
-    // Because a killed worker never reaches the finally that removes its login; past the job's time limit, so no running job still reads the file.
+    // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no job that runs, or that its engine is still starting, reads the file.
     private function removeInputsLeftBehind(): void
     {
         if (!is_dir($this->promptFolder)) {
             return;
         }
-        $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+        $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
 
         try {
             $this->filesystem->remove($leftBehind);
@@ -140,11 +140,24 @@ final readonly class ReviewJob
         }
     }
 
-    // A file of its own for each run, readable by the orchestrator's user only, so two reviews never share one; the login is a file too, because a command line is shown in process lists and messages.
-    private function inputFile(string $prefix, string $suffix, #[SensitiveParameter] string $content): string
+    private function isFree(SplFileInfo $file): bool
+    {
+        try {
+            return $file->openFile()->flock(LOCK_EX | LOCK_NB);
+        } catch (RuntimeException) {
+            return false;
+        }
+    }
+
+    // A file of its own for each run, readable by the orchestrator's user only, so two reviews never share one; the login is a file too, because a command line is shown in process lists and messages. Locked until it is let go, because a lock dies with its process and so tells a file in use from one a killed worker left.
+    private function inputFile(string $prefix, string $suffix, #[SensitiveParameter] string $content): SplFileObject
     {
         $this->filesystem->mkdir($this->promptFolder, 0o700);
         $file = $this->filesystem->tempnam($this->promptFolder, $prefix, $suffix);
+        $held = new SplFileObject($file);
+        if (!$held->flock(LOCK_SH)) {
+            throw $this->notWritten($file, 'The input file cannot be locked.');
+        }
 
         // A failed write throws a new exception without the write's own, because a trace of that one holds the content.
         try {
@@ -153,7 +166,7 @@ final readonly class ReviewJob
             throw $this->notWritten($file, $failed->getMessage());
         }
 
-        return $file;
+        return $held;
     }
 
     private function notWritten(string $file, string $reason): IOException
@@ -212,7 +225,7 @@ final readonly class ReviewJob
      */
     private function usageIn(ReviewJobRequest $request, JobOutput $output): array
     {
-        return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', fn (string $text): string => $this->withoutLogin($request, $text));
+        return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
     private function answered(ReviewJobRequest $request, JobOutput $output): ReviewJobAnswer
@@ -224,13 +237,13 @@ final readonly class ReviewJob
             throw ReviewJobFailure::cliFailed($provider, $status, $this->usageIn($request, $output));
         }
 
-        return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', fn (string $text): string => $this->withoutLogin($request, $text));
+        return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.
     private function refusalIn(ReviewJobRequest $request, JobOutput $output): ?string
     {
-        $refusals = array_filter(explode("\n", $this->withoutLogin($request, $output->contents(self::LOG) ?? '')), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
+        $refusals = array_filter(explode("\n", $request->withoutLogin($output->contents(self::LOG) ?? '')), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
         $last = array_last($refusals);
 
         return null === $last ? null : substr($last, strlen(self::REFUSAL));
@@ -239,22 +252,9 @@ final readonly class ReviewJob
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.
     private function cliStatusIn(ReviewJobRequest $request, JobOutput $output): ?int
     {
-        preg_match_all('/^'.preg_quote($request->model->provider->value, '/').' exited with (\d+)$/m', $this->withoutLogin($request, $output->contents(self::LOG) ?? ''), $exits);
+        preg_match_all('/^'.preg_quote($request->model->provider->value, '/').' exited with (\d+)$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''), $exits);
         $status = array_last($exits[1]);
 
         return null === $status ? null : (int) $status;
-    }
-
-    // Only the login's value, not the other shapes of a log line, because a cut header in the answer could take the verdict with it; they are redacted where the verdict is stored.
-    private function withoutLogin(ReviewJobRequest $request, string $text): string
-    {
-        $login = $request->login;
-        if (!$login instanceof AccountLogin) {
-            return $text;
-        }
-        $spans = new HeldCredentialSpans()->in($text, $login->token());
-
-        // A failed match would leave the rest unredacted, so nothing of the text goes on.
-        return $spans instanceof RedactedSpans ? $spans->replacedIn($text) : Redaction::MARKER;
     }
 }

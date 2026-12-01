@@ -44,7 +44,8 @@ final readonly class ReviewJobAnswer
             default => null,
         };
 
-        $usage = self::usageOf($provider, $events);
+        // Read apart, because a last line cut off mid-write refuses the answer and spends what the events before it report.
+        $usage = self::usageIn($provider, $output, $redacted);
 
         if (null === $text || '' === $text) {
             throw ReviewJobFailure::unreadableAnswer($provider, $usage);
