@@ -174,19 +174,6 @@ final readonly class EscalateRecurringP1Handler
         });
     }
 
-    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure: its answer would be discarded too.
-    private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
-    {
-        $handedOver = false;
-        $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use (&$handedOver): void {
-            $handedOver = $this->recorded->handedOver($locked);
-        });
-
-        if (!$handedOver) {
-            throw $failure;
-        }
-    }
-
     private function answerOf(ReviewRound $round, EscalateRecurringP1 $command, EscalationRequest $request): EscalationReviewed|EscalationFailed
     {
         try {
@@ -200,6 +187,19 @@ final readonly class EscalateRecurringP1Handler
             // Boundary: rethrows any other reviewer failure as the call's own failure, because the vendor plugin behind the contract may fail in ways the handler cannot name.
         } catch (Throwable $failure) {
             throw EscalationCallFailed::of($command->key, $failure);
+        }
+    }
+
+    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure: its answer would be discarded too.
+    private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
+    {
+        $handedOver = false;
+        $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use (&$handedOver): void {
+            $handedOver = $this->recorded->handedOver($locked);
+        });
+
+        if (!$handedOver) {
+            throw $failure;
         }
     }
 
