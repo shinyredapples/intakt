@@ -21,7 +21,11 @@ final readonly class StartedCodexThread
 
     public function recordInto(AgentSession $session): void
     {
-        $this->process->waitUntil(fn (): bool => null !== $this->reportedId());
+        // The output read so far first, because waitUntil() checks only on more of it, and start() may have read the event already.
+        if (null === $this->reportedId()) {
+            $this->process->waitUntil(fn (): bool => null !== $this->reportedId());
+        }
+
         $id = $this->reportedId();
 
         // A failed CLI is left to the bridge's own failure and the account errors read from it; a turn that completed without the event fails, because its review could never be resumed.
@@ -42,6 +46,9 @@ final readonly class StartedCodexThread
         $session->record($id);
     }
 
+    /**
+     * @phpstan-impure
+     */
     // Matched on the event and field names of a recorded stream of the pinned CLI (tests/Fixtures/Codex/first-run.jsonl), because a guessed name would store no id and leave the step unresumable.
     private function reportedId(): ?string
     {

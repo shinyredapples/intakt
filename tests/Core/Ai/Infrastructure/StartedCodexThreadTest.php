@@ -99,6 +99,28 @@ final class StartedCodexThreadTest extends TestCase
         self::assertStringEndsWith('{"type":"turn.completed"}'.PHP_EOL, $run->getOutput());
     }
 
+    // Read before the wait, as Process::start() reads at its end, because a quiet run then gives a wait for more output nothing to check.
+    public function testAnEventThatWasReadBeforeTheWaitIsRecordedWhileTheRunStaysQuiet(): void
+    {
+        $run = $this->started(self::STARTED.'; exec sleep 30');
+        $run->setTimeout(5);
+
+        while (!str_contains($run->getOutput(), self::ID)) {
+            $run->checkTimeout();
+            usleep(1000);
+        }
+
+        try {
+            new StartedCodexThread($run)->recordInto($this->session());
+
+            self::assertTrue($run->isRunning());
+        } finally {
+            $run->stop(0);
+        }
+
+        self::assertSame([self::ID], $this->recorded);
+    }
+
     protected function setUp(): void
     {
         $this->hold = sys_get_temp_dir().'/intakt-codex-hold-'.bin2hex(random_bytes(6));
