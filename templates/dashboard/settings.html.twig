@@ -5,6 +5,14 @@
 {# A read-only row: its value, where the value comes from, and in its words how to change it today (decision D4 of #3746). #}
 {% macro value(value, from) %}<div class="ctl"><span class="v">{{ value }}</span><span class="from">{{ from }}</span></div>{% endmacro %}
 
+{# Its words, with a key or command between backticks as code. #}
+{% macro words(words) %}<p class="d">{% for part in words|split('`') %}{% if loop.index is even %}<code>{{ part }}</code>{% else %}{{ part }}{% endif %}{% endfor %}</p>{% endmacro %}
+
+{% macro row(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}</div>{{ _self.value(setting.value, setting.origin.words) }}</div>{% endmacro %}
+
+{# A project default, with the projects whose section sets their own value. #}
+{% macro default(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}{{ _self.overrides(setting) }}</div>{{ _self.value(setting.default.value, setting.default.origin.words) }}</div>{% endmacro %}
+
 {% macro overrides(setting) %}{% for override in setting.overrides %}<p class="d">{{ override.project }} uses <code>{{ override.value }}</code> (project file).</p>{% endfor %}{% endmacro %}
 
 {% block body %}
@@ -27,10 +35,7 @@
 <section class="sgroup" id="general" aria-labelledby="g-general" tabindex="-1">
     <h2 id="g-general">General</h2>
     <p>How you reach the dashboard, and the limits that hold for the whole install.</p>
-    <div class="srow" id="s-port">
-        <div class="txt"><span class="l">Dashboard port</span><p class="d">The port the dashboard answers on. Whoever can reach it can use every button, as there is no login. To change it, set <code>DASHBOARD_PORT</code> and publish the same port, then restart Intakt.</p></div>
-        {{ _self.value(settings.port.value, settings.port.origin.words) }}
-    </div>
+    {{ _self.row('port', 'Dashboard port', settings.port, 'The port the dashboard answers on. Whoever can reach it can use every button, as there is no login. To change it, set `DASHBOARD_PORT` and publish the same port, then restart Intakt.') }}
     <div class="srow" id="s-phone">
         <div class="txt"><span class="l">Phone access</span><p class="d">Planned: you publish the port to a network you trust, such as a VPN, and add the name your phone uses to the dashboard names. No setting adds a name yet, so the dashboard answers only to <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code> today.</p></div>
         {{ _self.value('Off', 'Not built yet') }}
@@ -39,111 +44,42 @@
         <div class="txt"><span class="l">Project file</span><p class="d">Where the values marked "Project file" come from. Set <code>INTAKT_CONFIG</code> to use another file. After an edit, run <code>php bin/console cache:clear</code>: until then the values below stay in force.</p></div>
         {{ _self.value(settings.projectFile.value, settings.projectFile.origin == constant('Intakt\\Core\\Dashboard\\Domain\\SettingOrigin::Config') ? 'Set by INTAKT_CONFIG' : settings.projectFile.origin.words) }}
     </div>
-    <div class="srow" id="s-five-hour">
-        <div class="txt"><span class="l">Five-hour ceiling</span><p class="d">No AI call starts on an account while its use in the five-hour window is at this share. Set <code>budget.ceilings.five-hour</code> in the project file.</p></div>
-        {{ _self.value(settings.fiveHourCeiling.value, settings.fiveHourCeiling.origin.words) }}
-    </div>
-    <div class="srow" id="s-weekly">
-        <div class="txt"><span class="l">Weekly ceiling</span><p class="d">The same for the weekly window. Set <code>budget.ceilings.weekly</code> in the project file.</p></div>
-        {{ _self.value(settings.weeklyCeiling.value, settings.weeklyCeiling.origin.words) }}
-    </div>
-    <div class="srow" id="s-github-reserve">
-        <div class="txt"><span class="l">GitHub allowance kept back</span><p class="d">The part of GitHub's hourly allowance kept for the calls Intakt cannot do without. Set <code>github.reserve_percent</code> in the project file.</p></div>
-        {{ _self.value(settings.githubReserve.value, settings.githubReserve.origin.words) }}
-    </div>
-    <div class="srow" id="s-conversations">
-        <div class="txt"><span class="l">Reviewer conversations kept</span><p class="d">How long a reviewer's conversation is kept after its last message. Set <code>retention.conversation_days</code> in the project file.</p></div>
-        {{ _self.value(settings.conversationsKept.value, settings.conversationsKept.origin.words) }}
-    </div>
+    {{ _self.row('five-hour', 'Five-hour ceiling', settings.fiveHourCeiling, 'No AI call starts on an account while its use in the five-hour window is at this share. Set `budget.ceilings.five-hour` in the project file.') }}
+    {{ _self.row('weekly', 'Weekly ceiling', settings.weeklyCeiling, 'The same for the weekly window. Set `budget.ceilings.weekly` in the project file.') }}
+    {{ _self.row('github-reserve', 'GitHub allowance kept back', settings.githubReserve, "The part of GitHub's hourly allowance kept for the calls Intakt cannot do without. Set `github.reserve_percent` in the project file.") }}
+    {{ _self.row('conversations', 'Reviewer conversations kept', settings.conversationsKept, "How long a reviewer's conversation is kept after its last message. Set `retention.conversation_days` in the project file.") }}
     <div class="srow" id="s-prices">
         <div class="txt"><span class="l">Model prices</span><p class="d">The prices a review's estimated cost is worked out from. Set <code>budget.prices</code> and <code>budget.price_date</code> in the project file.</p>{% for price in settings.modelPrices %}<p class="d">{{ price.model }}: {{ price.rates }}.</p>{% endfor %}</div>
         {{ _self.value(settings.prices.value, settings.prices.origin.words) }}
     </div>
-    <div class="srow" id="s-disk-space">
-        <div class="txt"><span class="l">Free disk space kept</span><p class="d">Below this much free space on its folder, new work waits until space is back. Set <code>disk.min_free_bytes</code> in the project file.</p></div>
-        {{ _self.value(settings.diskFreeSpace.value, settings.diskFreeSpace.origin.words) }}
-    </div>
-    <div class="srow" id="s-disk-files">
-        <div class="txt"><span class="l">Free file slots kept</span><p class="d">The same for the number of files the folder can still hold. Set <code>disk.min_free_inodes</code> in the project file.</p></div>
-        {{ _self.value(settings.diskFreeFiles.value, settings.diskFreeFiles.origin.words) }}
-    </div>
-    <div class="srow" id="s-urgent-share">
-        <div class="txt"><span class="l">Urgent share</span><p class="d">When more of the open tasks than this are urgent, the Maintainer's report says so. Set <code>maintainer.urgent_share</code> (0 to 1) in the project file.</p></div>
-        {{ _self.value(settings.urgentShare.value, settings.urgentShare.origin.words) }}
-    </div>
-    <div class="srow" id="s-vendors">
-        <div class="txt"><span class="l">Trusted package vendors</span><p class="d">A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set <code>composer_policy.trusted_vendors</code> in the project file.</p></div>
-        {{ _self.value(settings.trustedVendors.value, settings.trustedVendors.origin.words) }}
-    </div>
-    <div class="srow" id="s-package-types">
-        <div class="txt"><span class="l">Routine package types</span><p class="d">The Composer package types a routine update may have. Set <code>composer_policy.package_types</code> in the project file.</p></div>
-        {{ _self.value(settings.packageTypes.value, settings.packageTypes.origin.words) }}
-    </div>
-    <div class="srow" id="s-accounts">
-        <div class="txt"><span class="l">AI accounts</span><p class="d">The accounts of each provider, in the order they are tried. Only names and providers are shown, never a key. List them under <code>accounts</code> in the project file; each account's key goes in its own variable.</p></div>
-        {{ _self.value(settings.accounts.value, settings.accounts.origin.words) }}
-    </div>
-    <div class="srow" id="s-codex">
-        <div class="txt"><span class="l">Codex model and effort</span><p class="d">The model and reasoning effort every Codex call runs on. Set <code>codex.model</code> and <code>codex.effort</code> in the project file.</p></div>
-        {{ _self.value(settings.codex.value, settings.codex.origin.words) }}
-    </div>
+    {{ _self.row('disk-space', 'Free disk space kept', settings.diskFreeSpace, 'Below this much free space on its folder, new work waits until space is back. Set `disk.min_free_bytes` in the project file.') }}
+    {{ _self.row('disk-files', 'Free file slots kept', settings.diskFreeFiles, 'The same for the number of files the folder can still hold. Set `disk.min_free_inodes` in the project file.') }}
+    {{ _self.row('urgent-share', 'Urgent share', settings.urgentShare, "When more of the open tasks than this are urgent, the Maintainer's report says so. Set `maintainer.urgent_share` (0 to 1) in the project file.") }}
+    {{ _self.row('vendors', 'Trusted package vendors', settings.trustedVendors, "A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set `composer_policy.trusted_vendors` in the project file.") }}
+    {{ _self.row('package-types', 'Routine package types', settings.packageTypes, 'The Composer package types a routine update may have. Set `composer_policy.package_types` in the project file.') }}
+    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts of each provider, in the order they are tried. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
+    {{ _self.row('codex', 'Codex model and effort', settings.codex, 'The model and reasoning effort every Codex call runs on. Set `codex.model` and `codex.effort` in the project file.') }}
 </section>
 
 <section class="sgroup" id="defaults" aria-labelledby="g-defaults" tabindex="-1">
     <h2 id="g-defaults">Project defaults</h2>
     <p>Used by every project unless its section in the project file sets its own.</p>
-    <div class="srow" id="s-label">
-        <div class="txt"><span class="l">Issue label</span><p class="d">Intakt only picks up issues that carry this label. Set <code>watch.eligibility_label</code> in a project's section.</p>{{ _self.overrides(settings.issueLabel) }}</div>
-        {{ _self.value(settings.issueLabel.default.value, settings.issueLabel.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-tier">
-        <div class="txt"><span class="l">Build tier</span><p class="d">The tier an ordinary build starts on. Set <code>build.tier</code> in a project's section.</p>{{ _self.overrides(settings.buildTier) }}</div>
-        {{ _self.value(settings.buildTier.default.value, settings.buildTier.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-sensitive">
-        <div class="txt"><span class="l">Files that need the strong tier</span><p class="d">A build that touches these path patterns starts on the strong tier. Set <code>build.sensitive_paths</code> in a project's section.</p>{{ _self.overrides(settings.sensitivePaths) }}</div>
-        {{ _self.value(settings.sensitivePaths.default.value, settings.sensitivePaths.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-escalate">
-        <div class="txt"><span class="l">Setbacks that raise the tier</span><p class="d">After one of these setbacks, the next build runs on the strong tier. Set <code>build.escalate_on</code> in a project's section; an empty list turns it off.</p>{{ _self.overrides(settings.escalateOn) }}</div>
-        {{ _self.value(settings.escalateOn.default.value, settings.escalateOn.default.origin.words) }}
-    </div>
+    {{ _self.default('label', 'Issue label', settings.issueLabel, "Intakt only picks up issues that carry this label. Set `watch.eligibility_label` in a project's section.") }}
+    {{ _self.default('tier', 'Build tier', settings.buildTier, "The tier an ordinary build starts on. Set `build.tier` in a project's section.") }}
+    {{ _self.default('sensitive', 'Files that need the strong tier', settings.sensitivePaths, "A build that touches these path patterns starts on the strong tier. Set `build.sensitive_paths` in a project's section.") }}
+    {{ _self.default('escalate', 'Setbacks that raise the tier', settings.escalateOn, "After one of these setbacks, the next build runs on the strong tier. Set `build.escalate_on` in a project's section; an empty list turns it off.") }}
     <div class="srow" id="s-protected">
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
         {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
     </div>
-    <div class="srow" id="s-size-limit">
-        <div class="txt"><span class="l">Review size limit</span><p class="d">A pull request with a larger diff is not reviewed. Set <code>review_size_limit</code> in a project's section.</p>{{ _self.overrides(settings.reviewSizeLimit) }}</div>
-        {{ _self.value(settings.reviewSizeLimit.default.value, settings.reviewSizeLimit.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-clean-branches">
-        <div class="txt"><span class="l">Clean up other branches</span><p class="d">Whether branches without Intakt's prefix are deleted once merged. Set <code>clean_other_branches</code> in a project's section.</p>{{ _self.overrides(settings.cleanOtherBranches) }}</div>
-        {{ _self.value(settings.cleanOtherBranches.default.value, settings.cleanOtherBranches.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-keep-branches">
-        <div class="txt"><span class="l">Branches always kept</span><p class="d">Branches the cleanup never deletes. List them under <code>keep_branches</code> in a project's section.</p>{{ _self.overrides(settings.keepBranches) }}</div>
-        {{ _self.value(settings.keepBranches.default.value, settings.keepBranches.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-watch">
-        <div class="txt"><span class="l">Repository watched</span><p class="d">The repository a project's issues come from, its base branch and the branch prefix of its tasks. Set <code>watch.repository</code>, <code>watch.base</code>, <code>watch.task</code> and <code>watch.github</code> in a project's section.</p>{{ _self.overrides(settings.watchedRepository) }}</div>
-        {{ _self.value(settings.watchedRepository.default.value, settings.watchedRepository.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-tiers">
-        <div class="txt"><span class="l">Tier models</span><p class="d">The provider and model of each tier, their output limit and the substitutes tried in order. Set <code>tiers</code> in a project's section.</p>{{ _self.overrides(settings.tiers) }}</div>
-        {{ _self.value(settings.tiers.default.value, settings.tiers.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-panel">
-        <div class="txt"><span class="l">Review panel</span><p class="d">Who reviews a pull request and how many must approve. Set <code>review</code> in a project's section.</p>{{ _self.overrides(settings.reviewPanel) }}</div>
-        {{ _self.value(settings.reviewPanel.default.value, settings.reviewPanel.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-review-job">
-        <div class="txt"><span class="l">Review job image</span><p class="d">The container image a project's review checks run in. Set <code>review_job.image</code> in a project's section.</p>{{ _self.overrides(settings.reviewJob) }}</div>
-        {{ _self.value(settings.reviewJob.default.value, settings.reviewJob.default.origin.words) }}
-    </div>
-    <div class="srow" id="s-mode">
-        <div class="txt"><span class="l">Project mode</span><p class="d"><code>live</code> builds and reviews; <code>reviewer-for-loop</code> only reviews another loop's pull requests. Set <code>mode</code> in a project's section.</p>{{ _self.overrides(settings.mode) }}</div>
-        {{ _self.value(settings.mode.default.value, settings.mode.default.origin.words) }}
-    </div>
+    {{ _self.default('size-limit', 'Review size limit', settings.reviewSizeLimit, "A pull request with a larger diff is not reviewed. Set `review_size_limit` in a project's section.") }}
+    {{ _self.default('clean-branches', 'Clean up other branches', settings.cleanOtherBranches, "Whether branches without Intakt's prefix are deleted once merged. Set `clean_other_branches` in a project's section.") }}
+    {{ _self.default('keep-branches', 'Branches always kept', settings.keepBranches, "Branches the cleanup never deletes. List them under `keep_branches` in a project's section.") }}
+    {{ _self.default('watch', 'Repository watched', settings.watchedRepository, "The repository Intakt watches, its base branch, its GitHub name and the task each review is given. Set `watch.repository`, `watch.base`, `watch.task` and `watch.github` in a project's section.") }}
+    {{ _self.default('tiers', 'Tier models', settings.tiers, "The provider and model of each tier, their output limit and the substitutes tried in order. Set `tiers` in a project's section.") }}
+    {{ _self.default('panel', 'Review panel', settings.reviewPanel, "Who reviews a pull request, with each reviewer's budget and prompt, and how many must approve. Set `review` in a project's section.") }}
+    {{ _self.default('review-job', 'Review job image', settings.reviewJob, "The container image a project's review checks run in. Set `review_job.image` in a project's section.") }}
+    {{ _self.default('mode', 'Project mode', settings.mode, "`live` builds and reviews; `reviewer-for-loop` only reviews another loop's pull requests. Set `mode` in a project's section.") }}
     <div class="srow" id="s-share">
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
         {{ _self.value('None', 'Not built yet') }}
@@ -182,9 +118,11 @@
         return;
     }
     const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
-    // Pixels from the top of the window, not percentages, so the band is the same at every window size.
+    // Pixels from the top of the window, not percentages, so the line starts at the same place at every window size.
     const BAND = 120;
-    // A jump marks its own group until the reader scrolls, because a group near the end of the page never reaches the band.
+    // The line moves down to the window's bottom as the page scrolls to its end, because a group near the end never reaches the top.
+    const line = () => BAND + (window.innerHeight - BAND) * window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    // A jump marks its own group until the reader scrolls, because the group may be shown beside another one.
     let jumped = null;
     // False while the jump's own scroll runs; once it has ended, any scroll (a dragged scrollbar, a Tab that scrolls) is the reader's.
     let settled = true;
@@ -192,20 +130,21 @@
         if (jumped !== null) {
             return;
         }
-        const passed = groups.filter((group) => group.getBoundingClientRect().top <= BAND);
+        const passed = groups.filter((group) => group.getBoundingClientRect().top <= line());
         mark('#' + (passed.at(-1) ?? groups[0]).id);
     };
     const left = new AbortController();
     const signal = left.signal;
     // A click fires for Enter on a link too, so one listener covers the mouse and the keyboard.
-    links.forEach((link) => link.addEventListener('click', () => {
-        jumped = link.hash;
+    const jump = (hash) => {
+        jumped = hash;
         settled = false;
-        mark(link.hash);
+        mark(hash);
         // A jump to a group already in place scrolls nowhere and fires no scrollend.
         const from = window.scrollY;
         setTimeout(() => { if (window.scrollY === from) { settled = true; } }, 150);
-    }, { signal }));
+    };
+    links.forEach((link) => link.addEventListener('click', () => jump(link.hash), { signal }));
     ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
     window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
     window.addEventListener('scroll', () => { if (settled) { jumped = null; } inView(); }, { passive: true, signal });
@@ -213,8 +152,8 @@
     document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
     document.addEventListener('turbo:before-cache', () => left.abort(), { once: true, signal });
     if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {
-        jumped = location.hash;
-        mark(location.hash);
+        // Turbo renders the page again for a jump and scrolls after this ran, so that scroll is still the jump's own.
+        jump(location.hash);
     } else {
         inView();
     }
