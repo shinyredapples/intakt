@@ -80,7 +80,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(0, $this->pins->secondsUntilFree($this->deepinfra('team')));
     }
 
-    // Issue #2861: the account is not cooled, so another router provider on it is called at once, while the pin gets no request until its window ends.
+    // Issue #2861: the account is not cooled, so another router provider on it is called at once.
     public function testAPinned429EndsTheCallAfterOneRequestAndLeavesTheAccountFreeForAnotherRouterProvider(): void
     {
         $requests = [];
@@ -629,7 +629,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame($wait, [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    // Forced order: the one-second pin ends right after it was saved, so the provider's 429 would let the reviewer call the limited pin again at once.
+    // Forced order: the one-second pin ends right after it was saved, so the 429 would let the reviewer call it again at once.
     public function testAPinWhoseWindowEndsBetweenTheSaveAndTheReadOfTheAnswerStillGivesATypedWait(): void
     {
         $clock = $this->clock;
@@ -693,7 +693,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
     }
 
-    // Forced order: the second account's pin runs out while the first is limited and not saved, so a one-second wait would rank the limited one first again.
+    // Forced order: the second account's pin runs out while the first is limited and not saved, so a one-second wait would reach the limited one.
     public function testAnAccountFreedDuringTheCallNeverMakesTheNextSelectionSendToALimitedAccountNoStoreHolds(): void
     {
         $pool = new RefusingPool();

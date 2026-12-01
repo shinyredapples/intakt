@@ -23,7 +23,7 @@ final readonly class CoolingAccounts
     ) {
     }
 
-    // Every account is ranked once per decision, so the ledger never shows another reset than the wait the caller is told. A cooling account is dropped from the send order, because the ranking reads measured room and holds but not this provider's cooldowns.
+    // Every account is ranked once per decision, so the ledger shows the wait the caller is told. A cooling account is dropped from the send order, because the ranking reads measured room and holds but not this provider's cooldowns.
     /**
      * @param list<string> $accounts
      */
@@ -34,7 +34,7 @@ final readonly class CoolingAccounts
         return new RankedAccounts(array_values(array_filter($ranked->inOrder, static fn (Account $account): bool => !isset($read->ends[$account->name]))), $ranked->leftOut);
     }
 
-    // The pick also names each account this call drops for a cooldown, because the ranking knows no cooldowns and the owner must see why every account was not used. It takes rankedWith()'s decision, because a second ranking could record one reset and wait for another.
+    // The pick also names each account this call drops for a cooldown, because the owner must see why every account was not used. It takes rankedWith()'s decision, because a second ranking could record one reset and wait for another.
     public function pickOf(RankedAccounts $decision, AccountWaits $read): RankedAccounts
     {
         $kept = [];

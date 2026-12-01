@@ -11,7 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\RankedAccounts;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// When each account of a provider can start, and which of them limited this call, at one clock read, so every wait of one decision counts from the same moment; excluded from the container because AccountFailoverPlatform builds one per decision.
+// When each account of a provider can start, and which limited this call, at one clock read, because a decision's waits count from one moment; excluded from the container because AccountFailoverPlatform builds one per decision.
 #[Exclude]
 final readonly class LimitedStarts
 {
@@ -42,7 +42,7 @@ final readonly class LimitedStarts
         $this->limits = $limits;
     }
 
-    // Rounded and at least a second only here, because two ends compared as whole seconds can tie while one is later.
+    // Rounded only here, because two ends compared as whole seconds can tie while one is later.
     public function secondsUntil(DateTimeImmutable $start): int
     {
         return max(1, AccountWaits::secondsLeft($start, $this->now));
@@ -53,21 +53,15 @@ final readonly class LimitedStarts
         return min($this->starts);
     }
 
-    // While an unsaved limit runs, a hold that has ended never shortens the wait, because the next call could be sent to the limited one. An unpinned call's limit cools the account, so it keeps the stored wait.
+    // An unpinned call's limit cools the account, so it keeps the stored wait.
     public function soonest(): DateTimeImmutable
     {
-        $unsaved = $this->unsaved();
-        $soonest = $this->failures->isPinned() ? $this->soonestBeside(array_filter($this->starts, fn (DateTimeImmutable $start): bool => $start > $this->now || [] === $unsaved)) : null;
-
-        return $soonest ?? $this->inAStore();
+        return [] === $this->unsaved() ? $this->inAStore() : $this->earliest();
     }
 
-    // Beside the limited accounts only a hold still ahead counts, and none of a rejected key, because the call ends by its limit. Null without a limited account.
     public function secondsNamed(): ?int
     {
-        $soonest = $this->soonestBeside(array_filter($this->starts, fn (DateTimeImmutable $start, string $name): bool => $start > $this->now && !$this->failures->wasRejected(new Account($this->provider, $name)), ARRAY_FILTER_USE_BOTH));
-
-        return $soonest instanceof DateTimeImmutable ? $this->secondsUntil($soonest) : null;
+        return [] === $this->limits ? null : $this->secondsUntil($this->earliest());
     }
 
     // A limit no store saved is waited out beside any other failure too, because the next call would be sent to it again at once (issue #4350).
@@ -81,7 +75,7 @@ final readonly class LimitedStarts
         return array_any($this->unsaved(), fn (DateTimeImmutable $limit, string $name): bool => $limit > $this->starts[$name]);
     }
 
-    // Never by the named wait, because a stored hold can name it while an unsaved limit runs.
+    // Never by the named wait, because a stored hold can name it beside an unsaved limit.
     public function coolingDown(int $seconds): EveryAccountCoolingDown
     {
         return [] === $this->unsaved() ? new EveryAccountCoolingDown($this->provider, $seconds) : EveryAccountCoolingDown::inNoStore($this->provider, $seconds);
@@ -90,7 +84,15 @@ final readonly class LimitedStarts
     // Also one whose stored hold ended while the accounts were ranked, because its limit still runs.
     public function isALimitedOneStartable(RankedAccounts $ranked): bool
     {
-        return array_any($ranked->inOrder, fn (Account $account): bool => $this->failures->wasLimited($account)) || array_any(array_keys($this->unsaved()), fn (string $name): bool => $this->starts[$name] <= $this->now);
+        return array_any($ranked->inOrder, fn (Account $account): bool => $this->failures->wasLimited($account)) || $this->isUnsavedLimitStartable();
+    }
+
+    // Within the one-second floor, because the retry comes then.
+    private function isUnsavedLimitStartable(): bool
+    {
+        $retry = $this->now->modify('+1 second');
+
+        return array_any($this->unsaved(), fn (DateTimeImmutable $limit, string $name): bool => $limit > $retry && $this->starts[$name] <= $retry);
     }
 
     // The running limits that outlast what a store holds, of a pinned call only, because another one's cools the account. A ceiling saves no limit.
@@ -102,14 +104,24 @@ final readonly class LimitedStarts
         return $this->failures->isPinned() ? array_filter($this->limits, fn (DateTimeImmutable $limit, string $name): bool => $limit > max($this->now, $this->stored[$name] ?? $this->now), ARRAY_FILTER_USE_BOTH) : [];
     }
 
-    // The one rule for a limit this call met (issues #2861 and #4350): it counts until its own end or the account's later start, because no store may have saved it.
-    /**
-     * @param array<string, DateTimeImmutable> $others
-     */
-    private function soonestBeside(array $others): ?DateTimeImmutable
+    // The one rule for a limit this call met (issues #2861 and #4350), because no store may hold it: the earliest end still ahead of an account with no rejected key, or of one already free, which counts only when a retry cannot reach a running unsaved limit.
+    private function earliest(): DateTimeImmutable
     {
-        $limited = array_map(fn (string $name): DateTimeImmutable => max($this->limits[$name], $this->starts[$name]), array_keys($this->limits));
+        $ends = [];
+        foreach ($this->starts as $name => $start) {
+            $account = new Account($this->provider, $name);
+            $end = max($start, $this->limits[$name] ?? $start);
+            if (!$this->failures->wasRejected($account) && ($end > $this->now || $this->isFreeForARetry($account))) {
+                $ends[] = $end;
+            }
+        }
 
-        return [] === $limited ? null : min([...$limited, ...array_values(array_diff_key($others, $this->limits))]);
+        return min([] === $ends ? $this->starts : $ends);
+    }
+
+    // Not one that failed otherwise, unless a stored hold of it ended, because the retry would meet that failure each second.
+    private function isFreeForARetry(Account $account): bool
+    {
+        return !$this->isUnsavedLimitStartable() && (isset($this->limits[$account->name]) || ([] !== $this->unsaved() && (isset($this->stored[$account->name]) || !$this->failures->wasTried($account))));
     }
 }

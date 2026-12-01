@@ -192,7 +192,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $refusal;
     }
 
-    // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. Each cooldown end is the one the lookup read, because one counted from now could pass a ceiling that really ends later.
+    // Never for a provider whose every key is rejected, because the ledger lists only accounts a call could have used; checked here, because another call can reject the last key after the waits were read. Each cooldown end is the one the lookup read, because one counted from now could pass a ceiling that ends later.
     private function recordPick(RankedAccounts $decision, AccountWaits $read): void
     {
         if ($this->isEveryKeyRejected(new SendFailures())) {
@@ -285,7 +285,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $starts->coolingDown(1);
         }
 
-        // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the shortest time the limits named, because a flat second would let the caller send every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest, because no store tells the next call which account is limited longer: that costs one 429.
+        // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the rule's wait, because a flat second would let the caller send every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest costs one 429, because no store tells the next call which account is limited longer.
         $named = null === $routerProvider && !$freed ? null : $starts->secondsNamed();
 
         return null === $named ? $everyAccountFailed : $starts->coolingDown($named);
@@ -329,7 +329,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $this->outOfAccounts($ranked, $read, $failures);
         }
 
-        // As in typed(), because KeyRejected starts the call again at once; only an untried free account can take it.
+        // As in typed(), because KeyRejected starts the call again at once.
         $starts = $this->startsOf($read, $ranked->leftOut, $failures);
         $isUnsavedAlone = $starts->isUnsavedLimitLast() && !$this->freedUntried($ranked, $failures);
         $named = null !== $routerProvider && ($isUnsavedAlone || $starts->isALimitedOneStartable($ranked)) ? $starts->secondsNamed() : null;
