@@ -23,7 +23,7 @@ final readonly class JobVerdict
         public bool $readTheCheckout,
         // Empty when the CLI reported none, so the vendor can leave the call unsettled instead of settling zero.
         public array $usage,
-        public ?Account $account = null,
+        public ?Account $account,
     ) {
     }
 

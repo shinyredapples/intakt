@@ -77,7 +77,7 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAJobApproveWithoutAReadOfTheCheckoutIsBlockedAsAnUnreadApproval(): void
     {
-        $verdict = $this->reviewed(new JobVerdict($this->approve(), false, [$this->spent()]));
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), false, [$this->spent()], null));
 
         self::assertSame(Decision::Blocked, $verdict->verdict);
         self::assertEquals(Verdict::unreadApproval(), $verdict);
@@ -85,7 +85,7 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAJobApproveAfterAReadOfTheCheckoutCounts(): void
     {
-        $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()]));
+        $verdict = $this->reviewed(new JobVerdict($this->approve(), true, [$this->spent()], null));
 
         self::assertSame(Decision::Approve, $verdict->verdict);
     }
@@ -98,7 +98,7 @@ final class JobReviewVendorTest extends TestCase
             cachedTokens: 900,
         );
 
-        $this->reviewed(new JobVerdict($this->approve(), true, [$spent]));
+        $this->reviewed(new JobVerdict($this->approve(), true, [$spent], null));
 
         $row = $this->settledRow();
         self::assertSame([1200, 80, 900], [$row['prompt'], $row['completion'], $row['cached']]);
@@ -106,7 +106,7 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAJobThatReportedNoUsageLeavesTheCallUnsettledInsteadOfSettlingZero(): void
     {
-        $this->reviewed(new JobVerdict($this->approve(), true, []));
+        $this->reviewed(new JobVerdict($this->approve(), true, [], null));
 
         $unsettled = $this->ledger->payloads()[1];
         self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
@@ -123,7 +123,7 @@ final class JobReviewVendorTest extends TestCase
     {
         $failure = new RuntimeException('The CLI failed.');
 
-        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()])));
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()], null)));
         self::assertSame('settled', $this->ledger->payloads()[1]['phase']);
     }
 
@@ -131,7 +131,7 @@ final class JobReviewVendorTest extends TestCase
     {
         $failure = new RuntimeException('The CLI failed.');
 
-        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [])));
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [], null)));
         $unsettled = $this->ledger->payloads()[1];
         self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
     }
