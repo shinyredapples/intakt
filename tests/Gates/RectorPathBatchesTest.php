@@ -88,7 +88,11 @@ final class RectorPathBatchesTest extends SandboxTestCase
         $paths = array_map(static fn (string $file): string => self::ROOT.'/'.$file, $files);
         $helper = new ReflectionClass(FilePathHelper::class)->newInstanceWithoutConstructor();
 
-        $command = new WorkerCommandLineFactory($helper)->create($longest, 'worker', new Configuration(isDryRun: true, paths: $paths), str_repeat('i', 100), 65_535);
+        $configuration = new Configuration(
+            isDryRun: true,
+            paths: $paths,
+        );
+        $command = new WorkerCommandLineFactory($helper)->create($longest, 'worker', $configuration, str_repeat('i', 100), 65_535);
 
         self::assertStringContainsString(escapeshellarg(array_last($paths)), $command);
         // The PHP binary of this run is short and it may have no extension of PHPStan, so those three paths and the configuration's count at their longest here.
@@ -101,15 +105,11 @@ final class RectorPathBatchesTest extends SandboxTestCase
     private function filesOfExactly(int $bytes, string $root): array
     {
         $each = 512;
-        $files = [];
 
-        for ($number = 1; $number <= intdiv($bytes, $each); ++$number) {
+        return array_map(static function (int $number) use ($each, $root): string {
             $name = sprintf('f%04d', $number);
-            $files[] = $name.str_repeat('x', $each - strlen($root.'/'.$name) - 3);
-        }
 
-        self::assertNotSame([], $files);
-
-        return $files;
+            return $name.str_repeat('x', $each - strlen($root.'/'.$name) - 3);
+        }, range(1, intdiv($bytes, $each)));
     }
 }
