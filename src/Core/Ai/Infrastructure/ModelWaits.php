@@ -11,7 +11,6 @@ use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Symfony\AI\Platform\Model;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The one per-account read that both AccountFailoverPlatform's calls and TierPlatform's selection decide by, so the two can never disagree (issue #2860); excluded from the container because each AccountFailoverPlatform builds its own over its accounts.
@@ -26,7 +25,6 @@ final readonly class ModelWaits
         private array $accounts,
         private AccountCooldowns $cooldowns,
         private PinnedProviderCooldowns $pinnedCooldowns,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -36,58 +34,28 @@ final readonly class ModelWaits
         return PinnedProvider::pinnedBy($model instanceof Model ? $model->getName() : $model);
     }
 
-    // Per account the longer of its own window and its pinned provider's, each read once from its store. A wait is 0 only for an account that had neither when read, so a caller that finds no free account always has a wait of at least a second, whatever ended or started between two reads.
-    /**
-     * @return array<string, int>
-     */
-    public function perAccount(?string $routerProvider): array
-    {
-        return $this->withEnds($routerProvider)->waits;
-    }
-
-    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's. An account with no hold keeps the time of its own read, which is past and adds no wait.
+    // When each held account's later hold ends, by one read of each hold: the store's own end says both that it holds and until when, so no second read can disagree with it and no wait is added to a later clock read (issue #2861). A free account has no entry.
     public function withEnds(?string $routerProvider): AccountWaits
     {
-        $waits = [];
         $ends = [];
-
         foreach ($this->accounts as $name) {
             $account = new Account($this->provider, $name);
-            $own = $this->cooldowns->secondsUntilFree($account);
-            $ends[$name] = $this->endOf($own, 0 < $own ? $this->cooldowns->freeAt($account) : null);
-            $waits[$name] = $own;
-            if (null !== $routerProvider) {
-                $pin = new PinnedProvider($account, $routerProvider);
-                $pinned = $this->pinnedCooldowns->secondsUntilFree($pin);
-                $waits[$name] = max($own, $pinned);
-                $ends[$name] = $this->laterEnd($own, $ends[$name], 0 < $pinned ? $this->endOf($pinned, $this->pinnedCooldowns->freeAt($pin)) : null);
+            $own = $this->cooldowns->freeAt($account);
+            $pinned = null === $routerProvider ? null : $this->pinnedCooldowns->freeAt(new PinnedProvider($account, $routerProvider));
+            $end = $own instanceof DateTimeImmutable && $pinned instanceof DateTimeImmutable ? max($own, $pinned) : $own ?? $pinned;
+            if ($end instanceof DateTimeImmutable) {
+                $ends[$name] = $end;
             }
         }
 
-        return new AccountWaits($waits, $ends);
+        return new AccountWaits($ends);
     }
 
-    // One account's wait by the same read, so AccountPlatform can check every account again right before it sends, the first free one too, since the scan that found it free goes on reading the others (issue #2860).
+    // One account's wait, so AccountPlatform can check every account again right before it sends, the first free one too, since the scan that found it free goes on reading the others (issue #2860).
     public function ofAccount(Account $account, ?string $routerProvider): int
     {
         $own = $this->cooldowns->secondsUntilFree($account);
 
         return null === $routerProvider ? $own : max($own, $this->pinnedCooldowns->secondsUntilFree(new PinnedProvider($account, $routerProvider)));
-    }
-
-    // The store's own end when it names one, because a wait rounded up to the second and added to the read time can end up to a second late and tie with a limit that ends later (issue #2861); the read time plus the wait otherwise.
-    private function endOf(int $wait, ?DateTimeImmutable $freeAt = null): DateTimeImmutable
-    {
-        return $freeAt ?? $this->clock->now()->modify(sprintf('+%d seconds', $wait));
-    }
-
-    // A lookup that returns 0 is no hold and gives no end: a free pin read late must not replace the account's own cooldown end, nor a free account's read time a pin's.
-    private function laterEnd(int $own, DateTimeImmutable $ownEnd, ?DateTimeImmutable $pinnedEnd): DateTimeImmutable
-    {
-        if (!$pinnedEnd instanceof DateTimeImmutable) {
-            return $ownEnd;
-        }
-
-        return 0 < $own ? max($ownEnd, $pinnedEnd) : $pinnedEnd;
     }
 }

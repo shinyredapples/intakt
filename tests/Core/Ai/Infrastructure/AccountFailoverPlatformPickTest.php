@@ -272,7 +272,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     private function teamCoolingFor(int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => 'team' === $account->name ? $seconds : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => 'team' === $account->name && 0 < $seconds ? $this->at(sprintf('+%d seconds', $seconds)) : null);
 
         return $cooldowns;
     }
@@ -280,7 +280,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     private function everyAccountCoolingFor(int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn($seconds);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): DateTimeImmutable => $this->at(sprintf('+%d seconds', $seconds)));
 
         return $cooldowns;
     }

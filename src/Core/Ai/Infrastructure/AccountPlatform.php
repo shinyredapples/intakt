@@ -244,7 +244,7 @@ final readonly class AccountPlatform implements PlatformInterface
         }
 
         try {
-            $this->pinnedCooldowns->coolDown($this->pinned, max(1, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
+            $this->pinnedCooldowns->coolDown($this->pinned, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET);
         } catch (PinnedProviderCooldownNotSaved $notSaved) {
             $this->logger->warning('The cooldown of pinned provider {pinned} could not be saved.', ['pinned' => $this->pinned->key(), 'exception' => $notSaved]);
 

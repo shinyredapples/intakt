@@ -37,9 +37,7 @@ final readonly class ClockMovingAfterARead implements PinnedProviderCooldowns
     public function secondsUntilFree(PinnedProvider $provider): int
     {
         $seconds = $this->store->secondsUntilFree($provider);
-        if ($provider->key() === $this->movesAfter->key()) {
-            $this->clock->sleep($this->seconds);
-        }
+        $this->moveOnAfter($provider);
 
         return $seconds;
     }
@@ -47,6 +45,16 @@ final readonly class ClockMovingAfterARead implements PinnedProviderCooldowns
     #[Override]
     public function freeAt(PinnedProvider $provider): ?DateTimeImmutable
     {
-        return $this->store->freeAt($provider);
+        $freeAt = $this->store->freeAt($provider);
+        $this->moveOnAfter($provider);
+
+        return $freeAt;
+    }
+
+    private function moveOnAfter(PinnedProvider $provider): void
+    {
+        if ($provider->key() === $this->movesAfter->key()) {
+            $this->clock->sleep($this->seconds);
+        }
     }
 }

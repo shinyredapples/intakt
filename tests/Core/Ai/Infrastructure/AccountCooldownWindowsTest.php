@@ -70,8 +70,8 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertNull($this->cooldowns()->freeAt($this->default()));
     }
 
-    // At a fraction of a second, because the limiter closes its window at a whole one and an end counted on from the clock would keep the fraction; an hour ahead of the system time the limiter reads, so the window is open however slowly the test runs.
-    public function testACoolingAccountIsFreeAtTheVendorsReset(): void
+    // At a fraction of a second, because the limiter closes its window at a whole one, never before the reset the vendor named; an hour ahead of the system time the limiter reads, so the window is open however slowly the test runs.
+    public function testACoolingAccountIsFreeAtTheFirstWholeSecondFromTheVendorsReset(): void
     {
         $second = new NativeClock()->now()->getTimestamp() + 3600;
         $clock = new MockClock(sprintf('@%d.250000', $second));
@@ -79,7 +79,7 @@ final class AccountCooldownWindowsTest extends TestCase
 
         $cooldowns->coolDown($this->default(), 300);
 
-        self::assertSame(sprintf('%d.000000', $second + 300), $cooldowns->freeAt($this->default())?->format('U.u'));
+        self::assertSame(sprintf('%d.000000', $second + 301), $cooldowns->freeAt($this->default())?->format('U.u'));
     }
 
     public function testTheCooldownOfOneAccountLeavesTheOtherAccountOfItsVendorFree(): void

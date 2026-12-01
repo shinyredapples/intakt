@@ -603,7 +603,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced: a window runs before the 120 s limit is read, so it is kept, and the first pin lookup takes the second number of seconds, before a second account's window (the third); only a pinned call waits its own longer limit.
+    // Forced, at a whole second (the account store rounds its ends up to one): a window runs before the 120 s limit is read, so it is kept, and the first pin lookup takes the second number of seconds, before a second account's window (the third); only a pinned call waits its own longer limit.
     /**
      * @param non-empty-string $model
      * @param list<int>        $window
@@ -621,7 +621,7 @@ final class PinnedProviderCooldownTest extends TestCase
     #[TestWith([self::PINNED, [140, 112, 202], [28, true]])]
     public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, array $window, array $wait): void
     {
-        $this->clock = new MockClock();
+        $this->clock = new MockClock(sprintf('@%d', new MockClock()->now()->getTimestamp()));
         $names = isset($window[2]) ? [Account::DEFAULT, 'team'] : [Account::DEFAULT];
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => $names]);

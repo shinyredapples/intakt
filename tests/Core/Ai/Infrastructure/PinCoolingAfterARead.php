@@ -36,9 +36,7 @@ final readonly class PinCoolingAfterARead implements PinnedProviderCooldowns
     public function secondsUntilFree(PinnedProvider $provider): int
     {
         $seconds = $this->store->secondsUntilFree($provider);
-        if ($provider->key() === $this->coolsAfter->key()) {
-            $this->store->coolDown($this->cooled, $this->seconds);
-        }
+        $this->coolAfter($provider);
 
         return $seconds;
     }
@@ -46,6 +44,16 @@ final readonly class PinCoolingAfterARead implements PinnedProviderCooldowns
     #[Override]
     public function freeAt(PinnedProvider $provider): ?DateTimeImmutable
     {
-        return $this->store->freeAt($provider);
+        $freeAt = $this->store->freeAt($provider);
+        $this->coolAfter($provider);
+
+        return $freeAt;
+    }
+
+    private function coolAfter(PinnedProvider $provider): void
+    {
+        if ($provider->key() === $this->coolsAfter->key()) {
+            $this->store->coolDown($this->cooled, $this->seconds);
+        }
     }
 }
