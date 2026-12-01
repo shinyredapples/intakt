@@ -82,6 +82,19 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertNull($this->outcome());
     }
 
+    public function testAJudgedRoundThatFlagsNothingButWhoseHeadCannotBeReadKeepsTheRefusal(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $unreadable = $this->fixture->startAtHead(self::CHANGE, str_repeat('d', 40));
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = '' WHERE round_number = 4");
+        $this->fixture->entities->clear();
+        $this->judgedOn($unreadable, null);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
     public function testAJudgedRoundOnAFourthHeadThatFlagsTheKeyAgainKeepsTheRefusalBeforeItsOwnHandOverIsRecorded(): void
     {
         $this->handedOverOnTheThirdHead();

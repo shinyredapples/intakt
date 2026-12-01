@@ -78,6 +78,11 @@ final readonly class StandingHandOvers
             return false;
         }
 
+        // A judged round whose head cannot be read cannot be shown to be on a head first seen after the hand-over, so it releases nothing.
+        if (null === $heads[$newestJudged]) {
+            return array_any($events, static fn (object $event): bool => $event instanceof RecurringP1HandedOver);
+        }
+
         $onItsHead = $this->roundsOnTheHeadOf($newestJudged, $heads);
         $stillFlagged = $this->keysFlaggedIn($onItsHead, $flagged);
         $position = array_flip(array_keys($heads));
