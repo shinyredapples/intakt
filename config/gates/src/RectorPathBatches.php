@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Gates;
+
+// Since 2.9.0 Rector also hands the paths of its configuration to each parallel worker inside one shell command string, which Linux caps at 128 KiB, so one run takes no more paths than fit there.
+final readonly class RectorPathBatches
+{
+    public const string VARIABLE = 'INTAKT_RECTOR_BATCH';
+    // Linux's MAX_ARG_STRLEN, which counts the string's closing NUL byte
+    public const int LONGEST_COMMAND = 128 * 1024;
+    // Because the string also names PHP, Rector's script, its configuration and PHPStan's extension twice: five paths of at most 4 KiB each, with room for the options and Rector's own changes.
+    public const int BYTES_FOR_THE_REST = 32 * 1024;
+
+    /**
+     * @param list<string> $files
+     *
+     * @return list<non-empty-list<string>>
+     */
+    public static function of(string $root, array $files): array
+    {
+        // Because config/gates/rector.php puts Rector's working directory before each path, and PHP names that directory without symlinks.
+        $physical = realpath($root);
+        $prefix = (false === $physical ? $root : $physical).'/';
+        $batches = [];
+        $batch = [];
+        $bytes = 0;
+        sort($files, SORT_STRING);
+
+        foreach ($files as $file) {
+            $added = self::bytesOf($prefix.$file);
+
+            if ([] !== $batch && $bytes + $added > self::LONGEST_COMMAND - self::BYTES_FOR_THE_REST) {
+                $batches[] = $batch;
+                $batch = [];
+                $bytes = 0;
+            }
+
+            $batch[] = $file;
+            $bytes += $added;
+        }
+
+        return [] === $batch ? $batches : [...$batches, $batch];
+    }
+
+    // Because Rector clears its whole cache when the configured paths differ from those of the run before, each batch keeps a cache of its own.
+    public static function cacheDirectory(): string
+    {
+        $batch = getenv(self::VARIABLE);
+
+        return GatesCache::directory().'/rector'.(is_string($batch) && ctype_digit($batch) && (int) $batch > 1 ? '-'.(int) $batch : '');
+    }
+
+    // Because Rector quotes each path with escapeshellarg(), which adds a space before it here, two quotes and three more bytes for each quote in it; the function itself is not called because it drops bytes by locale.
+    private static function bytesOf(string $path): int
+    {
+        return strlen($path) + 3 + 3 * substr_count($path, "'");
+    }
+}

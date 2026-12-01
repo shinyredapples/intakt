@@ -29,15 +29,20 @@ final readonly class RectorGate extends PhpFilesToolGate
     #[Override]
     protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
     {
-        $patterns = RectorPathPatterns::of($workspace->root, $selection->files);
-        $result = $this->checkedWith([RectorPathsFile::VARIABLE => RectorPathsFile::written($patterns->paths)], $workspace, $selection);
-        $changed = $patterns->changed();
+        $batches = RectorPathBatches::of($workspace->root, $selection->files);
+        // Because a class of another batch must stay known to Rector's type resolution, as it is when one run takes every file; a caller's own value never reaches a single run.
+        $everyFile = count($batches) > 1 ? RectorPathsFile::written($selection->files) : false;
+        $findings = [];
 
-        if ([] === $changed) {
-            return $result;
+        foreach ($batches as $index => $paths) {
+            $findings = [...$findings, ...$this->findingsWith([
+                RectorPathsFile::VARIABLE => RectorPathsFile::written($paths),
+                RectorPathsFile::EVERY_FILE_VARIABLE => $everyFile,
+                RectorPathBatches::VARIABLE => (string) ($index + 1),
+            ], $workspace, $selection)];
         }
 
-        return GateResult::withFindings($this->name(), [...$result->findings, 'the tree changed while rector ran, so it may have checked other files than the selected ones; run the gate again: '.implode(', ', $changed)]);
+        return GateResult::withFindings($this->name(), $this->merged($findings));
     }
 
     protected function findings(ProcessResult $result): array
@@ -55,6 +60,21 @@ final readonly class RectorGate extends PhpFilesToolGate
         }
 
         return $findings;
+    }
+
+    // Because the workers report in no fixed order, and a batch whose tool failed must not disappear behind the findings the report cuts off.
+    /**
+     * @param list<string> $findings
+     *
+     * @return list<string>
+     */
+    private function merged(array $findings): array
+    {
+        $findings = array_unique($findings);
+        sort($findings, SORT_STRING);
+        $failures = array_filter($findings, static fn (string $finding): bool => str_starts_with($finding, self::TOOL_FAILED));
+
+        return [...array_values($failures), ...array_values(array_diff($findings, $failures))];
     }
 
     /**

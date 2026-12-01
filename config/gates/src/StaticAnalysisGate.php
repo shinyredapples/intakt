@@ -35,7 +35,7 @@ final readonly class StaticAnalysisGate extends PhpFilesToolGate
     #[Override]
     protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
     {
-        return $this->checkedWith([self::CHANGED_FILES_ONLY_VARIABLE => $selection->isSubset() ? '1' : false], $workspace, $selection);
+        return GateResult::withFindings($this->name(), $this->findingsWith([self::CHANGED_FILES_ONLY_VARIABLE => $selection->isSubset() ? '1' : false], $workspace, $selection));
     }
 
     protected function findings(ProcessResult $result): array

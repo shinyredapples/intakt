@@ -6,6 +6,8 @@ namespace Intakt\Gates;
 
 abstract readonly class PhpFilesToolGate extends PhpFilesGate
 {
+    protected const string TOOL_FAILED = 'tool failed: ';
+
     abstract protected function tool(): string;
 
     /**
@@ -35,31 +37,24 @@ abstract readonly class PhpFilesToolGate extends PhpFilesGate
 
     protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
     {
-        return $this->checkedWith([], $workspace, $selection);
+        return GateResult::withFindings($this->name(), $this->findingsWith([], $workspace, $selection));
     }
 
     /**
      * @param array<string, string|false> $environment
+     *
+     * @return list<string>
      */
-    final protected function checkedWith(array $environment, Workspace $workspace, PhpFileSelection $selection): GateResult
+    final protected function findingsWith(array $environment, Workspace $workspace, PhpFileSelection $selection): array
     {
         $result = $workspace->command([$workspace->tool($this->tool()), ...$this->arguments($workspace, $selection->files)], $environment);
 
-        return $this->resultOf($result, $workspace);
-    }
-
-    private function resultOf(ProcessResult $result, Workspace $workspace): GateResult
-    {
         if ($result->succeeded()) {
-            return GateResult::passed($this->name());
+            return [];
         }
 
         $findings = array_map(static fn (string $finding): string => str_replace($workspace->root.'/', '', $finding), $this->findings($result));
 
-        if ([] === $findings) {
-            $findings = ['tool failed: '.$result->firstErrorLine()];
-        }
-
-        return GateResult::withFindings($this->name(), $findings);
+        return [] === $findings ? [self::TOOL_FAILED.$result->firstErrorLine()] : $findings;
     }
 }
