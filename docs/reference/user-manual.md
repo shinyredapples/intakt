@@ -730,9 +730,11 @@ A trait declared under such a `Contract/` folder is judged too, on its own decla
 
 It reads the PHPDoc types and checks each part of a nullable or union type, and also what a by-reference parameter is written as (`@param-out`). It checks the parts after PHPStan has merged the union: a shape that an allowed collection already covers, as in `array{}|list<Foo>`, is not reported, and two allowed forms that merge into one array, as in `array<string, Foo>|list<Foo>`, are reported.
 
-It also checks the public methods and promoted public properties a class gets from a trait or from a parent class under `src/` outside `Contract/`, the public methods, promoted public properties and constructor `@param` of a generic parent under `Contract/` with the types the class passes to it, and a public constructor's `@param` for a promoted property that keeps another type.
+It also checks the public methods and promoted public properties a class gets from a trait under `src/` or from a parent class under `src/` outside `Contract/`, the public methods, promoted public properties and constructor `@param` of a generic parent under `Contract/` with the types the class passes to it, and a public constructor's `@param` for a promoted property that keeps another type.
 
-Methods a PHP or vendor parent class declares, such as those of `RuntimeException`, are not checked. A `list<T>` or `array<string, T>` whose `T` is an object or enum passes, and so do private and protected methods and a method whose signature a built-in PHP interface fixes, such as `JsonSerializable::jsonSerialize()`. To resolve it, pass a readonly value object, or a `list<Object>` or `array<string, Object>` of objects or enums.
+Methods a PHP or vendor parent class declares, such as those of `RuntimeException`, are not checked. Neither are public methods, constructors and promoted properties a class takes from a trait declared outside `src/`, unless the class declares the member itself.
+
+A `list<T>` or `array<string, T>` whose `T` is an object or enum passes, and so do private and protected methods and a method whose signature a built-in PHP interface fixes, such as `JsonSerializable::jsonSerialize()`. To resolve it, pass a readonly value object, or a `list<Object>` or `array<string, Object>` of objects or enums.
 
 ## When `bin/check` reports a re-spelled name
 
