@@ -234,7 +234,7 @@ A factory may return another class than its service declares. So the gate builds
 
 A generated lazy proxy answers for the object it wraps. A closure, an object of an anonymous class and a synthetic service (except `kernel`) have no class and method to read attributes of, so their route is a finding that asks for `#[Route]` on a named controller class.
 
-So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The console's JSON lists a closure or another object there as an object without its class, so the finding names only the route, for a vendor's closure too.
+So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
 Before anything is built, that run looks up every class or service ID a route without a function names, listed or not: an object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name.
 
@@ -263,14 +263,16 @@ These fail the gate:
 - a console that does not boot, named by its exit code alone;
 - output that is no JSON route or service list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
-- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object.
+- an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
+- a route name or controller that is no UTF-8, because the console prints no JSON then;
+- a run that answers the imported classes without an `unnamed` list.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), and one whose factory builds an application controller, directly or behind a lazy proxy of an interface;
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
-- rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings;
+- rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;

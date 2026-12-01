@@ -351,6 +351,42 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'an integer' => ['7'];
         yield 'a float' => ['0.5'];
         yield 'a boolean' => ['false'];
+        yield 'an object that serializes to the name of a function' => ["new class implements \JsonSerializable, \Stringable { public function jsonSerialize(): string { return in_array('--help', \$_SERVER['argv'], true) ? throw new \LogicException() : 'strlen'; } public function __toString(): string { throw new \LogicException(); } public function __invoke(): void { throw new \LogicException(); } }"];
+        yield 'an object that serializes to a list of two strings' => ["new class implements \JsonSerializable { public function jsonSerialize(): array { return ['Vendor\\\\Endpoint', 'raw']; } public function __invoke(): void {} }"];
+        yield 'an object with two strings under 0 and 1' => ["(object) ['Vendor\\\\Endpoint', 'raw']"];
+        yield 'an enum case, listed as a class and a method' => ['\RoundingMode::HalfEven'];
+        yield 'an array of an enum case and a method' => ["[\RoundingMode::HalfEven, 'raw']"];
+    }
+
+    public function testANumericRouteServedByAnObjectThatSerializesToAServiceIdIsRefusedWithoutBuildingTheService(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.throwing', \\stdClass::class)->factory([self::class, 'makeController'])", 'throw new \\LogicException();');
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('123', '/numeric')->defaults(['_controller' => new class implements \\JsonSerializable { public function jsonSerialize(): string { return 'probe.throwing'; } public function __invoke(): void {} }]);\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings, implode("\n", $result->findings));
+        self::assertStringStartsWith('Route "123" is served by', $result->findings[0]);
+    }
+
+    #[DataProvider('routesThatAreNoUtf8')]
+    public function testARouteThatIsNoUtf8FailsTheGate(string $name, string $controller): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add(".$name.", '/bytes')->defaults(['_controller' => ".$controller."]);\n};\n");
+
+        self::assertStringContainsString('debug:router printed no route list in JSON', $sandbox->check('--only=registration')->findingsOf('registration'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function routesThatAreNoUtf8(): iterable
+    {
+        yield 'its name' => ['"probe_\xFF"', "'strlen'"];
+        yield 'its controller' => ["'probe_bytes'", '"strlen\xFF"'];
+        yield 'the class of its controller' => ["'probe_bytes'", '["Vendor\\\\Endpoint\xFF", "raw"]'];
     }
 
     public function testARouteWithoutAControllerPassesTheGate(): void

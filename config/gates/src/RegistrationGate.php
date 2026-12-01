@@ -6,24 +6,29 @@ namespace Intakt\Gates;
 
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
+use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
+        use Symfony\Component\Routing\Route;
 
         register_shutdown_function(static function (): void {
             [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernel = new $kernelClass(%3$s, false);
             $kernel->boot();
-            $resources = $kernel->getContainer()->get('router')->getRouteCollection()->getResources();
-            $loaded = array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
+            $routes = $kernel->getContainer()->get('router')->getRouteCollection();
+            $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
             $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
-            file_put_contents(%2$s, json_encode(['classes' => $classes], JSON_THROW_ON_ERROR));
+            $set = array_filter(array_map(static fn (Route $route): array => $route->getDefaults(), $routes->all()), static fn (array $defaults): bool => array_key_exists('_controller', $defaults));
+            $isPair = static fn (mixed $controller): bool => is_array($controller) && 2 === count($controller) && is_string($controller[0] ?? null) && is_string($controller[1] ?? null);
+            $unnamed = array_filter($set, static fn (array $defaults): bool => !is_string($defaults['_controller']) && !$isPair($defaults['_controller']));
+            file_put_contents(%2$s, json_encode(['classes' => $classes, 'unnamed' => array_map(strval(...), array_keys($unnamed))], JSON_THROW_ON_ERROR));
         });
 
         PHP;
@@ -190,6 +195,16 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $listings;
         }
 
+        return $this->judged($routes, $listings, $console);
+    }
+
+    /**
+     * @param list<array<mixed>> $listings
+     *
+     * @return list<string>|string
+     */
+    private function judged(RouteCollection $routes, array $listings, BootedConsole $console): array|string
+    {
         $listed = RouteNamesFollowUseCases::classOfServiceFrom(...$listings);
 
         if (null === $listed) {
@@ -198,7 +213,18 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         // Because a synthetic service is whatever object is set at run time, its declared class says nothing and it stands for no name; only the kernel is known to be the class listed.
         $listed = array_diff_key(array_fill_keys($this->servicesIn($listings, 'synthetic'), ''), ['kernel' => '']) + $listed;
-        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed, $console);
+        $loaded = $this->loadedRoutes(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $listed, $console);
+
+        if (is_string($loaded)) {
+            return self::UNREADABLE.$loaded;
+        }
+
+        // Because an object may serialize to a function's name or to two strings, a controller that is neither a string nor a pair of them in PHP is judged as one that names nothing, whatever the console's JSON shows.
+        foreach ($loaded['unnamed'] as $name) {
+            $routes->get($name)?->setDefault('_controller', null);
+        }
+
+        $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($listed, [], [])->namesToReadIn($routes), $loaded['classes'], $console);
 
         if (is_string($read)) {
             return self::UNREADABLE.$read;
@@ -216,7 +242,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         if ([] !== array_diff_assoc($classOfService, $listed)) {
-            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $listed, $console);
+            $read = $this->attributeRoutesOf(new RoutesUseTheirAttributes($classOfService, [], $read['functions'])->namesToReadIn($routes), $loaded['classes'], $console);
         }
 
         if (is_string($read)) {
@@ -246,41 +272,17 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @param list<string>              $names
      * @param array<int|string, string> $listed
      *
-     * @return array{routes: array<mixed>, functions: list<string>}|string
+     * @return array{classes: list<string>, unnamed: list<string>}|string
      */
-    private function attributeRoutesOf(array $names, array $listed, BootedConsole $console): array|string
+    private function loadedRoutes(array $names, array $listed, BootedConsole $console): array|string
     {
+        // Because every route the console's JSON does not already refuse gives a name to read, routes that give none need no look at their real values.
         if ([] === $names) {
-            return ['routes' => [], 'functions' => []];
+            return ['classes' => [], 'unnamed' => []];
         }
 
-        $imported = $this->importedClasses($listed['kernel'] ?? null, $console);
+        $kernel = $listed['kernel'] ?? null;
 
-        if (is_string($imported)) {
-            return $imported;
-        }
-
-        $answer = $this->answerTo(self::READ_ATTRIBUTES, [$listed['kernel'] ?? '', ...$imported, '', ...$names], $console);
-
-        if (is_string($answer)) {
-            return $answer;
-        }
-
-        $answered = $answer['functions'] ?? null;
-        $functions = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
-
-        if (null === $functions || $functions !== $answered) {
-            return 'the answer holds no list of functions';
-        }
-
-        return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
-    }
-
-    /**
-     * @return list<string>|string
-     */
-    private function importedClasses(?string $kernel, BootedConsole $console): array|string
-    {
         if (null === $kernel) {
             return 'the service list names no kernel class';
         }
@@ -292,10 +294,47 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return $answer;
         }
 
-        $answered = $answer->classes ?? null;
-        $classes = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
+        $classes = $this->stringsIn($answer->classes ?? null);
+        $unnamed = $this->stringsIn($answer->unnamed ?? null);
 
-        return null === $classes || $classes !== $answered ? 'the answer holds no list of imported classes' : $classes;
+        return null === $classes || null === $unnamed ? 'the answer holds no list of imported classes or of routes that name no controller' : ['classes' => [$kernel, ...$classes], 'unnamed' => $unnamed];
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function stringsIn(mixed $answered): ?array
+    {
+        $strings = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
+
+        return $strings === $answered ? $strings : null;
+    }
+
+    /**
+     * @param list<string> $names
+     * @param list<string> $kernelAndImports
+     *
+     * @return array{routes: array<mixed>, functions: list<string>}|string
+     */
+    private function attributeRoutesOf(array $names, array $kernelAndImports, BootedConsole $console): array|string
+    {
+        if ([] === $names) {
+            return ['routes' => [], 'functions' => []];
+        }
+
+        $answer = $this->answerTo(self::READ_ATTRIBUTES, [...$kernelAndImports, '', ...$names], $console);
+
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        $functions = $this->stringsIn($answer['functions'] ?? null);
+
+        if (null === $functions) {
+            return 'the answer holds no list of functions';
+        }
+
+        return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
     }
 
     /**
