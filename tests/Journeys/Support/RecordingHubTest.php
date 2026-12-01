@@ -6,6 +6,7 @@ namespace Intakt\Tests\Journeys\Support;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
 use Symfony\Component\Mercure\MockHub;
@@ -73,7 +74,12 @@ final class RecordingHubTest extends TestCase
             PHP;
         $process = new Process([PHP_BINARY, '-r', $writer, '--', $this->directory.'/'.RecordingHub::FILE]);
         $process->start();
-        $process->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'ready'));
+        $clock = new MonotonicClock();
+
+        // All the output so far, because waitUntil() never sees a line that start() has read already.
+        while ($process->isRunning() && !str_contains($process->getOutput(), 'ready')) {
+            $clock->sleep(0.001);
+        }
 
         $updates = RecordingHub::updatesIn($this->directory);
         $process->wait();
