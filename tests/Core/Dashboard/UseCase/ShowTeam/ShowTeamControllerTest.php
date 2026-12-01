@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase\ShowTeam;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountCredentials;
@@ -13,11 +14,21 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\Cost;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\TierChoice;
 use Intakt\Core\Build\Contract\TierReason;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountWindow;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\LedgerAccountSpend;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\PaidSpend;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\ShowTeamController;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\Team;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
@@ -28,9 +39,11 @@ use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\Panels;
 use Intakt\Tests\Core\Budget\PicksInMemory;
+use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardPageTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
 
 #[CoversClass(ShowTeamController::class)]
@@ -45,8 +58,19 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(ProjectNames::class)]
 #[UsesClass(BuildFacts::class)]
 #[UsesClass(Paths::class)]
+#[UsesClass(AccountWindow::class)]
+#[UsesClass(LedgerAccountSpend::class)]
+#[UsesClass(ConfiguredPrices::class)]
+#[UsesClass(PaidSpend::class)]
+#[UsesClass(Cost::class)]
+#[UsesClass(Usage::class)]
+#[UsesClass(WindowUse::class)]
+#[UsesClass(WindowReading::class)]
 final class ShowTeamControllerTest extends DashboardPageTestCase
 {
+    // Empty unless a test records usage, because most tests show no spend.
+    private ?UsageLedger $usage = null;
+
     public function testTheTeamPageListsEveryAccountOnceWithItsKindStateAndRoles(): void
     {
         $this->givenAccounts([Provider::ClaudeCode->value => ['default'], Provider::Anthropic->value => ['overflow']]);
@@ -119,15 +143,58 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         self::assertSame(['dot ok', 'dot idle', 'dot broken', 'dot idle'], $chips->filter('.dot')->each(static fn (Crawler $dot): string => (string) $dot->attr('class')));
     }
 
-    public function testTheTeamPageShowsNoResetTimeCeilingOrWindow(): void
+    public function testAMeasuredWindowShowsAsABarOfItsUsedShareWithoutItsResetTime(): void
+    {
+        $readings = new ReadingsInMemory(new MockClock('2026-11-25T12:00:00Z'));
+        self::assertSame(ReadingOutcome::Recorded, $readings->record(new WindowReading(new Account(Provider::ClaudeCode, 'default'), UsageWindow::FiveHour, new Usage(46.0, new DateTimeImmutable('2026-11-25T14:00:00Z')))));
+        $this->givenAccounts([Provider::ClaudeCode->value => ['default']], [], $readings);
+
+        $page = $this->browser->request('GET', '/team');
+        $window = $page->filter('.acct .window');
+
+        self::assertSame('Five-hour window', $window->filter('.wl strong')->text());
+        self::assertSame('46% used, measured just now', $window->filter('.wl .reset')->text());
+        self::assertSame('width: 46%', $window->filter('.bar .used')->attr('style'));
+        self::assertSame('Used 46%', $window->filter('.bar')->attr('aria-label'));
+        self::assertStringNotContainsString('14:00', $page->filter('main')->text());
+        self::assertStringNotContainsStringIgnoringCase('resets', $page->filter('main')->text());
+        self::assertStringNotContainsStringIgnoringCase('ceiling', $page->filter('main')->text());
+    }
+
+    public function testASubscriptionWithoutAMeasuredWindowSaysSoAndShowsNoBar(): void
     {
         $this->givenAccounts([Provider::ClaudeCode->value => ['default']]);
 
         $page = $this->browser->request('GET', '/team');
 
-        self::assertCount(0, $page->filter('.window, .bar, .reset, time'));
-        self::assertStringNotContainsStringIgnoringCase('resets', $page->filter('main')->text());
-        self::assertStringNotContainsStringIgnoringCase('ceiling', $page->filter('main')->text());
+        self::assertCount(0, $page->filter('.window, .bar, .acct-spend'));
+        self::assertSame('No window measured yet.', $page->filter('.acct .acct-windows')->text());
+    }
+
+    public function testAnApiKeyShowsItsPaidSpendOfTodayAndThisWeek(): void
+    {
+        $this->givenAccounts([Provider::Anthropic->value => ['overflow']]);
+
+        self::assertSame(
+            'Paid API spend: today 0.0000 USD, this week 0.0000 USD',
+            $this->browser->request('GET', '/team')->filter('.acct .acct-spend')->text(),
+        );
+    }
+
+    public function testAPricedTodayIsMarkedAsAnEstimateWhenTheWeekIsUnknown(): void
+    {
+        $usage = new UsageLedger()
+            ->recordedAt('2026-11-24T10:00:00Z', ['call' => 'c1', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-24T10:01:00Z', ['call' => 'c1', 'phase' => 'settled', 'usages' => [$this->usage(null)]])
+            ->recordedAt('2026-11-25T10:00:00Z', ['call' => 'c2', 'phase' => 'started', 'project' => 'alpha', 'tier' => 'standard', 'model' => 'big'])
+            ->recordedAt('2026-11-25T10:01:00Z', ['call' => 'c2', 'phase' => 'settled', 'usages' => [$this->usage(10_000)]]);
+        $this->usage = $usage;
+        $this->givenAccounts([Provider::Anthropic->value => ['overflow']]);
+
+        self::assertSame(
+            'Paid API spend: today 0.4500 USD (estimated, prices of 2026-11-01), this week unknown',
+            $this->browser->request('GET', '/team')->filter('.acct .acct-spend')->text(),
+        );
     }
 
     public function testTheTeamPageMarksTeamAsTheCurrentRailEntry(): void
@@ -141,12 +208,21 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function usage(?int $completion): array
+    {
+        return ['account' => 'anthropic.overflow', 'model' => 'big', 'prompt' => 100_000, 'completion' => $completion, 'thinking' => null, 'tool' => null, 'cached' => null, 'cache_creation' => null, 'cache_read' => null, 'total' => null, 'remaining' => null, 'remaining_minute' => null, 'remaining_month' => null];
+    }
+
+    /**
      * @param array<string, list<string>> $accounts
      * @param array<string, AccountState> $states
      */
     // States are keyed by the account key, and an account not named is ready, because most tests need only ready accounts.
-    private function givenAccounts(array $accounts, array $states = []): void
+    private function givenAccounts(array $accounts, array $states = [], ?ReadingsInMemory $readings = null): void
     {
+        $clock = new MockClock('2026-11-25T12:00:00Z');
         $listed = self::createStub(ListedAccounts::class);
         $listed->method('of')->willReturnCallback(static fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $accounts[$provider->value] ?? []));
         $credentials = self::createStub(AccountCredentials::class);
@@ -163,6 +239,6 @@ final class ShowTeamControllerTest extends DashboardPageTestCase
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willThrowException(new PanelNotConfigured('alpha'));
 
-        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory()));
+        self::getContainer()->set(TeamRoster::class, new TeamRoster($listed, $credentials, $cooldowns, $routing, $tiers, $panels, new PicksInMemory(), $readings ?? new ReadingsInMemory($clock), UsageLedger::spendOf($this->usage ?? new UsageLedger(), $clock)));
     }
 }

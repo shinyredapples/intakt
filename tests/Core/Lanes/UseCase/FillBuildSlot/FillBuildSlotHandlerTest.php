@@ -20,6 +20,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -36,6 +37,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
 #[CoversClass(Branch::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(LaneTask::class)]
 #[UsesClass(LaneTaskState::class)]
@@ -96,7 +98,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         $this->fill(1, [7]);
         $offeredEvenIfHeld = self::createStub(WorkSource::class);
         $offeredEvenIfHeld->method('nextWork')->willReturnCallback(
-            static fn (string $project, WorkerState $worker, array $passedOver): WorkPick => WorkPick::picked(new Task(in_array(7, $passedOver, true) ? 8 : 7, 'Task', null, null)),
+            static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => WorkPick::picked(new Task($passedOver->contains(7) ? 8 : 7, 'Task', null, null)),
         );
         $this->connection()->executeStatement("UPDATE lane_task SET state = 'waiting' WHERE task = 7");
 
@@ -274,8 +276,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function source(array $tasks, ?Closure $afterFirstPick = null): WorkSource
     {
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, array $passedOver) use ($tasks, &$afterFirstPick): WorkPick {
-            $next = array_find($tasks, static fn (Task $task): bool => !in_array($task->number, $passedOver, true));
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($tasks, &$afterFirstPick): WorkPick {
+            $next = array_find($tasks, static fn (Task $task): bool => !$passedOver->contains($task->number));
             if ($afterFirstPick instanceof Closure) {
                 $hook = $afterFirstPick;
                 $afterFirstPick = null;

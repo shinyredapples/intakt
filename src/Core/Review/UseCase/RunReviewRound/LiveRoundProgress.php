@@ -8,6 +8,7 @@ use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
@@ -19,6 +20,7 @@ final readonly class LiveRoundProgress
         private RoundUpdates $updates,
         private LockFactory $locks,
         private StopRequests $stops,
+        private FailedJudgings $failedJudgings,
     ) {
     }
 
@@ -67,8 +69,13 @@ final readonly class LiveRoundProgress
         return $progress;
     }
 
+    // With the recorded failure of its judging, because it ends the round without changing any count, and a worker comparing counts alone would take the round as already published.
     private function progressOf(Uuid $roundId): RoundProgress
     {
-        return $this->rounds->stored($roundId->toRfc4122())->progress($this->stops->stoppedIn($roundId));
+        $round = $roundId->toRfc4122();
+
+        $progress = $this->rounds->stored($round)->progress($this->stops->stoppedIn($roundId));
+
+        return $this->failedJudgings->isRecorded($round) ? $progress->withFailedJudging() : $progress;
     }
 }

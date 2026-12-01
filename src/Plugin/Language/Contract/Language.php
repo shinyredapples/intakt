@@ -10,7 +10,7 @@ interface Language
 {
     // The manifest and lock files the dependency policy reads, from the repository's root, so the caller reads them at each revision it compares.
     /**
-     * @return non-empty-list<string>
+     * @return non-empty-list<DependencyPath>
      */
     public function dependencyFiles(): array;
 

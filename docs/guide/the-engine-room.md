@@ -89,11 +89,21 @@ Before pushing, Intakt runs the project's check itself (`bin/check --fast` for a
 - building the app image, with a smoke test and a check that it starts on an empty volume, unless a pull request changes only files under `docs/`, `tests/` or `upstream/`;
 - an upgrade check, when a pull request touches migrations, mapped database classes, the `Dockerfile`, the `docker/` folder or the locked dependencies: the image starts on a copy of the data of the version the change starts from, and then that older version starts again on its untouched original data.
 
-On main, the database tests, the image build with its smoke test and first-start check, and the upgrade check run on every push, except a push whose version already passed CI as a pull request into main with exactly the same files: that push skips the full run, because it was already checked. The database tests and the slow gate tests that a pull request's own filters left out then run on the next full run on main: a nightly one is planned (#2126); until it exists, the next direct push or release. The upgrade check of that later run starts from the version just before it, which already holds the skipped change, so the upgrade across that change is not checked on main. So CI is a second, independent opinion that can also catch what the check before the push never looks at, and the reviewers only start once it is green.
+On main, the database tests, the image build with its smoke test and first-start check, and the upgrade check run on every push, except a push whose version already passed CI as a pull request into main with exactly the same files (it was already checked).
+
+The database tests and the slow gate tests that a pull request's own filters left out then run on the next full run on main: the nightly one, one started by hand, or a direct push or release before it. When the nightly run fails, it opens or updates the issue "Nightly CI failed on main".
+
+The upgrade check of that later run starts from the version just before it, so once main has moved on, the upgrade across the skipped change is not checked on main. So CI is a second, independent opinion, and the reviewers only start once it is green.
 
 *(Planned; this is the decided design:)* CI is the project's full check, tests included, run on the pushed version after every push: by default a fresh container that Intakt starts itself, or the forge's CI (GitHub's machines) where the project sets it, or both. That run is the Developer's check. It is a second, independent opinion, and the reviewers only start once it is green. While it runs, the build slot is already free for the next task. For Intakt's own repository it is GitHub's CI, and the checks before the push are only the quick ones that do not run the change's code. Another project runs before the push whatever pre-push command it configures, and its whole check when it configures none.
 
-Intakt's own checks run on GitHub's machines by default. Whoever maintains a copy of the Intakt repository can move them to a machine of their own by setting the repository variable `CI_RUNS_ON`, but only to a machine that is wiped back to a clean state before every job and cannot reach their home or office network: a change under review runs its own code there, and a machine that keeps anything between jobs would let it leave something behind for the next one. The machine also needs Docker and a few system settings; the [setup page](../reference/self-hosted-ci.md) lists them. A paid runner service that hands out a fresh machine for every job works too; the same page says which two settings it needs. A few jobs always stay on GitHub's machines: the one that files the urgent task when the nightly journeys fail, the one that labels a pull request by its title and the one that points `latest` at the newest release, because they need GitHub's own command-line tool, and the one that builds the highlights page, because it downloads from Docker Hub without logging in.
+Intakt's own checks run on GitHub's machines by default.
+
+Whoever maintains a copy of the Intakt repository can move them to a machine of their own by setting the repository variable `CI_RUNS_ON`, but only to a machine that is wiped back to a clean state before every job and cannot reach their home or office network: a change under review runs its own code there, and a machine that keeps anything between jobs would let it leave something behind for the next one.
+
+The machine also needs Docker and a few system settings, and a paid runner service that hands out a fresh machine for every job needs two: the [setup page](../reference/self-hosted-ci.md) lists them. A few jobs always stay on GitHub's machines. One checks that a nightly or hand-started run is on main.
+
+Some need GitHub's own command-line tool: they report a failed nightly CI run, file tasks for failing daily checks, label a pull request by its title and point `latest` at the newest release. The one that builds the highlights page downloads from Docker Hub without logging in.
 
 `CI_RUNS_ON` also leaves alone the job that builds and starts the demo on an ARM machine after every merge: it stays on GitHub's ARM machine unless the separate variable `CI_ARM_RUNS_ON` names another one.
 
@@ -118,16 +128,20 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 ## Router providers and their pause
 
-Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model then goes to it.
+Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model goes to it.
 
-When the router provider says "too many calls" (a rate limit), Intakt pauses it on that account: for as long as the answer asked, for one minute when it gave no time, never longer than a day and never shorter than a second (a zero or past time waits one second). While the pause lasts, Intakt sends that router provider no call from that account, from any worker on this computer. The account pauses as well, as for any rate limit.
+A routing policy there (`:fastest`, `:cheapest`) names none: the router picks the company for each call, so a rate limit pauses only the account.
+
+When a router provider you named says "too many calls" (a rate limit), Intakt pauses it on that account for as long as the answer asked, or one minute when it gave no time, at most a day and at least a second (also for a zero or past time).
+
+Meanwhile, no worker on this computer calls it from that account. The account pauses too.
 
 What happens to the call then:
 - When another account of the same company is free, the call goes there at once.
 - When no account is free and you named substitutes, the first substitute that can answer reviews in its place. When none of them can answer either, the review ends blocked, with the reason on it.
-- Without a named substitute, the reviewer waits until an account can take the call again, which is never before the router provider's pause on it ends.
+- Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
 
-Moving on to another router provider instead of waiting is planned.
+Planned: moving on to another router provider instead.
 
 ## Cycles and generations: second chances
 

@@ -146,6 +146,35 @@ final class BuilderPromptTest extends TestCase
         }
     }
 
+    public function testAFirstBuildAndAReworkAreToldToRunTheAffectedChecksWhileTheyWorkAndTheWholeCheckOnceAtTheEnd(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects (the test files of the code you change, one file at a time, and the gates it touches), not both.', $prompt);
+            self::assertStringContainsString('Run the whole check once, at the end, before you hand the head over.', $prompt);
+        }
+    }
+
+    public function testAFirstBuildAndAReworkAreToldToReadTheReportAndNotToPipeOrRepeatACheck(): void
+    {
+        foreach ([new BuildBrief($this->plant(1), new Decisions(), null), $this->rework()] as $brief) {
+            $prompt = $this->promptFor($brief);
+
+            self::assertStringContainsString('When a check names a report file, read that file for the details.', $prompt);
+            self::assertStringContainsString('Never pipe a check through tail, head or grep, and never run a check again only because you committed: a commit does not change what it checks.', $prompt);
+        }
+    }
+
+    public function testTheCheckInstructionComesBeforeTheSelfCheckOutsideEveryFence(): void
+    {
+        $prompt = $this->promptFor($this->rework());
+
+        $checks = (int) strpos($prompt, 'While you work, run either');
+        self::assertLessThan(strpos($prompt, 'Before you end with PR.md'), $checks);
+        self::assertGreaterThan(strpos($prompt, 'This build is a rework'), $checks);
+    }
+
     public function testAReworkWithoutFindingsOrCiLogGetsNeitherFence(): void
     {
         $brief = new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31)));

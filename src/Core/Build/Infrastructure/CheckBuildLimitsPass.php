@@ -20,6 +20,7 @@ final readonly class CheckBuildLimitsPass implements CompilerPassInterface
         BuildServices::IDLE_SECONDS,
         BuildServices::CEILING_TOKENS,
         BuildServices::TASK_TOTAL_TOKENS,
+        BuildServices::TASK_TOTAL_SECONDS,
     ];
 
     public function process(ContainerBuilder $container): void

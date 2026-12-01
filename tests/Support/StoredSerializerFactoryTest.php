@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Infrastructure\StoredFindingIdsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredFindingNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredJsonEncoder;
+use Intakt\Core\Review\Infrastructure\StoredLabelsNormalizer;
 use Intakt\Core\Review\Infrastructure\StoredP1KeysNormalizer;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageStarted;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -31,6 +32,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 #[UsesClass(StoredFindingIdsNormalizer::class)]
 #[UsesClass(FindingIds::class)]
 #[UsesClass(StoredJsonEncoder::class)]
+#[UsesClass(StoredLabelsNormalizer::class)]
 #[UsesClass(StoredP1KeysNormalizer::class)]
 #[UsesClass(P1Keys::class)]
 final class StoredSerializerFactoryTest extends KernelTestCase

@@ -298,6 +298,18 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
   .col.collapsed .col-fold .count { background: var(--raised); }
 }
 
+/* The column map (DESIGN.md, Board edge and stage map): assets/board-map.js shows it while the board is wider than its space and marks the columns in view. It uses no amber. Each segment is a 24 by 24 px button, the pointer target WCAG 2.5.8 asks for, that draws the mock's 18 by 8 px bar in its middle, so the bars sit 6 px apart rather than the mock's 3 px. */
+.stagemap { display: flex; align-items: center; justify-content: flex-end; gap: var(--s12); height: 24px; margin: 0 0 var(--s8); color: var(--muted); font-size: var(--t13); }
+.stagemap[hidden] { display: none; }
+.sm-bar { display: inline-flex; }
+.sm-seg { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+/* An out-of-view column's bar is a thinner --muted line, so it stands out from the page by at least 3:1 in both themes (WCAG 1.4.11, the mock's --tint-2 gave 1.13:1 and 1.30:1), and the columns in view keep the mock's full --primary bar, told apart by height as well as color. */
+.sm-seg::before { content: ""; width: 18px; height: 4px; border-radius: 2px; background: var(--muted); }
+.sm-seg.in::before { height: 8px; border-radius: 3px; background: var(--primary); }
+/* A focused column shows where a jump landed; the ring sits inside, so the board's scroller does not cut it off. */
+.board .col:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; border-radius: var(--r-card); }
+.colswitch { display: none; }
+
 /* Connection state; the page stays at full contrast while it shows (DESIGN.md: never fade the page). */
 .conn { display: flex; align-items: center; gap: var(--s12); margin-bottom: var(--s16); padding: var(--s12) var(--s16); border-radius: var(--r-card); background: var(--tint); }
 .conn p { flex: 1; margin: 0; }
@@ -307,11 +319,33 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 .offline-marker { padding: calc(var(--s4) + 2px) calc(var(--s8) + 2px); border: 1px solid var(--hairline); border-radius: var(--r-chip); color: var(--muted); font: 500 var(--t13)/1 var(--f-head); white-space: nowrap; }
 .conn[hidden], .offline-marker[hidden], .meta .frozen-at[hidden] { display: none; }
 
+/* Forced colors drop the pressed button's shadow and paint every fill alike, so the pressed button gets a border and the map's bars name system colors. */
+@media (forced-colors: active) {
+  .colswitch button[aria-pressed="true"] { border-bottom: 3px solid CanvasText; }
+  .stagemap .sm-seg::before { forced-color-adjust: none; background: CanvasText; }
+  .stagemap .sm-seg.in::before { background: Highlight; }
+}
+
 /* Without it focus lands a chart bar's bottom edge flush with the window's, so half of its ring is cut off; the phone rule below replaces it. */
 html { scroll-padding-bottom: var(--s8); }
 @media (max-width: 760px) {
   .btn, .btn.sm, .linkbtn, .toast button { min-height: 44px; }
   .col-hide { display: none; }
+  /* The phone board (DESIGN.md, Phone patterns): one column at a time under a sticky switcher of every column, and a swipe snaps column by column. The switcher names the column, so its own head is not repeated; until assets/board-map.js sets data-mapped the switcher answers nothing, so the heads stay and it does not show. */
+  .stagemap { display: none; }
+  .colswitch:has(~ .board-wrap[data-mapped]) {
+    display: flex; gap: calc(var(--s4) + 2px); overflow-x: auto; position: sticky; top: var(--top); z-index: 10; margin: 0 calc(-1 * var(--s16)) var(--s12); padding: var(--s8) var(--s16);
+    background: var(--page); scrollbar-width: none;
+  }
+  .colswitch button {
+    flex: none; display: inline-flex; align-items: center; gap: var(--s8); height: 44px; padding: 0 calc(var(--s12) + 2px); border: 0; border-radius: var(--r-btn);
+    background: var(--tint); color: var(--ink); font: 500 var(--t15)/1 var(--f-head); cursor: pointer;
+  }
+  /* The bar tells the pressed button apart without color (DESIGN.md): the two fills alone stand only 1.13:1 and 1.25:1 apart. */
+  .colswitch button[aria-pressed="true"] { background: var(--selected); box-shadow: inset 0 -3px 0 var(--ink); }
+  .board { margin: 0 calc(-1 * var(--s16)); padding: 0 var(--s16) var(--s16); scroll-snap-type: x mandatory; scroll-padding: 0 var(--s16); scrollbar-width: none; }
+  .board .col, .board .col.col-needs { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
+  .board-wrap[data-mapped] .col-head { display: none; }
   .icon-btn { width: 44px; height: 44px; }
   .fchip { flex: none; height: 44px; }
   .seg { display: flex; }
@@ -354,6 +388,11 @@ html { scroll-padding-bottom: var(--s8); }
   /* A term on a meta line is focusable and stands alone, not in a sentence, so it is a control and takes the 44 px floor. */
   .meta .term { min-height: 44px; }
   .toast { right: var(--s16); bottom: calc(var(--bar) + var(--s16) + env(safe-area-inset-bottom)); left: var(--s16); justify-content: space-between; transform: none; animation-name: toast-in-phone; }
+}
+
+/* Pinned in a window this short, the switcher would leave a column no room above the bottom bar and the demo caption, so it scrolls with the page (assets/board-map.js then aims as for the map). */
+@media (max-width: 760px) and (max-height: 320px) {
+  .colswitch:has(~ .board-wrap[data-mapped]) { position: static; }
 }
 @keyframes toast-in-phone { from { opacity: 0; transform: translateY(8px); } }
 
@@ -1084,6 +1123,7 @@ a.lane:hover { background: var(--tint-2); }
 .acct-name { margin: 0; font-size: var(--t17); overflow-wrap: anywhere; }
 .acct-kind { margin: var(--s4) 0 calc(var(--s8) + 2px); color: var(--muted); font-size: var(--t13); overflow-wrap: anywhere; }
 .acct-roles { margin: 0; overflow-wrap: anywhere; }
+.acct-spend, .acct-windows { margin: 0 0 var(--s12); overflow-wrap: anywhere; }
 #accounts-h { margin-bottom: var(--s16); }
 .roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s8); }
 .role { padding: calc(var(--s12) + 2px) var(--s16); border-radius: var(--r-card); background: var(--tint); }

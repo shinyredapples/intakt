@@ -24,6 +24,7 @@ use Throwable;
 final readonly class ReviewerLeases
 {
     private const string WORKER_STOPPED = 'the worker stopped twice before the reviewer had a verdict';
+    private const string SESSION_LOST = 'the agent session was gone on resume after the reviewer had already started over';
     private const string MESSAGE_FAILED = 'the review message failed for good';
     private const string CEILING_PASSED = 'the reviewer had no result within the review ceiling';
     private const int STORE_ATTEMPTS = 3;
@@ -48,6 +49,8 @@ final readonly class ReviewerLeases
         return $this->inOneTransaction(function () use ($row, $now): RoundReviewer {
             $reviewer = $this->lockedRow($row);
             $this->decide($reviewer, $now);
+            // Loaded here, because a resume writes no ledger row that would load the round, and the reads after this one clear the entity manager, after which the unloaded round can no longer load.
+            $this->entities->initializeObject($reviewer->round());
 
             return $reviewer;
         }, $row);
@@ -68,7 +71,8 @@ final readonly class ReviewerLeases
     // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.
     public function recordInterrupted(RoundReviewer $reviewer): void
     {
-        $interrupt = fn (RoundReviewer $stored) => $this->moves->interrupt($stored);
+        $now = $this->clock->now();
+        $interrupt = fn (RoundReviewer $stored) => $this->moves->interrupt($stored, $now);
         $this->record($reviewer, $interrupt, afterTheCeiling: $interrupt);
     }
 
@@ -94,6 +98,42 @@ final readonly class ReviewerLeases
         }, $row);
     }
 
+    // Stored while the agent runs, so a call that an outage ends still leaves the id its resume needs, with the account whose CLI holds it; only on this worker's own attempt, because a later attempt stores its own session. Retried like a result, because another reviewer's commit can make this worker's snapshot stale.
+    public function recordAgentSession(RoundReviewer $reviewer, string $id, ?string $account): void
+    {
+        $this->retried(fn () => $this->inOneTransaction(function () use ($reviewer, $id, $account): void {
+            $stored = $this->lockedRow($reviewer->id());
+
+            if ($this->isStillHeldBy($reviewer, $stored)) {
+                $stored->recordAgentSession($id, $account);
+            }
+        }, $reviewer->id()));
+    }
+
+    // The one retry a stopped worker may use, because a session that is gone cannot be continued and the reviewer must start over; a second start over blocks it as a second stopped worker does. Returns the new attempt, or null when there is none for this worker.
+    public function restartAfterLostSession(RoundReviewer $reviewer): ?RoundReviewer
+    {
+        $now = $this->clock->now();
+
+        return $this->retried(fn (): ?RoundReviewer => $this->inOneTransaction(function () use ($reviewer, $now): ?RoundReviewer {
+            $stored = $this->lockedRow($reviewer->id());
+
+            if (!$this->isStillHeldBy($reviewer, $stored)) {
+                return null;
+            }
+
+            if ($stored->hasRestarted()) {
+                $this->moves->block($stored, self::SESSION_LOST);
+
+                return null;
+            }
+
+            $this->moves->restart($stored, $now);
+
+            return $stored;
+        }, $reviewer->id()));
+    }
+
     // Not counted as a restart, because only a stopped worker may use the one retry.
     public function handBack(RoundReviewer $reviewer): void
     {
@@ -116,21 +156,7 @@ final readonly class ReviewerLeases
      */
     private function record(RoundReviewer $reviewer, Closure $move, ?Closure $afterTheCeiling = null): mixed
     {
-        $attempts = 0;
-
-        while (true) {
-            try {
-                return $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...));
-            } catch (ReviewEventNotRecorded|RetryableException $refused) {
-                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed; a move without a ledger event, such as an interruption, meets the refusal at the claim of its row.
-                if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
-                    continue;
-                }
-
-                // Left running rather than handed back, because a retry of a queued reviewer would call the vendor, and pay, again.
-                throw ResultNotStored::after($attempts, $refused);
-            }
-        }
+        return $this->retried(fn (): mixed => $this->recordOnce($reviewer, $move, $afterTheCeiling ?? $this->failAtTheCeiling(...)));
     }
 
     // Failed rather than recorded, because a result after the ceiling lands on a reviewer a redelivery may already treat as stopped; an outage passes its own move instead, since it stays a wait.
@@ -169,6 +195,32 @@ final readonly class ReviewerLeases
     private function isStillHeldBy(RoundReviewer $taken, RoundReviewer $stored): bool
     {
         return ReviewerState::Running === $stored->state() && $stored->isSameAttemptAs($taken);
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $once
+     *
+     * @return T
+     */
+    private function retried(Closure $once): mixed
+    {
+        $attempts = 0;
+
+        while (true) {
+            try {
+                return $once();
+            } catch (ReviewEventNotRecorded|RetryableException $refused) {
+                // A new transaction, because the result is already in hand and only a fresh snapshot can write after another reviewer committed.
+                if (++$attempts < self::STORE_ATTEMPTS && $this->entities->isOpen()) {
+                    continue;
+                }
+
+                // Left running rather than handed back, because a retry of a queued reviewer would call the vendor, and pay, again.
+                throw ResultNotStored::after($attempts, $refused);
+            }
+        }
     }
 
     // Loaded fresh under the lock, because another worker may have changed the row since this worker loaded it; cleared first, since refreshing a loaded row would set its readonly columns again.

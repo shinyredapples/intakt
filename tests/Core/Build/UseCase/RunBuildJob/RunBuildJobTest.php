@@ -513,7 +513,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildOverItsAllowanceThatMakesNoProgressPastTheIdleLimitIsStoppedKeepingItsCommitsAndCarryingTheCause(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $this->usageOf(42)], [299, $this->usageOf(42)], [1, $this->usageOf(42)]]);
 
@@ -523,7 +523,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildWhoseCheckRunsPastTheIdleLimitIsNotStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $checking], [300, $checking], [300, $checking], [300, $this->usageOf(42)]]);
@@ -534,7 +534,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildIdleAgainForTheIdleLimitAfterItsCheckEndedIsStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $checking = [...$this->usageOf(42), RunBuildJob::PROGRESS => "\nrunning\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $checking], [300, $this->usageOf(42)], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
@@ -545,7 +545,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildUnderItsAllowanceIsNeverStoppedForLackOfProgress(): void
     {
-        $this->limits = new BuildLimits(43, 600, 1000, 10000);
+        $this->limits = new BuildLimits(43, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)], [600, $this->usageOf(42)]]);
 
@@ -555,7 +555,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildWithoutAReadableUsageLogCountsAsUnderItsAllowance(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, [RunBuildJob::USAGE => "not a record\n"]], [600, []]]);
 
@@ -565,7 +565,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildPastItsCeilingAndItsTaskTotalThatMakesNoProgressPastTheIdleLimitIsStillStoppedForNoProgress(): void
     {
-        $this->limits = new BuildLimits(10, 600, 20, 30);
+        $this->limits = new BuildLimits(10, 600, 20, 30, 3000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[599, $this->usageOf(42)], [1, $this->usageOf(101)]]);
 
@@ -575,7 +575,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildOverItsAllowanceWhoseCommitsKeepChangingContentIsNotStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $commit = fn (string $digit): array => [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat($digit, 40)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[500, $commit('a')], [500, $commit('b')], [500, $commit('c')], [599, $commit('c')]]);
@@ -586,7 +586,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testABuildIdleForTheIdleLimitAfterItsLastContentChangeIsStopped(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 64)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[500, $committed], [599, $committed], [1, $committed]]);
@@ -597,7 +597,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAProgressReportNotInItsExactFormShowsNeitherContentNorACommandRunning(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $broken = [...$this->usageOf(42), RunBuildJob::PROGRESS => "running\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $broken], [300, [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('A', 40)."\nrunning\n"]]]);
@@ -608,7 +608,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAStopTheEngineDidNotTakeBecauseTheJobHadEndedLeavesNoCause(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks(
             [[600, $this->usageOf(42)]],
@@ -623,7 +623,7 @@ final class RunBuildJobTest extends TestCase
     public function testAStopSignalTheEngineTookAfterTheScriptHadTakenItsSessionStoppedResultLeavesNoCause(): void
     {
         // The job's log is what build.sh writes when the signal reaches its trap during the hand-back: the session had exited by itself, so no stop line follows.
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[600, $this->usageOf(42)]], log: "claude exited with 0\n");
 
@@ -633,7 +633,7 @@ final class RunBuildJobTest extends TestCase
 
     public function testAMissingProgressReportAfterAReportOfContentIsNothingNewAndTheIdleStopStillComes(): void
     {
-        $this->limits = new BuildLimits(10, 600, 1000, 10000);
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $committed = [...$this->usageOf(42), RunBuildJob::PROGRESS => str_repeat('a', 40)."\nidle\n"];
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[300, $committed], [599, $this->usageOf(42)], [1, $this->usageOf(42)]]);
@@ -934,7 +934,7 @@ final class RunBuildJobTest extends TestCase
         $this->gatesAtOnce = new GatesAtOnce(12, 1);
         $this->stops = new RecordedBuildStops();
         $this->clock = new MockClock('2026-11-28 10:00:00 UTC');
-        $this->limits = new BuildLimits(1, 1, 1, 1);
+        $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
         $this->folder = sys_get_temp_dir().'/intakt-build-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir($this->folder.'/clone');
         $this->workingDirectory = (string) getcwd();

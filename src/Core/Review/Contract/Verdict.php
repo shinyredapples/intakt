@@ -95,6 +95,13 @@ final readonly class Verdict
         return Decision::Blocked === $this->verdict && array_any($this->findings, static fn (Finding $finding): bool => self::REVIEWER_STOPPED === $finding->id);
     }
 
+    // Only Intakt's own verdict, because a reviewer's answer naming the id must not pass for an agent that gave no result; like isIntakts(), only on a fresh verdict.
+    #[Ignore]
+    public function isCutBeforeItsResult(): bool
+    {
+        return $this->isIntakts() && array_any($this->findings, static fn (Finding $finding): bool => self::INCOMPLETE_STREAM === $finding->id);
+    }
+
     // An approval, or a changes verdict of P3 findings only, which the quorum counts as approval when the judge defers or rejects them all; the guards that refuse an approval refuse both, because the judge's marks come only after them. It reads the verdict as recorded, because a reviewer's blocked with findings is recorded as changes after the guards ran; like asRecorded(), only on a fresh verdict, because the guards check a reviewer's answer before it is stored.
     #[Ignore]
     public function mayCountAsApproval(): bool

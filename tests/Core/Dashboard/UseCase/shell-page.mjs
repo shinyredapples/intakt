@@ -89,7 +89,11 @@ class FakeSelect extends FakeElement {
 // A board column as the server renders it, so also as a push brings it: open unless it starts collapsed, never expanded, its strip saying which.
 class FakeColumn extends FakeElement {
     constructor(page, id, collapsed = false) {
-        super(page, '', { '.col-fold': new FakeElement(page) });
+        super(page, '', { '.col-fold': new FakeElement(page), '.col-hide': new FakeElement(page) });
+        Object.entries(this.children).forEach(([selector, control]) => {
+            control.matches = (other) => other === selector;
+            control.closest = () => null;
+        });
         this.cards = [Object.assign(new FakeElement(page), { id: `${id}-card` })];
         this.cards[0].setAttribute('href', '/reviews/round-1');
         // The card's glossary terms, each focusable without a link of its own.
@@ -112,7 +116,7 @@ class FakeColumn extends FakeElement {
     }
 
     contains(element) {
-        return this.cards.includes(element) || this.terms.includes(element);
+        return this.cards.includes(element) || this.terms.includes(element) || Object.values(this.children).includes(element);
     }
 
     querySelectorAll(selector) {
@@ -120,12 +124,11 @@ class FakeColumn extends FakeElement {
     }
 }
 
-// The board's Working now as the server renders it, so also as a push brings it: one card link per change in progress, each with its project, none hidden.
+// The board's Working now, or the Trends Up next, as the server renders it, so also as a push brings it: one row link per change in progress, each with its project, none hidden.
 class FakeWorkingNow extends FakeElement {
-    id = 'working-now';
-
-    constructor(page, projects) {
+    constructor(page, projects, id = 'working-now') {
         super(page);
+        this.id = id;
         this.cards = projects.map((project, index) => {
             const card = Object.assign(new FakeElement(page), { dataset: { project }, hidden: false });
             card.setAttribute('href', `/reviews/round-${index + 1}`);
@@ -262,7 +265,8 @@ export class Browser {
         const trail = this.projects.includes(linkedProject) ? Object.assign(new FakeElement(page), { dataset: { projectTrail: linkedProject } }) : null;
         const projectsItem = new FakeElement(page);
         const workingNow = new FakeWorkingNow(page, ['alpha', 'beta']);
-        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#project-cards': new FakeProjectCards(page, []) };
+        const upNext = new FakeWorkingNow(page, [], 'up-next');
+        const shownElements = { body, '[data-rail-toggle]': railToggle, '.search-trigger': search, '#projfilter': projectFilter, '[data-more-toggle]': more, '[data-more-sheet]': sheet, '[data-project-trail]': trail, '#col-in-review': new FakeColumn(page, 'col-in-review'), '#col-done': new FakeColumn(page, 'col-done', true), '#working-now': workingNow, '#up-next': upNext, '#project-cards': new FakeProjectCards(page, []) };
         if (trail) {
             projectsItem.setAttribute('aria-current', 'page');
             trail.remove = () => {
@@ -285,6 +289,22 @@ export class Browser {
         show(shownElements, allShown);
         context.location.href = this.address;
         runInNewContext(shellScript, context);
+        const pushRows = (id, projects) => {
+            const stream = new FakeElement(page);
+            stream.setAttribute('action', 'replace');
+            stream.setAttribute('target', id);
+            const event = {
+                target: stream,
+                detail: {
+                    render: () => {
+                        shownElements[`#${id}`] = new FakeWorkingNow(page, projects, id);
+                        show(shownElements, { ...allShown, '[data-project]': [...rows, ...shownElements['#working-now'].cards, ...shownElements['#up-next'].cards] });
+                    },
+                },
+            };
+            (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+            event.detail.render(stream);
+        };
 
         return {
             document: context.document,
@@ -378,22 +398,11 @@ export class Browser {
             workingNow: () => shownElements['#working-now'],
             shownWorkingNow: () => shownElements['#working-now'].cards.filter((card) => !card.hidden).map((card) => card.dataset.project),
             // What Turbo does with the board's replace stream for Working now: put the server's section, every project's card shown, where the shown one was.
-            pushWorkingNow: (projects = ['alpha', 'beta']) => {
-                const stream = new FakeElement(page);
-                stream.setAttribute('action', 'replace');
-                stream.setAttribute('target', 'working-now');
-                const event = {
-                    target: stream,
-                    detail: {
-                        render: () => {
-                            shownElements['#working-now'] = new FakeWorkingNow(page, projects);
-                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...shownElements['#working-now'].cards] });
-                        },
-                    },
-                };
-                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
-                event.detail.render(stream);
-            },
+            pushWorkingNow: (projects = ['alpha', 'beta']) => pushRows('working-now', projects),
+            upNext: () => shownElements['#up-next'],
+            shownUpNext: () => shownElements['#up-next'].cards.filter((row) => !row.hidden).map((row) => row.dataset.project),
+            // The same for the Trends Up next, which LiveTrends pushes on the shell topic.
+            pushUpNext: (projects = ['alpha', 'beta']) => pushRows('up-next', projects),
             shownProjectCards: () => shownElements['#project-cards'].cards.filter((card) => !card.hidden).map((card) => card.dataset.project),
             // What Turbo does with the Projects page's replace stream: put the server's cards, every project's shown, where the shown ones were.
             pushProjectCards: (projects = ['alpha', 'beta']) => {
@@ -423,6 +432,24 @@ export class Browser {
                     detail: {
                         render: () => {
                             rows.unshift(Object.assign(new FakeElement(page), { dataset: { project }, hidden: false }));
+                            show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
+                        },
+                    },
+                };
+                (documentListeners.get('turbo:before-stream-render') ?? []).forEach((listener) => listener(event));
+                event.detail.render(stream);
+            },
+            // What Turbo does with a Waiting on you page's morph: the server's panel, with every project's rows shown, takes the place of the listed rows.
+            pushWaitingPanel: (projects, target = 'waiting-side') => {
+                shownElements[`#${target}`] ??= new FakeElement(page);
+                const stream = new FakeElement(page);
+                stream.setAttribute('action', 'replace');
+                stream.setAttribute('target', target);
+                const event = {
+                    target: stream,
+                    detail: {
+                        render: () => {
+                            rows.splice(0, rows.length, ...projects.map((project) => Object.assign(new FakeElement(page), { dataset: { project }, hidden: false })));
                             show(shownElements, { ...allShown, '[data-project]': [...rows, ...workingNow.cards] });
                         },
                     },

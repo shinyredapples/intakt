@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -12,6 +13,8 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\OutageBegan;
+use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\Decision;
@@ -42,6 +45,7 @@ use Intakt\Core\Review\Domain\OnePerPlace;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
@@ -58,14 +62,13 @@ final readonly class RoundLedger
         private TierResolver $tiers,
         private Redactor $redactor,
         private FindingKeys $keys,
+        private SettledCode $code,
     ) {
     }
 
     // The repository, base, task, quorum and labels go with the start, because the dashboard starts the change's next round and shows its outcome from the ledger alone, and ledger rows are never back-filled.
     public function reviewStarted(ReviewRound $round, QuorumPolicy $quorum, RequestedRound $requested): void
     {
-        $labels = [...$requested->labels];
-
         $this->append(LedgerEventKind::ReviewStarted, new ReviewStarted(
             $round->id()->toRfc4122(),
             $round->project(),
@@ -76,7 +79,7 @@ final readonly class RoundLedger
             $requested->source?->repository,
             $requested->source?->base,
             $quorum,
-            [] === $labels ? null : $labels,
+            [] === [...$requested->labels] ? null : $requested->labels,
         ));
     }
 
@@ -135,6 +138,16 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::ReviewerStopped, new ReviewerStopped(...$this->identify($reviewer)));
     }
 
+    // Both rows for each interrupted step, because the outage is told only by the step that met it; the round is the subject, so a round's rows are read through the index.
+    public function stepInterrupted(RoundReviewer $reviewer, DateTimeImmutable $now): void
+    {
+        $step = new StepInterrupted($reviewer->id()->toRfc4122(), $reviewer->agentSessionId());
+        $round = $reviewer->round()->id()->toRfc4122();
+
+        $this->append(LedgerEventKind::OutageBegan, OutageBegan::offline($step, $now), $round);
+        $this->append(LedgerEventKind::StepInterrupted, $step, $round);
+    }
+
     // The only trace of a judging that failed for good, because Messenger dispatches its failure message instead of parking it in the failure transport.
     public function judgingFailed(ReviewRound $round): void
     {
@@ -153,12 +166,13 @@ final readonly class RoundLedger
             $round->id()->toRfc4122(),
             new FindingIds(...$act),
             new FindingIds(...array_map(static fn (FollowUp $followUp): string => $followUp->finding->id, $judged->followUps)),
-            $this->recordedFindings($judged, $act),
+            $this->recordedFindings($round, $judged, $act),
             $judged->dropped,
             $judged->sameCause,
             $votes,
             $this->p1KeysOf($round, $judged),
             $judged->fallback,
+            $judged->path,
         ));
     }
 
@@ -188,7 +202,7 @@ final readonly class RoundLedger
      *
      * @return list<JudgeDoneFinding>
      */
-    private function recordedFindings(JudgedFindings $judged, array $act): array
+    private function recordedFindings(ReviewRound $round, JudgedFindings $judged, array $act): array
     {
         $findings = $judged->findings;
         $entries = [];
@@ -198,11 +212,11 @@ final readonly class RoundLedger
 
         $shown = array_map(static fn (Finding $finding): Finding => $entries[$finding->id] ?? $finding, $findings);
 
-        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged), $shown);
+        return array_map(fn (Finding $finding): JudgeDoneFinding => $this->recorded($finding, $judged, $round), $shown);
     }
 
     // The title and kind are the reviewer's own, and a merged act entry carries its survivor's, because OnePerPlace builds the entry on the surviving finding.
-    private function recorded(Finding $finding, JudgedFindings $judged): JudgeDoneFinding
+    private function recorded(Finding $finding, JudgedFindings $judged, ReviewRound $round): JudgeDoneFinding
     {
         return new JudgeDoneFinding(
             $finding->id,
@@ -215,6 +229,7 @@ final readonly class RoundLedger
             $finding->gate_gap,
             $finding->title,
             $finding->kind,
+            $this->codeHashOf($finding, $round),
         );
     }
 
@@ -242,6 +257,16 @@ final readonly class RoundLedger
         $stored = trim($this->redactor->redact($note));
 
         return '' === $stored ? null : $stored;
+    }
+
+    // Only a P1's, because only a P1 recurs and goes to the escalation review, whose rejection is settled with this hash after the checkout is gone.
+    private function codeHashOf(Finding $finding, ReviewRound $round): ?string
+    {
+        if (Severity::P1 !== $finding->severity || null === $finding->file) {
+            return null;
+        }
+
+        return $this->code->inRoot($round->checkoutRoot(), $finding->file)?->hash;
     }
 
     // The first substitute on that provider, because the vendor tries the tier's substitutes in order and an outage takes a whole provider out.
@@ -274,7 +299,7 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

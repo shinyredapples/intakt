@@ -11,7 +11,7 @@ interface ParkedQuestions
 
     // Read from Intakt's own record of each parked task, never from a label, because a label is only its mirror and an account with write access can set one.
     /**
-     * @return list<int>
+     * @return list<ParkedTask>
      */
     public function tasksOf(string $project): array;
 }

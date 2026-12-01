@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Journeys\Support;
+
+// A process number together with the moment its process started (clock ticks since boot, from /proc/<pid>/stat), because the system gives the number to another process once the first one ended, and only the pair names one process. Not the environment or the command line: a parallel worker sets its process title, which overwrites both.
+final readonly class RecordedProcess
+{
+    public function __construct(
+        public int $pid,
+        public int $started,
+    ) {
+    }
+
+    // Null when this process has no readable entry, because a record without a start time could not tell it from a later holder of its number.
+    public static function current(): ?self
+    {
+        $pid = getmypid();
+        $started = false === $pid ? null : new ProcParents()->startOf($pid);
+
+        return false === $pid || null === $started ? null : new self($pid, $started);
+    }
+
+    public function stillRuns(): bool
+    {
+        return new ProcParents()->startOf($this->pid) === $this->started;
+    }
+}

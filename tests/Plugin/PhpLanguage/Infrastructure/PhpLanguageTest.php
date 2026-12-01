@@ -8,6 +8,7 @@ use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFile;
 use Intakt\Plugin\Language\Contract\DependencyFiles;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
+use Intakt\Plugin\Language\Contract\DependencyPath;
 use Intakt\Plugin\Language\Contract\NewPackage;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerPolicy;
 use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
@@ -39,12 +40,13 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(DependencyFile::class)]
 #[UsesClass(DependencyFiles::class)]
 #[UsesClass(DependencyFinding::class)]
+#[UsesClass(DependencyPath::class)]
 #[UsesClass(NewPackage::class)]
 final class PhpLanguageTest extends TestCase
 {
     public function testTheDependencyPolicyReadsComposersManifestAndLockFile(): void
     {
-        self::assertSame(['composer.json', 'composer.lock'], new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library'])->dependencyFiles());
+        self::assertEquals([new DependencyPath('composer.json'), new DependencyPath('composer.lock')], new PhpLanguage(LockedCommits::upstream(), ['symfony'], ['library'])->dependencyFiles());
     }
 
     public function testTheOwnersVendorsDecideWhatIsRoutine(): void

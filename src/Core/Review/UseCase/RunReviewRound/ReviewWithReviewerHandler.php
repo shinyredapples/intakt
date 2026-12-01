@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Ai\Contract\AgentSession;
+use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -31,6 +35,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Throwable;
 
 #[AsCommandHandler]
@@ -43,6 +48,7 @@ final readonly class ReviewWithReviewerHandler
         private GoalpostRule $goalposts,
         private LiveRoundProgress $progress,
         private EscalationsOfChange $escalations,
+        private Connectivity $connectivity,
         private ContainerEngine $engine,
         private JobReviewer $jobs,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
@@ -79,13 +85,15 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
+        $request = $this->requestOrFailure($reviewer, $lane);
+
+        if (!$request instanceof ReviewRequest) {
+            return;
+        }
+
+        $brief = $request->brief;
 
         try {
-            $open = $this->openFor($lane, $round);
-            // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
-            $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-            $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
-            $request = new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->jobReviewOf($reviewer));
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
         } catch (ProviderRateLimited $limited) {
@@ -108,17 +116,42 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->recordFailure($reviewer, $unreadable->keySafeInWords() ?? $unreadable::class);
 
             return;
-            // Boundary: records every failure because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
-        } catch (Throwable $failure) {
-            $this->leases->recordFailure($reviewer, $failure::class);
+        } catch (AgentSessionNotFound) {
+            $this->startOverWithoutTheSession($reviewer);
+
+            return;
+            // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
+        } catch (Throwable $ended) {
+            $this->recordEndedWithoutResult($reviewer, $ended::class);
 
             return;
         }
 
-        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($round->number(), $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
-        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
-            $this->progress->publishStopOf($reviewer);
+        $this->recordAnswer($reviewer, $brief, $review);
+    }
+
+    // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.
+    private function requestOrFailure(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    {
+        try {
+            return $this->requestFor($reviewer, $lane);
+            // Boundary: records a brief that could not be built because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a stored text can echo a key.
+        } catch (Throwable $unbuilt) {
+            $this->leases->recordFailure($reviewer, $unbuilt::class);
+
+            return null;
         }
+    }
+
+    private function requestFor(RoundReviewer $reviewer, ReviewLane $lane): ReviewRequest
+    {
+        $round = $reviewer->round();
+        $open = $this->openFor($lane, $round);
+        // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
+        $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
+
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobReviewOf($reviewer));
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -135,6 +168,16 @@ final readonly class ReviewWithReviewerHandler
     private function diffFor(ReviewLane $lane, string $diff): string
     {
         return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
+    }
+
+    // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.
+    private function sessionOf(RoundReviewer $reviewer): AgentSession
+    {
+        $record = fn (string $id, ?string $account) => $this->leases->recordAgentSession($reviewer, $id, $account);
+        $stored = $reviewer->agentSessionId();
+        $account = $reviewer->agentSessionAccount();
+
+        return null === $stored || null === $account ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $account, $record);
     }
 
     // Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process; the head comes from the round's identity, because the job checks its checkout against it.
@@ -157,6 +200,50 @@ final readonly class ReviewWithReviewerHandler
         $this->ids->checkedAgainst($brief, $verdict);
         $this->refuseFindingsOffThePages($verdict);
         $this->refuseRepeatedProposals($verdict, $brief->open);
+    }
+
+    // A new attempt that uses the one restart, never an outage, because the CLI answered that it holds no such session; the new attempt starts without one, so it cannot lose a session again.
+    private function startOverWithoutTheSession(RoundReviewer $reviewer): void
+    {
+        $restarted = $this->leases->restartAfterLostSession($reviewer);
+
+        if ($restarted instanceof RoundReviewer) {
+            $this->review($restarted);
+        }
+    }
+
+    // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure.
+    private function recordEndedWithoutResult(RoundReviewer $reviewer, string $failure): void
+    {
+        if ($this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $this->leases->recordFailure($reviewer, $failure);
+    }
+
+    // Asked only once an agent ended without a result, so a returned result is recorded whatever the probes say.
+    private function isOffline(): bool
+    {
+        return Reachability::Offline === $this->connectivity->reachability();
+    }
+
+    // The vendor turns an agent cut before its final result into Intakt's own blocked verdict, so that verdict is a step that ended without a result too.
+    private function recordAnswer(RoundReviewer $reviewer, ReviewBrief $brief, VendorReview $review): void
+    {
+        if ($review->verdict->isCutBeforeItsResult() && $this->isOffline()) {
+            $this->leases->recordInterrupted($reviewer);
+
+            return;
+        }
+
+        $lane = ReviewLane::ofRole($reviewer->roleName());
+        $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
+        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
+            $this->progress->publishStopOf($reviewer);
+        }
     }
 
     // Refused like a foreign id, because the writer never saw the code: a new finding there would block the head, and a repeat there would move an open finding onto code. Key-safe, because the reason names no text of the model.

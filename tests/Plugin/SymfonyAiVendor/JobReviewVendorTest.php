@@ -242,7 +242,7 @@ final class JobReviewVendorTest extends TestCase
             new Checkout(sys_get_temp_dir()),
             new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
             new ReviewerConversation('Review correctness', new UuidV7()),
-            new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
+            job: new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs),
         );
 
         return $vendor->review('alpha', Tier::Strong, $request)->verdict;

@@ -1,19 +1,29 @@
 name: ci
 # Every gate on each pull request (on GitHub's test merge of it) and on main, where a push that reuses a pull request's
-# result skips them (the main job); a newer run of the same ref cancels the one it replaces.
+# result skips them (the main job); a newer run of the same ref cancels the one it replaces. Once a night (schedule) and
+# on demand (workflow_dispatch) every gate runs on the newest main commit, as on a direct push, in its own concurrency
+# group so a push to main does not cancel it; a nightly failure opens or updates one issue (the nightly-failed job).
 # Never pull_request_target: pull-request code must not run with the base repository's secrets or write token.
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '43 3 * * *'
+  workflow_dispatch:
+# Group names ignore case, so the nightly run has a fixed group without the ref and each manual run one of its own: a
+# manual run on a case variant of main cannot cancel the nightly run, and a push to main cancels neither. A nightly run
+# waits for one that is running instead of cancelling it, which could keep its failure from being reported.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'schedule' && 'ci-nightly' || github.event_name == 'workflow_dispatch' && format('ci-dispatch-{0}', github.run_id) || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 permissions:
   contents: read
-# Each job runs where the repository variable CI_RUNS_ON says: unset, on GitHub's ubuntu-24.04; set to a JSON label list
-# such as ["self-hosted","linux","x64","intakt-ci"], on a self-hosted runner. Every job is fork-guarded (it runs for a push
-# to main and for pull requests from this repository only), so a fork's pull request never reaches a self-hosted runner.
+# Each job but ref and nightly-failed runs where the repository variable CI_RUNS_ON says: unset, on GitHub's
+# ubuntu-24.04; set to a JSON label list such as ["self-hosted","linux","x64","intakt-ci"], on a self-hosted runner.
+# Every job is fork-guarded (it runs for a push to main, the nightly or on-demand run on main and pull requests from
+# this repository only), so a fork's pull request never reaches a runner and a manual run off main reaches only the ref
+# job, which runs no repository code and fails, because a run that checked nothing must never end green.
 # A self-hosted runner must be ephemeral (a clean machine state for every job, registered --ephemeral) with no network
 # path to the owner's other machines: a same-repository pull request runs its own workflow and scripts there with Docker
 # access, and only a clean state keeps that from reaching a later job. A persistent self-hosted runner is not supported.
@@ -21,12 +31,32 @@ permissions:
 # it discards afterwards (a hosted runner service): the jobs then prepare the host as on GitHub's runners. The optional
 # secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (read-only) log Docker in to Docker Hub before the jobs pull from it.
 jobs:
+  # The nightly and manual runs start the other jobs only on main. Actions compares strings without regard to case, so an
+  # expression cannot tell refs/heads/main from refs/heads/MAIN; this job compares GITHUB_REF exactly in the shell. It
+  # needs no token and checks nothing out. Pull requests and pushes skip it and keep their own guards. It always runs on
+  # GitHub's runner, so a broken self-hosted runner does not fail it.
+  ref:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      main: ${{ steps.ref.outputs.main }}
+    steps:
+      - id: ref
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "main=false" >> "$GITHUB_OUTPUT"
+            echo "::error::This run checks refs/heads/main only, so it fails here instead of ending green without a check."
+            exit 1
+          fi
+          echo "main=true" >> "$GITHUB_OUTPUT"
   # A push to main whose commit already passed ci as the head of a pull request into main from this repository, in a run
   # that tested exactly the pushed commit's tree (.github/ci/pr-run-passed.sh), skips every other job. A pull request run
   # tests GitHub's merge of the head into main; its check job records that tree, and only that tree counts, usually the
   # head's own after a fast-forward land. This job then only saves the Composer and CI image caches that pull requests
   # restore. Any other push (a direct push, a release commit) runs all, and a failure of this job before it decides skips
-  # no job that needs it. What a pull-request filter skips is then left to the nightly full run on main (#2126).
+  # no job that needs it. What a pull-request filter skips is then left to the nightly full run on main.
   main:
     if: github.event_name == 'push'
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
@@ -107,8 +137,8 @@ jobs:
   # bin/check runs in the CI image (.github/ci/Dockerfile: the PHP image pinned by digest plus the tools bin/check needs),
   # as uid 1000, the same steps on either kind of runner; no step runs the change's code as root or with the Docker socket.
   check:
-    needs: main
-    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}
+    needs: [main, ref]
+    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     steps:
@@ -233,8 +263,8 @@ jobs:
   # The journeys on the change itself, so one that breaks the first install or the live review page fails its own pull
   # request instead of the next nightly run. The steps and container options are those of the journeys job of journeys.yml.
   journeys:
-    needs: main
-    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}
+    needs: [main, ref]
+    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     # Every journey at 300 seconds plus the image build.
     timeout-minutes: 40
@@ -256,7 +286,7 @@ jobs:
         run: |
           set -euo pipefail
           needed=yes
-          if [ "$EVENT" != push ]; then
+          if [ "$EVENT" = pull_request ]; then
             base=$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")
             needed=$(.github/ci/image-needed.sh "$base" "$HEAD_SHA")
             paths=(
@@ -308,10 +338,10 @@ jobs:
   # configuration, the dependencies, the CI definition (.github/workflows/ and .github/ci/), added lines naming
   # Doctrine anywhere in src/, or a test in group persistence that the change adds, removes or edits. A push to main
   # runs the engines only when its commit did not pass as the head of a pull request into main, so a change this filter
-  # misses is caught by the nightly full run on main (#2126), or until then by the next direct push or release commit.
+  # misses is caught by the nightly full run on main or by the next direct push or release commit.
   changes:
-    needs: main
-    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}
+    needs: [main, ref]
+    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 5
     outputs:
@@ -331,7 +361,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = push ]; then
+          if [ "$EVENT" != pull_request ]; then
             echo "persistence=true" >> "$GITHUB_OUTPUT"
             echo "persistence engines needed: always on main"
             exit 0
@@ -373,8 +403,8 @@ jobs:
   # job that fails skips the engines and fails the run. Every engine runs to its end even when another fails, so the run
   # reports every engine, each in its own log group.
   persistence:
-    needs: changes
-    if: ${{ !cancelled() && !failure() && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}
+    needs: [changes, ref]
+    if: ${{ !cancelled() && !failure() && needs.changes.result == 'success' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 20
     env:
@@ -458,8 +488,8 @@ jobs:
   # needed, docker/verify-upgrade.sh on it; every check is in the scripts. One job, because each job on an ephemeral runner
   # is a full machine reset and a build. The full history is fetched for the upgrade check's base commit.
   image:
-    needs: main
-    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || github.event_name == 'push') }}
+    needs: [main, ref]
+    if: ${{ !cancelled() && needs.main.outputs.full != 'false' && (github.event.pull_request.head.repo.full_name == github.repository || (github.event_name == 'push' && github.ref == 'refs/heads/main') || needs.ref.outputs.main == 'true') }}
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 35
     steps:
@@ -475,7 +505,7 @@ jobs:
       # Decided in a step, not by a paths filter, so the job reports on every pull request. The base is the pull request's
       # merge base, or on a full push run the head's first parent. A push to main whose commit passed as the head of a pull request into
       # main skips this job; a later full run's check starts from its own first parent, so the upgrade across the skipped
-      # change stays unchecked. The rest of what the check misses is left to the nightly full run on main (#2126). A failing
+      # change stays unchecked. The rest of what the check misses is left to the nightly full run on main. A failing
       # git fails the step.
       - name: Decide on the app image and the upgrade check
         id: upgrade
@@ -485,7 +515,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = push ]; then
+          if [ "$EVENT" != pull_request ]; then
             base=$(git rev-parse HEAD~1)
             needed=yes
             image=yes
@@ -515,3 +545,33 @@ jobs:
         env:
           BASE: ${{ steps.upgrade.outputs.base }}
         run: bash docker/verify-upgrade.sh intakt:ci "$BASE"
+  # A failed nightly full run on main opens the issue "Nightly CI failed on main" with the run link, or comments the link
+  # on the open one (.github/ci/nightly-failed-issue.sh). The only job that may write issues. Only a scheduled run starts
+  # it: a manual run shows its result to the person who started it, and a pull request or push run is never blocked by it.
+  # failure() stays true on a cancel after a failed job, so !cancelled() keeps a cancelled run from reporting.
+  nightly-failed:
+    needs: [ref, check, journeys, changes, persistence, image]
+    # A scheduled run is on the default branch. Where that is not exactly main, the ref job answers main=false and no check
+    # ran, so it reports nothing. A ref job that failed before it wrote an output still starts this job, and the script
+    # compares the ref itself.
+    if: ${{ !cancelled() && failure() && github.event_name == 'schedule' && needs.ref.outputs.main != 'false' }}
+    # A re-run of a nightly run and a newer nightly run could both find no open issue and both open one; one fixed group
+    # without cancelling runs them one after the other.
+    concurrency:
+      group: nightly-failed-issue
+      cancel-in-progress: false
+    # GitHub's image has gh.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update the nightly failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/ci/nightly-failed-issue.sh "$RUN_LINK"

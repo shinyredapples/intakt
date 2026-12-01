@@ -34,6 +34,52 @@ final readonly class ReviewersAgree
             && $this->everyFindingPassesTheQuoteCheck($verdicts, $change);
     }
 
+    // The P1 and P2 findings every reviewer raised under one decision, so plain code marks them act and the model is asked only about the rest; none when a reviewer failed or names no finding for its changes, because then the reviewers disagree about the change itself.
+    /**
+     * @param list<Verdict> $verdicts
+     * @param list<Finding> $findings
+     *
+     * @return list<Finding>
+     */
+    public function sharedBlocking(array $verdicts, array $findings): array
+    {
+        if ([] === $verdicts || !$this->everyDecisionIsTheSame($verdicts) || array_any($verdicts, static fn (Verdict $verdict): bool => $verdict->isFailedReview() || $verdict->withholdsApprovalWithoutFinding())) {
+            return [];
+        }
+
+        $everyones = array_intersect(...array_map($this->keysOf(...), $verdicts));
+
+        return array_values(array_filter(
+            $findings,
+            fn (Finding $finding): bool => Severity::P3 !== $finding->severity && in_array($this->keyOf($finding), $everyones, true),
+        ));
+    }
+
+    // Each later finding's id with the id of the nearest earlier one that has its severity, file and words, so plain code records one act entry for a defect the reviewers cite at neighboring lines, as a model's same_cause_as does; a distant first citation must not keep a nearby pair apart. CausesInOneHunk and OnePerPlace still bound every link.
+    /**
+     * @param list<Finding> $findings
+     *
+     * @return array<string, string>
+     */
+    public function sameCauses(array $findings): array
+    {
+        $earlier = [];
+        $causes = [];
+
+        foreach ($findings as $finding) {
+            $key = $this->keyOf($finding);
+            $nearest = $this->nearest($finding, $earlier[$key] ?? []);
+
+            if ($nearest instanceof Finding) {
+                $causes[$finding->id] = $nearest->id;
+            }
+
+            $earlier[$key][] = $finding;
+        }
+
+        return $causes;
+    }
+
     // Sent to the model because a P3 or a follow-up may be deferred and only the model marks defer or reject, and because a failed review gave no verdict to agree with.
     private function needsTheModel(Verdict $verdict): bool
     {
@@ -80,14 +126,15 @@ final readonly class ReviewersAgree
     private function keysOf(Verdict $verdict): array
     {
         // Serialized, so a finding's text cannot forge the boundaries; the file counts because the same wording elsewhere is another finding, the line does not because reviewers point at neighboring lines of one defect.
-        $keys = [];
-        foreach ($verdict->findings as $finding) {
-            $keys[] = serialize([$finding->severity->value, $finding->file, ...$this->words($finding->text)]);
-        }
-        $keys = array_values(array_unique($keys));
+        $keys = array_values(array_unique(array_map($this->keyOf(...), $verdict->findings)));
         sort($keys);
 
         return $keys;
+    }
+
+    private function keyOf(Finding $finding): string
+    {
+        return serialize([$finding->severity->value, $finding->file, ...$this->words($finding->text)]);
     }
 
     /**
@@ -118,5 +165,26 @@ final readonly class ReviewersAgree
     private function collapsed(string $text): string
     {
         return preg_replace(self::WHITE_SPACE, ' ', $text) ?? $text;
+    }
+
+    // A tie goes to the citation first in panel order, so the link is the same on every run; a finding without a line is as far as can be.
+    /**
+     * @param list<Finding> $earlier
+     */
+    private function nearest(Finding $finding, array $earlier): ?Finding
+    {
+        $nearest = null;
+        $distance = PHP_INT_MAX;
+
+        foreach ($earlier as $candidate) {
+            $apart = null === $finding->line || null === $candidate->line ? PHP_INT_MAX : abs($finding->line - $candidate->line);
+
+            if ($candidate->id !== $finding->id && (null === $nearest || $apart < $distance)) {
+                $nearest = $candidate;
+                $distance = $apart;
+            }
+        }
+
+        return $nearest;
     }
 }

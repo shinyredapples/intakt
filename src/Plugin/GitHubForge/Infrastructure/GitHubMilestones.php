@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
+use Intakt\Plugin\GitHubForge\Contract\MilestoneItem;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
 use Intakt\Plugin\GitHubForge\Contract\OpenMilestone;
 use JsonException;
@@ -151,7 +152,7 @@ final readonly class GitHubMilestones implements MilestoneReads
     }
 
     /**
-     * @return list<int>
+     * @return list<MilestoneItem>
      *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
@@ -159,7 +160,7 @@ final readonly class GitHubMilestones implements MilestoneReads
     private function openItemsIn(string $repository, int $milestone): array
     {
         return array_map(
-            static fn (array $item): int => is_int($item['number'] ?? null) && $item['number'] > 0 ? $item['number'] : throw new ForgeReadFailed('GitHub listed a milestone item without its number.'),
+            static fn (array $item): MilestoneItem => is_int($item['number'] ?? null) && $item['number'] > 0 ? new MilestoneItem($item['number']) : throw new ForgeReadFailed('GitHub listed a milestone item without its number.'),
             $this->everyPage($repository.'/issues', ['milestone' => $milestone, 'state' => 'open']),
         );
     }

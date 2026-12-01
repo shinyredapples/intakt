@@ -15,12 +15,15 @@ use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
 use Intakt\Core\Review\Contract\EscalationVerdictReused;
+use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\VerdictAlreadyKept;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
+use Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
@@ -42,6 +45,7 @@ final readonly class EscalateRecurringP1Handler
         private EscalationsOfChange $recorded,
         private HolderReReviews $reReviews,
         private LockFactory $locks,
+        private RejectedFindings $rejected,
     ) {
     }
 
@@ -134,7 +138,11 @@ final readonly class EscalateRecurringP1Handler
             return;
         }
 
-        $this->keep($round, $command, $result->verdict);
+        $verdict = $result->verdict;
+        $settle = EscalationOutcome::Rejected === $verdict->outcome ? $this->settlementOf($round, $command, $request->finding->withJudgeNote($verdict->reasons)) : null;
+        $this->settleOnce($round, $command, function () use ($command, $verdict, $settle): void {
+            $this->keep($command, $verdict, $settle);
+        });
     }
 
     private function failed(ReviewRound $round, EscalateRecurringP1 $command, string $reason): void
@@ -160,21 +168,29 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // In one transaction under the round's lock, so a refused event takes the kept verdict back; another writer that kept the key first wins, and this round reuses its verdict.
-    private function keep(ReviewRound $round, EscalateRecurringP1 $command, EscalationVerdict $verdict): void
+    // Read through ??, because a message serialized before the field existed comes back with it uninitialized, and a plain read would throw.
+    private function settlementOf(ReviewRound $round, EscalateRecurringP1 $command, Finding $rejected): ?SettleRejectedFinding
     {
-        $this->settleOnce($round, $command, function () use ($command, $verdict): void {
-            try {
-                $this->verdicts->keep($command->key, $verdict, $command->round);
-            } catch (VerdictAlreadyKept) {
-                $winner = $this->verdicts->ofKey($command->key);
-                assert($winner instanceof KeptVerdict);
-                $this->reuse($command, $winner);
+        return $this->rejected->ofEscalation($round->project(), $rejected, $command->codeHash ?? null);
+    }
 
-                return;
-            }
+    // Called in one transaction under the round's lock, so a refused event takes the kept verdict back; another writer that kept the key first wins, and this round reuses its verdict. The settlement is sent only by the writer that kept the verdict, so a rejection another writer's confirmation overtook is never settled; it is queued in the keeping's transaction on the Doctrine queue, so it commits with the kept verdict and a redelivery that finds the key recorded has nothing left to send, while the store write that embeds text through a model runs in a worker.
+    private function keep(EscalateRecurringP1 $command, EscalationVerdict $verdict, ?SettleRejectedFinding $settle): void
+    {
+        try {
+            $this->verdicts->keep($command->key, $verdict, $command->round);
+        } catch (VerdictAlreadyKept) {
+            $winner = $this->verdicts->ofKey($command->key);
+            assert($winner instanceof KeptVerdict);
+            $this->reuse($command, $winner);
 
-            $this->ledger->escalationReviewed(new EscalationVerdictKept($command->round, $command->finding, $command->key, $verdict->outcome, $verdict->reasons));
-        });
+            return;
+        }
+
+        $this->ledger->escalationReviewed(new EscalationVerdictKept($command->round, $command->finding, $command->key, $verdict->outcome, $verdict->reasons));
+
+        if ($settle instanceof SettleRejectedFinding) {
+            $this->rejected->send($settle);
+        }
     }
 }

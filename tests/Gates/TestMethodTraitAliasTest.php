@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Closure;
 use Intakt\Gates\PhpStan\ComposedTraitMethod;
 use Intakt\Gates\PhpStan\PhpUnitTestMethod;
 use Intakt\Gates\PhpStan\SentenceTestName;
@@ -14,11 +15,16 @@ use Intakt\Gates\PhpStan\TraitAliasCollector;
 use Intakt\Gates\PhpStan\TraitComposition;
 use Intakt\Gates\PhpStan\TraitMethodDeclaration;
 use Intakt\Gates\PhpStan\TraitMethodLineCollector;
+use Intakt\Gates\PhpStan\TraitWalk;
 use Override;
 use PhpParser\Node;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Stmt\Trait_;
 use PHPStan\Collectors\Collector;
 use PHPStan\Parser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use ReflectionMethod;
 
 /**
@@ -30,6 +36,7 @@ use ReflectionMethod;
 #[CoversClass(TraitMethodDeclaration::class)]
 #[CoversClass(TraitComposition::class)]
 #[CoversClass(ComposedTraitMethod::class)]
+#[CoversClass(TraitWalk::class)]
 #[CoversClass(TestMethodCollector::class)]
 #[CoversClass(SentenceTestName::class)]
 #[CoversClass(TestProviderCollector::class)]
@@ -37,6 +44,15 @@ use ReflectionMethod;
 final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
 {
     private const string FINDING = ' is not named as a sentence: name it test followed by at least three camel-case words that state the behavior, such as testTheFormIsSent().';
+
+    private const string OWN_TEST_RUNS = "    public function testRuns(): void {}\n";
+
+    /**
+     * @var list<string>
+     */
+    private array $parsedFiles = [];
+
+    private int $methodListReads = 0;
 
     public function testAShortAliasOfATraitUnderSourceIsReportedAtTheAliasInTheTestClass(): void
     {
@@ -822,6 +838,461 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertStringContainsString('tests/ProviderAliasTest.php:9 intakt.testMethodSentence Test method Intakt\Sample\ProviderAliasBase::testData()', $this->ruleFindingsIn($sandbox));
     }
 
+    public function testAShortOriginalStillExposedBesideAnAliasTheClassOverridesIsReportedAtTheAlias(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/OverriddenChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait OverriddenChecks { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use OverriddenChecks { testRuns as testTheChecksRun; }
+
+            public function testTheChecksRun(): void {}
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAShortMethodTheClassDeclaresUnderAnAliasNameIsReportedWhereItIsDeclaredBesideTheOriginalAtTheAlias(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/OverriddenChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait OverriddenChecks { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use OverriddenChecks { testRuns as testGo; }
+
+            public function testGo(): void {}
+        }
+        PHP_WRAP);
+
+        self::assertSame(
+            'tests/AliasCase.php:9 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testGo()'.self::FINDING."\n"
+            .'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING,
+            $this->ruleFindingsIn($sandbox),
+        );
+    }
+
+    public function testAnAbstractTraitMethodDoesNotHideTheConcreteTestMethodAnotherTraitBrings(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/SlotChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract public function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use Required, Provided { Provided::testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAConcreteTraitMethodKeepsItsVisibilityWhenAnAbstractOneComesFirst(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/SlotChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract public function testRuns(): void; }\ntrait Provided { protected function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use Required, Provided { Provided::testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAnAbstractTraitMethodThatComesSecondDoesNotTakeTheNameFromTheConcreteOne(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/SlotChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract protected function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use Provided, Required { Provided::testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAConcreteMethodAnAnalyzedWrapperTakesBesideAProtectedAbstractOneIsReportedAtTheAlias(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/SlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract protected function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\ntrait SlotWrapper { use Required, Provided; }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use SlotWrapper { testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAConcreteMethodAWrapperThatIsNotAnalyzedTakesBesideAProtectedAbstractOneIsReported(): void
+    {
+        $sandbox = $this->emptySandbox();
+        // because the gate excludes its fixtures folder, a wrapper there stands for an unchanged file a changed-files run leaves out
+        $sandbox->write('tests/Gates/Fixtures/AbstractSlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait AbstractSlotRequired { abstract protected function testRuns(): void; }\ntrait AbstractSlotProvided { public function testRuns(): void {} }\ntrait AbstractSlotWrapper { use AbstractSlotRequired, AbstractSlotProvided; }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use AbstractSlotWrapper { testRuns as testTheChecksRun; }
+        }
+        PHP_WRAP);
+        // because the analysis finds a class it does not analyze only once PHP has loaded it
+        require_once $sandbox->root.'/tests/Gates/Fixtures/AbstractSlotWrapper.php';
+
+        // because the fixtures folder lies under tests/, the still-run original is reported where its trait declares it, as for any trait under tests/
+        self::assertSame('tests/Gates/Fixtures/AbstractSlotWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\AbstractSlotProvided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAnAliasAWrapperThatIsNotAnalyzedGivesBothAProtectedAbstractAndAConcreteMethodTakesTheConcreteVisibility(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/Gates/Fixtures/AliasedSlotWrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait AliasedSlotRequired { abstract protected function testRuns(): void; }\ntrait AliasedSlotProvided { public function testRuns(): void {} }\ntrait AliasedSlotWrapper { use AliasedSlotRequired, AliasedSlotProvided { AliasedSlotRequired::testRuns as testGo; AliasedSlotProvided::testRuns as testGo; } }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use AliasedSlotWrapper { testGo as testTry; }
+        }
+        PHP_WRAP);
+        require_once $sandbox->root.'/tests/Gates/Fixtures/AliasedSlotWrapper.php';
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAPublicConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyBeatsAProtectedAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DirectAfter', "trait DirectAfterRequired { abstract protected function testRuns(): void; }\ntrait DirectAfterProvided { public function testRuns(): void {} public function testGo(): void {} }\ntrait DirectAfterWrapper { use DirectAfterRequired, DirectAfterProvided { DirectAfterRequired::testRuns as protected testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAPublicConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyFirstBeatsAProtectedAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DirectFirst', "trait DirectFirstRequired { abstract protected function testRuns(): void; }\ntrait DirectFirstProvided { public function testGo(): void {} }\ntrait DirectFirstWrapper { use DirectFirstProvided, DirectFirstRequired { DirectFirstRequired::testRuns as protected testGo; } }\n", self::OWN_TEST_RUNS);
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAConcreteAliasAWrapperThatIsNotAnalyzedGivesBeatsAProtectedAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('AliasAfter', "trait AliasAfterRequired { abstract protected function testGo(): void; }\ntrait AliasAfterProvided { public function testRuns(): void {} }\ntrait AliasAfterWrapper { use AliasAfterRequired, AliasAfterProvided { AliasAfterProvided::testRuns as testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAConcreteAliasAWrapperThatIsNotAnalyzedGivesFirstBeatsAProtectedAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('AliasFirst', "trait AliasFirstRequired { abstract protected function testGo(): void; }\ntrait AliasFirstProvided { public function testRuns(): void {} }\ntrait AliasFirstWrapper { use AliasFirstProvided, AliasFirstRequired { AliasFirstProvided::testRuns as testGo; } }\n");
+
+        self::assertStringContainsString('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING, $findings);
+    }
+
+    public function testAProtectedConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyBeatsAPublicAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenDirect', "trait HiddenDirectRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectProvided { protected function testGo(): void {} }\ntrait HiddenDirectWrapper { use HiddenDirectRequired, HiddenDirectProvided { HiddenDirectRequired::testRuns as public testGo; } }\n", self::OWN_TEST_RUNS);
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAProtectedConcreteMethodAWrapperThatIsNotAnalyzedBringsDirectlyFirstBeatsAPublicAbstractAliasOfItsName(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenDirectFirst', "trait HiddenDirectFirstRequired { abstract public function testRuns(): void; }\ntrait HiddenDirectFirstProvided { protected function testGo(): void {} }\ntrait HiddenDirectFirstWrapper { use HiddenDirectFirstProvided, HiddenDirectFirstRequired { HiddenDirectFirstRequired::testRuns as public testGo; } }\n", self::OWN_TEST_RUNS);
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAProtectedConcreteAliasAWrapperThatIsNotAnalyzedGivesFirstBeatsAPublicAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenAliasFirst', "trait HiddenAliasFirstRequired { abstract public function testGo(): void; }\ntrait HiddenAliasFirstProvided { public function testRuns(): void {} }\ntrait HiddenAliasFirstWrapper { use HiddenAliasFirstProvided, HiddenAliasFirstRequired { HiddenAliasFirstProvided::testRuns as protected testGo; } }\n");
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAnAliasThatWinsTheSlotInAWrapperThatIsNotAnalyzedIsReportedAtTheAliasInTheWrapper(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('Attributed', "trait AttributedRequired { abstract protected function testGo(): void; }\ntrait AttributedProvided { public function testRuns(): void {} }\ntrait AttributedWrapper { use AttributedRequired, AttributedProvided { AttributedProvided::testRuns as public testGo; } }\n");
+
+        self::assertSame(
+            'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/AttributedWrapper.php:7 intakt.testMethodSentence Test method Intakt\Sample\AttributedWrapper::testGo()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/AttributedWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\AttributedProvided::testRuns()'.self::FINDING,
+            $findings,
+        );
+    }
+
+    public function testAnAliasInAWrapperThatAWrapperThatIsNotAnalyzedTakesIsReportedAtTheAliasInThatWrapper(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('DeepAlias', "trait DeepAliasProvided { public function testRuns(): void {} }\ntrait DeepAliasInner { use DeepAliasProvided { testRuns as testGo; } }\ntrait DeepAliasWrapper { use DeepAliasInner; }\n");
+
+        self::assertSame(
+            'tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testTry()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/DeepAliasWrapper.php:6 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasInner::testGo()'.self::FINDING."\n"
+            .'tests/Gates/Fixtures/DeepAliasWrapper.php:5 intakt.testMethodSentence Test method Intakt\Sample\DeepAliasProvided::testRuns()'.self::FINDING,
+            $findings,
+        );
+    }
+
+    public function testAWrapperThatIsNotAnalyzedIsFoundWhenItSharesItsLineWithTheTraitsItUses(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/SharedLineWrapper.php';
+        $sandbox->write($file, '<?php trait SharedLineRequired { abstract protected function testGo(): void; } trait SharedLineProvided { public function testRuns(): void {} } trait SharedLineWrapper { use SharedLineProvided, SharedLineRequired { SharedLineProvided::testRuns as public testGo; } }');
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/AliasCase.php', "<?php\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase {\nuse SharedLineWrapper { testGo as testTry; }\n}");
+
+        self::assertStringContainsString('tests/AliasCase.php:3 intakt.testMethodSentence Test method AliasCase::testTry()', $this->ruleFindingsIn($sandbox));
+    }
+
+    public function testAProtectedConcreteAliasAWrapperThatIsNotAnalyzedGivesBeatsAPublicAbstractMethodOfItsNameBroughtDirectly(): void
+    {
+        $findings = $this->findingsOfSlotWrapper('HiddenAlias', "trait HiddenAliasRequired { abstract public function testGo(): void; }\ntrait HiddenAliasProvided { public function testRuns(): void {} }\ntrait HiddenAliasWrapper { use HiddenAliasRequired, HiddenAliasProvided { HiddenAliasProvided::testRuns as protected testGo; } }\n");
+
+        self::assertStringNotContainsString('AliasCase::testTry()', $findings);
+    }
+
+    public function testAShortConcreteTraitMethodUnderTestsBesideAnAbstractOneIsReportedInTheTraitThatDeclaresIt(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/SlotChecks.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait Required { abstract protected function testRuns(): void; }\ntrait Provided { public function testRuns(): void {} }\n");
+        $sandbox->write('tests/AliasCase.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Sample;
+
+        final class AliasCase extends \PHPUnit\Framework\TestCase
+        {
+            use Required, Provided;
+        }
+        PHP_WRAP);
+
+        self::assertSame('tests/SlotChecks.php:6 intakt.testMethodSentence Test method Intakt\Sample\Provided::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    #[DataProvider('wrappersAnalyzedAndLeftOut')]
+    public function testAWrapperThatIsNotAnalyzedGivesTheFindingsOfTheSameWrapperAnalyzed(string $folder, string $class, string $case): void
+    {
+        // because PHP keeps a class for the whole process, each run declares its classes under names of its own
+        $named = static fn (string $source): string => (string) preg_replace('/\bP(?=Required|Provided|Wrapper|Inner|::)/', $class, $source);
+        [$sources, $wrapper, $adaptation, $members, $expected] = self::parityCases()[$case];
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Parity.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$named($sources));
+        $sandbox->write($folder.'/Wrapper.php', "<?php\n\nnamespace Intakt\\Sample;\n\n".$named($wrapper));
+        $sandbox->write('tests/ParityCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class {$class} extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$named($adaptation)}\n{$members}}\n");
+
+        foreach (['src/Parity.php', $folder.'/Wrapper.php', 'tests/ParityCase.php'] as $file) {
+            require_once $sandbox->root.'/'.$file;
+        }
+
+        preg_match_all('~^(\S+) intakt\.testMethodSentence Test method Intakt\\\\Sample\\\\(\w+::(\w+))\(\)~m', str_replace($folder.'/', '', $this->ruleFindingsIn($sandbox)), $found);
+        $findings = array_map(static fn (string $place, string $name): string => $place.' '.$name, $found[1], $found[2]);
+        sort($findings);
+
+        self::assertSame(array_map($named, $expected), $findings);
+        self::assertTrue(array_all($found[3], static fn (string $name): bool => new ReflectionMethod('Intakt\Sample\\'.$class, $name)->isPublic()), 'PHP runs every reported name as a test.');
+    }
+
+    #[DataProvider('foldersOfATrait')]
+    public function testANameOnALineOfItsOwnInAnotherFileThanTheWrapperIsReportedOnThatLine(string $folder, string $suffix): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write($folder.'/Provided.php', "<?php\ntrait OwnLineProvided{$suffix} {\n    public function\n        testGo(): void {}\n}\n");
+        $sandbox->write($folder.'/Wrapper.php', "<?php\ntrait OwnLineWrapper{$suffix} { use OwnLineProvided{$suffix} { testGo as testTheCheckRuns; } }\n");
+        $sandbox->write('tests/OwnLineCase.php', "<?php\nfinal class OwnLineCase{$suffix} extends \\PHPUnit\\Framework\\TestCase { use OwnLineWrapper{$suffix}; }\n");
+
+        foreach (['Provided', 'Wrapper'] as $trait) {
+            require_once $sandbox->root.'/'.$folder.'/'.$trait.'.php';
+        }
+
+        self::assertSame($folder.'/Provided.php:4 intakt.testMethodSentence Test method OwnLineProvided'.$suffix.'::testGo()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function foldersOfATrait(): iterable
+    {
+        yield 'analyzed' => ['tests/OwnLine', 'Analyzed'];
+        yield 'left out' => ['tests/Gates/Fixtures', 'LeftOut'];
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function wrappersAnalyzedAndLeftOut(): iterable
+    {
+        foreach (array_keys(self::parityCases()) as $number => $case) {
+            yield $case.', analyzed' => ['tests/Parity', 'ParityAnalyzed'.$number, $case];
+            yield $case.', left out' => ['tests/Gates/Fixtures', 'ParityLeftOut'.$number, $case];
+        }
+    }
+
+    #[DataProvider('wrapperChains')]
+    public function testEachWrapperThatIsNotAnalyzedIsParsedOnceHoweverManyRoutesLeadToIt(string $prefix, string $side, int $wrappers): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = "tests/Gates/Fixtures/{$prefix}.php";
+        $traits = "<?php\ntrait {$prefix}0 { public function helper(): void {} }\n";
+
+        foreach (range(1, 6) as $level) {
+            $below = $level - 1;
+            $traits .= "trait {$prefix}Side{$level} { ".sprintf($side, $below)." }\ntrait {$prefix}{$level} { use {$prefix}{$below}; use {$prefix}Side{$level}; }\n";
+        }
+
+        $sandbox->write($file, $traits);
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/ChainCase.php', "<?php\nfinal class ChainCase extends \\PHPUnit\\Framework\\TestCase { use {$prefix}6 { helper as testGo; } }\n");
+
+        self::assertStringContainsString('tests/ChainCase.php:2 intakt.testMethodSentence Test method ChainCase::testGo()', $this->ruleFindingsIn($sandbox));
+        self::assertCount($wrappers, array_keys($this->parsedFiles, $sandbox->root.'/'.$file, true));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, int}>
+     */
+    public static function wrapperChains(): iterable
+    {
+        yield 'two use statements per wrapper' => ['ChainStatements', '', 1];
+        yield 'two wrappers per wrapper' => ['ChainRoutes', 'use ChainRoutes%d;', 1];
+    }
+
+    public function testAFileThatDeclaresAWrapperAndTheTraitsItUsesIsParsedOnce(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/SharedTraitFile.php';
+        $sandbox->write($file, "<?php\ntrait SharedLeaf { public function testGo(): void {} }\ntrait SharedOther { public function testTry(): void {} }\ntrait SharedWrapper {\n    use SharedLeaf, SharedOther { testGo as testTheCheckRuns; testTry as testTheCheckEnds; }\n}\n");
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/SharedCase.php', "<?php\nfinal class SharedCase extends \\PHPUnit\\Framework\\TestCase { use SharedWrapper; }\n");
+
+        $findings = $this->ruleFindingsIn($sandbox);
+
+        self::assertStringContainsString("{$file}:2 intakt.testMethodSentence Test method SharedLeaf::testGo()", $findings);
+        self::assertStringContainsString("{$file}:3 intakt.testMethodSentence Test method SharedOther::testTry()", $findings);
+        self::assertCount(1, array_keys($this->parsedFiles, $sandbox->root.'/'.$file, true));
+    }
+
+    public function testTheMethodListOfAWrapperThatIsNotAnalyzedIsReadOnceForAllItsMethods(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = 'tests/Gates/Fixtures/ScanWrapper.php';
+        $helpers = implode("\n", array_map(static fn (int $number): string => "public function helper{$number}(): void {}", range(1, 100)));
+        $sandbox->write($file, "<?php\ntrait ScanLeaf { public function helper(): void {} }\ntrait ScanWrapper { use ScanLeaf; {$helpers} }\n");
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/ScanCase.php', "<?php\nfinal class ScanCase extends \\PHPUnit\\Framework\\TestCase { use ScanWrapper; }\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+        self::assertSame(1, $this->methodListReads);
+    }
+
+    // because PHP binds an unqualified call to a function of its namespace, the sandbox counts every name the classes of that namespace compare
+    #[RunInSeparateProcess]
+    #[DataProvider('wrappersOfManyMethods')]
+    public function testTheNamesComparedForAWrapperThatIsNotAnalyzedGrowWithItsMethodsAndNotWithTheirSquare(string $traits): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/Gates/Fixtures/Compared.php', <<<'PHP_WRAP'
+        <?php
+
+        namespace Intakt\Gates\PhpStan;
+
+        final class Compared { public static int $names = 0; }
+
+        function isCounted(mixed ...$names): bool { return array_any($names, static fn (mixed $name): bool => is_string($name) && 0 === \stripos($name, 'cost')); }
+
+        function strtolower(string $name): string { Compared::$names += (int) isCounted($name); return \strtolower($name); }
+
+        function strcasecmp(string $one, string $other): int { Compared::$names += (int) isCounted($one, $other); return \strcasecmp($one, $other); }
+
+        function in_array(mixed $needle, array $haystack, bool $strict = false): bool { Compared::$names += isCounted($needle) ? \count($haystack) : 0; return \in_array($needle, $haystack, $strict); }
+
+        return static fn (): int => Compared::$names;
+        PHP_WRAP);
+        $compared = require_once $sandbox->root.'/tests/Gates/Fixtures/Compared.php';
+        $sandbox->write('tests/Gates/Fixtures/CostWrapper.php', "<?php\n".$traits);
+        require_once $sandbox->root.'/tests/Gates/Fixtures/CostWrapper.php';
+        $sandbox->write('tests/CostCase.php', "<?php\nfinal class CostCase extends \\PHPUnit\\Framework\\TestCase { use CostWrapper; }\n");
+
+        self::assertSame('', $this->ruleFindingsIn($sandbox));
+        self::assertIsCallable($compared);
+        self::assertGreaterThan(200, $compared());
+        self::assertLessThan(200 * 50, $compared());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function wrappersOfManyMethods(): iterable
+    {
+        $each = static fn (string $template): string => implode(' ', array_map(static fn (int $number): string => str_replace('#', (string) $number, $template), range(1, 200)));
+        $leaf = 'trait CostLeaf { '.$each('public function costHelper#(): void {}')." }\n";
+
+        yield 'methods it takes' => [$leaf.'trait CostWrapper { use CostLeaf; }'];
+        yield 'methods it takes beside its own' => [$leaf.'trait CostWrapper { use CostLeaf; '.$each('public function costOwn#(): void {}').' }'];
+        yield 'methods it takes under an alias' => [$leaf.'trait CostWrapper { use CostLeaf { '.$each('costHelper# as costAlias#;').' } }'];
+        yield 'methods insteadof picks' => [$leaf.'trait CostOther { '.$each('public function costHelper#(): void {}')." }\ntrait CostWrapper { use CostLeaf, CostOther { ".$each('CostLeaf::costHelper# insteadof CostOther;').' } }'];
+    }
+
+    #[DataProvider('conditionalWrappers')]
+    public function testAWrapperDeclaredTwiceOnOneLineKeepsTheAliasPhpExposes(string $prefix, string $source): void
+    {
+        $sandbox = $this->emptySandbox();
+        $file = "tests/Gates/Fixtures/{$prefix}Wrapper.php";
+        $sandbox->write($file, "<?php\ntrait {$prefix}Candidate { public function helper(): void {} }\n".$source);
+        require_once $sandbox->root.'/'.$file;
+        $sandbox->write('tests/ConditionalCase.php', "<?php\nfinal class ConditionalCase extends \\PHPUnit\\Framework\\TestCase { use {$prefix}Wrapper { testGo as testTry; } }\n");
+
+        self::assertTrue(new ReflectionMethod($prefix.'Wrapper', 'testGo')->isPublic());
+        self::assertStringContainsString('tests/ConditionalCase.php:2 intakt.testMethodSentence Test method ConditionalCase::testTry()', $this->ruleFindingsIn($sandbox));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function conditionalWrappers(): iterable
+    {
+        yield 'the alias in the second declaration' => ['ElseAlias', "if (false) { trait ElseAliasWrapper { use ElseAliasCandidate; } } else { trait ElseAliasWrapper { use ElseAliasCandidate { helper as testGo; } } }\n"];
+        yield 'the alias in the first declaration' => ['IfAlias', "if (true) { trait IfAliasWrapper { use IfAliasCandidate { helper as testGo; } } } else { trait IfAliasWrapper { use IfAliasCandidate; } }\n"];
+        yield 'a method the declaration PHP does not load hides second' => ['IfHidden', "trait IfHiddenSource { public function testGo(): void {} }\nif (true) { trait IfHiddenWrapper { use IfHiddenSource; } } else { trait IfHiddenWrapper { use IfHiddenSource { testGo as protected; } } }\n"];
+        yield 'a method the declaration PHP does not load hides first' => ['ElseHidden', "trait ElseHiddenSource { public function testGo(): void {} }\nif (false) { trait ElseHiddenWrapper { use ElseHiddenSource { testGo as protected; } } } else { trait ElseHiddenWrapper { use ElseHiddenSource; } }\n"];
+        yield 'another trait in the declaration PHP does not load' => ['ElseOther', "trait ElseOtherUnrelated { public function unrelated(): void {} }\nif (false) { trait ElseOtherWrapper { use ElseOtherUnrelated; } } else { trait ElseOtherWrapper { use ElseOtherCandidate { helper as testGo; } } }\n"];
+        yield 'no trait in the declaration PHP does not load' => ['ElseBare', "if (false) { trait ElseBareWrapper { } } else { trait ElseBareWrapper { use ElseBareCandidate { helper as testGo; } } }\n"];
+    }
+
     public function testAShortTestMethodOfATraitUnderSourceUsedWithoutAliasPassesStaticAnalysis(): void
     {
         $this->assertRuleAccepts('test-method-src-trait-without-alias');
@@ -846,6 +1317,91 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         $parser = self::getContainer()->getService('defaultAnalysisParser');
         self::assertInstanceOf(Parser::class, $parser);
 
-        return [new TestMethodCollector(), new TraitAliasCollector($parser), new TraitMethodLineCollector(), new TestProviderCollector(self::createReflectionProvider())];
+        $counting = self::createStub(Parser::class);
+        $counting->method('parseFile')->willReturnCallback(function (string $file) use ($parser): array {
+            $this->parsedFiles[] = $file;
+
+            return array_map(fn (Node $node): Node => $node instanceof Trait_ && 'ScanWrapper' === $node->name?->toString() ? $this->countingReadsOf($node) : $node, $parser->parseFile($file));
+        });
+
+        return [new TestMethodCollector(), new TraitAliasCollector($counting), new TraitMethodLineCollector(), new TestProviderCollector(self::createReflectionProvider())];
+    }
+
+    private function countingReadsOf(Trait_ $trait): Trait_
+    {
+        $counting = new class($trait->name, ['stmts' => $trait->stmts], $trait->getAttributes(), function (): void {
+            ++$this->methodListReads;
+        }) extends Trait_ {
+            /**
+             * @param array{stmts: array<Node\Stmt>} $subNodes
+             * @param array<string, mixed>           $attributes
+             */
+            public function __construct(?Identifier $name, array $subNodes, array $attributes, private readonly Closure $read)
+            {
+                parent::__construct($name ?? '', $subNodes, $attributes);
+            }
+
+            #[Override]
+            public function getMethods(): array
+            {
+                ($this->read)();
+
+                return parent::getMethods();
+            }
+        };
+        $counting->namespacedName = $trait->namespacedName;
+
+        return $counting;
+    }
+
+    private function findingsOfSlotWrapper(string $prefix, string $traits, string $members = ''): string
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write("tests/Gates/Fixtures/{$prefix}Wrapper.php", "<?php\n\nnamespace Intakt\\Sample;\n\n".$traits);
+        $sandbox->write('tests/AliasCase.php', "<?php\n\nnamespace Intakt\\Sample;\n\nfinal class AliasCase extends \\PHPUnit\\Framework\\TestCase\n{\n    use {$prefix}Wrapper { testGo as testTry; }\n{$members}}\n");
+        require_once $sandbox->root."/tests/Gates/Fixtures/{$prefix}Wrapper.php";
+
+        return $this->ruleFindingsIn($sandbox);
+    }
+
+    // because each wrapper is judged twice, the sources, the wrapper, the test class's `use` and the expected findings name their classes with a prefix each run replaces
+    /**
+     * @return array<string, array{string, string, string, string, list<string>}>
+     */
+    private static function parityCases(): array
+    {
+        $required = static fn (string $visibility, string $name): string => "trait PRequired { abstract {$visibility} function {$name}(): void; }\n";
+        $provided = static fn (string $methods): string => "trait PProvided { {$methods} }\n";
+        $runs = 'public function testRuns(): void {}';
+        $go = 'public function testGo(): void {}';
+        $own = "    public function testTheCheckRuns(): void {}\n";
+        $try = 'PWrapper { testGo as testTry; }';
+        $taken = ['tests/ParityCase.php:7 P::testGo', 'tests/ParityCase.php:7 P::testTry'];
+        $aliased = ['Wrapper.php:5 PWrapper::testGo', 'tests/ParityCase.php:7 P::testTry'];
+
+        return [
+            'an original beside an alias the class overrides' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', $own, ['Wrapper.php:5 PWrapper::testGo']],
+            'an original beside an alias the class keeps' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided { PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', '', ['Wrapper.php:5 PWrapper::testGo']],
+            'an original beside two aliases' => [$provided($go), "trait PWrapper {\n    use PProvided {\n        testGo as testTheCheckRuns;\n        testGo as testTheCheckEnds;\n    }\n}", 'PWrapper;', '', ['Wrapper.php:7 PWrapper::testGo']],
+            'an original an inner wrapper aliases' => [$provided($go), 'trait PInner { use PProvided { testGo as testTheCheckRuns; } } trait PWrapper { use PInner; }', 'PWrapper;', '', ['Wrapper.php:5 PInner::testGo']],
+            'a concrete method beside an abstract one' => [$required('protected', 'testGo').$provided($go), 'trait PWrapper { use PRequired, PProvided; }', 'PWrapper { testGo as testTheCheckRuns; }', '', ['tests/ParityCase.php:7 P::testGo']],
+            'one alias for an abstract and a concrete method' => [$required('protected', 'testRuns').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as testGo; PProvided::testRuns as testGo; } }', $try, '', ['Wrapper.php:5 PWrapper::testGo', 'Wrapper.php:5 PWrapper::testRuns', 'tests/ParityCase.php:7 P::testTry']],
+            'a direct method after an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as protected testGo; } }', $try, '', $taken],
+            'a direct method before an abstract alias' => [$required('protected', 'testRuns').$provided($runs.' '.$go), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as protected testGo; } }', $try, '', $taken],
+            'an alias after an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PRequired, PProvided { PProvided::testRuns as testGo; } }', $try, '', [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
+            'an alias before an abstract direct method' => [$required('protected', 'testGo').$provided($runs), 'trait PWrapper { use PProvided, PRequired { PProvided::testRuns as testGo; } }', $try, '', [$aliased[0], 'Wrapper.php:5 PWrapper::testRuns', $aliased[1]]],
+            'a protected direct method after a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PRequired, PProvided { PRequired::testRuns as public testGo; } }', $try, '', []],
+            'a protected direct method before a public abstract alias' => [$required('public', 'testRuns').$provided($runs.' protected function testGo(): void {}'), 'trait PWrapper { use PProvided, PRequired { PRequired::testRuns as public testGo; } }', $try, '', []],
+            'a protected alias after a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PRequired, PProvided { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
+            'a protected alias before a public abstract direct method' => [$required('public', 'testGo').$provided('public function testTheCheckRuns(): void {}'), 'trait PWrapper { use PProvided, PRequired { PProvided::testTheCheckRuns as protected testGo; } }', $try, '', []],
+            'an alias an inner wrapper gives' => [$provided('public function helper(): void {}'), 'trait PInner { use PProvided { helper as testGo; } } trait PWrapper { use PInner; }', $try, '', ['Wrapper.php:5 PInner::testGo', 'tests/ParityCase.php:7 P::testTry']],
+            'an original insteadof picks beside an alias' => ["trait PInner { protected function testGo(): void {} }\n".$provided($go), 'trait PWrapper { use PInner, PProvided { PProvided::testGo insteadof PInner; PProvided::testGo as testTheCheckRuns; } }', 'PWrapper;', '', ['Wrapper.php:5 PWrapper::testGo']],
+            'a name on the line after its modifiers' => ['', "trait PProvided {\n    public function\n        testGo(): void {}\n}\ntrait PWrapper { use PProvided { testGo as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::testGo']],
+            'a name on the line after its attribute' => ['', "trait PProvided {\n    #[\PHPUnit\Framework\Attributes\Test]\n    public function go(): void {}\n}\ntrait PWrapper { use PProvided { go as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::go']],
+            'a hidden name on a line of its own the wrapper makes public' => ['', "trait PProvided {\n    private function\n        testGo(): void {}\n}\ntrait PWrapper { use PProvided { testGo as public; testGo as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::testGo']],
+            "a wrapper's own name on a line of its own" => ['', "trait PProvided { public function helper(): void {} }\ntrait PWrapper\n{\n    use PProvided { helper as protected help; }\n    public function\n        testGo(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; }', '', ['Wrapper.php:10 PWrapper::testGo']],
+            'two names on one line of a trait without a wrapper' => ['', "trait PWrapper {\n    public function testGo(): void {} public function\n        testRuns(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; testRuns as testTheCheckEnds; }', '', ['Wrapper.php:6 PWrapper::testGo', 'Wrapper.php:7 PWrapper::testRuns']],
+            'a wrapper that shares its line with its sources' => ['', 'trait PRequired { abstract protected function testGo(): void; } trait PProvided { public function helper(): void {} } trait PWrapper { use PProvided, PRequired { PProvided::helper as public testGo; } }', $try, '', $aliased],
+        ];
     }
 }

@@ -19,7 +19,14 @@ final readonly class EndedStep
         public ?string $failure,
         public ?BuildStopCause $stopCause,
         public ?SessionUsage $usage = null,
+        public ?int $checkSeconds = null,
     ) {
+    }
+
+    // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger.
+    public static function ofPrePushCheck(PrePushResult $checked): self
+    {
+        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds);
     }
 
     public static function of(BuildStep $step, ?string $failure, ?BuildStopCause $stopCause = null): self

@@ -205,7 +205,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('warning')->with(self::anything(), ['account' => 'claude_code.main', 'since' => '2026-11-02T08:00:01+00:00']);
         $dispatcher = new EventDispatcher();
-        $dispatcher->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $this->accountLock)->noticeOnce(...));
+        $dispatcher->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $this->accountLock, new EventDispatcher())->noticeOnce(...));
 
         new OutageWatch($slowLookups, $clock, $dispatcher)->watch($account);
 
@@ -515,7 +515,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
     {
         $shared = new AccountReadingLock(new LockFactory(new RefusingToWaitStore(new InMemoryStore())));
         $outage = new UsageReadingsStayedAway(new Account(Provider::ClaudeCode, 'main'), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00'));
-        $notices = new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), $shared);
+        $notices = new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), $shared, new EventDispatcher());
         $refused = false;
         $hook = $this->atTheDriversCommit(function () use (&$refused, $notices, $outage): void {
             try {
@@ -568,7 +568,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
         $store->method('waitAndSave')->willReturnCallback(static function (Key $key) use (&$waited): void {
             $waited[] = (string) $key;
         });
-        $notices = new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), new AccountReadingLock(new LockFactory($store)));
+        $notices = new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), new AccountReadingLock(new LockFactory($store)), new EventDispatcher());
 
         $notices->noticeOnce(new UsageReadingsStayedAway(new Account(Provider::ClaudeCode, 'main'), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00')));
 
@@ -625,7 +625,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
             $this->entities->getConnection()->commit();
         });
         $connection = DriverManager::getConnection($this->entities->getConnection()->getParams(), new Configuration()->setMiddlewares([new Middleware($hook)]));
-        $notices = new DoctrineOutageNotices(new EntityManager($connection, $this->entities->getConfiguration()), $this->locks, self::createStub(LoggerInterface::class), $this->accountLock);
+        $notices = new DoctrineOutageNotices(new EntityManager($connection, $this->entities->getConfiguration()), $this->locks, self::createStub(LoggerInterface::class), $this->accountLock, new EventDispatcher());
 
         $notices->noticeOnce(new UsageReadingsStayedAway(new Account(Provider::ClaudeCode, 'main'), new DateTimeImmutable('2026-11-02T08:00:00+00:00'), new DateTimeImmutable('2026-11-02T11:00:00+00:00')));
 
@@ -867,7 +867,7 @@ final class DoctrineOwnerNoticesTest extends KernelTestCase
 
     private function outageNotices(): DoctrineOutageNotices
     {
-        return new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), $this->accountLock);
+        return new DoctrineOutageNotices($this->entities, $this->locks, self::createStub(LoggerInterface::class), $this->accountLock, new EventDispatcher());
     }
 
     /**

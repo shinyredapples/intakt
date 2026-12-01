@@ -9,7 +9,7 @@ Intakt reviews code changes with a panel of AI models and can build changes from
 ### The parts
 
 - **Review panel:** the reviewers of a change, each a model on a capability tier. Each reviewer reads the change with read-only tools and returns a verdict: `approve`, `changes` or `blocked`, with findings rated P1 to P3.
-- **Judge:** one more model call that sorts the panel's findings into the act list (what to fix now) and follow-ups. Before it runs, plain code drops a finding that quotes code when none of its quoted code fragments is in the change; a finding without a checkable quote goes to the judge.
+- **The Code reviewers' verdict step:** sorts the panel's findings into the act list (what to fix now) and follow-ups, in plain code when the reviewers agree and with one model call otherwise. Before it runs, plain code drops a finding that quotes code when none of its quoted code fragments is in the change; a finding without a checkable quote passes the quote check and can be marked act in plain code.
 - **Rounds and passes:** a round is one review of one head of a change. A change can have several rounds, for example one for each new head. The dashboard calls a round a "Review pass".
 - **Quorum policy:** decides the outcome from the votes: `all`, `majority` or `one-strong-plus-one`.
 - **Dashboard:** server-rendered web pages that show the board, each review, what waits on you, and Trends. Running reviews update the open page live.
@@ -65,6 +65,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 ### Dashboard
 
 - [Dashboard](dashboard.md): the web pages and the few buttons that act.
+- [Board column map and phone switcher](board-column-map.md): how a board wider than its window, and a phone's board, name and reach their columns.
 - [Live updates](live-updates.md): how a running review reaches the open page without a reload.
 - [Status read model](status.md): the status JSON per project.
 - [Server status](server-status.md): reading the web server's own state from inside the container.
@@ -97,6 +98,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Task sizing](task-sizing.md): `intakt:build:size`, the readiness check and size estimate of one new task, and the split of an oversize task into its parts, once.
 - [Build job](build-job.md): the builder's CLI in a job container and what it returns.
 - [Build usage](build-usage.md): the tokens a build spent, read from the `usage.log` it hands back in a separate process under limits and recorded in its ledger row.
+- [Full check runs per task](check-runs.md): `intakt:build:check-runs`, the number and total duration of a task's pre-push check jobs, read from its build step rows.
 - [Builder prompt](builder-prompt.md): what a builder is told, with every untrusted input fenced.
 - [Hand-back checks](hand-back.md): the checks on what a build returns before anything is pushed.
 - [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, and the pull request text rule (Evidence references, body cap).
@@ -128,6 +130,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Development setup](development-setup.md): the compose override that watches files and reloads the workers.
 - [Instance and probes](instance-and-probes.md): running an install, and probing it with network access cut.
 - [Connectivity check and outage state](outage.md): when Intakt counts itself as offline.
+- [Network outages](network-outages.md): when a reviewer step that ends counts as interrupted rather than failed.
 - [Disk floors](disk-floors.md): when a folder's free bytes or free inodes are too low for new work.
 - [Persistence](persistence.md): the supported databases.
 - [Job containers](job-containers.md): a fresh container per job, with a network allowlist.

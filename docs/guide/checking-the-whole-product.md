@@ -41,7 +41,11 @@ It reads stdin when you give no file, and `--run` is optional. It talks to GitHu
 In GitHub, the journeys run on every push to main that did not already pass as a pull request into main with exactly the same files. On a pull request they run when it changes anything outside `docs/`, `tests/` and `upstream/` (the product, its app image or the CI configuration) or the journeys' own test code; a pull request that only changes docs or other tests skips them and its check still shows green. They run as the `journeys` job of the `ci` workflow. When one fails there, that pull request's checks (or that push's) turn red, and no task is filed. The `journeys` workflow also runs them on main every night. Start a run of it with its "Run workflow" button or `gh workflow run journeys.yml`. Only a red run of this workflow files or updates the urgent task. The nightly run stays for now; it is removed once the journeys in the `ci` workflow have been green on main for a week.
 A run that times out files or updates a task that says so; a run you cancel files nothing.
 
-`bin/install-check` tries the install the README describes and, when `GITHUB_REPOSITORY` is set, hands its report to `bin/journey-alarm --install-check=<report.json>` itself: one task per failing step, closed when the step passes ([the install check](../architecture/install-check.md)). When the check cannot even start (no Docker, or the clone fails), it files one task for that. A later run that gets as far as the install closes it, even if an install step then fails, because that failure gets its own task. A daily run is planned.
+The `ci` workflow also runs them every night and when started by hand, on main. When the nightly run is red, it opens or updates the issue "Nightly CI failed on main". A run started by hand opens no issue, and on another branch it fails at once.
+
+`bin/install-check` tries the install the README describes and, when `GITHUB_REPOSITORY` is set, hands its report to `bin/journey-alarm --install-check=<report.json>` itself: one task per failing step, closed when the step passes ([the install check](../architecture/install-check.md)). When the check cannot even start (no Docker, or the clone fails), it files one task for that. A later run that gets as far as the install closes it, even if an install step then fails, because that failure gets its own task.
+
+GitHub also runs the install check every day with the `install-check` workflow, and you can start it yourself with its **Run workflow** button. The run's artifact `install-check` holds the logs and screenshots, and the workflow's separate `alarm` job files or closes the tasks. In this repository the check also tries a Claude or GPT key when one is set as a repository secret.
 
 The technical side is in [Journeys](../architecture/journeys.md).
 
@@ -53,4 +57,10 @@ A second kind of journey check clicks through a dashboard that is already runnin
 bin/journey-check http://localhost:7781
 ```
 
-Each journey starts on a fresh page, finds buttons and text by what they say on screen, and passes or fails. A failing one names the step that broke and, when it can, saves a picture of the page in `var/journey-check/` under a folder for that run. It ends with 0 when every journey passed, 1 when one failed and 2 when it could not run, for example when nothing answers at the address. It has no journeys of its own yet; the first one is planned. It needs Node.js and Playwright: the [user manual](../reference/user-manual.md#walking-user-journeys-with-the-journey-check) has the commands, and the technical side is in [Journey check](../architecture/journey-check.md).
+Each journey starts on a fresh page, finds buttons and text by what they say on screen, and passes or fails. A failing one names the step that broke and, when it can, saves a picture of the page in `var/journey-check/` under a folder for that run.
+
+It ends with 0 when every journey passed, 1 when one failed and 2 when it could not run, for example when nothing answers at the address.
+
+Its one journey so far, **First run without a key**, opens the last step of the setup wizard (`/setup?step=5`), where a fresh dashboard sends its visitor, presses its button that plays the recorded demo run, checks that it lands on the demo page, and waits for the run's recorded verdict and finding on the review page, so it needs a dashboard that can play the demo.
+
+It needs Node.js and Playwright: the [user manual](../reference/user-manual.md#walking-user-journeys-with-the-journey-check) has the commands, and the technical side is in [Journey check](../architecture/journey-check.md).

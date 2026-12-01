@@ -59,3 +59,9 @@ You choose which kind of notice goes where: approvals and urgent problems to you
 ## The project's checks (gates)
 
 The fourth kind of plugin is your project's **check command**, the one that runs all its tests and rules (`bin/check`, `make check`, `npm test`, ...). Intakt runs it in a fresh container before anything is pushed. Its files are protected, so no change can quietly weaken it ([why](why-the-ai-cant-wreck-your-project.md)).
+
+## When the internet goes away
+
+Sometimes the network drops while an AI reviewer is working, and its AI stops without an answer. Intakt then checks whether it can reach anything outside. If nothing answers, the reviewer is **Waiting for the network**: a wait, not a failure.
+
+Nothing needs doing. Nothing is counted against the review, nobody is asked, and Intakt keeps the reviewer's conversation and notes the outage in its log of events. Showing that line on the review card and carrying on by itself once the network is back are planned.

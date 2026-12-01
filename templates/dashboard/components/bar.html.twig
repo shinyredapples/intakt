@@ -1,11 +1,12 @@
-{#- used, reserved and forecast in percent of the track, laid end to end and cut at its end; labels beside the bar, never inside. last_known dims a value Intakt cannot read now and kept from its last reading. -#}
-{%- set used = max(0, min(100, used)) -%}
+{#- used, reserved and forecast in percent of the track, laid end to end and cut at its end; labels beside the bar, never inside. The label names the measured used share, also over 100, so it says what the visible note says; only the drawn width is cut. last_known dims a value Intakt cannot read now and kept from its last reading. used_only names only the used share, for a window whose reserved and forecast shares are not measured, so they never read as zero. -#}
+{%- set measured = max(0, used) -%}
+{%- set used = min(100, measured) -%}
 {%- set reserved = max(0, min(100 - used, reserved|default(0))) -%}
 {%- set forecast = max(0, min(100 - used - reserved, forecast|default(0))) -%}
 {%- set last_known = last_known|default(false) -%}
 <div class="window">
     <div class="wl"><strong>{{ label }}</strong><span class="reset">{{ note }}</span></div>
-    <div class="bar{% if last_known %} last-known{% endif %}" role="img" aria-label="{{ last_known ? 'Last known: used' : 'Used' }} {{ used }}%, reserved {{ reserved }}%, forecast {{ forecast }}%">
+    <div class="bar{% if last_known %} last-known{% endif %}" role="img" aria-label="{{ last_known ? 'Last known: used' : 'Used' }} {{ measured }}%{% if not used_only|default(false) %}, reserved {{ reserved }}%, forecast {{ forecast }}%{% endif %}">
         <i class="used" style="width: {{ used }}%"></i>
         {%- if reserved > 0 %}<i class="reserved" style="left: {{ used }}%; width: {{ reserved }}%"></i>{% endif %}
         {%- if forecast > 0 %}<i class="forecast" style="left: {{ used + reserved }}%; width: {{ forecast }}%"></i>{% endif %}

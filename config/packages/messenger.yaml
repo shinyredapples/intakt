@@ -36,6 +36,8 @@ framework:
             Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer: async
             Intakt\Core\Review\UseCase\JudgeRound\JudgeRound: async
             Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings: async
+            # Queued, so the embedding call of a settled finding runs in a worker and never holds up the judging or the escalation.
+            Intakt\Core\Review\UseCase\SettleRejectedFindings\SettleRejectedFinding: async
             Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict: async
             Intakt\Core\Review\Contract\RoundOpened: async
             # Queued in the judging's transaction on the Doctrine queue, so it commits with the recurrence and its strong-tier call runs outside the judging's locks.
@@ -46,6 +48,8 @@ framework:
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
+            # A push waits for the hub, so a queue worker takes the turns past a caller's own.
+            Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage: async
             # One message per slot, so the slots fill in parallel workers and two consumers share no state beyond the slot and task rows, whose unique indexes decide a race.
             Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.

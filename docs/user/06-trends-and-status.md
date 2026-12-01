@@ -4,7 +4,7 @@
 
 ## A week later
 
-Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review really takes. You could scroll through every review page. Or you open **History** in the menu and its **Trends** sub-tab, and Intakt has already counted.
+Intakt has reviewed a dozen of your changes. A colleague asks whether the second reviewer earns its keep, and how long a review really takes. Open **History** in the menu and its **Trends** sub-tab: Intakt has already counted.
 
 ## What Trends shows
 
@@ -25,14 +25,14 @@ A tile appears only when there is a figure for it, never as a made-up 0. Point a
 ## The charts answer three questions
 
 1. **Which reviewer finds what?** *Catches by reviewer* has one small chart per reviewer role, with a bar per urgency. The number in brackets counts the findings only that reviewer reported. This is the answer to your colleague.
-2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out, because Intakt then put every P1 and P2 on the to-fix list itself and left the P3 findings unmarked, which is not a rejection. Passes from before Intakt wrote this down are left out too.
+2. **What does the owl keep?** *Checked findings* counts the findings kept to fix, merged as duplicates, deferred and rejected. Only the owl's own calls count: a pass where the owl's answer could not be read is left out. Passes from before Intakt wrote this down are left out too.
 3. **How busy were you?** *Passes and cost per day* appears once reviews ran on 3 or more days.
 
 Each chart carries a chip that says whether its figures are counted or estimated.
 
 ## Leave the demo out
 
-When you have played the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; press it again to bring the demo back.
+When you have played the demo run, a **Demo review** toggle sits at the top. Press it to count your own reviews only; again to bring the demo back.
 
 ## Up next: the rounds going on now
 
@@ -41,7 +41,9 @@ At the bottom of Trends, **Up next** lists the review rounds the board shows und
 - **In progress:** rounds whose reviewers have started, with the reviewers that did.
 - **Waiting to start:** rounds no reviewer has picked up yet. After them come pull requests the watcher queued that have not started yet, marked "Queued, not started yet".
 
-Click a round to open its review page. A queued pull request has no link until its round starts, because its review page does not exist before that. When nothing is going on, Up next says "Nothing running or queued.". The list shows the moment you opened the page: reload it to see newer rounds.
+Click a round to open its review page, which a queued pull request lacks until its round starts. With nothing going on, it says "Nothing running or queued.".
+
+Trends stays current: **Up next** as rounds open and reviewers start, **Passes** and passes per day as one starts, the findings as the owl decides. The headline stays. Without live updates, reload.
 
 ## History: what changed and who changed it
 
@@ -59,12 +61,14 @@ A change made while the live updates are down, or one the page misses, shows whe
 
 ## Now: what is running right now
 
-Trends mostly looks back. For the present moment, open **Now** in the menu. The board's status line sums it up in one phrase, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
+For the present moment, open **Now** in the menu. The board's status line sums it up, such as "Running smoothly · 1 reviewer working" or "Quiet · nobody working".
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
+When the board is wider than its window, a small map above the columns names those in view; click a segment to jump to its column. A phone shows one column at a time: tap a name in the row above it, or swipe.
+
 1. Click the status line.
-2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. A reviewer that started an hour ago or more is left out, since no review runs that long.
+2. The **Status** page lists every reviewer still at work, with its role, its change, its project and its round. One that started an hour ago or more is left out.
 3. Click a lane to open the review it is working on.
 
 When nobody works, the page says so: "No reviewer is working right now: reviewers appear here while they review a change".

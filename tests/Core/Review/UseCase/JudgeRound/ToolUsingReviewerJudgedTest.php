@@ -81,7 +81,8 @@ final class ToolUsingReviewerJudgedTest extends KernelTestCase
     public function testTheFindingsOfAChangesAnswerAfterAToolCallReachTheJudge(): void
     {
         $round = $this->fixture->start(1);
-        $document = VerdictDocument::fromTheDesign()->with('resolved', [])->withFinding('text', self::FINDING);
+        // P3 findings, because a lone reviewer agrees with itself and plain code marks its P1 and P2 findings act without the model.
+        $document = VerdictDocument::fromTheDesign()->with('resolved', [])->withFinding('text', self::FINDING)->withFinding('severity', 'P3');
         $answer = $document->decoded();
         $answer['findings'] = [$document->finding(), [...$document->finding(), 'id' => 'F4', 'line' => 30, 'text' => self::SECOND_FINDING]];
         $this->fixture->deliver($this->fixture->bus->messages[0], $this->reviewerAnswering(json_encode($answer, JSON_THROW_ON_ERROR)));
@@ -91,7 +92,7 @@ final class ToolUsingReviewerJudgedTest extends KernelTestCase
 
         $asked = $judge->asked;
         self::assertInstanceOf(JudgeRequest::class, $asked);
-        self::assertSame([['F1', 'P1', self::FINDING], ['F2', 'P1', self::SECOND_FINDING]], array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity->value, $finding->text], $asked->findings));
+        self::assertSame([['F1', 'P3', self::FINDING], ['F2', 'P3', self::SECOND_FINDING]], array_map(static fn (Finding $finding): array => [$finding->id, $finding->severity->value, $finding->text], $asked->findings));
         self::assertSame([Decision::Changes], $this->recordedDecisions());
     }
 

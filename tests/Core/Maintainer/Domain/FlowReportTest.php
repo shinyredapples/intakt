@@ -12,6 +12,7 @@ use Intakt\Core\Maintainer\Domain\FlowReport;
 use Intakt\Plugin\WorkSource\Contract\Milestone;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
+use Intakt\Plugin\WorkSource\Contract\TaskNumber;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -24,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(OpenWork::class)]
 #[UsesClass(OpenTask::class)]
 #[UsesClass(Milestone::class)]
+#[UsesClass(TaskNumber::class)]
 final class FlowReportTest extends TestCase
 {
     private const float THIRD = 1 / 3;
@@ -66,7 +68,7 @@ final class FlowReportTest extends TestCase
     public function testTwoMilestonesDueTheSameDayAreEachListedWithTheirOwnOpenTasks(): void
     {
         $due = new DateTimeImmutable('2026-11-01T08:00:00Z');
-        $report = $this->report([$this->task(1), $this->task(2)], [], [new Milestone(4, 'v1', $due, [1], 1), new Milestone(5, 'v2', $due, [2], 1)]);
+        $report = $this->report([$this->task(1), $this->task(2)], [], [new Milestone(4, 'v1', $due, [new TaskNumber(1)], 1), new Milestone(5, 'v2', $due, [new TaskNumber(2)], 1)]);
 
         self::assertSame([[4, 1], [5, 1]], array_map(static fn (Milestone $milestone): array => [$milestone->number, count($milestone->openTasks)], $report->overdueMilestones));
         self::assertSame([], $report->milestonesToClose);
@@ -74,7 +76,7 @@ final class FlowReportTest extends TestCase
 
     public function testAMilestoneNotYetDueIsNotOverdue(): void
     {
-        $report = $this->report([$this->task(1)], [], [new Milestone(4, 'v1', new DateTimeImmutable('2026-12-01T00:00:00Z'), [1], 1), new Milestone(5, 'v2', null, [], 0)]);
+        $report = $this->report([$this->task(1)], [], [new Milestone(4, 'v1', new DateTimeImmutable('2026-12-01T00:00:00Z'), [new TaskNumber(1)], 1), new Milestone(5, 'v2', null, [], 0)]);
 
         self::assertSame([], $report->overdueMilestones);
         self::assertSame([], $report->milestonesToClose);
@@ -130,7 +132,7 @@ final class FlowReportTest extends TestCase
      */
     private function task(int $number, array $waitsFor = [], TaskPriority $priority = TaskPriority::Normal): OpenTask
     {
-        return new OpenTask($number, 'Task '.$number, $priority, $waitsFor);
+        return new OpenTask($number, 'Task '.$number, $priority, array_map(static fn (int $number): TaskNumber => new TaskNumber($number), $waitsFor));
     }
 
     /**

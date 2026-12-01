@@ -81,11 +81,12 @@ final readonly class ReviewerMoves
         $this->machine->apply($reviewer, ReviewerTransition::Requeue->value);
     }
 
-    // No ledger event yet, because reporting an interruption on the ledger is a later part of #2678; the stored session id and the failure stay as they are.
-    public function interrupt(RoundReviewer $reviewer): void
+    // The stored session id and the failure stay as they are, because the step resumes that session and an outage is no failure.
+    public function interrupt(RoundReviewer $reviewer, DateTimeImmutable $now): void
     {
         $reviewer->recordInterruption();
         $this->machine->apply($reviewer, ReviewerTransition::Interrupt->value);
+        $this->ledger->stepInterrupted($reviewer, $now);
     }
 
     // A new conversation, because the store refuses one that was already started; the agent session id stays for the resume.

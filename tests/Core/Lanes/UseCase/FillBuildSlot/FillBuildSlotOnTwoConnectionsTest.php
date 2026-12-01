@@ -22,6 +22,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -32,6 +33,8 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 // Two connections to one SQLite file, because a slot's read and another slot's commit only collide across connections: one connection can never refuse itself.
@@ -39,6 +42,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
+#[UsesClass(PassedOverTasks::class)]
 #[UsesClass(BuildSlot::class)]
 #[UsesClass(Branch::class)]
 #[UsesClass(FillBuildSlot::class)]
@@ -94,12 +98,12 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         $slotTwo = $this->handlerOn($this->second, $this->alwaysPicking(new Task(8, 'Same branch', 42, 'feat/7-shared')));
         $picks = 0;
         $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, array $passedOver) use ($slotTwo, &$picks): WorkPick {
+        $source->method('nextWork')->willReturnCallback(static function (string $project, mixed $worker, PassedOverTasks $passedOver) use ($slotTwo, &$picks): WorkPick {
             if (1 === ++$picks) {
                 $slotTwo(new FillBuildSlot('demo', 2));
             }
 
-            return WorkPick::picked([] === $passedOver ? new Task(7, 'Same branch', 42, 'feat/7-shared') : new Task(9, 'Another branch', null, null));
+            return WorkPick::picked($passedOver->contains(7) ? new Task(9, 'Another branch', null, null) : new Task(7, 'Same branch', 42, 'feat/7-shared'));
         });
 
         $this->handlerOn($this->first, $source)(new FillBuildSlot('demo', 1));
@@ -158,12 +162,13 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
     /**
      * @param 'pdo_sqlite'|'sqlite3' $driver
      */
-    #[TestWith(['pdo_sqlite'], 'PDO driver')]
-    #[TestWith(['sqlite3'], 'native driver')]
+    #[TestWith(['pdo_sqlite', '01a2ad00-0000-7000-8000-000000000001'], 'PDO driver')]
+    #[TestWith(['sqlite3', '01a2ad11-1111-7111-8111-111111111111'], 'native driver')]
     #[RequiresPhpExtension('sqlite3')]
-    public function testASlotWhoseCommitAReaderRefusedRollsBackAndTakesItsTaskAtTheNextPick(string $driver): void
+    public function testASlotWhoseCommitAReaderRefusedRollsBackAndTakesItsTaskAtTheNextPick(string $driver, string $id): void
     {
         $this->open($driver, 'DELETE');
+        $this->recordTaskSevenAs($id);
         $picks = 0;
         $source = $this->pickingSeven(function () use (&$picks): void {
             ++$picks;
@@ -292,6 +297,16 @@ final class FillBuildSlotOnTwoConnectionsTest extends KernelTestCase
         });
 
         return $source;
+    }
+
+    // With a fixed id, because a uuid is stored as text and PHP before 8.6 cuts text at its first NUL byte on the native driver (php/php-src#20704), which a drawn id holds about once in 24: only the PDO driver's id has one.
+    private function recordTaskSevenAs(string $id): void
+    {
+        $this->first->insert(
+            'lane_task',
+            ['id' => Uuid::fromString($id), 'project' => 'demo', 'task' => 7, 'state' => LaneTaskState::Waiting->value],
+            ['id' => UuidType::NAME],
+        );
     }
 
     private function holdAReadOpen(): void

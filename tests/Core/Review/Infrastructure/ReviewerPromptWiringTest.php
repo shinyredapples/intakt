@@ -10,6 +10,7 @@ use Intakt\Core\Memory\Contract\MemoryQuery;
 use Intakt\Core\Memory\Contract\ProjectMemory;
 use Intakt\Core\Memory\Contract\RelevantMemory;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\FencedText;
 use Intakt\Core\Review\Contract\PromptAssembly;
@@ -17,9 +18,11 @@ use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Infrastructure\CheckedOutFile;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ReviewerMemory;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -41,6 +44,9 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(RelevantMemory::class)]
 #[UsesClass(FencedText::class)]
 #[UsesClass(PromptAssembly::class)]
+#[UsesClass(Checkout::class)]
+#[UsesClass(SettledCode::class)]
+#[UsesClass(CheckedOutFile::class)]
 final class ReviewerPromptWiringTest extends KernelTestCase
 {
     public function testTheContainerWiresTheReviewerPromptWithProjectMemory(): void
@@ -51,7 +57,7 @@ final class ReviewerPromptWiringTest extends KernelTestCase
         $prompt = self::getContainer()->get(ReviewerPrompt::class);
         $diff = "diff --git a/src/Cart.php b/src/Cart.php\n--- a/src/Cart.php\n+++ b/src/Cart.php\n";
 
-        $messages = $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), new ReviewBrief(new ChangeUnderReview('alpha', 'Task.', $diff), [], 1))->getMessages();
+        $messages = $prompt->messagesFor(new ReviewerConversation('You review.', new UuidV7()), new ReviewBrief(new ChangeUnderReview('alpha', 'Task.', $diff), [], 1), new Checkout(__DIR__))->getMessages();
 
         $last = array_last($messages);
         self::assertCount(4, $messages);

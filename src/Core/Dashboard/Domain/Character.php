@@ -27,7 +27,7 @@ enum Character: string
     {
         return match ($this) {
             self::CodeReviewer => 'Code reviewer',
-            self::Judge => 'Judge',
+            self::Judge => "Code reviewers' verdict step",
             self::Maintainer => 'Maintainer',
             self::Developer => 'Developer',
             self::SecurityEngineer => 'Security engineer',

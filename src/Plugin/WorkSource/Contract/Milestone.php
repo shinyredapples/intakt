@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class Milestone
 {
     /**
-     * @param list<int> $openTasks
+     * @param list<TaskNumber> $openTasks
      */
     public function __construct(
         public int $number,

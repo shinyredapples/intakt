@@ -8,6 +8,7 @@ use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
+use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
@@ -27,6 +28,7 @@ final readonly class RecordFailedJudgingHandler
         private RecordRecurringP1s $recurringP1s,
         private MessageBusInterface $commands,
         private LoggerInterface $logger,
+        private LiveRoundProgress $progress,
     ) {
     }
 
@@ -48,9 +50,13 @@ final readonly class RecordFailedJudgingHandler
             $recorded = true;
         });
 
-        // After the commit, so a log that cannot be written does not take the record and the queued publication back.
+        // After the commit, so a log that cannot be written does not take the record and the queued publication back; the round's change is published even then, because the round no longer runs and an open page that lists it as running would keep doing so.
         if ($recorded) {
-            $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
+            try {
+                $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
+            } finally {
+                $this->progress->publishLatest(Uuid::fromString($command->roundId));
+            }
         }
     }
 

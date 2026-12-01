@@ -96,6 +96,7 @@ Board columns size to the space (`flex: 1 1 0`, min 184 px, Waiting on you 224 p
 - Bottom bar, 68 px: Waiting (first, amber count), Board, Projects, Team, More. More opens a sheet with History and Settings and is shown as current on those pages. The top bar holds the logo, a Search button and the theme toggle.
 - Waiting on you is the phone's home: each item is one card with the role, the lead line, meta, the consequence, then one full-width tap with a line saying what happens next (UX2, #3327). No Copy and no Why.
 - Board: banners are single lines that expand; Who is working is superseded by the status line, which links to the Status page instead of expanding (#3325); the Working now cards stack one per row (#3326). One column at a time. A sticky segmented switcher lists every column with its count (Waiting on you first); swiping the board snaps column by column and updates the switcher. Backlog and Done are not collapsed on phones.
+- Board, short window: up to 320 px high the switcher scrolls with the page.
 - Task: Stop and Continue side by side, Send back full width, then a sticky Timeline / Live log tab switch.
 - Search: a full-screen sheet with a Cancel button and 52 px rows.
 - Setup: progress bars plus "Step 3 of 5: AI account"; the step's buttons stay at the bottom.
@@ -173,9 +174,9 @@ Use the plain wording in UI copy. Where the term must stay, mark it with `.term`
 | round | round (review round in running text) | One build, its checks and its review. Sending work back starts the next round. |
 | protected path | protected files | Files that always need your approval to change, such as secret handling or CI. You choose them per project. |
 | floor | reserve | The smallest part of the week's capacity kept for this project, even when other projects are busy. |
-| act list | to fix | The act list: every P1 and P2 finding that passed the quote check, whatever the judge marked, and each P3 finding the judge kept, to fix before approval; a P3 gate gap goes to the follow-ups instead. |
-| judged | checked | Judged: the judge weighed every reviewer's findings and gave the verdict. |
-| round (on the review page) | review pass | A round: one review of the change, by its reviewers and then the judge. |
+| act list | to fix | The act list: every P1 and P2 finding that passed the quote check, whatever the Code reviewers' verdict step marked, and each P3 finding it kept, to fix before approval; a P3 gate gap goes to the follow-ups instead. |
+| judged | checked | Checked (formerly judged): the Code reviewers' verdict step weighed every reviewer's findings and gave the verdict. |
+| round (on the review page) | review pass | A round: one review of the change, by the Code reviewers and then their verdict step (formerly the judge). |
 
 ## Awkward data and states
 

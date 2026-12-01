@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Override;
 use Symfony\AI\Platform\Model;
@@ -11,7 +12,7 @@ use Symfony\AI\Platform\ModelClientInterface;
 use Symfony\AI\Platform\Result\RawResultInterface;
 use Symfony\AI\Platform\StructuredOutput\PlatformSubscriber;
 
-// Every option the agent passes is dropped because the bridge turns each into a CLI flag, except the round's review server, which the CLI's client turns into its one MCP server; the instructions travel with the system prompt, which the bridge puts in front of the prompt, since the CLI has an option for neither.
+// Every option the agent passes is dropped because the bridge turns each into a CLI flag, except the round's review server, which the CLI's client turns into its one MCP server, and the step's session, which it starts or resumes; the instructions travel with the system prompt, which the bridge puts in front of the prompt, since the CLI has an option for neither.
 final readonly class ConfinedCodexClient implements ModelClientInterface
 {
     private const string PROMPT = 'prompt';
@@ -40,8 +41,16 @@ final readonly class ConfinedCodexClient implements ModelClientInterface
         $prompt = is_array($payload) ? $payload[self::PROMPT] ?? '' : $payload;
         $access = $options[ReviewServerAccess::OPTION] ?? null;
         $server = $access instanceof ReviewServerAccess ? [ReviewServerAccess::OPTION => $access] : [];
+        $session = $options[AgentSession::OPTION] ?? null;
 
-        return new CompletedCodexTurn($this->inner->request($model, [self::PROMPT => $prompt, self::SYSTEM_PROMPT => $this->instructions($payload, $options)], $server));
+        if (!$session instanceof AgentSession) {
+            return new CompletedCodexTurn($this->inner->request($model, [self::PROMPT => $prompt, self::SYSTEM_PROMPT => $this->instructions($payload, $options)], $server));
+        }
+
+        // The session holds the first prompt and its instructions, so a resume only asks the CLI to go on.
+        $asked = $session->resumes() ? [self::PROMPT => AgentSession::CONTINUE] : [self::PROMPT => $prompt, self::SYSTEM_PROMPT => $this->instructions($payload, $options)];
+
+        return new CompletedCodexTurn($this->inner->request($model, $asked, [...$server, AgentSession::OPTION => $session]));
     }
 
     /**

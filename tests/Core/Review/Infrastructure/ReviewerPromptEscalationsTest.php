@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\ChangeUnderReview;
+use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
@@ -87,7 +88,7 @@ final class ReviewerPromptEscalationsTest extends TestCase
     {
         $open = [new Finding('F1', Severity::P1, 'src/A.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null)];
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', "diff --git a/src/A.php b/src/A.php\n"), $open, 2, $escalations);
-        $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation('Look at it.', new UuidV7()), $brief);
+        $messages = RemembersNothing::prompt()->messagesFor(new ReviewerConversation('Look at it.', new UuidV7()), $brief, new Checkout(__DIR__));
 
         return array_values(array_map(static fn (UserMessage $message): ?string => $message->asText(), array_filter($messages->getMessages(), static fn (object $message): bool => $message instanceof UserMessage)));
     }
