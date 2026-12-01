@@ -108,6 +108,7 @@ final class TraitMethodVisibility
         return $brought;
     }
 
+    // because PHP copies a method under each alias before its own name, and the first copy of a name stays when several aliases of an abstract method share it.
     /**
      * @param array{aliases: list<AliasRecord>, visibility: int, excluded: bool} $adapted
      *
@@ -116,12 +117,12 @@ final class TraitMethodVisibility
     private static function namesOf(string $method, int $visibility, array $adapted): array
     {
         $abstract = $visibility & Modifiers::ABSTRACT;
-        $names = $adapted['excluded'] ? [] : [$method => (self::visibilityIn($adapted['visibility']) ?? $visibility) | $abstract];
+        $names = [];
         foreach ($adapted['aliases'] as $alias) {
-            $names[strtolower((string) $alias['name'])] = (self::visibilityIn($alias['visibility']) ?? $visibility) | $abstract;
+            $names[strtolower((string) $alias['name'])] ??= (self::visibilityIn($alias['visibility']) ?? $visibility) | $abstract;
         }
 
-        return $names;
+        return $adapted['excluded'] ? $names : $names + [$method => (self::visibilityIn($adapted['visibility']) ?? $visibility) | $abstract];
     }
 
     /**
