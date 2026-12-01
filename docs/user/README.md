@@ -67,7 +67,7 @@ The helper-order check does not recognize a call from a property hook, a `[$this
 
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
-The `phpstan` check wants test methods named as sentences: `test` and at least three camel-case words, like `testTheFormIsSent()`. A data provider is exempt only when every concrete test class that runs it names it as a provider; a class that inherits it without naming it runs it as a plain test, so is reported (renaming it without the `test` prefix avoids that) ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
+The `phpstan` check wants test methods named as sentences: `test` and at least three camel-case words, like `testTheFormIsSent()`. A data provider is exempt only when every concrete class that runs it names it as a provider; otherwise it is reported (drop the `test` prefix to avoid that). A finding can point at a trait alias; overriding it keeps the original name checked ([the test-name rule](../reference/user-manual.md#when-bincheck-reports-a-test-method-name)).
 
 The `routes` check wants every route named `<module>_<use_case>` after its controller's module and the `UseCase/<Name>/` folder directly inside that module, in snake case, so `ShowReviewRecordController` in the Dashboard module is `dashboard_show_review_record`. A finding names the route and, except for a numeric name, its controller. Only a wrong name gets the name it should have. The check judges each controller class by its declared letter case.
 
@@ -93,7 +93,9 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 `intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
 
-The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, the path in single quotes with each `'` in it written as `'\''` (the quotes and the option keep a name such as `build[1].tmp` from matching other files), or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)). It also fails on a tracked `.gitignore` you changed or deleted without staging, since CI judges the committed rules: stage or revert that file.
+The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
+
+It also fails on a tracked `.gitignore` you changed or deleted without staging: stage or revert that file. A file your checkout wrote differently from the commit is compared with what a clean checkout writes, so it usually passes ([exceptions](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
 One rule to know before your first build: for a project with a `github` entry, the `--remote` of `intakt:build:task` must be that configured GitHub repository's `https://github.com/<owner>/<name>` address, or the command refuses before it does anything ([the `intakt:build:task` options](../reference/user-manual.md#building-one-task)).
 
