@@ -1447,7 +1447,6 @@
       "89aacfb1a88ab53d": 279,
       "89f144ce1ed2662f": 133,
       "8dde46bf250ec287": 266,
-      "97f4834d1c9b7c68": 92,
       "99b2819e5f4a904f": 135,
       "9b5135289f17b3f6": 84,
       "a1fc57f3ea9a6f61": 895,
@@ -2132,7 +2131,6 @@
     },
     "docs/user/04-reading-the-verdict.md": {
       "07eaddf29f8b7a51": 165,
-      "910666a4fc5f8702": 104,
       "9679b3fb36b2ea36": 133
     },
     "docs/user/06-trends-and-status.md": {
@@ -2167,7 +2165,7 @@
   },
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14791,
-    "docs/guide/accounts-and-costs.md": 3006,
+    "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
