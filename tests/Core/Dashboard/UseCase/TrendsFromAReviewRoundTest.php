@@ -46,7 +46,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 
         self::assertSame([
             'The role-1 reviewer found the most P1 findings, 1, and 1 of them no other reviewer found.',
-            'The judge kept 1 of 3 findings and rejected 1.',
+            "The Code reviewers' verdict step kept 1 of 3 findings and rejected 1.",
         ], $page->filter('#chart-catches .takeaway, #chart-judge .takeaway')->each(static fn (Crawler $takeaway): string => $takeaway->text()));
         self::assertSame([
             ['Role-1', 'P1', '1', '1'], ['Role-1', 'P2', '0', '0'], ['Role-1', 'P3', '1', '1'],
@@ -62,7 +62,7 @@ final class TrendsFromAReviewRoundTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/trends');
 
-        self::assertSame('The judge kept 1 of 3 findings and rejected 1.', $page->filter('#chart-judge .takeaway')->text());
+        self::assertSame("The Code reviewers' verdict step kept 1 of 3 findings and rejected 1.", $page->filter('#chart-judge .takeaway')->text());
     }
 
     // The application's own ledger on the test database, so the page reads what RoundLedger wrote.

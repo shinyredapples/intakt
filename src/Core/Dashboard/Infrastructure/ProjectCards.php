@@ -146,7 +146,7 @@ final readonly class ProjectCards
         usort($ended, static fn (ReviewedRound $one, ReviewedRound $other): int => ($other->judgedAt ?? $other->startedAt) <=> ($one->judgedAt ?? $one->startedAt));
 
         return array_map(
-            static fn (ReviewedRound $round): ProjectOutcome => new ProjectOutcome($round->title(), ReviewOutcome::of($round)?->plainWords() ?? 'Judged', $round->round),
+            static fn (ReviewedRound $round): ProjectOutcome => new ProjectOutcome($round->title(), ReviewOutcome::of($round)?->plainWords() ?? 'Checked', $round->round),
             array_slice($ended, 0, self::RECENT),
         );
     }

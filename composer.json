@@ -70,12 +70,12 @@
     "symfony/security-bundle": "^8.2",
     "symfony/semaphore": "^8.2",
     "symfony/serializer": "^8.2",
-    "symfony/stimulus-bundle": "^3.7",
+    "symfony/stimulus-bundle": "^3.8",
     "symfony/stopwatch": "^8.2",
     "symfony/string": "^8.2",
     "symfony/twig-bundle": "^8.2",
     "symfony/uid": "^8.2",
-    "symfony/ux-turbo": "^3.7",
+    "symfony/ux-turbo": "^3.8",
     "symfony/validator": "^8.2",
     "symfony/workflow": "^8.2",
     "symfony/yaml": "^8.2"
@@ -112,7 +112,7 @@
     },
     "policy": {
       "cooldown": {
-        "period": "3 days",
+        "period": "3 hours",
         "block": true,
         "audit": "fail"
       }

@@ -81,6 +81,12 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     }
 
     #[Override]
+    public function freeAt(Account $account): ?DateTimeImmutable
+    {
+        return $this->isCoolingDown($account) ? $this->ends[$account->key()] : null;
+    }
+
+    #[Override]
     public function secondsUntilAnAccountIsFree(Provider $provider): int
     {
         $waits = array_map(fn (string $name): int => $this->secondsUntilFree(new Account($provider, $name)), $this->accounts[$provider->value] ?? []);

@@ -1448,7 +1448,6 @@
       "89aacfb1a88ab53d": 279,
       "89f144ce1ed2662f": 133,
       "8dde46bf250ec287": 266,
-      "97f4834d1c9b7c68": 92,
       "99b2819e5f4a904f": 135,
       "9b5135289f17b3f6": 84,
       "a1fc57f3ea9a6f61": 895,
@@ -1607,7 +1606,6 @@
       "8efbb250c681d9c5": 87,
       "a9a367c507419ca0": 127,
       "af8321be90330d5d": 220,
-      "e459959848662e2f": 495,
       "e6b7bc0345f70ae2": 466,
       "f3ec14f0db2cfc26": 86,
       "fc6aa906f7c4731f": 178
@@ -2033,11 +2031,9 @@
       "ae42fd8256d0d949": 276,
       "af88880f6a480b48": 199,
       "b2b28ad392a1b80c": 199,
-      "b730fb8010c6b10b": 225,
       "b75876b00ebe24f1": 244,
       "b7bc1f3c9321e296": 109,
       "b887f5f6940a751f": 312,
-      "b8dbc4259c1f3f4d": 140,
       "b9005911931a2595": 186,
       "bbea5e4e11b2b4f0": 93,
       "be2becb60931bc44": 428,
@@ -2135,7 +2131,6 @@
     },
     "docs/user/04-reading-the-verdict.md": {
       "07eaddf29f8b7a51": 165,
-      "910666a4fc5f8702": 104,
       "9679b3fb36b2ea36": 133
     },
     "docs/user/06-trends-and-status.md": {
@@ -2169,7 +2164,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14791,
+    "docs/guide/a-tour-of-the-dashboard.md": 14778,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
@@ -2177,7 +2172,7 @@
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2649,
     "docs/guide/the-engine-room.md": 6199,
-    "docs/guide/the-journey-of-a-task.md": 5390,
+    "docs/guide/the-journey-of-a-task.md": 5365,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,

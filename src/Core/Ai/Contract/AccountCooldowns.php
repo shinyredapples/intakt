@@ -35,6 +35,9 @@ interface AccountCooldowns
     // Zero while the account is free, else at least a second, so a cooling account is never reported free and retried at once.
     public function secondsUntilFree(Account $account): int;
 
+    // The instant its window frees a cooling account and null while it is free, because whole seconds added to a later clock read would move the end.
+    public function freeAt(Account $account): ?DateTimeImmutable;
+
     // Zero while an account of the provider is free, so a reviewer moves to it at once.
     public function secondsUntilAnAccountIsFree(Provider $provider): int;
 }

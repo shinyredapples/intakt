@@ -12,6 +12,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(Character::class)]
 final class CharacterTest extends TestCase
 {
+    use RemovedTeamNames;
+
     private const string ROLES = __DIR__.'/../../../../assets/images/roles/';
 
     /**
@@ -43,11 +45,17 @@ final class CharacterTest extends TestCase
         self::assertSame('Meerkat with a magnifying glass', Character::CodeReviewer->description());
     }
 
-    public function testTheJudgeIsAnOwlWithAGavel(): void
+    public function testTheCodeReviewersVerdictStepIsAnOwlWithAGavel(): void
     {
         self::assertSame('judge', Character::Judge->value);
-        self::assertSame('Judge', Character::Judge->label());
+        self::assertSame("Code reviewers' verdict step", Character::Judge->label());
         self::assertSame('Owl with a gavel', Character::Judge->description());
+    }
+
+    #[DataProvider('characters')]
+    public function testEveryCharacterLabelUsesATeamNameAndNoRemovedOne(Character $character): void
+    {
+        self::assertNamesNoRemovedTeamName($character->label());
     }
 
     public function testTheMaintainerIsATortoiseWithAToolbox(): void

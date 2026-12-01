@@ -58,6 +58,12 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
+    public function freeAt(Account $account): ?DateTimeImmutable
+    {
+        return null;
+    }
+
+    #[Override]
     public function secondsUntilAnAccountIsFree(Provider $provider): int
     {
         return 0;
