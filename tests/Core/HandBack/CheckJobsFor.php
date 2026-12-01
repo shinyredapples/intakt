@@ -23,6 +23,8 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
@@ -38,7 +40,7 @@ final readonly class CheckJobsFor
     {
     }
 
-    public function runCheckJob(JobRunner $runner, ?Gate $gate = null): RunCheckJob
+    public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
         $gate ??= new PhpGate();
@@ -50,6 +52,7 @@ final readonly class CheckJobsFor
             $runner,
             $gate,
             new Filesystem(),
+            $clock ?? new MockClock('2026-11-20 10:00:00 UTC'),
             self::CHECK_SCRIPT,
         );
     }

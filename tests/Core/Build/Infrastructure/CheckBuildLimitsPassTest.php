@@ -36,11 +36,22 @@ final class CheckBuildLimitsPassTest extends TestCase
             BuildServices::IDLE_SECONDS => 1,
             BuildServices::CEILING_TOKENS => 1,
             BuildServices::TASK_TOTAL_TOKENS => 1,
+            BuildServices::TASK_TOTAL_SECONDS => BuildLimits::SESSION_SECONDS,
         ]);
 
         new CheckBuildLimitsPass()->process($container);
 
         self::assertSame(1, $container->getParameter(BuildServices::CEILING_TOKENS));
+    }
+
+    public function testAPerTaskTotalOfSecondsBelowTheSessionAllowanceIsRefusedAtContainerBuild(): void
+    {
+        $container = $this->containerWith([BuildServices::TASK_TOTAL_SECONDS => BuildLimits::SESSION_SECONDS - 1]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: The per-task total of 2999 seconds is below the session allowance of 3000 seconds.');
+
+        new CheckBuildLimitsPass()->process($container);
     }
 
     public function testAPhpConstantLimitIsAWholeNumberOnceTheConfigurationIsLoadedAndIsChecked(): void
@@ -100,7 +111,7 @@ final class CheckBuildLimitsPassTest extends TestCase
         $container = $this->containerWith([BuildServices::TASK_TOTAL_TOKENS => 0]);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000 and per-task total 0.');
+        $this->expectExceptionMessageIs('The build limits under parameters: are refused: Every build limit must be at least 1, not allowance 1000, idle 600 s, ceiling 4000, per-task total 0, per-task total 9000 s and ceiling 3000 s.');
 
         new CheckBuildLimitsPass()->process($container);
     }
@@ -138,6 +149,7 @@ final class CheckBuildLimitsPassTest extends TestCase
             BuildServices::IDLE_SECONDS => 600,
             BuildServices::CEILING_TOKENS => 4_000,
             BuildServices::TASK_TOTAL_TOKENS => 10_000,
+            BuildServices::TASK_TOTAL_SECONDS => 9_000,
         ];
 
         foreach ([...$limits, ...$overrides] as $name => $value) {

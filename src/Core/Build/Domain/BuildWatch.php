@@ -14,6 +14,8 @@ final readonly class BuildWatch
 {
     public function __construct(
         public BuildLimits $limits,
+        public TaskSoFar $earlier,
+        public DateTimeImmutable $startedAt,
         public BuildProgress $latest,
         public DateTimeImmutable $lastProgressAt,
     ) {
@@ -28,5 +30,12 @@ final readonly class BuildWatch
         }
 
         return clone($this, ['latest' => $progress]);
+    }
+
+    // A look whose output was refused keeps the idle time running and forgets a reported running check, because that report can no longer be confirmed.
+    #[NoDiscard]
+    public function seeingNothing(): self
+    {
+        return clone($this, ['latest' => $this->latest->withNoCheckRunning()]);
     }
 }
