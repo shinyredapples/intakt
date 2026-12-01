@@ -19,6 +19,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(RoutesUseTheirAttributes::class)]
 #[UsesClass(BootedConsole::class)]
 #[UsesClass(ConsoleErrors::class)]
+#[UsesClass(ScratchDirectory::class)]
+#[UsesClass(Workspace::class)]
 final class RegistrationGateTest extends SandboxTestCase
 {
     private const string CONTROLLER = 'Intakt\Core\Probe\UseCase\ShowProbe\ShowProbeController';
