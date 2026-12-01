@@ -13,17 +13,37 @@ use PhpParser\Modifiers;
  */
 final readonly class TraitCompositionRules
 {
-    // own holds lower-case names, because PHP compares method names without regard to case.
+    /**
+     * @var array<string, int>
+     */
+    private array $own;
+
+    /**
+     * @var array<string, non-empty-list<AliasRecord>>
+     */
+    private array $aliasesOf;
+
+    /**
+     * @var array<string, int>
+     */
+    private array $excluded;
+
+    // own holds lower-case names, because PHP compares method names without regard to case; each list is indexed once, so the work grows with the methods and not with their square.
     /**
      * @param list<string>      $own
      * @param list<AliasRecord> $aliases
      * @param list<Exclusion>   $exclusions
      */
-    public function __construct(
-        private array $own,
-        private array $aliases,
-        private array $exclusions,
-    ) {
+    public function __construct(array $own, array $aliases, array $exclusions)
+    {
+        $aliasesOf = [];
+        foreach ($aliases as $alias) {
+            $aliasesOf[strtolower($alias['method'])][] = $alias;
+        }
+
+        $this->own = array_flip($own);
+        $this->aliasesOf = $aliasesOf;
+        $this->excluded = array_flip(array_map(static fn (array $exclusion): string => strtolower($exclusion['trait'].'::'.$exclusion['method']), $exclusions));
     }
 
     // An alias without a trait's name is about every trait, because PHP looks for the method in each trait of the class; insteadof is about each trait it leaves out. A modifier alias without a new name sets the original's modifiers, the last one wins, and one without a visibility gives back the trait's own (PHP 8.5's reflection: `read as public; read as final;` on a protected method ends protected), so its visibility 0 means the trait's.
@@ -33,22 +53,22 @@ final readonly class TraitCompositionRules
     public function adapted(string $method, string $trait): array
     {
         $about = array_values(array_filter(
-            $this->aliases,
-            static fn (array $alias): bool => (null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $trait)) && 0 === strcasecmp($alias['method'], $method),
+            $this->aliasesOf[strtolower($method)] ?? [],
+            static fn (array $alias): bool => null === $alias['trait'] || 0 === strcasecmp($alias['trait'], $trait),
         ));
         $modifiers = array_values(array_filter($about, static fn (array $alias): bool => null === $alias['name']));
 
         return [
             'aliases' => array_values(array_filter($about, static fn (array $alias): bool => null !== $alias['name'])),
             'visibility' => [] === $modifiers ? 0 : $modifiers[count($modifiers) - 1]['visibility'],
-            'excluded' => array_any($this->exclusions, static fn (array $exclusion): bool => 0 === strcasecmp($exclusion['trait'], $trait) && 0 === strcasecmp($exclusion['method'], $method)),
+            'excluded' => isset($this->excluded[strtolower($trait.'::'.$method)]),
         ];
     }
 
     // A method the class or trait declares itself wins over a trait's; among traits a concrete method replaces an abstract one of its name, whatever the visibilities, and otherwise the first one stays. The modifiers are PHP-Parser's, of which only the abstract one counts here.
     public function replaces(string $name, ?int $firstModifiers, int $nextModifiers): bool
     {
-        if (in_array(strtolower($name), $this->own, true)) {
+        if (isset($this->own[strtolower($name)])) {
             return false;
         }
 
