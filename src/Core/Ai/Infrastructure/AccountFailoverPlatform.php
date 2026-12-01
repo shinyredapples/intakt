@@ -172,7 +172,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
         // By the ends at one clock read, because each wait is as old as its lookup; at least a second only after the comparison, because a limit's last second outlasts an ended window.
         $now = $this->clock->now();
-        $stored = $this->storedWaits($read, $now);
+        $stored = $read->leftAt($now);
         $named = [];
         foreach ($stored as $name => $wait) {
             $named[$name] = max($wait, $failures->pinnedUntil(new Account($this->provider, $name)) - $now->getTimestamp());
@@ -182,20 +182,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $own = $this->secondsUntilStartable($decision, $named);
 
         return $own > $inAStore ? EveryAccountCoolingDown::inNoStore($this->provider, max(1, $own)) : new EveryAccountCoolingDown($this->provider, max(1, $inAStore));
-    }
-
-    // What each account's stored hold still has to run at $now, from its end and never from the whole-second wait of the read, because time passes between that read and this comparison; zero or less once the hold has ended.
-    /**
-     * @return array<string, int>
-     */
-    private function storedWaits(AccountWaits $read, DateTimeImmutable $now): array
-    {
-        $stored = [];
-        foreach ($read->ends as $name => $end) {
-            $stored[$name] = $end->getTimestamp() - $now->getTimestamp() + (int) ($end->format('u') > $now->format('u'));
-        }
-
-        return $stored;
     }
 
     // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. Its callers make that at least a second, so a refused call never waits 0 s, and only after outOfAccounts() compared the stored and the own waits, because an ended ceiling rounded up to a second would hide an unsaved limit's last second; at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
@@ -335,7 +321,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     private function shortestWaitNamed(AccountWaits $read, SendFailures $failures): ?int
     {
         $now = $this->clock->now();
-        $waits = $this->storedWaits($read, $now);
+        $waits = $read->leftAt($now);
         $named = [];
         $stored = [];
         foreach (array_keys($this->platforms) as $name) {

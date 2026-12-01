@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use ArrayObject;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -11,6 +12,7 @@ use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
+use Intakt\Core\Ai\Infrastructure\AccountWaits;
 use Intakt\Core\Ai\Infrastructure\ModelWaits;
 use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
@@ -28,11 +30,13 @@ use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Throwable;
 
 // A wait is judged at the moment the call ends, never by a read made earlier in the same call: a hold or a ceiling that ended in between must neither shorten nor hide the wait an unsaved pinned limit still owes.
 #[CoversClass(AccountFailoverPlatform::class)]
 #[CoversClass(AccountPlatform::class)]
 #[CoversClass(ModelWaits::class)]
+#[UsesClass(AccountWaits::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]
 #[UsesClass(PinnedProvider::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
@@ -74,28 +78,23 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
 
         $answer = $platform->invoke('owner/model:router', 'Review.');
 
-        try {
-            $answer->asText();
-        } catch (EveryAccountCoolingDown $out) {
-            self::assertSame([100, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+        $out = self::failureOf(static fn (): string => $answer->asText());
 
-            return;
-        }
-
-        self::fail('The call was expected to end with a cooldown.');
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([100, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
     public function testTheLastSecondOfAnUnsavedPinnedLimitOutlastsACeilingThatHasEnded(): void
     {
         $clock = new MockClock('2026-11-19T12:00:00+00:00');
-        $wait = 0;
+        // The account is free while the call is sent and cooling down from the moment it ends, when the ranking leaves it out for a ceiling that ends during that ranking.
+        $cooling = new ArrayObject();
         $accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('secondsUntilFree')->willReturnCallback(static function () use (&$wait): int {
-            return $wait;
-        });
+        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (): int => [] === $cooling->getArrayCopy() ? 0 : 110);
         $ranking = self::createStub(AccountRanking::class);
-        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, &$wait): RankedAccounts {
-            if (0 === $wait || [] === $ranked) {
+        $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $cooling): RankedAccounts {
+            /** @var list<Account> $ranked */
+            if ([] === $cooling->getArrayCopy() || [] === $ranked) {
                 return new RankedAccounts($ranked, []);
             }
 
@@ -117,16 +116,22 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         );
 
         $answer = $platform->invoke('owner/model:router', 'Review.');
-        $wait = 110;
+        $cooling->append(true);
 
+        $out = self::failureOf(static fn (): string => $answer->asText());
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+        self::assertSame([1, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
+    }
+
+    private static function failureOf(callable $call): Throwable
+    {
         try {
-            $answer->asText();
-        } catch (EveryAccountCoolingDown $out) {
-            self::assertSame([1, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
-
-            return;
+            $call();
+        } catch (Throwable $failure) {
+            return $failure;
         }
 
-        self::fail('The call was expected to end with a cooldown.');
+        self::fail('The call was expected to fail.');
     }
 }

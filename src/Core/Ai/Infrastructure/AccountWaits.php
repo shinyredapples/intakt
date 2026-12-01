@@ -20,4 +20,18 @@ final readonly class AccountWaits
         public array $ends,
     ) {
     }
+
+    // What each account's hold still has to run at $now, from its end and never from the whole-second wait of the read, because time passes between that read and a comparison made when the call ends; zero or less once the hold has ended.
+    /**
+     * @return array<string, int>
+     */
+    public function leftAt(DateTimeImmutable $now): array
+    {
+        $left = [];
+        foreach ($this->ends as $name => $end) {
+            $left[$name] = $end->getTimestamp() - $now->getTimestamp() + (int) ($end->format('u') > $now->format('u'));
+        }
+
+        return $left;
+    }
 }
