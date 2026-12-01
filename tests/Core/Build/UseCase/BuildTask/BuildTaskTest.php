@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -133,6 +134,7 @@ use Intakt\Core\HandBack\Domain\OpenListItems;
 use Intakt\Core\HandBack\Domain\ParagraphEnd;
 use Intakt\Core\HandBack\Domain\PullRequestTextRule;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleFile;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleSecretScan;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\CheckHandBack;
@@ -274,6 +276,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(OpenedChange::class)]
 #[UsesClass(ProposedChange::class)]
 #[UsesClass(RunCheckJob::class)]
+#[UsesClass(StoredCheckResults::class)]
 #[UsesClass(LostContentCheck::class)]
 #[UsesClass(CheckDependencies::class)]
 #[UsesClass(CheckedLockFiles::class)]
@@ -402,6 +405,8 @@ final class BuildTaskTest extends TestCase
     private LockFactory $locks;
 
     private JobRunner $checkRunner;
+
+    private MockClock $checkClock;
 
     private ?JobSpec $checked = null;
 
@@ -884,6 +889,45 @@ final class BuildTaskTest extends TestCase
         self::assertNotNull($outcome->failure);
         self::assertNull($this->checked);
         self::assertNull($this->remoteTip());
+    }
+
+    public function testThePrePushRowOfACheckJobThatRanRecordsTheJobsSeconds(): void
+    {
+        $this->runner = $this->committingRunner();
+        $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "failed 2\n"], 90);
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::PrePushCheck, $outcome->last);
+        self::assertSame(90, $this->stepsIn($ledger)[5]['check_seconds'] ?? null);
+    }
+
+    public function testAPullRequestTextMissAfterAPassedCheckJobKeepsTheJobsSecondsInThePrePushRow(): void
+    {
+        $this->runner = $this->committingRunner(text: "feat: task 7\n\n- E1: red\n");
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [$this->taskWithEvidence()])->run($this->request(7, $this->remote->path));
+
+        self::assertNotNull($outcome->failure);
+        self::assertSame(0, $this->stepsIn($ledger)[5]['check_seconds'] ?? null);
+    }
+
+    public function testThePrePushRowOfAMirrorThatCannotBeUpdatedRecordsNoCheckRun(): void
+    {
+        $moved = $this->remote->path.'-moved';
+        $this->runner = $this->runnerAfterWhich($this->committingRunner(), fn () => rename($this->remote->path, $moved));
+        $ledger = new InMemoryLedger();
+
+        try {
+            $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+        } finally {
+            rename($moved, $this->remote->path);
+        }
+
+        self::assertSame(BuildStep::PrePushCheck, $outcome->last);
+        self::assertArrayNotHasKey('check_seconds', $this->stepsIn($ledger)[5]);
     }
 
     public function testACheckJobThatLeavesNoResultEndsAtThePrePushCheckWithFixedText(): void
@@ -1697,6 +1741,7 @@ final class BuildTaskTest extends TestCase
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
         $this->tiers = $tiers;
         $this->runner = new ScriptedJobRunner($this->output);
+        $this->checkClock = new MockClock();
         $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "passed\n", RunCheckJob::LOG => "ok\n"]);
         new Filesystem()->dumpFile($this->output.'/'.RunBuildJob::BUNDLE, 'BUNDLE');
         new Filesystem()->dumpFile($this->output.'/'.RunBuildJob::PULL_REQUEST_TEXT, "feat: task 7\n");
@@ -1730,11 +1775,12 @@ final class BuildTaskTest extends TestCase
     /**
      * @param array<string, string> $files
      */
-    private function checkLeaving(array $files): JobRunner
+    private function checkLeaving(array $files, int $seconds = 0): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($files): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($files, $seconds): JobResult {
             $this->checked = $spec;
+            $this->checkClock->sleep($seconds);
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of($files));
         });
@@ -1897,12 +1943,12 @@ final class BuildTaskTest extends TestCase
     {
         $configured = self::createStub(ConfiguredRepositories::class);
         $configured->method('nameOf')->willReturn($this->configuredRepository);
-        $builds = new RunBuildJob($this->tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, new BuildLimits(1, 1, 1, 1), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $builds = new RunBuildJob($this->tiers, new BuilderPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $git = new RepositoryGit(new HardenedGit());
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
         $dependencies = new CheckJobsFor($this->mirrors.'-checks')->dependencies($this->checkRunner, new PhpGate());
-        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), self::CHECK_SCRIPT);
+        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.
         $parked = new ParkedTasks($this->parkedRows ??= ParkedTaskTable::inMemory(), $ledger, self::createStub(ManagerRegistry::class), new MockClock());

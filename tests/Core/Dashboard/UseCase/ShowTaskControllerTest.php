@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\ParkedChoice;
 use Intakt\Core\Build\Contract\ParkedQuestion;
 use Intakt\Core\Build\Contract\ParkedQuestions;
@@ -60,7 +61,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Stopped at clone: the folder exists already', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Failed', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Failed'], $page);
         self::assertSame('the folder exists already', $page->filter('#step-clone .step-failure')->text());
     }
 
@@ -122,7 +123,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Last recorded step: hand_back_check passed.', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed'], $page);
     }
 
     public function testATaskThatStoppedAtThePrePushCheckShowsItsReason(): void
@@ -137,7 +138,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Stopped at pre_push_check: the check command failed (exit code 2)', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Failed', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Failed'], $page);
     }
 
     public function testATaskThatStoppedAtThePushShowsThePushStepFailedWithItsReason(): void
@@ -148,7 +149,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Stopped at push: the remote refused the push of task-42 (git push exited with 1)', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Passed', 'Push Failed', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Passed', 'Push Failed'], $page);
         self::assertSame('the remote refused the push of task-42 (git push exited with 1)', $page->filter('#step-push .step-failure')->text());
     }
 
@@ -184,7 +185,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Last recorded step: build_job passed.', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed'], $page);
     }
 
     public function testATaskThatStoppedAtTheHandBackCheckShowsItsRefusal(): void
@@ -198,7 +199,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Stopped at hand_back_check: the bundle is not a readable git bundle', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Failed', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Failed'], $page);
     }
 
     public function testATaskWhoseCloneStepPassedSaysTheCloneIsTheLastRecordedStep(): void
@@ -210,7 +211,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Last recorded step: clone passed.', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed'], $page);
     }
 
     public function testATaskThatStoppedAtTheBuildJobShowsItsVerdict(): void
@@ -223,7 +224,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Stopped at build_job: the build made no commit on the task\'s branch', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Failed', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Failed'], $page);
         self::assertSame('the build made no commit on the task\'s branch', $page->filter('#step-build_job .step-failure')->text());
     }
 
@@ -234,7 +235,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Last recorded step: task passed.', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Not reached', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed'], $page);
     }
 
     public function testATaskBuiltAgainShowsOnlyItsLatestRun(): void
@@ -247,7 +248,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Failed', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Failed'], $page);
         self::assertStringNotContainsString('git fetch', $page->filter('main')->text());
     }
 
@@ -260,7 +261,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
-        self::assertSame(['Task Failed', 'Mirror Not reached', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Failed'], $page);
     }
 
     public function testTheStepsOfAnotherTaskOrProjectAreNotShown(): void
@@ -271,7 +272,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
-        self::assertSame(['Task Passed', 'Mirror Not reached', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed'], $page);
         self::assertStringNotContainsString('failed', $page->filter('main')->text());
     }
 
@@ -371,7 +372,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
-        self::assertSame(['Task Passed', 'Mirror Not reached', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed'], $page);
     }
 
     public function testACredentialInTheFailureIsRedacted(): void
@@ -403,7 +404,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Parked at build_job: the build asked a question.', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Asked', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Asked'], $page);
         self::assertSame('Keep the old flag?', $page->filter('#parked-question-text')->text());
         self::assertSame(['keep it', 'drop it'], $page->filter('#parked-question-choices li')->each(static fn (Crawler $choice): string => $choice->text()));
         self::assertSame('Recommended: drop it', $page->filter('#parked-question-recommendation')->text());
@@ -458,7 +459,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
-        self::assertSame(['Task Passed', 'Mirror Not reached', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
+        $this->assertStepHeads(['Task Passed'], $page);
     }
 
     public function testATaskTheLedgerHoldsNoStepOfIsNotFound(): void
@@ -511,6 +512,17 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
     private function stepHeads(Crawler $page): array
     {
         return $page->filter('section.build-step .round-head')->each(static fn (Crawler $head): string => $head->text());
+    }
+
+    // The steps after the recorded ones say "Not reached", derived from the build's own steps, because every test would name them all otherwise.
+    /**
+     * @param list<string> $recorded
+     */
+    private function assertStepHeads(array $recorded, Crawler $page): void
+    {
+        $notReached = array_map(static fn (BuildStep $step): string => ucfirst(str_replace('_', ' ', $step->value)).' Not reached', array_slice(BuildStep::cases(), count($recorded)));
+
+        self::assertSame([...$recorded, ...$notReached], $this->stepHeads($page));
     }
 
     private function stepOfRun(string $run, string $step, ?string $failure = null): void

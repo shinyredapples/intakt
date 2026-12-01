@@ -112,10 +112,9 @@ final readonly class ScriptDirectory
 
     private function record(int $call): string
     {
-        $pid = (int) getmypid();
-        $start = new ProcParents()->startOf($pid) ?? throw new RecordNotPublished($this->path.'/'.$call);
+        $process = RecordedProcess::current() ?? throw new RecordNotPublished($this->path.'/'.$call);
 
-        return json_encode(['call' => $call, 'pid' => $pid, 'start' => $start, 'at' => (float) $this->clock->now()->format('U.u')], JSON_THROW_ON_ERROR);
+        return json_encode(['call' => $call, 'pid' => $process->pid, 'start' => $process->started, 'at' => (float) $this->clock->now()->format('U.u')], JSON_THROW_ON_ERROR);
     }
 
     // False only when the name was taken; any other failure throws, because retrying it would never end.

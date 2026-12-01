@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack;
 
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotLinks;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotPins;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotUses;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleFile;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\BundleSecretScan;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\CheckHandBack;
@@ -23,6 +25,9 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
@@ -34,11 +39,11 @@ final readonly class CheckJobsFor
 
     public const string INSTALL_SCRIPT = __DIR__.'/../../../docker/job/install.sh';
 
-    public function __construct(private string $folder)
+    public function __construct(private string $folder, private ?StoredCheckResults $results = null)
     {
     }
 
-    public function runCheckJob(JobRunner $runner, ?Gate $gate = null): RunCheckJob
+    public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
         $gate ??= new PhpGate();
@@ -50,8 +55,16 @@ final readonly class CheckJobsFor
             $runner,
             $gate,
             new Filesystem(),
+            $clock ?? new MockClock('2026-11-20 10:00:00 UTC'),
+            $this->results ?? $this->unkeptResults(),
             self::CHECK_SCRIPT,
         );
+    }
+
+    // An empty database without the table, because a test that reads no result back needs none, and the store only logs a record it cannot write.
+    public function unkeptResults(): StoredCheckResults
+    {
+        return new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger());
     }
 
     public function dependencies(JobRunner $runner, Gate $gate): CheckDependencies
