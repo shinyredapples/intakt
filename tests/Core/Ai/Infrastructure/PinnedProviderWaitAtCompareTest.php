@@ -91,11 +91,11 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         /** @var ArrayObject<int, bool> $cooling */
         $cooling = new ArrayObject([false]);
         $accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (): int => $cooling[0] ? 110 : 0);
+        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (): int => true === $cooling[0] ? 110 : 0);
         $ranking = self::createStub(AccountRanking::class);
         $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $cooling): RankedAccounts {
             /** @var list<Account> $ranked */
-            if (!$cooling[0] || [] === $ranked) {
+            if (true !== $cooling[0] || [] === $ranked) {
                 return new RankedAccounts($ranked, []);
             }
 
