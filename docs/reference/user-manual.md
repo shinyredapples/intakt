@@ -545,9 +545,7 @@ The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`with
 
 The gate hands Rector its files in a list file named by `INTAKT_RECTOR_PATHS_FILE`. A list file that is missing or incomplete fails the gate; it never checks fewer files. To run Rector by hand, name the paths on its command line.
 
-Since Rector 2.9 each worker receives the paths of Rector's configuration on its own command line, up to 128 KiB in all. The gate therefore names a folder whose every PHP file is selected once, with a pattern. When a selected file disappears or another PHP file appears in such a folder while Rector runs, the gate fails and says that the tree changed; run it again.
-
-A large selection that takes only part of each folder (about 1,300 files) can still exceed that limit: the workers then do not start and the gate fails with `tool failed`, never passing unchecked.
+Since Rector 2.9 each worker receives the paths of Rector's configuration on its own command line, up to 128 KiB in all. The gate therefore runs Rector in batches, one after another, each small enough for that limit, and reports the findings of all batches together. A file that disappears before its batch starts, or a batch in which Rector cannot run, fails the gate with `tool failed`.
 
 ## Reading the whole report of `bin/check`
 
