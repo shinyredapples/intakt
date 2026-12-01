@@ -328,6 +328,47 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame($findings, substr_count($this->ruleFindingsIn($sandbox), '() returns list<int>'));
     }
 
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [1]; }', 'final class Reader { use Reads; }', 'read() returns list<int>'], 'a method')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [1]; }', 'final class Reader { use Reads { read as protected; read as public shown; } }', 'shown() returns list<int>'], 'an alias')]
+    #[TestWith(['abstract public function read(): array;', 'abstract class Reader { use Reads; }', 'read() returns array'], 'an abstract method')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [1]; }', 'function readers(): array { return [new class { use Reads; }, new class {}]; }', 'read() returns list<int>'], 'a method of an anonymous class')]
+    #[TestWith(['/** @return list<int> */ protected function read(): array { return [1]; }', 'function readers(): array { return [new class { use Reads { read as public; } }, new class {}]; }', 'read() returns list<int>'], 'a method an anonymous class makes public')]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', 'final class Reader { /** @use Reads<list<int>> */ use Reads; }', 'read() returns list<int>'], 'a template the class fills')]
+    #[TestWith(['/** @param list<int> $items */ public function __construct(array $items) {}', 'final class Reader { use Reads; }', '__construct() parameter $items is typed list<int>'], 'a constructor')]
+    #[TestWith(['/** @param list<int> $items */ public function __construct(private mixed $items) {}', 'final class Reader { use Reads; }', '__construct() parameter $items is typed list<int>'], 'a promoted constructor parameter')]
+    #[TestWith(['private function __construct(/** @var list<int> */ public array $items) {}', 'final class Reader { use Reads; }', '$items is typed list<int>'], 'a promoted property')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [1]; }', 'final class Reader extends Base {}', 'read() returns list<int>'], 'a method a parent under src takes')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [1]; }', 'final class Reader { use Wraps; }', 'read() returns list<int>'], 'a method a trait under src takes')]
+    public function testAMemberOfAVendorTraitIsNotJudgedAndOneOfATraitUnderSrcIs(string $member, string $class, string $finding): void
+    {
+        $findings = $this->ruleFindingsIn($this->readersTakingATraitUnderSrcAndAVendors($member, $class));
+
+        self::assertSame([[$finding], []], [$this->judgedInModule('Own', $findings), $this->judgedInModule('Vendors', $findings)]);
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[TestWith(['/** @return list<int> */ public function read(): array { return [2]; }', ['read() returns list<int>']], 'a list of ints')]
+    #[TestWith(['/** @return list<\stdClass> */ public function read(): array { return []; }', []], 'a list of objects')]
+    public function testAMethodTheClassDeclaresItselfIsJudgedWhateverAVendorTraitReturns(string $own, array $expected): void
+    {
+        $findings = $this->ruleFindingsIn($this->readersTakingATraitUnderSrcAndAVendors('/** @return list<int> */ abstract public function read(): array;', "final class Reader { use Reads; {$own} }"));
+
+        self::assertSame($expected, $this->judgedInModule('Vendors', $findings));
+    }
+
+    #[TestWith(['new class extends Base { /** @return list<\stdClass> */ public function read(): array { return []; } }, new class extends Base {}', 1], 'one that overrides the method')]
+    #[TestWith(['new class { use Reads; /** @return list<\stdClass> */ public function read(): array { return []; } }, new class { use Reads; }', 1], 'one that declares it beside the trait')]
+    #[TestWith(['new class extends Base { /** @return list<int> */ public function read(): array { return []; } }, new class extends Base {}', 2], 'one that overrides it with a list of ints')]
+    #[TestWith(['new class extends Base { private function load(): void {} }, new class extends Base {}', 2], 'one that declares another method')]
+    public function testEachOfTwoAnonymousClassesOnOneLineIsJudgedByTheMethodItHas(string $classes, int $findings): void
+    {
+        $sandbox = $this->readersTakingATraitUnderSrcAndAVendors('/** @return list<int> */ public function read(): array { return [1]; }', "function readers(): array { return [{$classes}]; }");
+
+        self::assertSame(array_fill(0, $findings, 'read() returns list<int>'), $this->judgedInModule('Own', $this->ruleFindingsIn($sandbox)));
+    }
+
     #[DataProvider('compositionsThatExcludeAnAbstractMethod')]
     public function testAnAbstractTraitMethodInsteadofExcludesIsJudgedAsPhpKeepsIt(string $folder, string $use): void
     {
@@ -624,6 +665,33 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n".('Contract' === $folder ? '' : "use Intakt\\Core\\Sample\\{$folder}\\Reads;\n")."final class Reader { {$body} }\n");
 
         return $sandbox;
+    }
+
+    // in a folder that the gate does not exclude, because the test container finds only the classes of the files it analyzes
+    private function readersTakingATraitUnderSrcAndAVendors(string $member, string $class): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $templates = str_contains($member, ' T ') ? '/** @template T */' : '';
+
+        foreach (['Own' => 'src/Core/Own/Domain', 'Vendors' => 'packages/vendors'] as $module => $folder) {
+            $uses = "<?php\nnamespace Intakt\\Core\\{$module}\\%s;\nuse Fixture\\{$module}\\Reads;\n";
+            $sandbox->write("{$folder}/Reads.php", "<?php\nnamespace Fixture\\{$module};\n{$templates}\ntrait Reads { {$member} }\n");
+            $sandbox->write("src/Core/{$module}/Domain/Base.php", sprintf($uses, 'Domain')."abstract class Base { use Reads; }\n");
+            $sandbox->write("src/Core/{$module}/Domain/Wraps.php", sprintf($uses, 'Domain')."trait Wraps { use Reads; }\n");
+            $sandbox->write("src/Core/{$module}/Contract/Reader.php", sprintf($uses, 'Contract')."use Intakt\\Core\\{$module}\\Domain\\{Base, Wraps};\n{$class}\n");
+        }
+
+        return $sandbox;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function judgedInModule(string $module, string $findings): array
+    {
+        preg_match_all("~^src/Core/{$module}/Contract/.*::(\\S+ .+?): a module~m", $findings, $found);
+
+        return $found[1];
     }
 
     /**
