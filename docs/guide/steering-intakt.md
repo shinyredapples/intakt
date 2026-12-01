@@ -55,7 +55,7 @@ You can ask Intakt which reviewers a change would get, before any review runs an
 
 ## Checking which model tier a build would get
 
-Ask which tier (strong, standard or light) a build would start on, at no model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints the tier and its reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label. After the same P1 on a third head of the `--change`, it prints an error instead: the task waits for the Maintainer. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
+Ask which tier (strong, standard or light) a build would start on, at no model cost: `php bin/console intakt:build:tier <project> --label=model:light --path=config/gates/phpstan.neon` prints the tier and its reason (`default`, `label`, `sensitive-path`; `setback` and `confirmed-escalation` with `--setback` and `--change`). A sensitive path beats a `model:` label. After the same P1 on a third head of the `--change`, it prints an error until a newer head's review is clean. Full order: [which tier a build runs on](../user/README.md#which-tier-a-build-runs-on).
 
 Today only a task's first build starts on the chosen tier, picked from its labels. Rebuilding a sent-back change on the chosen tier is still planned.
 

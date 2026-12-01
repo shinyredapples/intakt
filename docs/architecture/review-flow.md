@@ -103,9 +103,9 @@ The first part of plan task T61 (escalation of a recurring P1, issue #2735): `Ro
 
 The next part of plan task T61 (issue #3077): `JudgedRounds::record()` locks the round row and then the change's `ChangeFindings` row (`StoredFindings::lockChangeOf()`, the lock a completing round takes after its own, so two judgings of one change run in turn and each reads the other's `judge_done`).
 
-After `RoundLedger::judgeDone()` it calls `RecordRecurringP1s::of()`, which asks `RecurringP1s::foundWith()` for the recurrences and appends them through `RoundLedger::recurringP1Found()` as `recurring_p1_found` events (`Contract\RecurringP1Found`: `round`, `finding`, `key`, `first_round`) in the same transaction.
+After `RoundLedger::judgeDone()` it calls `RecordRecurringP1s::of()`, which asks `RecurringP1s::judgingOf()` for the recurrences and the hand-overs, both derived from one read of the settled rounds, and appends the recurrences through `RoundLedger::recurringP1Found()` as `recurring_p1_found` events (`Contract\RecurringP1Found`: `round`, `finding`, `key`, `first_round`) in the same transaction.
 
-`foundWith()` reads the change's rounds over every spelling of its address (`ReviewRounds::ofEverySpelling()`, oldest first: the rounds migration `Version20261122100000` left under an old spelling, then the canonical sequence in number order; a round stored before identities were recorded names no head and is left out).
+It reads the change's rounds over every spelling of its address (`ReviewRounds::ofEverySpelling()`, oldest first: the rounds migration `Version20261122100000` left under an old spelling, then the canonical sequence in number order; a round stored before identities were recorded names no head and is left out).
 
 It makes one scan of the `judge_done` events and keeps the rows of those rounds, and takes from each row the places it flags: each act id with a non-null key in `p1_keys` (a P1 that names no regular file gets no key and is judged again; a row written before keys were recorded flags nothing).
 
@@ -153,7 +153,7 @@ A recurrence on a head covered by a hand-over skips the verdict lookup and the d
 
 ## The third time
 
-Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` first asks `RecurringP1s::handOversWith()` for the change's `RecurringP1HandOvers`. Over the change's settled rounds, heads count per key in the order of their first flagging round, over every spelling of the change's address, so an earlier head judged late still makes a later head the third.
+Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` takes the change's `RecurringP1HandOvers` from the same `RecurringP1s::judgingOf()` as the recurrences. Over the change's settled rounds, heads count per key in the order of their first flagging round, over every spelling of the change's address, so an earlier head judged late still makes a later head the third.
 
 Every head from the third on is handed over once per key (two P1 keys can each get a record on one head; the decision to reuse or escalate is per head): `RoundLedger::recurringP1HandedOver()` appends `recurring_p1_handed_over` (`Contract\RecurringP1HandedOver`: its first round, `finding`, `key`, `earlier_rounds`) after the `recurring_p1_found` rows, in the judging's transaction.
 
