@@ -109,8 +109,9 @@ final readonly class BootedConsole
 
     /**
      * @param list<string> $names
+     * @param list<string> $arguments
      */
-    public function answerAtShutdown(string $hook, array $names): stdClass|string
+    public function answerAtShutdown(string $hook, array $names, array $arguments = []): stdClass|string
     {
         $scratch = ScratchDirectory::create('intakt-route-classes');
 
@@ -126,7 +127,7 @@ final readonly class BootedConsole
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
             // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
             file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
 
             // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated.
             if (!$booted->succeeded()) {

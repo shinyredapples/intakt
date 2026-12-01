@@ -147,6 +147,44 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a file for this environment' => ['', "when@prod:\n    probe_import:\n        resource: ../../src/ShowProbeController.php\n        type: attribute\n"];
     }
 
+    #[DataProvider('declarationsOfARouteFile')]
+    public function testAPhpRouteFileThatDeclaresAFunctionOrClassPassesTheGate(string $file, string $import, string $declaration): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $path = str_starts_with($declaration, 'function') ? 'registration_fixture_redirect_path()' : 'RegistrationFixtureRedirect::PATH';
+        $sandbox->write($file, <<<PHP
+        <?php
+
+        use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+
+        {$declaration}
+
+        return static function (RoutingConfigurator \$routes): void {
+            \$routes->add('fixture_redirect', {$path})
+                ->controller('Symfony\Bundle\FrameworkBundle\Controller\RedirectController::urlRedirectAction')
+                ->defaults(['path' => '/probe']);
+        };
+        PHP);
+        $sandbox->write('config/routes/when.yaml', $import);
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function declarationsOfARouteFile(): iterable
+    {
+        $function = "function registration_fixture_redirect_path(): string\n{\n    return '/old';\n}";
+        $class = "final class RegistrationFixtureRedirect\n{\n    public const string PATH = '/old';\n}";
+        $import = "when@prod:\n    probe_import:\n        resource: ../extra/helper.php\n";
+
+        yield 'a function' => ['config/routes/helper.php', '', $function];
+        yield 'a class' => ['config/routes/helper.php', '', $class];
+        yield 'a function in a file for this environment' => ['config/extra/helper.php', $import, $function];
+        yield 'a class in a file for this environment' => ['config/extra/helper.php', $import, $class];
+    }
+
     public function testAFactoryOfAServiceDeclaredWithAnAbstractApplicationClassIsJudgedByTheObjectItReturns(): void
     {
         $sandbox = $this->abstractEndpointSandbox();
@@ -610,7 +648,6 @@ final class RegistrationGateTest extends SandboxTestCase
     public function testAConfigRouteWhosePathIsTheRawTextOfAnAttributeFailsTheGate(string $path, string $escaped): void
     {
         $sandbox = $this->sandboxWithAttributePath($path);
-        $this->replaceIn($sandbox->root.'/src/Kernel.php', "        \$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');\n", '');
         $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: '".$escaped."'\n    controller: ".self::CONTROLLER."\n");
 
         $result = $sandbox->gateResult(new RegistrationGate());

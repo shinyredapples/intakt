@@ -9,12 +9,29 @@ use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read, and of them only those an attribute import loaded, which Symfony's AttributeClassLoader records as a resource of the route collection, so a config route that copies an attribute nobody imports is told from it, and an abstract class, which no import loads, is answered with no routes; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
-    private const string READ_ATTRIBUTES = <<<'PHP'
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one.
+    private const string READ_IMPORTS = <<<'PHP'
         <?php
 
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
+
+        register_shutdown_function(static function (): void {
+            [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            $kernel = new $kernelClass(%3$s, false);
+            $kernel->boot();
+            $resources = $kernel->getContainer()->get('router')->getRouteCollection()->getResources();
+            $loaded = array_filter($resources, static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
+            $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
+            file_put_contents(%2$s, json_encode(['classes' => $classes], JSON_THROW_ON_ERROR));
+        });
+
+        PHP;
+
+    // Because only the booted console resolves every import, environment and closure of the config, the attributes are read there with Symfony's own loader, for the environment the routes were listed in; Symfony calls a controller name that is a function before it looks up a service of that ID, so functions are read first, before loading a class may declare one; a class alias may name an application class under any namespace, so each name is answered with the class it reflects to, and only application classes have their attributes read, and of them only those an attribute import loaded, which Symfony's AttributeClassLoader records as a resource of the route collection, so a config route that copies an attribute nobody imports is told from it, and an abstract class, which no import loads, is answered with no routes; the kernel class comes first in the list, then the classes imports loaded, an empty name and the names to read; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias; a numeric route name reaches the loop as an integer key, so it is cast back to the string it is; the router lists each path with its container parameters resolved, so Symfony's own router resolves a path that holds a percent sign, with the parameters of a kernel booted for it, and one it cannot resolve is answered with no path.
+    private const string READ_ATTRIBUTES = <<<'PHP'
+        <?php
+
         use Symfony\Component\DependencyInjection\Container;
         use Symfony\Component\DependencyInjection\Exception\ExceptionInterface;
         use Symfony\Component\DependencyInjection\ParameterBag\ContainerBag;
@@ -27,18 +44,19 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         register_shutdown_function(static function (): void {
             $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernelClass = array_shift($names);
-            $container = null;
-            $booted = static function () use ($kernelClass, &$container): Container {
-                if (null === $container) {
+            $imported = array_splice($names, 0, array_search('', $names, true));
+            array_shift($names);
+            $bag = null;
+            $parameters = static function () use ($kernelClass, &$bag): ContainerBag {
+                if (null === $bag) {
                     $kernel = new $kernelClass(%3$s, false);
                     $kernel->boot();
-                    $container = $kernel->getContainer();
+                    $bag = new ContainerBag($kernel->getContainer());
                 }
 
-                return $container;
+                return $bag;
             };
-            $imported = static fn (string $class): bool => array_any($booted()->get('router')->getRouteCollection()->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource && 'reflection.'.$class === (string) $resource);
-            $listedPath = static function (string $path) use ($booted): ?string {
+            $listedPath = static function (string $path) use ($parameters): ?string {
                 if (!str_contains($path, '%%')) {
                     return $path;
                 }
@@ -47,7 +65,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 $loaders = new Container();
                 $loaders->set('routing.loader', new ClosureLoader());
                 try {
-                    return new Router($loaders, static fn (): RouteCollection => $routes, [], null, new ContainerBag($booted()))->getRouteCollection()->get('route')?->getPath();
+                    return new Router($loaders, static fn (): RouteCollection => $routes, [], null, $parameters())->getRouteCollection()->get('route')?->getPath();
                     // Boundary: answers with no path, because the router lists no route whose parameters it cannot resolve, so no listed route can match it.
                 } catch (ExceptionInterface) {
                     return null;
@@ -59,7 +77,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $spelled) {
                 $class = new ReflectionClass($spelled)->getName();
                 $routes = [];
-                if (0 === strncasecmp($class, 'Intakt\\', 7) && $imported($class)) {
+                if (0 === strncasecmp($class, 'Intakt\\', 7) && in_array($class, $imported, true)) {
                     foreach ($loader->load($class)->all() as $name => $route) {
                         $routes[] = ['name' => (string) $name, 'path' => $listedPath($route->getPath()), 'controller' => $route->getDefault('_controller')];
                     }
@@ -236,7 +254,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             return ['routes' => [], 'functions' => []];
         }
 
-        $answer = $this->answerTo(self::READ_ATTRIBUTES, [$listed['kernel'] ?? '', ...$names], $console);
+        $imported = $this->importedClasses($listed['kernel'] ?? null, $console);
+
+        if (is_string($imported)) {
+            return $imported;
+        }
+
+        $answer = $this->answerTo(self::READ_ATTRIBUTES, [$listed['kernel'] ?? '', ...$imported, '', ...$names], $console);
 
         if (is_string($answer)) {
             return $answer;
@@ -250,6 +274,28 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         }
 
         return is_array($answer['routes'] ?? null) ? ['routes' => $answer['routes'], 'functions' => $functions] : 'the answer holds no routes';
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function importedClasses(?string $kernel, BootedConsole $console): array|string
+    {
+        if (null === $kernel) {
+            return 'the service list names no kernel class';
+        }
+
+        // Because --help describes the command instead of running it, the console loads no routes before the hook does.
+        $answer = $console->answerAtShutdown(self::READ_IMPORTS, [$kernel], ['--help']);
+
+        if (is_string($answer)) {
+            return $answer;
+        }
+
+        $answered = $answer->classes ?? null;
+        $classes = is_array($answered) ? array_values(array_filter($answered, is_string(...))) : null;
+
+        return null === $classes || $classes !== $answered ? 'the answer holds no list of imported classes' : $classes;
     }
 
     /**
