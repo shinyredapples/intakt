@@ -46,10 +46,10 @@ final readonly class StartedCodexThread
         $session->record($id);
     }
 
+    // Matched on the event and field names of a recorded stream of the pinned CLI (tests/Fixtures/Codex/first-run.jsonl), because a guessed name would store no id and leave the step unresumable.
     /**
      * @phpstan-impure
      */
-    // Matched on the event and field names of a recorded stream of the pinned CLI (tests/Fixtures/Codex/first-run.jsonl), because a guessed name would store no id and leave the step unresumable.
     private function reportedId(): ?string
     {
         foreach (explode(PHP_EOL, $this->process->getOutput()) as $line) {

@@ -11,6 +11,7 @@ use Intakt\Tests\Core\Ai\Infrastructure\Fixtures\HeldProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -104,10 +105,11 @@ final class StartedCodexThreadTest extends TestCase
     {
         $run = $this->started(self::STARTED.'; exec sleep 30');
         $run->setTimeout(5);
+        $clock = new MonotonicClock();
 
         while (!str_contains($run->getOutput(), self::ID)) {
             $run->checkTimeout();
-            usleep(1000);
+            $clock->sleep(0.001);
         }
 
         try {
