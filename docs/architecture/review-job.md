@@ -24,7 +24,8 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
    - A job with a login has the login as a third read-only input, at `/input/login`, which is also the script's last argument.
 6. **Outcome**, read from the job's output only:
    - `The review job ran out of memory.` or `ran out of time.` when the engine stopped it, and `left an output the runner refuses to read.` for `JobOutputRefused`, whatever the output says. A stopped job's `ReviewJobFailure::$stage` is `after_the_cli` once `review.log` holds the script's `<provider> started` line, and `before_the_cli` without it; a refused output is `after_the_cli`, because nothing shows whether the CLI ran, and a call taken as free could have been paid;
-   - an exit code other than 0 is `The review job refused to run the reviewer: <reason>.`, with the text of the last `refused: ` line of `review.log` (or `it exited with <code>`): the script sets that code only for a refusal before the CLI ran, and the CLI cannot set it;
+   - an exit code other than 0 is `The review job refused to run the reviewer: <reason>.`, with the text of the last `refused: ` line of `review.log` (or `it exited with <code>`): the script sets that code only before the CLI ran, and the CLI cannot set it;
+   - that code with the `<provider> started` line in the log means a signal from outside ended the job: `The review job ended with <code> after it started the reviewer's CLI <provider>.`, `after_the_cli`, with the usage reported;
    - otherwise the last `<provider> exited with <status>` line of `review.log`, which the script writes after the CLI ended, must say 0 (`The reviewer's CLI <provider> exited with <status>.`, or `did not report how ...` without one);
    - then `ReviewJobAnswer::read()` reads `answer`: for `claude_code` an event stream (`--output-format stream-json`) whose every line is a JSON object, whose answer is the last event with `type` `result`, when it has `is_error` false and a non-empty text `result`.
 
@@ -46,6 +47,8 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 `docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`) runs as the job's command after the [start check](job-containers.md#start-check). It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
 
 Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status, so the CLI can never end the job with the code of a refused checkout. Five or six arguments are needed (`refused: usage: ...` otherwise).
+
+When the `<provider> started` line cannot be written, the script exits with 1 too and runs no CLI; the log then holds no reason.
 
 The sixth, `<login file>`, is optional and for `claude_code` alone (with `codex` it is `a login is for claude_code only`, and `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account are `claude_code`). After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs. The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, in its environment only.
 

@@ -309,6 +309,21 @@ final class ReviewJobTest extends TestCase
         }
     }
 
+    // A signal from outside ends the job with a code the script never exits with, so the code alone does not tell a refusal from a CLI that ran.
+    public function testAJobThatEndedWithAnotherCodeAfterItsCliStartedIsNoRefusal(): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\nrefused: the CLI's own words\n", ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 137), $output))->run($this->request());
+            self::fail('A job that was cut off was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame('The review job ended with 137 after it started the reviewer\'s CLI claude_code.', $failure->getMessage());
+            self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
+            self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
+        }
+    }
+
     /**
      * @return iterable<string, array{JobCause}>
      */

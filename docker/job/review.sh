@@ -3,6 +3,7 @@
 # Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
 # Refuses with exit 1, before the CLI runs, a login for codex or one that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, and a job without the proxy; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
+# Also exits with 1 before the CLI runs when its start line cannot be written.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors) and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 set -u
 set -f
@@ -238,8 +239,9 @@ if [ -n "$login" ]; then
     read_the_login
 fi
 
-# Written before the CLI starts, so a job the engine stops later is known to have run it and may have spent tokens.
-printf '%s started\n' "$provider" >> "$log"
+# Written before the CLI starts, so a job the engine stops later is known to have run it and may have spent tokens; no line, no CLI.
+# After a newline, because an error of git's that was cut off could otherwise share the line.
+printf '\n%s started\n' "$provider" >> "$log" || exit 1
 # The redirections are opened before the subshell enters the checkout, so a relative path names the same file as above.
 (
     cd "$checkout" || exit 1

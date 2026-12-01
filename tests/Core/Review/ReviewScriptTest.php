@@ -113,6 +113,31 @@ final class ReviewScriptTest extends TestCase
         self::assertStringEndsWith("claude_code started\ncli error\nclaude_code exited with 0\n", $this->outputFile('review.log'));
     }
 
+    #[TestWith(['claude_code', 'claude-opus-5-5'])]
+    #[TestWith(['codex', 'gpt-5.5'])]
+    public function testTheCliDoesNotRunWhenItsStartLineCannotBeWritten(string $provider, string $model): void
+    {
+        symlink('/dev/full', $this->output.'/review.log');
+
+        $run = $this->whenTheReviewRunsWith($provider, $model);
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertFileDoesNotExist($this->folder.'/ran');
+        self::assertFileDoesNotExist($this->output.'/answer');
+    }
+
+    public function testTheStartLineStandsOnALineOfItsOwnAfterAnErrorThatWasCutOff(): void
+    {
+        $git = trim((string) shell_exec('command -v git'));
+        file_put_contents($this->bin.'/git', "#!/bin/sh\nprintf 'warning: cut' >&2\nexec ".$git." \"\$@\"\n");
+        chmod($this->bin.'/git', 0o755);
+
+        $run = $this->whenTheReviewRuns();
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertMatchesRegularExpression('/^claude_code started$/m', $this->outputFile('review.log'));
+    }
+
     public function testARefusedCheckoutLogsNoStartLine(): void
     {
         $this->givenTheCli('claude', 'echo answered');

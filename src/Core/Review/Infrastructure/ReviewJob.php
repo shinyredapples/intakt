@@ -216,10 +216,7 @@ final readonly class ReviewJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
             JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
-            // The CLI cannot set the script's exit code, which is not 0 only for a refusal before the CLI ran.
-            JobCause::Exited => 0 === $result->end->exitCode
-                ? $this->answered($request, $result->output)
-                : throw ReviewJobFailure::refused($this->refusalIn($request, $result->output) ?? sprintf('it exited with %d', $result->end->exitCode)),
+            JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
         };
     }
 
@@ -249,6 +246,15 @@ final readonly class ReviewJob
         }
 
         return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+    }
+
+    // The CLI cannot set the script's exit code, which is not 0 only for a refusal before the CLI ran; with the start line, something from outside ended the job.
+    private function endedWith(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, int $exitCode): ReviewJobFailure
+    {
+        return match ($this->stageOf($request, $output)) {
+            ReviewJobStage::AfterTheCli => ReviewJobFailure::ended($request->model->provider, $exitCode, $this->usageIn($request, $output)),
+            ReviewJobStage::BeforeTheCli => ReviewJobFailure::refused($this->refusalIn($request, $output) ?? sprintf('it exited with %d', $exitCode)),
+        };
     }
 
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.

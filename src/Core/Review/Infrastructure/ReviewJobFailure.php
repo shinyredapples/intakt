@@ -72,6 +72,14 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
     /**
      * @param list<TokenUsageInterface> $usage
      */
+    public static function ended(Provider $provider, int $exitCode, array $usage): self
+    {
+        return new self(sprintf('The review job ended with %d after it started the reviewer\'s CLI %s.', $exitCode, $provider->value), $usage, ReviewJobStage::AfterTheCli);
+    }
+
+    /**
+     * @param list<TokenUsageInterface> $usage
+     */
     public static function cliFailed(Provider $provider, int $status, array $usage): self
     {
         return new self(sprintf('The reviewer\'s CLI %s exited with %d.', $provider->value, $status), $usage, ReviewJobStage::AfterTheCli);
