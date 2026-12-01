@@ -427,6 +427,17 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame(['exposed'], $this->namesIn($this->ruleFindingsIn($sandbox)));
     }
 
+    #[TestWith(['exposed', 'exposed'], 'the same declaration twice')]
+    #[TestWith(['exposed', 'shown'], 'an alias of its own in each branch')]
+    public function testAClassDeclaredInBothBranchesOfAConditionIsJudgedOnThePublicTraitAliasOfEachBranch(string $first, string $second): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    public function read(): array { return [1]; }\n}\nif (extension_loaded('example')) {\n    final class Reader {\n        use Reads { read as public {$first}; read as private; }\n    }\n} else {\n    final class Reader {\n        use Reads { read as public {$second}; read as private; }\n    }\n}\n");
+
+        preg_match_all('~^\S+:(\d+) .*::(\w+)\(\) returns~m', $this->ruleFindingsIn($sandbox), $found);
+        self::assertSame([['8', '12'], [$first, $second]], [$found[1], $found[2]]);
+    }
+
     #[TestWith(['read as private; read as public exposed;'], 'the private original first')]
     #[TestWith(['read as public exposed; read as private;'], 'the public alias first')]
     public function testAnAnonymousClassIsJudgedOnlyOnItsPublicTraitAlias(string $adaptations): void
@@ -468,7 +479,7 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('src/Core/Sample/Domain/Result.php', self::RESULT_TRAITS);
-        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\{Guarded, GuardedStatic, Held, Joined, Loose, Nested, Other, Result, Wanted, WantedStatic, Wanting};\nfinal class Reader {\n    {$use}\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\{Guarded, GuardedStatic, Held, Joined, Loose, Nested, Other, Result, Wanted, WantedStatic, Wanting};\nabstract class Reader {\n    {$use}\n}\n");
 
         return $this->namesIn($this->ruleFindingsIn($sandbox));
     }
