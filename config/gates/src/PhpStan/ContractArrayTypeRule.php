@@ -78,17 +78,6 @@ final readonly class ContractArrayTypeRule implements Rule
         return str_starts_with($file, $this->root.'/') && 1 === preg_match(self::CONTRACT_FOLDER, substr($file, strlen($this->root) + 1));
     }
 
-    // read from the constructor, not the class's properties, because a parameter that only shares its name with a property a parent promotes is an ordinary parameter
-    /**
-     * @return list<string>
-     */
-    private function promotedParametersOf(ReflectionMethod $constructor): array
-    {
-        $promoted = array_filter($constructor->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->isPromoted());
-
-        return array_values(array_map(static fn (ReflectionParameter $parameter): string => $parameter->getName(), $promoted));
-    }
-
     // a promoted property a trait's constructor brings is the using class's own property, so it crosses the boundary as part of the class
     /**
      * @return list<string>
@@ -112,6 +101,17 @@ final readonly class ContractArrayTypeRule implements Rule
     private function isSpecializedHere(ReflectionClass $declaring, ClassReflection $class): bool
     {
         return !$this->isJudgedHere($declaring, $class) && $this->isContract((string) $declaring->getFileName()) && true === $class->getAncestorWithClassName($declaring->getName())?->isGeneric();
+    }
+
+    // read from the constructor, not the class's properties, because a parameter that only shares its name with a property a parent promotes is an ordinary parameter
+    /**
+     * @return list<string>
+     */
+    private function promotedParametersOf(ReflectionMethod $constructor): array
+    {
+        $promoted = array_filter($constructor->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->isPromoted());
+
+        return array_values(array_map(static fn (ReflectionParameter $parameter): string => $parameter->getName(), $promoted));
     }
 
     // a public method a trait brings becomes the using class's own method, so it crosses the boundary as part of the class, and so does one a parent outside Contract/ declares
