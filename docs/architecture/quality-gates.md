@@ -141,6 +141,8 @@ A promoted private or protected property is judged by the `@param` of a public c
 
 Not judged are private and protected methods, a method that a built-in PHP interface of the class declares (such as `JsonSerializable::jsonSerialize()`), declared (not promoted) properties, arrays nested in a generic object type (`iterable<...>`, `Traversable<...>`) and files outside a `Contract/` folder. The finding names the member and its type and says how to comply. Tests: `tests/Gates/ContractArrayTypeRuleTest.php`.
 
+Two differences from PHP are known: PHPStan reads an aliased trait method under its original name by its native type, without its PHPDoc, and `TraitCompositionRules` applies `insteadof` to an abstract method that PHP keeps. A trait under `Contract/` is judged on its own declaration in both cases.
+
 ### Route names follow use cases
 
 `Intakt\Gates\Routing\RouteNamesFollowUseCases` reads a route collection and checks every route whose `_controller` class is in the `Intakt\` namespace, compared without regard to case as PHP does. The class is given as `Class`, `Class::method` or a two-element list `[Class, method]`, with at most one leading `\` dropped, because the gate requires the canonical spelling.
