@@ -41,6 +41,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
+use Intakt\Core\Review\Infrastructure\AnswerForm;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
@@ -63,8 +64,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
-use Symfony\AI\Platform\Message\MessageBag;
 use RuntimeException;
+use Symfony\AI\Platform\Exception\RuntimeException as UnreadableJson;
+use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -347,6 +349,20 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame($text, $read);
         self::assertStringNotContainsString('LANT-login-token', implode("\n", $shown));
         self::assertSame(10, $answer->usage[0]->getPromptTokens());
+    }
+
+    // Asked of the reader itself, because the strict mapping refuses such a number whatever the redactor was given.
+    public function testJsonThatCannotBeWrittenAgainIsNeverReadWithItsEscapes(): void
+    {
+        $given = null;
+        try {
+            $_ = new VerdictInText(StoredSerializerFactory::create(), AnswerForm::ProseAroundBlock)->verdictOf("```json\n".str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1e999,"resolved"', self::APPROVE)."\n```", static function (string $text) use (&$given): string {
+                return $given = $text;
+            });
+        } catch (UnreadableJson) {
+        }
+
+        self::assertSame('', $given);
     }
 
     /**
