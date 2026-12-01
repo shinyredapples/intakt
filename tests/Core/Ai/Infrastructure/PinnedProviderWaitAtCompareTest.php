@@ -273,13 +273,15 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         self::assertSame($limited, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new ServerException(503)), 'team' => new FailingWhenRead($limited)])));
     }
 
-    public function testAnExpiredHoldOfAnUntriedAccountDoesNotHideAnUnsavedLimit(): void
+    #[TestWith([1])]
+    #[TestWith([2])]
+    public function testAnExpiredHoldOfAnUntriedAccountDoesNotHideAnUnsavedLimit(int $limitedHeld): void
     {
         $this->hold('team', 3);
         $pins = new ClockMovingAfterARead($this->pins, $this->clock, $this->pin('team'), 1);
         $answer = $this->platform([Account::DEFAULT => $this->limitedFor(120), 'team' => $this->limitedFor(1)], $pins)->invoke(self::MODEL, 'Review.');
         $this->clock->sleep(1.5);
-        $this->hold(Account::DEFAULT, 1);
+        $this->hold(Account::DEFAULT, $limitedHeld);
 
         $this->assertWait(119, false, $this->failureOf($answer));
     }

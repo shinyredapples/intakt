@@ -53,10 +53,11 @@ final readonly class LimitedStarts
         return min($this->starts);
     }
 
-    // While a limited account is startable, a hold that just ended never shortens the wait, because the next call could be sent to the limited one. An unpinned call's limit cools the account, so it keeps the stored wait.
+    // While an unsaved limit runs, a hold that has ended never shortens the wait, because the next call could be sent to the limited one. An unpinned call's limit cools the account, so it keeps the stored wait.
     public function soonest(): DateTimeImmutable
     {
-        $soonest = $this->failures->isPinned() ? $this->soonestBeside(array_filter($this->starts, fn (DateTimeImmutable $start): bool => $start > $this->now || !$this->isStartable($this->limits))) : null;
+        $unsaved = $this->unsaved();
+        $soonest = $this->failures->isPinned() ? $this->soonestBeside(array_filter($this->starts, fn (DateTimeImmutable $start): bool => $start > $this->now || [] === $unsaved)) : null;
 
         return $soonest ?? $this->inAStore();
     }
@@ -89,15 +90,16 @@ final readonly class LimitedStarts
     // Also one whose stored hold ended while the accounts were ranked, because its limit still runs.
     public function isALimitedOneStartable(RankedAccounts $ranked): bool
     {
-        return array_any($ranked->inOrder, fn (Account $account): bool => $this->failures->wasLimited($account)) || $this->isStartable($this->unsaved());
+        return array_any($ranked->inOrder, fn (Account $account): bool => $this->failures->wasLimited($account)) || array_any(array_keys($this->unsaved()), fn (string $name): bool => $this->starts[$name] <= $this->now);
     }
 
+    // The running limits that outlast what a store holds, of a pinned call only, because another one's cools the account. A ceiling saves no limit.
     /**
-     * @param array<string, DateTimeImmutable> $limits
+     * @return array<string, DateTimeImmutable>
      */
-    private function isStartable(array $limits): bool
+    private function unsaved(): array
     {
-        return array_any(array_keys($limits), fn (string $name): bool => $this->starts[$name] <= $this->now);
+        return $this->failures->isPinned() ? array_filter($this->limits, fn (DateTimeImmutable $limit, string $name): bool => $limit > max($this->now, $this->stored[$name] ?? $this->now), ARRAY_FILTER_USE_BOTH) : [];
     }
 
     // The one rule for a limit this call met (issues #2861 and #4350): it counts until its own end or the account's later start, because no store may have saved it.
@@ -109,14 +111,5 @@ final readonly class LimitedStarts
         $limited = array_map(fn (string $name): DateTimeImmutable => max($this->limits[$name], $this->starts[$name]), array_keys($this->limits));
 
         return [] === $limited ? null : min([...$limited, ...array_values(array_diff_key($others, $this->limits))]);
-    }
-
-    // The running limits that outlast what a store holds, of a pinned call only, because another one's cools the account. A ceiling saves no limit.
-    /**
-     * @return array<string, DateTimeImmutable>
-     */
-    private function unsaved(): array
-    {
-        return $this->failures->isPinned() ? array_filter($this->limits, fn (DateTimeImmutable $limit, string $name): bool => $limit > max($this->now, $this->stored[$name] ?? $this->now), ARRAY_FILTER_USE_BOTH) : [];
     }
 }
