@@ -11,6 +11,8 @@ final readonly class CheckResultLine
 {
     private const string GATE_NAME = '/\A[a-z][a-z0-9-]{0,63}\z/D';
 
+    private const string CUT_SHORT = '/\A\{"(?:result|gate)"/';
+
     /**
      * @param list<string> $passedGates
      */
@@ -54,8 +56,12 @@ final readonly class CheckResultLine
 
         $decoded = json_decode($line);
 
-        // A JSON line cut short may be the last run's result line, so it counts as an unreadable one and leaves no earlier run's result standing.
-        return $decoded instanceof stdClass ? get_object_vars($decoded) : ['result' => null];
+        if ($decoded instanceof stdClass) {
+            return get_object_vars($decoded);
+        }
+
+        // A line cut short that starts as bin/check's lines do may be the last run's result, so it leaves no earlier run's result standing; other braced text is the step's own output.
+        return 1 === preg_match(self::CUT_SHORT, $line) ? ['result' => null] : null;
     }
 
     /**

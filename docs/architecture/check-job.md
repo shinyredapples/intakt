@@ -149,7 +149,7 @@ Only the last step counts: `RunCheckJob` reads the log from the offset in `check
 
 The passed gates are those whose line says `"ok":true` and which `failed` does not name; an optional `tests` count on the result line is kept too. `bin/check` prints no such count today, so it stays empty.
 
-A log without such a line, with a JSON line cut short after it, or with any part of another shape (a reused pass, a `result` that contradicts `failed`, a `failed` that is an object instead of a list, a name that is no gate name), keeps only the verdict and the duration.
+A log without such a line, with a gate or result line cut short after it (a line starting with `{"gate"` or `{"result"` that is no JSON), or with any part of another shape (a reused pass, a `result` that contradicts `failed`, a `failed` that is an object instead of a list, a name that is no gate name), keeps only the verdict and the duration. Other text in braces after the result line, such as `{cleanup complete}`, is just output.
 
 `Infrastructure/StoredCheckResults` writes the row with DBAL to `handback_check_result` (`Domain/CheckResultRecord`, mapping `HandBack`, migration `Version20261130110000`). It implements `Contract/CheckResults::ofHead()`, which returns a `HeadCheckResult` for that exact head and none for any other. A write or read the database refuses is logged as a warning: the check's outcome stays as it was, and the read returns none, so a missing result never holds up a review. Tests: `CheckResultLineTest`, `StoredCheckResultsTest`, `RunCheckJobResultsTest`.
 

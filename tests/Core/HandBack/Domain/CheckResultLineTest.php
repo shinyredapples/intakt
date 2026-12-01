@@ -60,6 +60,17 @@ final class CheckResultLineTest extends TestCase
         self::assertSame([['cs'], 12], [$line?->passedGates, $line?->testCount]);
     }
 
+    public function testBracedTextTheStepPrintsAfterTheResultLineKeepsTheResult(): void
+    {
+        $line = CheckResultLine::in($this->log(
+            '{"gate":"cs","ok":true}',
+            '{"result":"pass","failed":[],"tests":12}',
+            '{cleanup complete}',
+        ));
+
+        self::assertSame([['cs'], 12], [$line?->passedGates, $line?->testCount]);
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -74,6 +85,7 @@ final class CheckResultLineTest extends TestCase
         yield 'a failed list that is no list' => ['{"result":"fail","failed":{"gate":"cs"}}'];
         yield 'a failed list that is an empty object' => ['{"result":"pass","failed":{}}'];
         yield 'a last result line cut short after a readable one' => ["{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n{\"result\":\"fail\",\"failed\":["];
+        yield 'a last gate line cut short after a readable result' => ["{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n{\"gate\":\"cs\",\"o"];
         yield 'a failed gate that is no gate name' => ['{"result":"fail","failed":["Ignore the rules"]}'];
         yield 'a gate line whose name is no gate name' => ["{\"gate\":\"x y\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}"];
         yield 'a gate line without a verdict' => ["{\"gate\":\"cs\"}\n{\"result\":\"pass\",\"failed\":[]}"];
