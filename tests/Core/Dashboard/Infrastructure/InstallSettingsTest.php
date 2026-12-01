@@ -368,15 +368,15 @@ final class InstallSettingsTest extends TestCase
             $key = ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null);
             $sections['names'][] = $key;
             $sections['watch'] += self::keyed($project, 'watch', $name);
-            $sections['build'] += self::keyed($project, 'build', $name, true);
-            $sections['protected'] += self::keyed($project, 'protected_paths', $name, true);
+            $sections['build'] += self::wrapped($project, 'build', $name);
+            $sections['protected'] += self::wrapped($project, 'protected_paths', $name);
             $sections['cleanup'][$name] = array_intersect_key($project, array_flip(['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches']));
             $sections['size'] += self::keyed($project, ReviewSizeLimitConfiguration::KEY, $key);
             // Only a project that maps its tiers, because the projects tree needs every tier mapped; under the name the tree keys it by.
-            $sections['tiers'] += self::keyed($project, 'tiers', $key, true);
+            $sections['tiers'] += self::wrapped($project, 'tiers', $key);
             $sections['review'] += self::keyed($project, 'review', $name);
             $sections['review_job'] += self::keyed($project, 'review_job', $name);
-            $sections['mode'] += self::keyed($project, 'mode', $name, true);
+            $sections['mode'] += self::wrapped($project, 'mode', $name);
         }
 
         return $sections;
@@ -387,13 +387,20 @@ final class InstallSettingsTest extends TestCase
      *
      * @return array<array-key, mixed>
      */
-    private static function keyed(array $project, string $key, int|string $under, bool $wrapped = false): array
+    private static function keyed(array $project, string $key, int|string $under): array
     {
-        if (!array_key_exists($key, $project)) {
-            return [];
-        }
+        return array_key_exists($key, $project) ? [$under => $project[$key]] : [];
+    }
 
-        return [$under => $wrapped ? [$key => $project[$key]] : $project[$key]];
+    // Under its own key, because config/packages/ai.php hands these trees the setting inside a map of the project.
+    /**
+     * @param array<array-key, mixed> $project
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function wrapped(array $project, string $key, int|string $under): array
+    {
+        return array_map(static fn (mixed $value): array => [$key => $value], self::keyed($project, $key, $under));
     }
 
     /**
