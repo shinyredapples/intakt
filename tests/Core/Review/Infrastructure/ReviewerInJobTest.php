@@ -21,6 +21,9 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\EscalationOutcome;
+use Intakt\Core\Review\Contract\EscalationVerdict;
+use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\JobReviewer;
@@ -32,6 +35,7 @@ use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
@@ -88,6 +92,8 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(VerdictParser::class)]
 #[UsesClass(VerdictUnreadable::class)]
 #[UsesClass(OwnerProposals::class)]
+#[UsesClass(Finding::class)]
+#[UsesClass(EscalationVerdict::class)]
 final class ReviewerInJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -297,6 +303,27 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringContainsString('one fenced block that opens with a line ```json', $this->seen['prompt']);
     }
 
+    public function testTheEscalationVerdictsOfTheBriefReachTheJobsPromptFenced(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
+            $this->seen['prompt'] = (string) file_get_contents($spec->inputs[1]->hostPath);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput());
+        });
+        $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
+
+        try {
+            $_ = $this->reviewer($runner)->review(new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7())), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+            self::fail('A job that refused was taken as a verdict.');
+        } catch (ReviewJobFailure) {
+        }
+
+        self::assertStringContainsString(ReviewerPrompt::ESCALATIONS_INTRO, $this->seen['prompt']);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt']);
+    }
+
     public function testTheCloneIsRemovedAfterTheJob(): void
     {
         $this->reviewInJob($this->approving());
@@ -349,9 +376,6 @@ final class ReviewerInJobTest extends TestCase
 
     protected function setUp(): void
     {
-        if (0 === posix_geteuid()) {
-            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
-        }
         $this->folder = sys_get_temp_dir().'/intakt-reviewer-in-job-'.bin2hex(random_bytes(6));
         new Filesystem()->mkdir([$this->folder.'/source', $this->folder.'/bin', $this->folder.'/output', $this->folder.'/job']);
         $this->git($this->folder.'/source', 'init', '--quiet', '--initial-branch=main');
@@ -364,9 +388,6 @@ final class ReviewerInJobTest extends TestCase
 
     protected function tearDown(): void
     {
-        if ('' === $this->folder) {
-            return;
-        }
         foreach ($this->mounted as $clone) {
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
         }
@@ -412,6 +433,9 @@ final class ReviewerInJobTest extends TestCase
      */
     private function answering(string $text, array $before = [], array $usage = []): JobRunner
     {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('This user ignores file permissions (superuser), so no checkout is read-only.');
+        }
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($text, $before, $usage): JobResult {
             $clone = $spec->inputs[0]->hostPath;
