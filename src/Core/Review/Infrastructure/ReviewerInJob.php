@@ -58,7 +58,8 @@ final readonly class ReviewerInJob implements JobReviewer
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $answer = $this->jobs->run(new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login));
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login);
+            $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (ReviewJobFailure $failure) {
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
@@ -67,7 +68,7 @@ final readonly class ReviewerInJob implements JobReviewer
             $this->clones->remove($clone);
         }
 
-        return new JobVerdict($this->verdictOrRefusal($request, $answer), $read, $answer->usage, $login?->account);
+        return new JobVerdict($this->verdictOrRefusal($request, $run, $answer), $read, $answer->usage, $login?->account);
     }
 
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.
@@ -80,10 +81,10 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    private function verdictOrRefusal(ReviewRequest $request, ReviewJobAnswer $answer): Verdict|VerdictUnreadable
+    private function verdictOrRefusal(ReviewRequest $request, ReviewJobRequest $run, ReviewJobAnswer $answer): Verdict|VerdictUnreadable
     {
         try {
-            return $this->verdictOf($request, $answer);
+            return $this->verdictOf($request, $run, $answer);
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }
@@ -92,9 +93,9 @@ final readonly class ReviewerInJob implements JobReviewer
     /**
      * @throws VerdictUnreadable
      */
-    private function verdictOf(ReviewRequest $request, ReviewJobAnswer $answer): Verdict
+    private function verdictOf(ReviewRequest $request, ReviewJobRequest $run, ReviewJobAnswer $answer): Verdict
     {
-        $verdict = $this->parser->parseWith(fn (): Verdict => $this->validated($this->text->verdictOf($answer->text))->toVerdict());
+        $verdict = $this->parser->parseWith(fn (): Verdict => $this->validated($this->text->verdictOf($answer->text, $run->withoutLogin(...)))->toVerdict());
 
         $this->ids->refuseClaimedFailureIds($verdict);
         $counted = $this->ids->asTheRoundCounts($request->brief, $this->proposalsLowered($request, $verdict));

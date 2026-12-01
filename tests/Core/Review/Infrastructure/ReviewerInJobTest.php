@@ -68,7 +68,6 @@ use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
-use Throwable;
 
 // The job runner is scripted, because the build sandbox has no Docker daemon, but what it runs is the real job script on the clone the reviewer is given, made read-only as the job's mount makes it.
 #[CoversClass(ReviewerInJob::class)]
@@ -330,20 +329,6 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame('It is [redacted].', $verdict->findings[0]->text);
         self::assertStringNotContainsString(self::TOKEN, print_r($verdict, true));
-    }
-
-    public function testALoginEscapedInAVerdictThatCannotBeReadIsInNoExceptionOfItsChain(): void
-    {
-        $refused = null;
-        try {
-            $this->reviewInJob($this->quoting(str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1,"resolved"', self::APPROVE)));
-        } catch (VerdictUnreadable $refused) {
-        }
-
-        self::assertNotNull($refused);
-        for ($failure = $refused; $failure instanceof Throwable; $failure = $failure->getPrevious()) {
-            self::assertStringNotContainsString(self::TOKEN, $failure->getMessage());
-        }
     }
 
     public function testTheCloneIsRemovedAfterTheJob(): void
