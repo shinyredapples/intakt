@@ -306,22 +306,19 @@ final class ReviewerInJobTest extends TestCase
     public function testTheEscalationVerdictsOfTheBriefReachTheJobsPromptFenced(): void
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): never {
             $this->seen['prompt'] = (string) file_get_contents($spec->inputs[1]->hostPath);
 
-            return new JobResult(new JobEnd(JobCause::Exited, 1), new JobOutput());
+            throw ReviewJobFailure::withoutResult();
         });
         $open = new Finding('F1', Severity::P1, 'src/Cart.php', 3, null, 'The bus loses a message.', FixableBy::Builder, false, null, null);
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Add a cart.', 'diff'), [$open], 2, ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
 
         try {
-            $_ = $this->reviewer($runner)->review(new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7())), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-            self::fail('A job that refused was taken as a verdict.');
+            $this->jobVerdictOf($runner, open: [$open], escalations: ['F1' => new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.')]);
         } catch (ReviewJobFailure) {
         }
 
-        self::assertStringContainsString(ReviewerPrompt::ESCALATIONS_INTRO, $this->seen['prompt']);
-        self::assertMatchesRegularExpression('/<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt']);
+        self::assertMatchesRegularExpression('/'.preg_quote(ReviewerPrompt::ESCALATIONS_INTRO, '/').'\s+<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt'] ?? '');
     }
 
     public function testTheCloneIsRemovedAfterTheJob(): void
@@ -488,9 +485,13 @@ final class ReviewerInJobTest extends TestCase
         return $this->answering("```json\n".self::APPROVE."\n```", $before, $usage);
     }
 
-    private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness'): JobVerdict
+    /**
+     * @param list<Finding>                    $open
+     * @param array<string, EscalationVerdict> $escalations
+     */
+    private function jobVerdictOf(JobRunner $runner, ?string $head = null, string $role = 'correctness', array $open = [], array $escalations = []): JobVerdict
     {
-        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.'), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+        return $this->reviewer($runner)->review($this->requestIn(ReviewLane::Code, 'Add a cart.', $open, $escalations), new JobReview(new CommitId($head ?? $this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
     private function reviewer(JobRunner $runner): ReviewerInJob
@@ -507,9 +508,13 @@ final class ReviewerInJobTest extends TestCase
         );
     }
 
-    private function requestIn(ReviewLane $lane, string $task): ReviewRequest
+    /**
+     * @param list<Finding>                    $open
+     * @param array<string, EscalationVerdict> $escalations
+     */
+    private function requestIn(ReviewLane $lane, string $task, array $open = [], array $escalations = []): ReviewRequest
     {
-        $brief = new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), [], 1);
+        $brief = new ReviewBrief(new ChangeUnderReview('alpha', $task, 'diff --git a/src/Cart.php b/src/Cart.php'), $open, 1, $escalations);
 
         return new ReviewRequest(new Checkout($this->worktree), $brief, new ReviewerConversation('You review for correctness.', new UuidV7(), lane: $lane));
     }
