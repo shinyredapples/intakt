@@ -49,7 +49,7 @@ final readonly class ContractArrayTypeRule implements Rule
         return $this->findingsIn($node->getClassReflection(), $node->getOriginalNode(), $scope->getFile());
     }
 
-    // ContractTraitArrayTypeRule judges a trait under Contract/ here too
+    // public because ContractTraitArrayTypeRule judges a trait under Contract/ by the same rules
     /**
      * @return list<IdentifierRuleError>
      */
@@ -120,17 +120,9 @@ final readonly class ContractArrayTypeRule implements Rule
      */
     private function exposedMethodsOf(ClassReflection $class): array
     {
-        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class) && !$this->isReportedInContractTrait($method, $class));
+        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class) && !$this->isContract(ContractArrayTypes::keptTraitFileOf($method, $class)));
 
         return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
-    }
-
-    // a trait under Contract/ reports its own public members, so a class that keeps such a member's name does not report it again; an alias is the class's own name
-    private function isReportedInContractTrait(ReflectionMethod $method, ClassReflection $class): bool
-    {
-        $origin = $method->getBetterReflection()->getDeclaringClass();
-
-        return $origin->getName() !== $class->getName() && $origin->isTrait() && $this->isContract((string) $origin->getFileName()) && true === $origin->getMethod($method->getBetterReflection()->getName())?->isPublic();
     }
 
     // not judged, because the built-in interface fixes the method's name and purpose (json_encode() calls JsonSerializable::jsonSerialize() whatever it returns)
@@ -194,7 +186,7 @@ final readonly class ContractArrayTypeRule implements Rule
     {
         $constructor = $class->getNativeReflection()->getConstructor();
 
-        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || $this->isReportedInContractTrait($constructor, $class) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
+        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || $this->isContract(ContractArrayTypes::keptTraitFileOf($constructor, $class)) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
             return [];
         }
 
