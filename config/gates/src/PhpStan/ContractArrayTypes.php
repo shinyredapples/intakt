@@ -9,18 +9,20 @@ use PHPStan\Type\ConditionalType;
 use PHPStan\Type\ConditionalTypeForParameter;
 use PHPStan\Type\ErrorType;
 use PHPStan\Type\Generic\TemplateType;
+use PHPStan\Type\LateResolvableType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeTraverser;
 use PHPStan\Type\UnionType;
 
 final class ContractArrayTypes
 {
-    // a nullable or union type crosses the boundary in each of its members, and a conditional type in each of its branches, so each is judged on its own
+    // a nullable or union type crosses the boundary in each of its members, and a conditional type in each of its branches, so each is judged on its own, as is what a late type such as static::ITEMS stands for
     public static function isRefused(Type $type): bool
     {
         $branches = match (true) {
             $type instanceof UnionType => $type->getTypes(),
             $type instanceof ConditionalType, $type instanceof ConditionalTypeForParameter => [$type->getIf(), $type->getElse()],
+            $type instanceof LateResolvableType => [$type->resolve()],
             default => null,
         };
 

@@ -221,6 +221,14 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame('', $this->ruleFindingsIn($sandbox));
     }
 
+    public function testANullableArrayConstantOfTheLateStaticClassFailsStaticAnalysis(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nabstract class Reader {\n    protected const array ITEMS = [1];\n    /** @return static::ITEMS */\n    public function read(): ?array { return null; }\n}\n");
+
+        self::assertStringContainsString('Reader::read() returns array|null', $this->ruleFindingsIn($sandbox));
+    }
+
     public function testAListOfATemplateWhoseDeclaredBoundIncludesAScalarFailsStaticAnalysis(): void
     {
         $sandbox = $this->emptySandbox();
