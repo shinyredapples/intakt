@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
-use Closure;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\ProjectsConfiguration;
 use Intakt\Core\BranchCleanup\Infrastructure\BranchCleanupConfiguration;
@@ -39,6 +38,14 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Processor;
 
 // Through the module trees as config/packages/ai.php sends it, so values match those in force.
+/**
+ * @phpstan-import-type Cleanup from InstallSettings
+ * @phpstan-import-type Panel from InstallSettings
+ * @phpstan-import-type Rates from InstallSettings
+ * @phpstan-import-type Routing from InstallSettings
+ * @phpstan-import-type Tiers from InstallSettings
+ * @phpstan-import-type Watch from InstallSettings
+ */
 #[CoversClass(InstallSettings::class)]
 #[UsesClass(DashboardHost::class)]
 #[UsesClass(ProjectFileKeys::class)]
@@ -62,6 +69,11 @@ final class InstallSettingsTest extends TestCase
         'strong' => ['provider' => 'anthropic', 'model' => 'g', 'substitutes' => [['provider' => 'openai', 'model' => 'o']]],
     ];
     private const string SECRET = 'fixture_credential';
+
+    /**
+     * @var list<string>
+     */
+    private array $keyedProviders = [];
 
     public function testWithAnEmptyProjectFileEveryValueIsTheDefaultAndThePortComesFromConfig(): void
     {
@@ -105,50 +117,48 @@ final class InstallSettingsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>, Closure(SettingsInForce): SettingInForce, string}>
+     * @return iterable<string, array{array<string, mixed>, string, string}>
      */
     public static function dashedSpellings(): iterable
     {
-        yield 'github reserve' => [['github' => ['reserve-percent' => 5]], static fn (SettingsInForce $settings): SettingInForce => $settings->githubReserve, '5%'];
-        yield 'conversations kept' => [['retention' => ['conversation-days' => 7]], static fn (SettingsInForce $settings): SettingInForce => $settings->conversationsKept, '7 days'];
-        yield 'price date' => [['budget' => ['price-date' => '2026-11-13']], static fn (SettingsInForce $settings): SettingInForce => $settings->prices, 'None'];
-        yield 'free disk space' => [['disk' => ['min-free-bytes' => 1024 ** 3]], static fn (SettingsInForce $settings): SettingInForce => $settings->diskFreeSpace, '1 GiB'];
-        yield 'free file slots' => [['disk' => ['min-free-inodes' => 5000]], static fn (SettingsInForce $settings): SettingInForce => $settings->diskFreeFiles, '5,000 files'];
-        yield 'urgent share' => [['maintainer' => ['urgent-share' => 0.5]], static fn (SettingsInForce $settings): SettingInForce => $settings->urgentShare, '50%'];
-        yield 'trusted vendors' => [['composer_policy' => ['trusted-vendors' => ['acme']]], static fn (SettingsInForce $settings): SettingInForce => $settings->trustedVendors, 'acme'];
-        yield 'package types' => [['composer_policy' => ['package-types' => ['library']]], static fn (SettingsInForce $settings): SettingInForce => $settings->packageTypes, 'library'];
+        yield 'github reserve' => [['github' => ['reserve-percent' => 5]], 'githubReserve', '5%'];
+        yield 'conversations kept' => [['retention' => ['conversation-days' => 7]], 'conversationsKept', '7 days'];
+        yield 'price date' => [['budget' => ['price-date' => '2026-11-13']], 'prices', 'None'];
+        yield 'free disk space' => [['disk' => ['min-free-bytes' => 1024 ** 3]], 'diskFreeSpace', '1 GiB'];
+        yield 'free file slots' => [['disk' => ['min-free-inodes' => 5000]], 'diskFreeFiles', '5,000 files'];
+        yield 'urgent share' => [['maintainer' => ['urgent-share' => 0.5]], 'urgentShare', '50%'];
+        yield 'trusted vendors' => [['composer_policy' => ['trusted-vendors' => ['acme']]], 'trustedVendors', 'acme'];
+        yield 'package types' => [['composer_policy' => ['package-types' => ['library']]], 'packageTypes', 'library'];
     }
 
     /**
-     * @param array<string, mixed>                     $file
-     * @param Closure(SettingsInForce): SettingInForce $setting
+     * @param array<string, mixed> $file
      */
     #[DataProvider('dashedSpellings')]
-    public function testADashedKeyTheTreesAcceptComesFromTheProjectFile(array $file, Closure $setting, string $value): void
+    public function testADashedKeyTheTreesAcceptComesFromTheProjectFile(array $file, string $row, string $value): void
     {
-        self::assertEquals(new SettingInForce($value, SettingOrigin::ProjectFile), $setting($this->settingsOf($file)));
+        self::assertEquals(new SettingInForce($value, SettingOrigin::ProjectFile), get_object_vars($this->settingsOf($file))[$row]);
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>, Closure(SettingsInForce): ProjectDefault, string}>
+     * @return iterable<string, array{array<string, mixed>, string, string}>
      */
     public static function dashedProjectSpellings(): iterable
     {
-        yield 'issue label' => [['watch' => self::WATCH + ['eligibility-label' => 'ready']], static fn (SettingsInForce $settings): ProjectDefault => $settings->issueLabel, 'ready'];
-        yield 'strong-tier files' => [['build' => ['sensitive-paths' => ['config/**']]], static fn (SettingsInForce $settings): ProjectDefault => $settings->sensitivePaths, 'config/**'];
-        yield 'setbacks that raise the tier' => [['build' => ['escalate-on' => ['stall']]], static fn (SettingsInForce $settings): ProjectDefault => $settings->escalateOn, 'stall'];
-        yield 'clean up other branches' => [['clean-other-branches' => true], static fn (SettingsInForce $settings): ProjectDefault => $settings->cleanOtherBranches, 'On'];
-        yield 'branches kept' => [['keep-branches' => ['release']], static fn (SettingsInForce $settings): ProjectDefault => $settings->keepBranches, 'release'];
+        yield 'issue label' => [['watch' => self::WATCH + ['eligibility-label' => 'ready']], 'issueLabel', 'ready'];
+        yield 'strong-tier files' => [['build' => ['sensitive-paths' => ['config/**']]], 'sensitivePaths', 'config/**'];
+        yield 'setbacks that raise the tier' => [['build' => ['escalate-on' => ['stall']]], 'escalateOn', 'stall'];
+        yield 'clean up other branches' => [['clean-other-branches' => true], 'cleanOtherBranches', 'On'];
+        yield 'branches kept' => [['keep-branches' => ['release']], 'keepBranches', 'release'];
     }
 
     /**
-     * @param array<string, mixed>                     $project
-     * @param Closure(SettingsInForce): ProjectDefault $setting
+     * @param array<string, mixed> $project
      */
     #[DataProvider('dashedProjectSpellings')]
-    public function testADashedKeyInAProjectsSectionIsListedAsItsOverride(array $project, Closure $setting, string $value): void
+    public function testADashedKeyInAProjectsSectionIsListedAsItsOverride(array $project, string $row, string $value): void
     {
-        self::assertEquals([new ProjectOverride('alpha', $value)], $setting($this->settingsOf(['projects' => ['alpha' => $project]]))->overrides);
+        $this->assertOverride($value, $project, $row);
     }
 
     public function testAWatchSectionRenamedWithNameIsListedUnderThatName(): void
@@ -189,13 +199,6 @@ final class InstallSettingsTest extends TestCase
         ], $settings->modelPrices);
     }
 
-    public function testAChangedRateChangesThePage(): void
-    {
-        $at = fn (float $input): array => $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => $input, 'output' => 3]]]])->modelPrices;
-
-        self::assertNotEquals($at(1.0), $at(9.0));
-    }
-
     public function testPricesWithoutADaySayTheDayIsUnknown(): void
     {
         self::assertSame('1 model, price date unknown', $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 1, 'output' => 1]]]])->prices->value);
@@ -227,25 +230,40 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals([new ProjectOverride('alpha', 'bin/check, .github'), new ProjectOverride('beta', 'None listed')], $settings->protectedFiles->overrides);
     }
 
-    public function testANumericModelNameIsShownAsWritten(): void
+    public function testEveryRateOfANumericModelNameIsShown(): void
     {
-        $settings = $this->settingsOf(['budget' => ['prices' => ['42' => ['input' => 1, 'output' => 2]]]]);
+        $settings = $this->settingsOf(['budget' => ['prices' => ['42' => ['input' => 0.004, 'output' => 0.016, 'cache_read' => 0.0004, 'cache_write' => 0.005]]]]);
 
-        self::assertEquals([new ModelPrice('42', '$1 input, $2 output, $1 cache read, $1 cache write per million tokens')], $settings->modelPrices);
+        self::assertEquals([new ModelPrice('42', '$0.004 input, $0.016 output, $0.0004 cache read, $0.005 cache write per million tokens')], $settings->modelPrices);
     }
 
-    public function testEveryRateIsShownExactlyAsConfigured(): void
+    /**
+     * @return iterable<array{float, string}>
+     */
+    public static function rates(): iterable
     {
-        $settings = $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 0.004, 'output' => 0.016, 'cache_read' => 0.0004, 'cache_write' => 0.005]]]]);
-
-        self::assertEquals([new ModelPrice('m', '$0.004 input, $0.016 output, $0.0004 cache read, $0.005 cache write per million tokens')], $settings->modelPrices);
+        yield [1.2345678901234567, '1.2345678901234567'];
+        yield [0.30000000000000004, '0.30000000000000004'];
+        yield [1e30, '1'.str_repeat('0', 30)];
+        yield [1.5e15, '1500000000000000'];
+        yield [1e-16, '0.0000000000000001'];
+        yield [2.5e-7, '0.00000025'];
+        yield [0.004, '0.004'];
+        yield [0.0, '0'];
+        yield [-0.0, '0'];
     }
 
-    public function testATinyOrHugeRateKeepsAllItsDigits(): void
+    #[DataProvider('rates')]
+    public function testARateKeepsAllItsDigits(float $rate, string $shown): void
     {
-        $settings = $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 1e-16, 'output' => 1e15]]]]);
+        $settings = $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => $rate, 'output' => 1]]]]);
 
-        self::assertSame('$0.0000000000000001 input, $1000000000000000 output, $0.0000000000000001 cache read, $0.0000000000000001 cache write per million tokens', $settings->modelPrices[0]->rates);
+        self::assertStringStartsWith('$'.$shown.' input,', $settings->modelPrices[0]->rates);
+    }
+
+    public function testACeilingIsNotRounded(): void
+    {
+        self::assertSame('99.999%', $this->settingsOf(['budget' => ['ceilings' => ['weekly' => 99.999]]])->weeklyCeiling->value);
     }
 
     public function testAProjectListWithNamedEntriesListsTheSizeLimitUnderTheName(): void
@@ -276,6 +294,14 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals(new SettingInForce('claude_code: main, spare; codex: team', SettingOrigin::ProjectFile), $settings->accounts);
     }
 
+    public function testAnAccountTheFileDoesNotListIsShownAsADefault(): void
+    {
+        $this->keyedProviders = ['anthropic'];
+        $settings = $this->settingsOf(['accounts' => ['openai-compatible' => ['default']]]);
+
+        self::assertEquals(new SettingInForce('openai_compatible: default; anthropic: default (default account, its key is set)', SettingOrigin::ProjectFile), $settings->accounts);
+    }
+
     public function testWithoutAccountsListedTheAccountsSayNone(): void
     {
         self::assertEquals(new SettingInForce('None', SettingOrigin::Default), $this->settingsOf([])->accounts);
@@ -288,24 +314,61 @@ final class InstallSettingsTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>, Closure(SettingsInForce): ProjectDefault, string}>
+     * @return iterable<string, array{array<string, mixed>, string, string}>
      */
     public static function aiWiring(): iterable
     {
-        yield 'tiers' => [['tiers' => self::TIERS], static fn (SettingsInForce $settings): ProjectDefault => $settings->tiers, 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
-        yield 'review job' => [['review_job' => ['image' => 'php:8.5']], static fn (SettingsInForce $settings): ProjectDefault => $settings->reviewJob, 'php:8.5'];
-        yield 'mode' => [['mode' => 'reviewer-for-loop'], static fn (SettingsInForce $settings): ProjectDefault => $settings->mode, 'reviewer-for-loop'];
-        yield 'watched repository, its query hidden' => [['watch' => ['repository' => 'https://h/a.git?access_token=v'] + self::WATCH + ['github' => 'acme/alpha']], static fn (SettingsInForce $settings): ProjectDefault => $settings->watchedRepository, 'https://h/a.git?[redacted], base main, GitHub acme/alpha, task: review'];
+        yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
+        yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
+        yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', 'r:5000/i@sha256:d'];
+        yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
     }
 
     /**
-     * @param array<string, mixed>                     $project
-     * @param Closure(SettingsInForce): ProjectDefault $setting
+     * @param array<string, mixed> $project
      */
     #[DataProvider('aiWiring')]
-    public function testAProjectsAiWiringIsListed(array $project, Closure $setting, string $value): void
+    public function testAProjectsAiWiringIsListed(array $project, string $row, string $value): void
     {
-        self::assertEquals([new ProjectOverride('alpha', $value)], $setting($this->settingsOf(['projects' => ['alpha' => $project]]))->overrides);
+        $this->assertOverride($value, $project, $row);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function addresses(): iterable
+    {
+        yield 'query' => ['https://h/a.git?access_token=v', 'https://h/a.git?[redacted]'];
+        yield 'leading space' => [' https://h/a.git?access_token=v', ' https://h/a.git?[redacted]'];
+        yield 'scp form' => ['git@h:a.git?v', 'git@h:a.git?[redacted]'];
+        yield 'fragment' => ["https://h/a.git#v\nv", 'https://h/a.git#[redacted]'];
+        yield 'upper case, two @' => ['HTTPS://u:v@v@h/a ', 'HTTPS://[redacted]@h/a '];
+        yield 'slash' => ['https://u:v/v@h/a', 'https://[redacted]@h/a'];
+        yield 'space' => ['https://u:v v@h/a', 'https://[redacted]@h/a'];
+        yield 'scp password' => ['u:v@h:a', '[redacted]@h:a'];
+        yield 'git as the host' => ['git@h:v@h:a', '[redacted]@h:a'];
+        yield 'ssh' => ['ssh://u:v@h/a', 'ssh://[redacted]@h/a'];
+        yield 'transport' => ['x::https://u:v@h/a', '[redacted]@h/a'];
+        yield 'encoded query' => ['https://h/a%3Fv', 'https://h/a%3F[redacted]'];
+        yield 'encoded address' => ['https%3A%2F%2Fu%3Av%2540h', '[redacted]%2540h'];
+        yield 'query or password' => ['https://u:v?v@h', '[redacted]'];
+    }
+
+    #[DataProvider('addresses')]
+    public function testNoCredentialInAnAddressIsShown(string $address, string $shown): void
+    {
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['watch' => ['repository' => $address] + self::WATCH]]]);
+
+        self::assertSame($shown.', base main, task: review', $settings->watchedRepository->overrides[0]->value);
+    }
+
+    public function testAnAddressInAnyTextIsMaskedToo(): void
+    {
+        $settings = $this->settingsOf(['projects' => ['alpha' => ['build' => ['sensitive_paths' => ['https://h/a?v', 'u:v@h/a', 'u%3Av%40h/a']], 'review_job' => ['image' => 'u:v@r/i']]]]);
+
+        self::assertSame('https://h/a?[redacted], [redacted]@h/a, [redacted]%40h/a', $settings->sensitivePaths->overrides[0]->value);
+        self::assertSame('[redacted]@r/i', $settings->reviewJob->overrides[0]->value);
     }
 
     public function testAPanelsRulesAndItsTechnicalWriterAreListedWithWhatTriggersThem(): void
@@ -346,6 +409,16 @@ final class InstallSettingsTest extends TestCase
     }
 
     /**
+     * @param array<string, mixed> $project
+     */
+    private function assertOverride(string $value, array $project, string $row): void
+    {
+        $setting = get_object_vars($this->settingsOf(['projects' => ['alpha' => $project]]))[$row];
+        self::assertInstanceOf(ProjectDefault::class, $setting);
+        self::assertEquals([new ProjectOverride('alpha', $value)], $setting->overrides);
+    }
+
+    /**
      * @param array<string, mixed> $file
      */
     private function settingsOf(array $file, ?string $variable = null, string $path = 'var/data/intakt.yaml'): SettingsInForce
@@ -353,7 +426,7 @@ final class InstallSettingsTest extends TestCase
         $projects = $file['projects'] ?? [];
         self::assertIsArray($projects);
         $sections = $this->sectionsOf($projects);
-        /** @var array{ceilings: array<string, float>, prices: array<string, array{input: float, output: float, cache_read: float, cache_write: float}>, price_date: string|null} $budget */
+        /** @var array{ceilings: array<string, float>, prices: array<string, Rates>, price_date: string|null} $budget */
         $budget = $this->processed(new BudgetConfiguration(), $file, 'budget');
         /** @var array{min_free_bytes: int, min_free_inodes: int} $disk */
         $disk = $this->processed(new DiskConfiguration(), $file, 'disk');
@@ -365,18 +438,18 @@ final class InstallSettingsTest extends TestCase
         $github = $this->processed(new GitHubConfiguration(), $file, 'github');
         /** @var array{urgent_share: float} $maintainer */
         $maintainer = $this->processed(new MaintainerConfiguration(), $file, 'maintainer');
-        /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $watched */
+        /** @var array<string, Watch> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
-        /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $routing */
+        /** @var array<string, array{build: Routing}> $routing */
         // For every project, since config/packages/ai.php does so.
         $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace(array_fill_keys($sections['names'], []), $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);
-        /** @var array<string, array{clean_other_branches: bool, keep_branches: list<string>}> $cleanups */
+        /** @var array<string, Cleanup> $cleanups */
         $cleanups = $this->processedProjects(new BranchCleanupConfiguration(), array_filter($sections['cleanup']));
         $ai = $this->aiOf($file, $sections['tiers']);
         $tierProviders = array_map(static fn (array $project): array => array_map(static fn (array $tier): string => $tier['provider'], $project['tiers']), $ai['projects']);
-        /** @var array<string, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string, prompt: string, budget: int}>, rules: list<array{min_lines?: int, paths: list<string>, reviewers: list<array{role: string, tier: string, provider: string, prompt: string, budget: int}>}>}> $panels */
+        /** @var array<string, Panel> $panels */
         $panels = $this->processedProjects(new PanelConfiguration($tierProviders), $sections['review']);
         /** @var array<string, array{image: string}> $jobs */
         $jobs = $this->processedProjects(new ReviewJobConfiguration(), $sections['review_job']);
@@ -493,19 +566,19 @@ final class InstallSettingsTest extends TestCase
         return $processed;
     }
 
-    // Only the providers the file names, because config/packages/ai.php lists no implicit default account of a provider without a key.
+    // As config/packages/ai.php lists them, so a provider neither named nor keyed is left out.
     /**
      * @param array<string, mixed>    $file
      * @param array<array-key, mixed> $tierProjects
      *
-     * @return array{listed: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>}
+     * @return array{listed: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, Tiers>}
      */
     private function aiOf(array $file, array $tierProjects): array
     {
-        /** @var array{accounts: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>} $ai */
+        /** @var array{accounts: array<string, list<string>>, codex?: array{model: string, effort: string}, projects: array<array-key, Tiers>} $ai */
         $ai = new Processor()->processConfiguration(new ProjectsConfiguration(), [array_intersect_key($file, ['accounts' => true, Provider::Codex->configKey() => true]) + ['projects' => $tierProjects]]);
         $named = is_array($file['accounts'] ?? null) ? array_map(static fn (int|string $key): string => str_replace('-', '_', (string) $key), array_keys($file['accounts'])) : [];
-        $ai['listed'] = array_intersect_key($ai['accounts'], array_flip($named));
+        $ai['listed'] = array_intersect_key($ai['accounts'], array_flip([...$named, ...$this->keyedProviders]));
 
         return $ai;
     }

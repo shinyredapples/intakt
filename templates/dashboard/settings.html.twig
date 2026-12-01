@@ -17,7 +17,8 @@
 
 {% block body %}
 <div class="settings-layout">
-<nav class="snav" aria-label="Setting groups">
+{# Without Turbo, because its second render of a jump drops the focus. #}
+<nav class="snav" data-turbo="false" aria-label="Setting groups">
     <a href="#general" aria-current="true">General</a>
     <a href="#defaults">Project defaults</a>
     <a href="#notifications">Notifications</a>
@@ -110,7 +111,7 @@
 <p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
 </div>
 </div>
-{# Marks the group in view in the index, as the mock does. Turbo runs this again on each visit, so the listeners end when the page is left. #}
+{# Marks the group in view in the index. Turbo runs this again on each visit, so the listeners end when the page is left. #}
 <script>(() => {
     const links = [...document.querySelectorAll('.snav a')];
     const groups = [...document.querySelectorAll('.sgroup')];
@@ -118,19 +119,19 @@
         return;
     }
     const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
-    // Pixels from the top of the window, not percentages, so the line starts at the same place at every window size.
+    // Pixels, so the line starts at the same place at every window size.
     const BAND = 120;
-    // The line moves down to the window's bottom as the page scrolls to its end, because a group near the end never reaches the top.
+    // Moves down to the window's bottom at the page's end, because a group near the end never reaches the top.
     const line = () => BAND + (window.innerHeight - BAND) * window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    // A jump marks its own group until the reader scrolls, because the group may be shown beside another one.
+    // A jump marks its own group until the reader scrolls, as another may be in view too.
     let jumped = null;
-    // False while the jump's own scroll runs; once it has ended, any scroll (a dragged scrollbar, a Tab that scrolls) is the reader's.
+    // False while the jump's own scroll runs; after it, any scroll (a dragged scrollbar, a Tab) is the reader's.
     let settled = true;
     // Or 150 ms without a scroll, for browsers without scrollend.
     let quiet = 0;
     const settleWhenQuiet = () => {
         clearTimeout(quiet);
-        quiet = setTimeout(() => { settled = true; }, 150);
+        quiet = setTimeout(settle, 150);
     };
     const inView = () => {
         if (jumped !== null) {
@@ -138,6 +139,21 @@
         }
         const passed = groups.filter((group) => group.getBoundingClientRect().top <= line());
         mark('#' + (passed.at(-1) ?? groups[0]).id);
+    };
+    // Where a jump puts its group: at the two CSS scroll offsets, or the page's end.
+    const landed = (group) => {
+        const off = group.getBoundingClientRect().top - parseFloat(getComputedStyle(group).scrollMarginTop) - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+
+        return Math.abs(off) < 2 || (off > 0 && window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 2);
+    };
+    // A group no longer there was scrolled away by the reader before the jump had ended.
+    const settle = () => {
+        clearTimeout(quiet);
+        settled = true;
+        if (jumped !== null && !landed(document.querySelector(jumped))) {
+            jumped = null;
+        }
+        inView();
     };
     const left = new AbortController();
     const signal = left.signal;
@@ -152,12 +168,12 @@
     ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
     window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
     window.addEventListener('scroll', () => { if (settled) { jumped = null; } else { settleWhenQuiet(); } inView(); }, { passive: true, signal });
-    window.addEventListener('scrollend', () => { clearTimeout(quiet); settled = true; }, { signal });
+    window.addEventListener('scrollend', settle, { signal });
     signal.addEventListener('abort', () => clearTimeout(quiet));
     document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
-    document.addEventListener('turbo:before-cache', () => left.abort(), { once: true, signal });
+    document.addEventListener('turbo:before-render', () => left.abort(), { once: true, signal });
     if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {
-        // Turbo renders the page again for a jump and scrolls after this ran, so that scroll is still the jump's own.
+        // The page scrolls to it after this ran, so that scroll is still the jump's own.
         jump(location.hash);
     } else {
         inView();

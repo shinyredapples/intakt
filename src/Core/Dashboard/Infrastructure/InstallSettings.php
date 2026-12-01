@@ -158,12 +158,12 @@ final readonly class InstallSettings
 
     private function setting(string $value, SettingOrigin $origin): SettingInForce
     {
-        return new SettingInForce($this->redactor->redact($value), $origin);
+        return new SettingInForce($this->shown($value), $origin);
     }
 
     private function ceiling(UsageWindow $window): SettingInForce
     {
-        return $this->fromFile($this->percent($this->ceilings[$window->value]), 'budget', 'ceilings', $window->value);
+        return $this->fromFile($this->exact($this->ceilings[$window->value]).'%', 'budget', 'ceilings', $window->value);
     }
 
     private function fromFile(string $value, string ...$key): SettingInForce
@@ -201,7 +201,7 @@ final readonly class InstallSettings
         $prices = [];
         foreach ($this->prices as $model => $rates) {
             // Cast, since PHP turns a numeric model name into an integer key.
-            $prices[] = new ModelPrice($this->redactor->redact((string) $model), sprintf('$%s input, $%s output, $%s cache read, $%s cache write per million tokens', $this->exact($rates['input']), $this->exact($rates['output']), $this->exact($rates['cache_read']), $this->exact($rates['cache_write'])));
+            $prices[] = new ModelPrice($this->shown((string) $model), sprintf('$%s input, $%s output, $%s cache read, $%s cache write per million tokens', $this->exact($rates['input']), $this->exact($rates['output']), $this->exact($rates['cache_read']), $this->exact($rates['cache_write'])));
         }
 
         return $prices;
@@ -229,12 +229,16 @@ final readonly class InstallSettings
         return rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
     }
 
-    // As many decimals as PHP's form of the rate holds, so 1.0E-16 never reads $0.
+    // The shortest form that reads back as the same number, its point moved by the exponent, so nothing is rounded; abs(), because -0.0 reads -0.
     private function exact(float $rate): string
     {
-        [$mantissa, $exponent] = explode('E', (string) $rate) + [1 => '0'];
+        [$mantissa, $exponent] = explode('E', var_export(abs($rate), true)) + [1 => '0'];
+        [$whole, $decimals] = explode('.', $mantissa) + [1 => ''];
+        $point = strlen($whole) + (int) $exponent;
+        $digits = str_pad(str_repeat('0', max(0, 1 - $point)).$whole.$decimals, $point, '0');
+        $point = max(1, $point);
 
-        return sprintf('%.'.max(0, strlen(rtrim(explode('.', $mantissa.'.')[1], '0')) - (int) $exponent).'F', $rate);
+        return rtrim(rtrim(substr($digits, 0, $point).'.'.substr($digits, $point), '0'), '.');
     }
 
     /**
@@ -250,7 +254,7 @@ final readonly class InstallSettings
     {
         $listed = [];
         foreach ($this->accounts as $provider => $names) {
-            $listed[] = $provider.': '.implode(', ', $names);
+            $listed[] = $provider.': '.implode(', ', $names).($this->fileSets('accounts', $provider) ? '' : ' (default account, its key is set)');
         }
 
         return [] === $listed ? 'None' : implode('; ', $listed);
@@ -264,7 +268,7 @@ final readonly class InstallSettings
         $overrides = [];
         foreach ($values as $project => $value) {
             if ($this->fileSets('projects', (string) $project, ...$keyInProject)) {
-                $overrides[] = new ProjectOverride($this->redactor->redact((string) $project), $this->redactor->redact($value));
+                $overrides[] = new ProjectOverride($this->shown((string) $project), $this->shown($value));
             }
         }
 
@@ -281,13 +285,23 @@ final readonly class InstallSettings
      */
     private function watchedAt(array $watch): string
     {
-        return sprintf('%s, base %s%s, task: %s', $this->withoutQuery($watch['repository']), $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
+        return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
     }
 
-    // Hidden, since a query or fragment may hold a credential of no known shape.
-    private function withoutQuery(string $repository): string
+    // Each word like an address is masked too, since the redactor knows only some spellings; its closing punctuation stays.
+    private function shown(string $text): string
     {
-        return (string) preg_replace('~^([a-z][a-z0-9+.-]*://[^?#]*)([?#]).*$~is', '$1$2'.Redaction::MARKER, $repository);
+        return preg_replace_callback('~\S+?(?=[,;.")]*(?!\S))~', fn (array $word): string => 1 === preg_match('~://|(?::|%(?:25)*3a).*(?:@|%(?:25)*40)(?!sha\d+:)~i', $word[0]) ? $this->address($word[0]) : $word[0], $this->redactor->redact($text)) ?? Redaction::MARKER;
+    }
+
+    // Hides a query or fragment, and all before the last @ but the scheme or a plain git@, percent-encoded too, since each may hold a credential of no known shape; all of it when an @ follows the first ? or #, since both may be part of a password.
+    private function address(string $address): string
+    {
+        if (0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {
+            return Redaction::MARKER;
+        }
+
+        return preg_replace(['~([?#]|%(?:25)*(?:3f|23)).*~is', '~^(\s*+(?:[a-z][a-z0-9+.-]*://)?+)(?!git@[^@%]*\z).*(@|%(?:25)*40)~is'], ['$1'.Redaction::MARKER, '$1'.Redaction::MARKER.'$2'], $address) ?? Redaction::MARKER;
     }
 
     /**

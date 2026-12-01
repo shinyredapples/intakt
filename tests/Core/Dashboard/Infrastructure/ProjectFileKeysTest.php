@@ -59,20 +59,6 @@ final class ProjectFileKeysTest extends TestCase
         self::assertContains(['budget', 'prices', 'gpt-x', 'cache_read'], $keys);
     }
 
-    public function testAProjectRenamedWithNameHasItsSizeLimitListedUnderThatName(): void
-    {
-        $keys = ProjectFileKeys::of(['projects' => ['original' => ['name' => 'renamed', 'review_size_limit' => 5]]]);
-
-        self::assertContains(['projects', 'renamed', 'review_size_limit'], $keys);
-    }
-
-    public function testAWatchSectionRenamedWithNameIsListedUnderThatName(): void
-    {
-        $keys = ProjectFileKeys::of(['projects' => ['original' => ['watch' => ['name' => 'renamed', 'eligibility-label' => 'ready']]]]);
-
-        self::assertContains(['projects', 'renamed', 'watch', 'eligibility_label'], $keys);
-    }
-
     public function testAListOfProjectEntriesIsReadUnderTheKeyEachTreeGivesThem(): void
     {
         $keys = ProjectFileKeys::of(['projects' => [['name' => 'alpha', 'review_size_limit' => 5, 'build' => ['tier' => 'strong']]]]);
@@ -84,10 +70,12 @@ final class ProjectFileKeysTest extends TestCase
 
     public function testARenameMovesOnlyTheKeysOfTreesThatReadTheName(): void
     {
-        $keys = ProjectFileKeys::of(['projects' => ['original' => ['name' => 'renamed', 'build' => ['tier' => 'strong'], 'mode' => 'live']]]);
+        $keys = ProjectFileKeys::of(['projects' => ['original' => ['name' => 'renamed', 'build' => ['tier' => 'strong'], 'mode' => 'live', 'review_size_limit' => 5, 'watch' => ['name' => 'watched', 'eligibility-label' => 'ready']]]]);
 
         self::assertContains(['projects', 'original', 'build', 'tier'], $keys);
         self::assertContains(['projects', 'original', 'mode'], $keys);
+        self::assertContains(['projects', 'renamed', 'review_size_limit'], $keys);
+        self::assertContains(['projects', 'watched', 'watch', 'eligibility_label'], $keys);
         self::assertNotContains(['projects', 'renamed', 'build', 'tier'], $keys);
     }
 }
