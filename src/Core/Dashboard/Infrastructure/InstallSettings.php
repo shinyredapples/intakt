@@ -168,14 +168,6 @@ final readonly class InstallSettings
         return SignIn::mayBeIn($text) ? $hidden : $this->redactor->redact($text);
     }
 
-    // Judged without its digest, because only there an @ is part of an image's name; hidden when the pattern fails.
-    private function image(string $image): string
-    {
-        $name = preg_replace('~@sha256:[0-9a-f]{64}\z~', '', $image);
-
-        return null === $name || SignIn::mayBeIn($name) ? Redaction::MARKER : $this->redactor->redact($image);
-    }
-
     private function ceiling(UsageWindow $window): SettingInForce
     {
         return $this->fromFile($this->exact($this->ceilings[$window->value]).'%', 'budget', 'ceilings', $window->value);
@@ -351,6 +343,14 @@ final readonly class InstallSettings
         }
 
         return implode('; ', $parts);
+    }
+
+    // Judged without its digest, because only there an @ is part of an image's name; hidden when the pattern fails.
+    private function image(string $image): string
+    {
+        $name = preg_replace('~@sha256:[0-9a-f]{64}\z~', '', $image);
+
+        return null === $name || SignIn::mayBeIn($name) ? Redaction::MARKER : $this->redactor->redact($image);
     }
 
     /**
