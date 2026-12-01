@@ -27,6 +27,12 @@ final readonly class RecordedProcess
         return new ProcParents()->startOf($this->pid) === $this->started;
     }
 
+    // State T of the recorded start time, so neither a zombie nor a process that got the PID later.
+    public function isStoppedIn(?ProcessEntry $entry): bool
+    {
+        return $entry?->start === $this->started && 'T' === $entry->state;
+    }
+
     public function readAs(?ProcessEntry $entry): string
     {
         return match (true) {

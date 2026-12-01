@@ -162,7 +162,7 @@ final class ConsumerProcess
         return [];
     }
 
-    // Always false, so that a check which refuses can return it.
+    // Set before a check decides, so that it names the very entry the check read; always false, so that a refusal can return it.
     private function refusedAs(string $refusal, RecordedProcess $process, ?ProcessEntry $entry): false
     {
         $this->killRefusal = $refusal.': '.$process->readAs($entry);
@@ -217,12 +217,10 @@ final class ConsumerProcess
      */
     private function isTheRecordedChildOfAStopped(?ProcessEntry $entry, RecordedProcess $level, ?RecordedProcess $above): bool
     {
-        if ($entry instanceof ProcessEntry && $entry->start === $level->started
-            && (!$above instanceof RecordedProcess || ($entry->parent === $above->pid && $this->stillReadsAsStopped($above)))) {
-            return true;
-        }
+        $this->refusedAs('not the recorded child of a stopped parent', $level, $entry);
 
-        return $this->refusedAs('not the recorded child of a stopped parent', $level, $entry);
+        return $entry instanceof ProcessEntry && $entry->start === $level->started
+            && (!$above instanceof RecordedProcess || ($entry->parent === $above->pid && $this->stillReadsAsStopped($above)));
     }
 
     /**
@@ -281,9 +279,7 @@ final class ConsumerProcess
     // Its recorded start time and state T, so not a zombie left by an outside kill.
     private function stillReadsAsStopped(RecordedProcess $level): bool
     {
-        $entry = ($this->entryOf)($level->pid);
-
-        return $entry instanceof ProcessEntry && $entry->start === $level->started && 'T' === $entry->state;
+        return $level->isStoppedIn(($this->entryOf)($level->pid));
     }
 
     // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, so a replacement process that is itself stopped would be resumed by it.
@@ -308,16 +304,12 @@ final class ConsumerProcess
             $late = $this->now() >= $until;
             $entry = ($this->entryOf)($level->pid);
 
-            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
-            if ($entry?->start !== $level->started) {
-                return $this->refusedAs('SIGSTOP came too late', $level, $entry);
-            }
-
-            if ('T' === $entry->state) {
+            if ($level->isStoppedIn($entry)) {
                 return true;
             }
 
-            if ($late) {
+            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
+            if ($late || $entry?->start !== $level->started) {
                 return $this->refusedAs('not stopped in time', $level, $entry);
             }
 
