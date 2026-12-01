@@ -1365,7 +1365,7 @@ final class SymfonyAiVendorTest extends KernelTestCase
         return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), $resolver, $this->reviewer($updates), new JudgeAgent(new JudgePrompt(new Fence())), $usage, $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }
 
-    // The tier's own model is pinned to router provider `one`, and the stubbed tier answers with the model given.
+    // The tier's own model is pinned to router provider `one`, because only then does an answer of `owner/primary:two` count as the same model while another model counts as a substitute.
     /**
      * @param non-empty-string $model
      */
