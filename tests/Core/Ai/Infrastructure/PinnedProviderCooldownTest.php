@@ -603,10 +603,10 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced: a window runs before the 120 s limit is read, so it is kept, and the pin lookup takes the second number of seconds; only a pinned call waits its own longer limit.
+    // Forced: a window runs before the 120 s limit is read, so it is kept, and the first pin lookup takes the second number of seconds, before a second account's window (the third); only a pinned call waits its own longer limit.
     /**
      * @param non-empty-string $model
-     * @param array{int, int}  $window
+     * @param list<int>        $window
      * @param list<int|bool>   $wait
      */
     #[TestWith([self::PINNED, [10, 0], [120, false]])]
@@ -615,15 +615,21 @@ final class PinnedProviderCooldownTest extends TestCase
     #[TestWith([self::UNPINNED, [10, 0], [10, true]])]
     #[TestWith([self::PINNED, [110, 112], [8, false]])]
     #[TestWith([self::PINNED, [118, 5], [115, false]])]
+    #[TestWith([self::PINNED, [110, 112, 202], [8, false]])]
+    #[TestWith([self::PINNED, [110, 119, 202], [1, false]])]
+    #[TestWith([self::PINNED, [110, 112, 115], [3, false]])]
+    #[TestWith([self::PINNED, [140, 112, 202], [28, true]])]
     public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, array $window, array $wait): void
     {
         $this->clock = new MockClock();
+        $names = isset($window[2]) ? [Account::DEFAULT, 'team'] : [Account::DEFAULT];
         $locks = new LockFactory(new InMemoryStore());
-        $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
+        $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => $names]);
         $pins = new ClockMovingAfterARead(new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks), $this->clock, $this->deepinfra(Account::DEFAULT), $window[1]);
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, array_fill_keys($names, new FailingWhenRead(new RateLimitExceededException(120))), $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
         $answer = $platform->invoke($model, 'Review.');
         $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $window[0]);
+        $accounts->coolDown(new Account(Provider::OpenAiCompatible, 'team'), $window[2] ?? 0);
 
         $out = $this->failureOf(static fn (): string => $answer->asText());
 
@@ -747,7 +753,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertNotContains('The cooldown of account {account} could not be saved.', array_column($logger->cleanLogs(), 1));
     }
 
-    // Forced order: the account store's cache refuses the window's save without throwing. A pinned 429 never writes the account window (issue #2861), so a model that pins nothing drives the write.
+    // Forced order: the account cache refuses the save without throwing; an unpinned model, because a pinned 429 never writes that window.
     public function testAnAccountWindowTheCacheRefusesIsLoggedAndRecordsNoCooldown(): void
     {
         $pool = new class extends ArrayAdapter {

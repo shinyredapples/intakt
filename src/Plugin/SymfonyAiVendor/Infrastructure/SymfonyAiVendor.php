@@ -120,9 +120,10 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too; a pinned fallback of the same model owes no catch-up, another model on the own provider does.
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
     private function substituteOf(string $project, Tier $tier, ResolvedModel $answering): ?ResolvedModel
     {
+        // Not a pinned fallback, because the same model owes no catch-up.
         return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
     }
 

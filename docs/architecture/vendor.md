@@ -82,7 +82,9 @@ Otherwise both are thrown as `ProviderRateLimited` with that wait (until the fir
 
 A call whose accounts all failed with a limit while an account is free again carries a wait too, instead of the failover's generic error counting as a failure (see "Cooldowns and failover" in [AI providers](ai-providers.md)): one second when the free account is one the call never sent to, so the reviewer is handed back for a second and the retry reaches that account.
 
-That second holds only while no limited account can start. For a pinned model whose limited accounts are free because the pin already ended or no window was saved, also beside a rejected key, it carries the shortest wait those limits named (one second after a one-second reset, 120 seconds after a 120-second one). Each entry of a `settled` or `unsettled` row's `usages` carries `account`, the key of the account the call ran on (null when the result carries none).
+For a pinned model whose limited accounts are free because the pin already ended or no window was saved, it carries the shortest wait those limits named (one second after a one-second reset, 120 seconds after a 120-second one). Each entry of a `settled` or `unsettled` row's `usages` carries `account`, the key of the account the call ran on (null when the result carries none).
+
+That second holds only while no limited account can start; the limits' shortest wait also holds beside a rejected key.
 
 Tests: `tests/Plugin/SymfonyAiVendor/Infrastructure/VendorAccountLimitTest.php`, `tests/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendorTest.php`, and `tests/Core/Review/UseCase/RunReviewRound/SameVendorAccountFailoverTest.php` (a round on two accounts of one provider whose first is limited: the reviewer moves to the other account and the round completes with its verdict; a transient failure while every account cools down leaves the reviewer `queued`).
 

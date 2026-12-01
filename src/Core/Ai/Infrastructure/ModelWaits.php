@@ -45,7 +45,7 @@ final readonly class ModelWaits
         return $this->withEnds($routerProvider)->waits;
     }
 
-    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's. An account with no hold keeps the time of its own read, which no caller uses.
+    // The same read as perAccount() and when each account's later hold ends. The clock is read right after each store lookup, because the lookups take time and a hold ends that many seconds after its own read, not after the next lookup or the last account's. An account with no hold keeps the time of its own read, which is past and adds no wait.
     public function withEnds(?string $routerProvider): AccountWaits
     {
         $waits = [];

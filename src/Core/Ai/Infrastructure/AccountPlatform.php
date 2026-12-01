@@ -198,7 +198,7 @@ final readonly class AccountPlatform implements PlatformInterface
         return null === $seconds ? null : max(1, min(AccountCooldowns::LONGEST_SECONDS, $seconds));
     }
 
-    // A pinned router provider's 429 cools only the pin, so a pinned fallback on the account stays free (issue #2861); the account cools only when the pin could not be saved, so a 429 is never followed by a call at once. A reset of zero or less waits the same second as a header of zero, because both stores save no window for it and the call could then report no wait at all.
+    // A pinned router provider's 429 cools only the pin, so a pinned fallback on the account stays free (issue #2861); the account cools when nothing is pinned or the pin could not be saved, so no 429 is followed by a call at once. A reset of zero or less waits the same second as a header of zero, because both stores save no window for it and the call could then report no wait at all.
     private function coolDownLimited(?int $reset): void
     {
         $retryAfter = null === $reset ? null : max(1, $reset);
@@ -236,7 +236,7 @@ final readonly class AccountPlatform implements PlatformInterface
         return null;
     }
 
-    // The pinned provider keeps its own window, which alone says how long the call waits for it (AccountFailoverPlatform); false when the model pins nothing or the window could not be saved, logged instead of thrown, because the provider's 429 must still reach the caller.
+    // The pinned provider keeps its own window, which alone says how long the call waits for it (AccountFailoverPlatform); logged instead of thrown, because the provider's 429 must still reach the caller.
     private function coolDownPinned(?int $retryAfter): bool
     {
         if (!$this->pinned instanceof PinnedProvider) {

@@ -19,11 +19,11 @@ For any other platform `AccountCooldowns::secondsUntilAnAccountIsFree()` is zero
 
 It answers while the first one's pin cools, before any other provider and ahead of a substitute on another provider listed earlier (issue #2825), owes no catch-up, and the switch is logged at info level with both model names.
 
-Only a fallback pinned to another router provider goes before an earlier substitute; an unpinned `owner/model` keeps its listed place, and so does one that names a routing policy (`owner/model:fastest`, `Contract\RouterPolicy`), because the router may send either to the provider whose pin cools. That alias owes no catch-up review, because it is the same model (`SymfonyAiVendor::substituteOf()`).
+Only a fallback pinned to another router provider goes before an earlier substitute; an unpinned `owner/model` keeps its listed place, and so does one that names a routing policy (`owner/model:fastest`, `Contract\RouterPolicy`), because the router may send either to the provider whose pin cools; as the same model, either owes no catch-up review.
 
-Another model on the own provider is a substitute like any other. When every pin of the own provider cools, the outage names the shortest wait. On every other provider only the first model listed is judged (its first substitute there); a later substitute on a provider already judged is skipped.
+Another model on the own provider is a substitute like any other. On every other provider only the first model listed is judged (its first substitute there); a later substitute on a provider already judged is skipped.
 
-The vendor names the model that answered (`VendorReview::$substituteModel`), so the ledger records it, also for another model on the own provider. `EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
+`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
 
 The choice reads the configuration, the cooldowns and the accounts' measured room only, never a failed call, so a refused request cannot pick its reviewer. When none can answer it throws `Contract\EveryProviderOut` with a `Contract\ProviderOutage` per provider it tried, its own and the enabled substitutes, each with a fixed reason: `disabled`, `keys rejected`, or the wait (`for 60 s`); the message holds provider names and those reasons only.
 

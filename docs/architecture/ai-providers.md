@@ -120,7 +120,7 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 `answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
 
-So a call writes one refused row at most per provider it reaches: when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute. A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
+So a call writes one row per provider it reaches: when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute. A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
 
 The row is the ranking at the start of the call, not the account that answered: the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer (see "Limit read from the answer" below) can still move the call to another account, and a move after a limit on the picked account is recorded as a hand-off.
 
@@ -176,9 +176,7 @@ That is delta-seconds of any number of digits (leading zeros allowed), or an HTT
 
 Runs of spaces are read as one, because asctime pads a one-digit day with a space (`Nov  9`), and a date counts only when it formats back to that value, so one PHP would read by normalizing it (minute `99`, a wrong weekday) does not parse.
 
-Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date or `0` gives one second, like an exception's own reset of zero or less (Symfony AI's generic bridge drops the header when it builds its exception; symfony/ai#2913 is open for it, reproduced in `upstream/ai-failover-platform-deferred-rate-limit/GenericRetryAfterHeaderTest.php`).
-
-Without a header that parses, and for a 429 thrown while the call is sent without its own wait, the wait is 60 seconds (`AccountCooldowns::SECONDS_WITHOUT_RESET`).
+Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date or `0` gives one second, like an exception's own reset of zero or less (Symfony AI's generic bridge drops the header when it builds its exception; symfony/ai#2913 is open for it, reproduced in `upstream/ai-failover-platform-deferred-rate-limit/GenericRetryAfterHeaderTest.php`). Without a header that parses, and for a 429 thrown while the call is sent without its own wait, the wait is 60 seconds (`AccountCooldowns::SECONDS_WITHOUT_RESET`).
 
 The wait cools only the pin (issue #2861): the account keeps no window, so its other models, a pinned fallback among them, are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait.
 
@@ -198,7 +196,7 @@ Only a platform that is not an `AccountFailoverPlatform` is judged by `AccountCo
 
 The tier's own provider is judged per model, so a cooling pin moves the tier to the same model on another router provider (the pinned fallback, issue #2825), which the account, not cooled by the pinned 429, serves at once; every other provider is judged by the first model listed on it.
 
-The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon); `SymfonyAiVendor` uses it too, so another model on the own provider is returned as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, a pinned fallback of the same model is not, and the ledger records the model that answered.
+The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon of `owner/model:suffix`; a name without an owner is compared whole); `SymfonyAiVendor` uses it too, so another model on the own provider is returned as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, a pinned fallback of the same model is not, and the ledger records the model that answered.
 
 A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback, because the router may then pick a provider that refuses tools together with structured output; each fallback names its router provider, chosen among those the router lists with both.
 

@@ -73,7 +73,7 @@ final readonly class TierPlatform implements TierInvoker
         throw new EveryProviderOut($out);
     }
 
-    // Records nothing, because a vendor also reads it after a started call; AccountFailoverPlatform::secondsUntilStart() records.
+    // Records nothing, because a vendor also reads it after a started call.
     #[Override]
     public function secondsUntilFree(ResolvedModel $model): int
     {
@@ -115,7 +115,7 @@ final readonly class TierPlatform implements TierInvoker
         return $own;
     }
 
-    // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up. An unpinned alias keeps its listed place, because the router may send it to the very provider whose pin cools.
+    // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up.
     /**
      * @param list<ResolvedModel> $substitutes
      *
@@ -129,7 +129,7 @@ final readonly class TierPlatform implements TierInvoker
         return [$own, ...$fallbacks, ...$others];
     }
 
-    // Only a fallback that names another router provider, because a routing policy (`:fastest`) may go to the provider whose pin cools.
+    // Only a fallback that names another router provider, because an unpinned alias or a routing policy (`:fastest`) may go to the provider whose pin cools.
     private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
         $pinned = PinnedProvider::pinnedBy($model->model);
