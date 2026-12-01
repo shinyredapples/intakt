@@ -8,45 +8,88 @@ namespace Intakt\Gates;
 final readonly class RectorPathPatterns
 {
     /**
-     * @param list<string> $paths
-     *
-     * @return list<string>
+     * @param list<string>                $paths
+     * @param list<string>                $files
+     * @param array<string, list<string>> $folded
      */
-    public static function of(array $paths): array
+    private function __construct(public array $paths, private string $root, private array $files, private array $folded)
     {
-        $patterns = [];
+    }
 
-        foreach (self::byFolder($paths) as $folder => $selected) {
-            $pattern = $folder.'/*.php';
-            $found = glob($pattern);
-            $matched = false === $found ? [] : $found;
+    /**
+     * @param list<string> $files
+     */
+    public static function of(string $root, array $files): self
+    {
+        // Because Rector expands a pattern under its own working directory, which PHP names without symlinks, the folders are read under that name too.
+        $physical = realpath($root);
+        $root = false === $physical ? $root : $physical;
+        $paths = [];
+        $folded = [];
 
-            // Because a pattern that matches a file outside the selection would check files nobody selected, it replaces paths only when it matches nothing else; a tree changed between this check and Rector's expansion can change what the pattern matches, and the run then records no pass (PassedTree).
-            if (count($matched) < 2 || [] !== array_diff($matched, $selected)) {
-                $patterns = [...$patterns, ...$selected];
+        foreach (self::byFolder($files) as $prefix => $selected) {
+            $pattern = $prefix.'*.php';
+            $matched = self::matchedBy($root, $pattern);
+
+            // Because a pattern that matches a file outside the selection would check files nobody selected, it replaces paths only when it matches selected regular files and nothing else.
+            if (count($matched) < 2 || [] !== array_diff($matched, $selected) || [] !== self::notFiles($root, $matched)) {
+                $paths = [...$paths, ...$selected];
 
                 continue;
             }
 
-            $patterns = [...$patterns, $pattern, ...array_values(array_diff($selected, $matched))];
+            $paths = [...$paths, $pattern, ...array_values(array_diff($selected, $matched))];
+            $folded[$pattern] = $matched;
         }
 
-        return $patterns;
+        return new self($paths, $root, $files, $folded);
+    }
+
+    // Because Rector expands the patterns after they were made, a file that came or went in between changes what it checked, and Rector itself does not notice.
+    /**
+     * @return list<string>
+     */
+    public function changed(): array
+    {
+        clearstatcache();
+        $patterns = array_filter($this->folded, fn (array $matched, string $pattern): bool => self::matchedBy($this->root, $pattern) !== $matched, ARRAY_FILTER_USE_BOTH);
+
+        return [...self::notFiles($this->root, $this->files), ...array_keys($patterns)];
+    }
+
+    /**
+     * @param list<string> $files
+     *
+     * @return array<string, list<string>>
+     */
+    private static function byFolder(array $files): array
+    {
+        $folders = [];
+
+        foreach ($files as $file) {
+            $folders[str_contains($file, '/') ? dirname($file).'/' : ''][] = $file;
+        }
+
+        return $folders;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function matchedBy(string $root, string $pattern): array
+    {
+        $found = glob($root.'/'.$pattern);
+
+        return array_map(static fn (string $path): string => substr($path, strlen($root) + 1), false === $found ? [] : $found);
     }
 
     /**
      * @param list<string> $paths
      *
-     * @return array<string, list<string>>
+     * @return list<string>
      */
-    private static function byFolder(array $paths): array
+    private static function notFiles(string $root, array $paths): array
     {
-        $folders = [];
-
-        foreach ($paths as $path) {
-            $folders[dirname($path)][] = $path;
-        }
-
-        return $folders;
+        return array_values(array_filter($paths, static fn (string $path): bool => !is_file($root.'/'.$path)));
     }
 }

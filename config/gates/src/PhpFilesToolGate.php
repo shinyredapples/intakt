@@ -27,22 +27,25 @@ abstract readonly class PhpFilesToolGate extends PhpFilesGate
         }
 
         try {
-            $environment = $this->environment($selection);
+            return $this->checked($workspace, $selection);
         } catch (ScopeFailure $failure) {
             return GateResult::failedBecause($this->name(), $failure->getMessage());
         }
+    }
 
-        $result = $workspace->command([$workspace->tool($this->tool()), ...$this->arguments($workspace, $selection->files)], $environment);
-
-        return $this->resultOf($result, $workspace);
+    protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
+    {
+        return $this->checkedWith([], $workspace, $selection);
     }
 
     /**
-     * @return array<string, string|false>
+     * @param array<string, string|false> $environment
      */
-    protected function environment(PhpFileSelection $selection): array
+    final protected function checkedWith(array $environment, Workspace $workspace, PhpFileSelection $selection): GateResult
     {
-        return [];
+        $result = $workspace->command([$workspace->tool($this->tool()), ...$this->arguments($workspace, $selection->files)], $environment);
+
+        return $this->resultOf($result, $workspace);
     }
 
     private function resultOf(ProcessResult $result, Workspace $workspace): GateResult

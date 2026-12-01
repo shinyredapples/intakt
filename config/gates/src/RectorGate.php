@@ -27,9 +27,17 @@ final readonly class RectorGate extends PhpFilesToolGate
     }
 
     #[Override]
-    protected function environment(PhpFileSelection $selection): array
+    protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
     {
-        return [RectorPathsFile::VARIABLE => RectorPathsFile::written($selection->files)];
+        $patterns = RectorPathPatterns::of($workspace->root, $selection->files);
+        $result = $this->checkedWith([RectorPathsFile::VARIABLE => RectorPathsFile::written($patterns->paths)], $workspace, $selection);
+        $changed = $patterns->changed();
+
+        if ([] === $changed) {
+            return $result;
+        }
+
+        return GateResult::withFindings($this->name(), [...$result->findings, 'the tree changed while rector ran, so it may have checked other files than the selected ones; run the gate again: '.implode(', ', $changed)]);
     }
 
     protected function findings(ProcessResult $result): array
