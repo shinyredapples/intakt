@@ -256,13 +256,15 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     #[TestWith(['/** @return static::ITEMS */ public function read(): mixed { return []; }', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::read() returns array{1}']], 'a constant of the late static class')]
     #[TestWith(['/** @param self::ITEMS $items */ public function __construct(private mixed $items) {}', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::__construct() parameter $items is typed array{1}']], 'a constant a constructor parameter takes')]
     #[TestWith(['private function __construct(/** @var self::ITEMS */ public mixed $items) {}', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::$items is typed array{1}']], 'a constant a promoted property keeps')]
-    #[TestWith(['/** @return list<int> */ public function read(): array { return []; }', 'use Reads;', ['Reads.php:4 Reads::read() returns list<int>'], 'Consumer/Domain'], 'a class outside Contract')]
-    public function testAContractTraitIsJudgedOnItsDeclarationAndInTheContractClassThatUsesIt(string $member, string $body, array $expected, string $folder = 'Sample/Contract'): void
+    public function testAContractTraitIsJudgedOnItsDeclarationAndInTheContractClassThatUsesIt(string $member, string $body, array $expected): void
     {
         $sandbox = $this->emptySandbox();
         $templates = str_contains($member, ' T ') ? '/** @template T */' : '';
         $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n{$templates}\ntrait Reads { {$member} }\n");
-        $sandbox->write("src/Core/{$folder}/Reader.php", "<?php\nnamespace Intakt\\Core\\".str_replace('/', '\\', $folder).";\nuse Intakt\\Core\\Sample\\Contract\\Reads;\nfinal class Reader { {$body} }\n");
+
+        foreach (['Sample/Contract/Reader', 'Consumer/Domain/Outside'] as $class) {
+            $sandbox->write("src/Core/{$class}.php", "<?php\nnamespace Intakt\\Core\\".str_replace('/', '\\', dirname($class)).";\nuse Intakt\\Core\\Sample\\Contract\\Reads;\nfinal class ".basename($class)." { {$body} }\n");
+        }
 
         $findings = $this->ruleFindingsIn($sandbox);
         preg_match_all('~(\w+\.php:\d+) intakt\.contractArrayType \w+ \S+\\\\(\w+::.+?): a module~', $findings, $found, PREG_SET_ORDER);
