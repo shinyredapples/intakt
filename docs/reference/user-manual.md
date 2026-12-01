@@ -4,7 +4,7 @@ The complete reference, kept as it was; the user guide starts at [docs/user/READ
 
 For owners who run Intakt. Each feature gets a page here, written in the same change as the feature: what it does, how to set it up, and what to do when it goes wrong.
 
-Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0-RC1 (some components are still on an 8.2 beta).
+Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0.
 
 The [README](../../README.md) opens with a picture of the whole team: the octopus conducts, then the Tech lead, Developer, Code reviewer, Judge, Security engineer, Designer, AI engineer, Maintainer and Technical writer, in that order. It follows your light or dark color scheme and is decoration only.
 
@@ -539,7 +539,19 @@ The `tests` gate runs the test files in several workers at once: one for each pr
 
 ## Running the gates at the same time
 
-`bin/check` runs the selected gates at the same time, as many at once as there are processors it may use (capped by a CPU quota of its container, rounded up), but fewer when its container has a memory limit (its own control group, each group above it and the top group it can see are all read): each test worker and each gate gets 2 GiB of it, the test workers first, because a gate such as `phpstan` may use that much (at least one gate runs). The gates that run your change's code (`tests`, `container`, `journeys`, `routes`, and `phpstan`, which starts your change's kernel to dump the test container) start only after every other gate has finished, because a test could otherwise change the files or tools another gate is still checking. The other gates start first, in the usual gate order as earlier ones finish; then the `tests` gate starts first, so it never waits, and `phpstan`, `container` and `routes` follow, in that order. Because the test workers need processors too, the `tests` gate counts for as many gates as it runs workers, but always leaves room for one other gate beside it. When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container` and `routes` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority. Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once.
+`bin/check` runs the selected gates at the same time, as many at once as there are processors it may use (capped by a CPU quota of its container, rounded up), but fewer when its container has a memory limit (its own control group, each group above it and the top group it can see are all read).
+
+Each test worker and each gate gets 2 GiB of it, the test workers first, because a gate such as `phpstan` may use that much (at least one gate runs).
+
+The gates that run your change's code (`tests`, `container`, `journeys`, `routes`, `registration`, and `phpstan`, which starts your change's kernel to dump the test container) start only after every other gate has finished, because a test could otherwise change the files or tools another gate is still checking.
+
+The other gates start first, in the usual gate order as earlier ones finish; then the `tests` gate starts first, so it never waits, and `phpstan`, `container`, `routes` and `registration` follow, in that order.
+
+Because the test workers need processors too, the `tests` gate counts for as many gates as it runs workers, but always leaves room for one other gate beside it.
+
+When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container`, `routes` and `registration` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority.
+
+Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once.
 
 The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`withParallel` in `config/gates/rector.php`), whatever the processor count. With Rector's defaults (a worker per core, 120 s), several `bin/check` runs at once on one machine starved each other's workers until they timed out, and the gate failed with `Child process timed out after 120 seconds` and no finding of its own. The gate hands Rector its files in a list file named by `INTAKT_RECTOR_PATHS_FILE`, not on the command line, because Rector's workers failed to start with `Argument list too long` once the list of every file passed 128 KiB. A list file that is missing or incomplete fails the gate; it never checks fewer files. To run Rector by hand, name the paths on its command line.
 
@@ -590,13 +602,13 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 
 `bin/check --static-gates`, with no other argument, runs no gate. It prints one JSON line with two lists and exits with 0:
 
-- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container` and `routes`);
+- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container`, `routes` and `registration`);
 - `order`: every gate of a run without `--journeys`, in gate order (the order of the gate list in `bin/check`).
 
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -731,6 +743,20 @@ A class that pulls its services out of a container at run time hides what it dep
 ## When `bin/check` reports a `#[Required]` attribute
 
 A service whose dependencies are set after it is built can be used half wired, and its constructor no longer shows what it depends on, so Intakt uses constructor injection only. The `phpstan` gate of `bin/check` reports a finding `intakt.constructorInjectionOnly` for every Symfony `#[Required]` attribute (`Symfony\Contracts\Service\Attribute\Required`, also under an import alias), on a method or a property, in the same files as `intakt.finalClass` above. An attribute of another class that is also named `Required` is not reported. To resolve it, take the dependency as a constructor parameter.
+
+## When `bin/check` reports an array in a contract
+
+Another module sees only a module's `Contract/`, so an array there hides what each value means and can change without notice. The `phpstan` gate of `bin/check` reports a finding `intakt.contractArrayType` for a public method or a promoted public property of a class, interface or enum under `src/Core/<Module>/Contract/` or `src/Plugin/<Kind>/Contract/` that takes or returns an array shape (`array{...}`), an untyped `array`, an array of scalars, or an array of objects keyed by anything but strings and not a list.
+
+A trait declared under such a `Contract/` folder is judged too, on its own declaration, whichever class uses it. A contract class that uses it is checked as well, with every member as it resolves there, also a new public alias (`read as public exposed;`). So one array can be reported at the trait and at the class, and one fix clears both.
+
+It reads the PHPDoc types and checks each part of a nullable or union type, and also what a by-reference parameter is written as (`@param-out`). It checks the parts after PHPStan has merged the union: a shape that an allowed collection already covers, as in `array{}|list<Foo>`, is not reported, and two allowed forms that merge into one array, as in `array<string, Foo>|list<Foo>`, are reported.
+
+It also checks the public methods and promoted public properties a class gets from a trait under `src/` or from a parent class under `src/` outside `Contract/`, the public methods, promoted public properties and constructor `@param` of a generic parent under `Contract/` with the types the class passes to it, and a public constructor's `@param` for a promoted property that keeps another type.
+
+Methods a PHP or vendor parent class declares, such as those of `RuntimeException`, are not checked. Neither are public methods, constructors and promoted properties a class takes from a trait declared outside `src/`, unless the class declares the member itself.
+
+A `list<T>` or `array<string, T>` whose `T` is an object or enum passes, and so do private and protected methods and a method whose signature a built-in PHP interface fixes, such as `JsonSerializable::jsonSerialize()`. To resolve it, pass a readonly value object, or a `list<Object>` or `array<string, Object>` of objects or enums.
 
 ## When `bin/check` reports a re-spelled name
 

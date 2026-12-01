@@ -39,14 +39,13 @@ final readonly class Judgement
         return clone (new self(array_values(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act), $blocking))), ['fallback' => true]);
     }
 
-    // Every finding is act and the fallback flag stays off, because agreeing reviewers hand plain code only P1 and P2 findings the model would have nothing to sort in; the same causes are keyed by finding id and name the finding each is one defect with.
+    // Every finding is act and the fallback flag stays off, because agreeing reviewers hand plain code only P1 and P2 findings the model would have nothing to sort in; the same causes name the finding each is one defect with.
     /**
-     * @param list<Finding>         $findings
-     * @param array<string, string> $sameCauses
+     * @param list<Finding> $findings
      */
-    public static function agreed(array $findings, array $sameCauses): self
+    public static function agreed(array $findings, SameCause $sameCauses): self
     {
-        return clone (new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses[$finding->id] ?? null), $findings)), ['path' => VerdictPath::PlainCode]);
+        return clone (new self(array_map(static fn (Finding $finding): JudgedFinding => new JudgedFinding($finding->id, Mark::Act, $sameCauses->causeOf($finding->id)), $findings)), ['path' => VerdictPath::PlainCode]);
     }
 
     // True for the fallback for an answer that cannot be read, whatever it marks, because a fallback over P1 and P2 findings alone marks every one of them.

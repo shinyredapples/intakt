@@ -2022,7 +2022,6 @@
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
       "aad6ed72c74233d1": 676,
-      "ab89a2df7171fed5": 297,
       "ab9e4e811efe465a": 801,
       "adf2c6d173fe75f8": 86,
       "ae42fd8256d0d949": 276,
@@ -2149,6 +2148,7 @@
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
       "657f84f099fbb19e": 99,
+      "638637fbbd2174d0": 84,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
@@ -2166,8 +2166,8 @@
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2384,
-    "docs/guide/symfony-in-intakt.md": 2649,
+    "docs/guide/steering-intakt.md": 2395,
+    "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6199,
     "docs/guide/the-journey-of-a-task.md": 5357,
     "docs/guide/why-isnt-anything-happening.md": 2943,
@@ -2177,6 +2177,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2489
+    "docs/user/README.md": 2477
   }
 }

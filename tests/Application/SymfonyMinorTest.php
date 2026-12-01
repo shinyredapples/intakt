@@ -16,56 +16,27 @@ final class SymfonyMinorTest extends TestCase
 
     private const string MINOR = '8.2';
 
-    // Because the security fixes of 2026-11-25 came with it (#4248), no component that has fixes may stay below it.
-    private const string TAKEN_RELEASE = 'v8.2.0-RC1';
+    private const string TAKEN_RELEASE = 'v8.2.0';
 
-    private const string FIRST_RELEASE = 'v8.2.0-BETA1';
-
-    // Kept on the beta because the cooldown withheld their RC1 on 2026-11-29, and Packagist's advisories of that release name none of them.
-    private const array WITHOUT_TAKEN_RELEASE = [
-        'symfony/browser-kit',
-        'symfony/clock',
-        'symfony/css-selector',
-        'symfony/doctrine-messenger',
-        'symfony/dom-crawler',
-        'symfony/dotenv',
-        'symfony/error-handler',
-        'symfony/event-dispatcher',
-        'symfony/options-resolver',
-        'symfony/password-hasher',
-        'symfony/runtime',
-        'symfony/security-csrf',
-        'symfony/semaphore',
-        'symfony/uid',
-        'symfony/var-dumper',
-        'symfony/var-exporter',
-        'symfony/web-link',
-    ];
-
-    public function testEverySymfonyComponentInTheLockIsAtTheTakenBetaOrLater(): void
+    public function testEverySymfonyComponentInTheLockIsAtTheTakenReleaseOrLater(): void
     {
         self::assertNotSame([], $this->lockedComponents());
         self::assertSame([], $this->behind($this->lockedComponents()));
     }
 
-    public function testAComponentWithATakenBetaTagIsBehindOnTheFirstBeta(): void
+    public function testAComponentIsBehindOnAPreReleaseOfTheTakenRelease(): void
     {
-        self::assertSame(['symfony/framework-bundle v8.2.0-BETA1'], $this->behind(['symfony/framework-bundle' => 'v8.2.0-BETA1']));
+        self::assertSame(['symfony/clock v8.2.0-BETA1', 'symfony/framework-bundle v8.2.0-RC1'], $this->behind(['symfony/clock' => 'v8.2.0-BETA1', 'symfony/framework-bundle' => 'v8.2.0-RC1']));
     }
 
-    public function testAComponentWithoutATakenBetaTagMayStayOnTheFirstBeta(): void
+    public function testAComponentAtTheTakenReleaseOrAPatchOfItIsNotBehind(): void
     {
-        self::assertSame([], $this->behind(['symfony/clock' => 'v8.2.0-BETA1', 'symfony/process' => 'v8.2.0']));
+        self::assertSame([], $this->behind(['symfony/clock' => 'v8.2.0', 'symfony/process' => 'v8.2.1']));
     }
 
-    public function testAComponentWithoutATakenBetaTagIsBehindOnAnEarlierMinor(): void
+    public function testAComponentIsBehindOnAnEarlierMinorOrTheDevelopmentBranch(): void
     {
         self::assertSame(['symfony/asset v8.1.9', 'symfony/clock v8.2.0-dev'], $this->behind(['symfony/asset' => 'v8.1.9', 'symfony/clock' => 'v8.2.0-dev']));
-    }
-
-    public function testEveryComponentAllowedToStayOnTheFirstBetaIsInTheLock(): void
-    {
-        self::assertSame([], array_values(array_diff(self::WITHOUT_TAKEN_RELEASE, array_keys($this->lockedComponents()))));
     }
 
     public function testEveryRangedSymfonyRequirementAsksForEightTwo(): void
@@ -118,8 +89,7 @@ final class SymfonyMinorTest extends TestCase
     {
         $behind = [];
         foreach ($components as $name => $version) {
-            $floor = in_array($name, self::WITHOUT_TAKEN_RELEASE, true) ? self::FIRST_RELEASE : self::TAKEN_RELEASE;
-            if (!str_starts_with($version, 'v'.self::MINOR.'.') || Comparator::lessThan($this->normalized($version), $this->normalized($floor))) {
+            if (!str_starts_with($version, 'v'.self::MINOR.'.') || Comparator::lessThan($this->normalized($version), $this->normalized(self::TAKEN_RELEASE))) {
                 $behind[] = $name.' '.$version;
             }
         }
