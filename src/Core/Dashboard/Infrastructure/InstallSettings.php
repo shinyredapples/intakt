@@ -223,7 +223,7 @@ final readonly class InstallSettings
         return number_format($bytes).' bytes';
     }
 
-    // The shortest form that reads back as the same number, its point moved by the exponent (and by two places for a share), so nothing is rounded; abs(), because -0.0 reads -0.
+    // The shortest form that reads back as the same number, its point moved by the exponent (and by two places for a share); abs(), because -0.0 reads -0.
     private function exact(float $number, int $places = 0): string
     {
         [$mantissa, $exponent] = explode('E', var_export(abs($number), true)) + [1 => '0'];
@@ -243,7 +243,7 @@ final readonly class InstallSettings
         return [] === $entries ? $none : implode(', ', $entries);
     }
 
-    // Names and providers only, because a credential must never reach the page, not even masked.
+    // Names and providers only, so no credential reaches the page, even masked.
     private function accountList(): string
     {
         $listed = [];
@@ -288,17 +288,17 @@ final readonly class InstallSettings
         return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
     }
 
-    // Masks each address in a text as a watched one (a URL, also with a space in its password, a host:path with a user or a query, a .git path), because the redactor knows only some spellings. A digest is none, and the punctuation around it stays.
+    // Masks each address in a text as a watched one (a URL to the last @ before its path, host:path with a user or query, a .git path), since the redactor knows only some spellings. A digest is none; punctuation stays.
     private function shown(string $text): string
     {
         return preg_replace_callback(
-            '~(?:\S*?://[^\s@/?#[]*:(?!\d*+(?:[\s/?#,;.")]|\z))[^@]*@\S*?|[^\s("\'<]\S*?)(?=[,;.")\'>]*(?!\S))~',
+            '~(?![\s("\'<])\S*?(?:://(?:[^/?#\v]*|[^\s@/?#[]*:(?!\d*+(?:[\s/?#,;.")]|\z))[^@]*)@\S*?)?(?=[,;.")\'>]*(?!\S))~',
             fn (array $word): string => 1 === preg_match('~://|(?<colon>:|%(?:25)*3a).*(?<at>@|%(?:25)*40)(?!sha\d+:)|.(?&at)(?!sha\d+:).*(?&colon).|.(?&at)(?:[^/]*\.[a-z]{2,}/|.*\.git\b)|\.git(?&query).|(?&colon).*(?<query>[?#]|%(?:25)*(?:3f|23)).|[\w/](?&query)\w.*(?:=|%(?:25)*3d)~i', $word[0]) ? $this->address($word[0]) : $word[0],
             $this->redactor->redact($text),
         ) ?? Redaction::MARKER;
     }
 
-    // Hides a query or fragment, and all before the last @ but the scheme or a plain git@, percent-encoded too, since each may hold a credential of no known shape; all of it when an @ follows the first ? or #, since both may be part of a password.
+    // Hides a query or fragment, and all before the last @ but the scheme or a plain git@, percent-encoded too, since each may hold a credential; all of it when an @ follows the first ? or #, as both may be in a password.
     private function address(string $address): string
     {
         if (0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {

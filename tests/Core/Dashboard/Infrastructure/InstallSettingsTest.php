@@ -270,7 +270,7 @@ final class InstallSettingsTest extends TestCase
         $this->keyedProviders = ['anthropic', 'codex'];
         $settings = $this->settingsOf(['accounts' => ['openai-compatible' => ['default']]]);
 
-        // Codex's note names no key, because it signs in with a login file that listing an account does not check.
+        // Codex's note names no key, since listing an account checks no login file.
         self::assertEquals(new SettingInForce('openai_compatible: default; anthropic: default (default account, its key is set); codex: default (default account)', SettingOrigin::ProjectFile), $settings->accounts);
     }
 
@@ -296,6 +296,8 @@ final class InstallSettingsTest extends TestCase
         yield 'upper case, two @' => ['HTTPS://u:v@v@h/a ', 'HTTPS://[redacted]@h/a '];
         yield 'slash' => ['https://u:v/v@h/a', 'https://[redacted]@h/a'];
         yield 'space' => ['https://u:v v@h/a', 'https://[redacted]@h/a'];
+        yield 'digits, space' => ['https://u:123 v@h/a', 'https://[redacted]@h/a'];
+        yield 'digits' => ['https://u:8080@h/a', 'https://[redacted]@h/a'];
         yield 'scp password' => ['u:v@h:a', '[redacted]@h:a'];
         yield 'git as the host' => ['git@h:v@h:a', '[redacted]@h:a'];
         yield 'ssh' => ['ssh://u:v@h/a', 'ssh://[redacted]@h/a'];
@@ -339,7 +341,7 @@ final class InstallSettingsTest extends TestCase
     {
         $tested = array_column([...iterator_to_array(self::installRows(), false), ...iterator_to_array(self::projectRows(), false)], 1);
 
-        // Not these, because they have tests of their own.
+        // Not these, since they have their own tests.
         self::assertSame(['port', 'projectFile', 'modelPrices', 'reviewPanel'], array_values(array_diff(array_keys(get_object_vars($this->settingsOf([]))), $tested)));
     }
 
@@ -352,7 +354,7 @@ final class InstallSettingsTest extends TestCase
         self::assertSame('Quorum majority; code (strong, anthropic, budget 10, "Review."); from 400 changed lines or on config/**: security (strong, anthropic, budget 10, "Review."); on docs/**: technical writer (strong, anthropic, budget 10, "Review.")', $settings->reviewPanel->overrides[0]->value);
     }
 
-    // Every text a project file can hold carries the marker, so a row that shows a text unredacted fails here.
+    // Every text of a project file carries the marker, so a row that shows one unredacted fails.
     public function testNoTextOfTheProjectFileReachesThePageUnredacted(): void
     {
         $member = ['tier' => 'strong', 'provider' => 'anthropic', 'prompt' => self::SECRET, 'budget' => 1];
@@ -470,7 +472,7 @@ final class InstallSettingsTest extends TestCase
         )->inForce();
     }
 
-    // Split as config/packages/ai.php splits it, because each module's tree refuses the keys of the others.
+    // Split as config/packages/ai.php does, since each tree refuses the others' keys.
     /**
      * @param array<array-key, mixed> $projects
      *
