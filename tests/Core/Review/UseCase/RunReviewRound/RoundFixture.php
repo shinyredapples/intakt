@@ -324,9 +324,9 @@ final readonly class RoundFixture
         return new RecurringP1s($this->rounds($this->entities), $ledger, $this->ledgerPayloads(), new FailedJudgings($failed, $ledger, $this->ledgerPayloads()));
     }
 
-    public function recordRecurringP1s(Ledger $ledger): RecordRecurringP1s
+    public function recordRecurringP1s(Ledger $ledger, InMemoryTransport $failed = new InMemoryTransport()): RecordRecurringP1s
     {
-        return new RecordRecurringP1s($this->recurringP1s($ledger), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations, new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
+        return new RecordRecurringP1s($this->recurringP1s($ledger, $failed), $this->keptVerdicts(), $this->roundLedger($ledger), $this->escalations, new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([])));
     }
 
     public function keptVerdicts(): KeptVerdicts

@@ -28,56 +28,23 @@ final readonly class RecurringP1s
     ) {
     }
 
-    // Called under the change's lock after the round's judge_done is appended, so no other judging of the change commits in between; it covers every settled round, not only this one, because judging an earlier round can settle later rounds judged before it.
+    // Called under the change's lock after the round's judge_done is appended, so no other judging of the change commits in between; it covers every settled round, not only this one, because judging an earlier round can settle later rounds judged before it. The recurrences and the hand-overs come from one read of the change, because a round that is parked or fails between two reads would settle a third head for one decision and not the other, and queue its escalation without a hand-over.
+    public function judgingOf(ReviewRound $round): RecurringP1Judging
+    {
+        $ofChange = $this->oldestFirst($round);
+        $rounds = $this->headsOf($ofChange);
+        $flagged = $this->flagged($rounds);
+        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
+
+        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($rounds, $flagged, $settled));
+    }
+
     /**
      * @return list<RecurringP1Found>
      */
     public function foundWith(ReviewRound $round): array
     {
-        $ofChange = $this->oldestFirst($round);
-        $rounds = $this->headsOf($ofChange);
-        $flagged = $this->flagged($rounds);
-        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
-        $recorded = $this->recorded($rounds);
-        $found = [];
-
-        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
-            array_push($found, ...$this->recurrencesOf($key, $settled, $flagged));
-        }
-
-        return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
-    }
-
-    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing. The covered rounds are decided by head over every key, the recorded hand-overs and the ones due now, because a head handed over for one P1 gets no reuse or escalation for another, as on the delivery paths.
-    public function handOversWith(ReviewRound $round): RecurringP1HandOvers
-    {
-        $ofChange = $this->oldestFirst($round);
-        $rounds = $this->headsOf($ofChange);
-        $flagged = $this->flagged($rounds);
-        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
-        $handedOver = $this->handedOver($rounds);
-        $due = [];
-        $coveredHeads = array_replace([], ...array_values($handedOver));
-
-        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
-            $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
-            $firsts = $this->firstRoundsOf($flagging);
-            $earlier = array_values(array_slice($firsts, 0, self::HEADS_BEFORE_HAND_OVER));
-
-            foreach (array_slice($firsts, self::HEADS_BEFORE_HAND_OVER, null, true) as $head => $first) {
-                $coveredHeads[$head] = true;
-
-                if (!isset($handedOver[$key][$head])) {
-                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, $earlier);
-                }
-
-                $earlier[] = $first;
-            }
-        }
-
-        $covered = array_filter($rounds, static fn (string $head): bool => isset($coveredHeads[$head]));
-
-        return new RecurringP1HandOvers($due, array_fill_keys(array_map(strval(...), array_keys($covered)), true));
+        return $this->judgingOf($round)->found;
     }
 
     // Over every spelling of the change, because a head reviewed under an old spelling is an earlier head of the same task; the rounds left under an old spelling come first, because they predate the canonical sequence.
@@ -174,6 +141,58 @@ final readonly class RecurringP1s
         }
 
         return $settled;
+    }
+
+    /**
+     * @param array<string, string>                $rounds
+     * @param array<string, array<string, string>> $flagged
+     * @param array<string, string>                $settled
+     *
+     * @return list<RecurringP1Found>
+     */
+    private function foundIn(array $rounds, array $flagged, array $settled): array
+    {
+        $recorded = $this->recorded($rounds);
+        $found = [];
+
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
+            array_push($found, ...$this->recurrencesOf($key, $settled, $flagged));
+        }
+
+        return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
+    }
+
+    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing. The covered rounds are decided by head over every key, the recorded hand-overs and the ones due now, because a head handed over for one P1 gets no reuse or escalation for another, as on the delivery paths.
+    /**
+     * @param array<string, string>                $rounds
+     * @param array<string, array<string, string>> $flagged
+     * @param array<string, string>                $settled
+     */
+    private function handOversIn(array $rounds, array $flagged, array $settled): RecurringP1HandOvers
+    {
+        $handedOver = $this->handedOver($rounds);
+        $due = [];
+        $coveredHeads = array_replace([], ...array_values($handedOver));
+
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
+            $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
+            $firsts = $this->firstRoundsOf($flagging);
+            $earlier = array_values(array_slice($firsts, 0, self::HEADS_BEFORE_HAND_OVER));
+
+            foreach (array_slice($firsts, self::HEADS_BEFORE_HAND_OVER, null, true) as $head => $first) {
+                $coveredHeads[$head] = true;
+
+                if (!isset($handedOver[$key][$head])) {
+                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, $earlier);
+                }
+
+                $earlier[] = $first;
+            }
+        }
+
+        $covered = array_filter($rounds, static fn (string $head): bool => isset($coveredHeads[$head]));
+
+        return new RecurringP1HandOvers($due, array_fill_keys(array_map(strval(...), array_keys($covered)), true));
     }
 
     // Only act entries with a key, because a P1 that names no regular file gets none and is judged again; a row written before keys were recorded holds none.

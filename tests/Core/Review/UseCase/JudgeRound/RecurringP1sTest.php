@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
@@ -28,6 +30,7 @@ use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudging;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudgingHandler;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1HandOvers;
+use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1Judging;
 use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -49,6 +52,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[CoversClass(RecurringP1s::class)]
 #[CoversClass(RecordRecurringP1s::class)]
 #[CoversClass(RecurringP1HandOvers::class)]
+#[CoversClass(RecurringP1Judging::class)]
 #[CoversClass(FailedJudgings::class)]
 #[CoversClass(RecordFailedJudgingHandler::class)]
 #[CoversClass(JudgedRounds::class)]
@@ -238,6 +242,35 @@ final class RecurringP1sTest extends KernelTestCase
         $this->appendJudgeDone($second, '["F1"]', '{"F1":"k"}');
 
         self::assertEquals([new RecurringP1Found($second, 'F1', 'k', $first)], $this->fixture->recurringP1s($this->fixture->ledger(), $failed)->foundWith($this->fixture->round($second)));
+    }
+
+    // The judging's one read of the change sees the earlier round still waiting, so neither the recurrences nor the hand-overs settle the later heads; with two reads, a round parked between them settled the third head for the escalation and not for its hand-over.
+    public function testARoundParkedDuringTheJudgingQueuesNoEscalationForAHeadItLeavesWithoutAHandOver(): void
+    {
+        [$a, $waiting, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_D, self::HEAD_B, self::HEAD_C);
+        $this->completedAs($waiting, '[]');
+
+        foreach ([$a, $b, $c] as $round) {
+            $this->appendJudgeDone($round, '["F1"]', '{"F1":"k"}');
+        }
+
+        $ledger = $this->fixture->ledger();
+        $failed = new InMemoryTransport();
+        $reads = 0;
+        $parkingOnTheSecondRead = self::createStub(Ledger::class);
+        $parkingOnTheSecondRead->method('readOfKind')->willReturnCallback(static function (LedgerEventKind $kind) use ($ledger, $failed, $waiting, &$reads): RecordedEvents {
+            if (LedgerEventKind::JudgeDone === $kind && 2 === ++$reads) {
+                $failed->send(new Envelope(new JudgeRound($waiting)));
+            }
+
+            return $ledger->readOfKind($kind);
+        });
+        $parkingOnTheSecondRead->method('append')->willReturnCallback($ledger->append(...));
+
+        $this->fixture->recordRecurringP1s($parkingOnTheSecondRead, $failed)->of($this->fixture->round($c));
+
+        self::assertSame([], $this->fixture->escalations->messages);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1Found));
     }
 
     public function testAnEarlierRoundWhoseJudgingFailureIsRecordedHoldsUpNoLaterRecurrence(): void
