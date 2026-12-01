@@ -100,12 +100,7 @@ final class JobReviewVendorTest extends TestCase
 
         $this->reviewed(new JobVerdict($this->approve(), true, [$spent]));
 
-        $settled = $this->ledger->payloads()[1];
-        self::assertSame('settled', $settled['phase']);
-        $usages = $settled['usages'];
-        self::assertIsArray($usages);
-        $row = $usages[0];
-        self::assertIsArray($row);
+        $row = $this->settledRow();
         self::assertSame([1200, 80, 900], [$row['prompt'], $row['completion'], $row['cached']]);
     }
 
@@ -124,18 +119,8 @@ final class JobReviewVendorTest extends TestCase
             completionTokens: 20,
         );
 
-        try {
-            $this->reviewed(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$spent], new Account(Provider::ClaudeCode, 'team')));
-            self::fail('An answer that is no verdict was taken as one.');
-        } catch (VerdictUnreadable) {
-        }
-
-        $settled = $this->ledger->payloads()[1];
-        self::assertSame('settled', $settled['phase']);
-        $usages = $settled['usages'];
-        self::assertIsArray($usages);
-        $row = $usages[0];
-        self::assertIsArray($row);
+        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$spent], new Account(Provider::ClaudeCode, 'team'))));
+        $row = $this->settledRow();
         self::assertSame(['claude_code.team', 100, 20], [$row['account'], $row['prompt'], $row['completion']]);
     }
 
@@ -143,13 +128,7 @@ final class JobReviewVendorTest extends TestCase
     {
         $failure = new RuntimeException('The CLI failed.');
 
-        try {
-            $this->reviewed(new JobVerdict($failure, false, [$this->spent()]));
-            self::fail('A failed job was taken as a verdict.');
-        } catch (RuntimeException $thrown) {
-            self::assertSame($failure, $thrown);
-        }
-
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()])));
         self::assertSame('settled', $this->ledger->payloads()[1]['phase']);
     }
 
@@ -157,13 +136,7 @@ final class JobReviewVendorTest extends TestCase
     {
         $failure = new RuntimeException('The CLI failed.');
 
-        try {
-            $this->reviewed(new JobVerdict($failure, false, []));
-            self::fail('A failed job was taken as a verdict.');
-        } catch (RuntimeException $thrown) {
-            self::assertSame($failure, $thrown);
-        }
-
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [])));
         $unsettled = $this->ledger->payloads()[1];
         self::assertSame(['unsettled', JobReportedNoUsage::class, []], [$unsettled['phase'], $unsettled['failure'], $unsettled['usages']]);
     }
@@ -205,6 +178,30 @@ final class JobReviewVendorTest extends TestCase
     protected function setUp(): void
     {
         $this->ledger = new InMemoryLedger();
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function settledRow(): array
+    {
+        $settled = $this->ledger->payloads()[1];
+        self::assertSame('settled', $settled['phase']);
+        $usages = $settled['usages'];
+        self::assertIsArray($usages);
+        self::assertIsArray($usages[0]);
+
+        return $usages[0];
+    }
+
+    private function failureOf(JobVerdict $answer): RuntimeException
+    {
+        try {
+            $this->reviewed($answer);
+        } catch (RuntimeException $failure) {
+            return $failure;
+        }
+        self::fail('A failed job was taken as a verdict.');
     }
 
     private function approve(): Verdict
