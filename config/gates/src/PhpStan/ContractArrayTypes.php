@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Gates\PhpStan;
 
-use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Type\ConditionalType;
 use PHPStan\Type\ConditionalTypeForParameter;
@@ -16,16 +15,6 @@ use PHPStan\Type\UnionType;
 
 final class ContractArrayTypes
 {
-    // the file of the trait a method keeps public under its own name, because a trait under Contract/ reports such a member itself; an alias is the class's own name, and so is a member @use fills
-    public static function keptTraitFileOf(ReflectionMethod $method, ClassReflection $class): string
-    {
-        $origin = $method->getBetterReflection()->getDeclaringClass();
-        $filled = $class->getAncestorWithClassName($origin->getName())?->getActiveTemplateTypeMap()->getTypes() ?? [];
-        $kept = $origin->getName() !== $class->getName() && $origin->isTrait() && true === $origin->getMethod($method->getBetterReflection()->getName())?->isPublic() && !array_any($filled, static fn (Type $type): bool => !$type instanceof ErrorType);
-
-        return $kept ? (string) $origin->getFileName() : '';
-    }
-
     // a nullable or union type crosses the boundary in each of its members, and a conditional type in each of its branches, so each is judged on its own
     public static function isRefused(Type $type): bool
     {

@@ -59,16 +59,11 @@ final readonly class ContractArrayTypeRule implements Rule
             return [];
         }
 
+        $promoted = $this->promotedPublicNamesOf($class);
         $findings = [];
 
         $constructor = $class->getNativeReflection()->getConstructor();
-        [$promotedHere, $traitFile] = [[], ''];
-
-        if ($constructor instanceof ReflectionMethod) {
-            [$promotedHere, $traitFile] = [$this->promotedParametersOf($constructor), ContractArrayTypes::keptTraitFileOf($constructor, $class)];
-        }
-
-        $promoted = array_values(array_diff($this->promotedPublicNamesOf($class), array_filter($promotedHere, fn (): bool => $this->isContract($traitFile))));
+        $promotedHere = $constructor instanceof ReflectionMethod ? $this->promotedParametersOf($constructor) : [];
 
         foreach ([...$this->exposedMethodsOf($class), ...$this->specializedContractMethodsOf($class)] as $method) {
             $skipped = $this->isConstructor($method) ? $promotedHere : [];
@@ -125,7 +120,7 @@ final readonly class ContractArrayTypeRule implements Rule
      */
     private function exposedMethodsOf(ClassReflection $class): array
     {
-        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class) && !$this->isContract(ContractArrayTypes::keptTraitFileOf($method, $class)));
+        $exposed = array_filter($class->getNativeReflection()->getMethods(), fn (ReflectionMethod $method): bool => TraitMethodVisibility::isPublic($method) && $this->isJudgedHere($method->getDeclaringClass(), $class));
 
         return array_values(array_filter(array_map(static fn (ReflectionMethod $method): string => $method->getName(), $exposed), fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
     }
@@ -191,7 +186,7 @@ final readonly class ContractArrayTypeRule implements Rule
     {
         $constructor = $class->getNativeReflection()->getConstructor();
 
-        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || $this->isContract(ContractArrayTypes::keptTraitFileOf($constructor, $class)) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
+        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || (!$this->isJudgedHere($constructor->getDeclaringClass(), $class) && !$this->isSpecializedHere($constructor->getDeclaringClass(), $class))) {
             return [];
         }
 

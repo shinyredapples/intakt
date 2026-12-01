@@ -110,11 +110,6 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $this->assertRuleRejects('contract-array-nested-folder', 'src/Core/Sample/Contract/Event/Happened.php:14 intakt.contractArrayType Method Intakt\Core\Sample\Contract\Event\Happened::labels() returns array<string, string>');
     }
 
-    public function testAContractExposingAListOfStringsThroughATraitFailsStaticAnalysis(): void
-    {
-        $this->assertRuleRejects('contract-array-trait-method', 'src/Core/Sample/Contract/Names.php:12 intakt.contractArrayType Method Intakt\Core\Sample\Contract\ReadsNames::names() returns list<string>');
-    }
-
     public function testAPromotedPropertyWhoseParameterTakesAnIntKeyedMapFailsAsItsParameter(): void
     {
         $this->assertRuleRejects('contract-array-promoted-normalized', 'src/Core/Sample/Contract/Batch.php:14 intakt.contractArrayType Method Intakt\Core\Sample\Contract\Batch::__construct() parameter $items is typed array<int, DateTimeImmutable>');
@@ -153,11 +148,6 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     public function testAnAllowedParameterOfAPublicConstructorPassesWhateverItsPrivatePropertyKeeps(): void
     {
         $this->assertRuleAccepts('contract-array-private-storage-wider');
-    }
-
-    public function testAPromotedPublicPropertyATraitBringsFailsStaticAnalysis(): void
-    {
-        $this->assertRuleRejects('contract-array-trait-promoted', 'src/Core/Sample/Contract/Carried.php:13 intakt.contractArrayType Property Intakt\Core\Sample\Contract\CarriesItems::$items is typed array<int, DateTimeImmutable>');
     }
 
     public function testARefusedParameterOfAConstructorATraitFromAnotherFileBringsFailsStaticAnalysis(): void
@@ -239,48 +229,38 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertStringContainsString('Method Intakt\Core\Sample\Contract\Selection::select() returns', $this->ruleFindingsIn($sandbox));
     }
 
-    public function testATraitUnderContractReturningAListOfIntsFailsWhereverItIsUsed(): void
-    {
-        $findings = $this->ruleFindingsIn($this->contractTraitSandbox('list<int>', 'Consumer\\Domain'));
-
-        self::assertStringStartsWith('src/Core/Sample/Contract/Reads.php:5 intakt.contractArrayType Method Intakt\\Core\\Sample\\Contract\\Reads::read() returns list<int>:', $findings);
-        self::assertCount(1, explode("\n", $findings));
-    }
-
-    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', 'list<int>', 'Reader::read() returns list<int>'])]
-    #[TestWith(['/** @param T $items */ public function __construct(private mixed $items) {}', 'list<int>', 'Reader::__construct() parameter $items is typed list<int>'])]
-    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', 'list<\\stdClass>', ''])]
-    public function testAClassFillingAContractTraitsTemplatesJudgesItsMembers(string $member, string $argument, string $expected): void
+    /**
+     * @param list<string> $expected
+     */
+    #[TestWith(['/** @return list<string> */ public function read(): array { return []; }', 'use Reads;', ['Reader.php:4 Reader::read() returns list<string>', 'Reads.php:4 Reads::read() returns list<string>']], 'a method')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return []; }', 'use Reads { read as protected; read as public exposed; }', ['Reader.php:4 Reader::exposed() returns list<int>', 'Reads.php:4 Reads::read() returns list<int>']], 'a public alias of a method made protected')]
+    #[TestWith(['/** @return list<int> */ protected function read(): array { return []; }', 'use Reads { read as public; }', ['Reader.php:4 Reader::read() returns list<int>']], 'a protected method made public')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return []; }', 'use Reads; /** @return list<\stdClass> */ public function read(): array { return []; }', ['Reads.php:4 Reads::read() returns list<int>']], 'a method the class declares itself')]
+    #[TestWith(['/** @return list<\stdClass> */ public function read(): array { return []; }', 'use Reads;', []], 'a method returning a list of objects')]
+    #[TestWith(['/** @param list<int> $items */ public function __construct(array $items) {}', 'use Reads;', ['Reader.php:4 Reader::__construct() parameter $items is typed list<int>', 'Reads.php:4 Reads::__construct() parameter $items is typed list<int>']], 'a constructor parameter')]
+    #[TestWith(['/** @param list<int> $items */ public function __construct(private mixed $items) {}', 'use Reads;', ['Reader.php:4 Reader::__construct() parameter $items is typed list<int>', 'Reads.php:4 Reads::__construct() parameter $items is typed list<int>']], 'a promoted constructor parameter')]
+    #[TestWith(['public function __construct(/** @var array<int, \DateTimeImmutable> */ public array $items) {}', 'use Reads;', ['Reader.php:4 Reader::$items is typed array<int, DateTimeImmutable>', 'Reads.php:4 Reads::$items is typed array<int, DateTimeImmutable>']], 'a promoted property')]
+    #[TestWith(['private function __construct(/** @var list<int> */ public array $items) {}', 'use Reads;', ['Reader.php:4 Reader::$items is typed list<int>', 'Reads.php:4 Reads::$items is typed list<int>']], 'a promoted property of a private constructor')]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', '/** @use Reads<list<int>> */ use Reads;', ['Reader.php:4 Reader::read() returns list<int>']], 'a template the class fills')]
+    #[TestWith(['/** @param T $items */ public function __construct(private mixed $items) {}', '/** @use Reads<list<int>> */ use Reads;', ['Reader.php:4 Reader::__construct() parameter $items is typed list<int>']], 'a template of a constructor parameter')]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', '/** @use Reads<list<\stdClass>> */ use Reads;', []], 'a template filled with a list of objects')]
+    #[TestWith(['/** @return self::ITEMS */ public function read(): mixed { return []; }', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::read() returns array{1}']], 'a constant of the class')]
+    #[TestWith(['/** @return static::ITEMS */ public function read(): mixed { return []; }', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::read() returns array{1}']], 'a constant of the late static class')]
+    #[TestWith(['/** @param self::ITEMS $items */ public function __construct(private mixed $items) {}', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::__construct() parameter $items is typed array{1}']], 'a constant a constructor parameter takes')]
+    #[TestWith(['private function __construct(/** @var self::ITEMS */ public mixed $items) {}', 'use Reads; private const array ITEMS = [1];', ['Reader.php:4 Reader::$items is typed array{1}']], 'a constant a promoted property keeps')]
+    #[TestWith(['/** @return list<int> */ public function read(): array { return []; }', 'use Reads;', ['Reads.php:4 Reads::read() returns list<int>'], 'Consumer/Domain'], 'a class outside Contract')]
+    public function testAContractTraitIsJudgedOnItsDeclarationAndInTheContractClassThatUsesIt(string $member, string $body, array $expected, string $folder = 'Sample/Contract'): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n/** @template T */\ntrait Reads { {$member} }\n");
-        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader { /** @use Reads<{$argument}> */ use Reads; }\n");
+        $sandbox->write("src/Core/{$folder}/Reader.php", "<?php\nnamespace Intakt\\Core\\".str_replace('/', '\\', $folder).";\nuse Intakt\\Core\\Sample\\Contract\\Reads;\nfinal class Reader { {$body} }\n");
+
         $findings = $this->ruleFindingsIn($sandbox);
+        preg_match_all('~(\w+\.php:\d+) intakt\.contractArrayType \w+ \S+\\\\(\w+::.+?): a module~', $findings, $found, PREG_SET_ORDER);
+        $judged = array_map(static fn (array $finding): string => $finding[1].' '.$finding[2], $found);
+        sort($judged);
 
-        self::assertSame('' === $expected, '' === $findings, $findings);
-        self::assertStringContainsString($expected, $findings);
-    }
-
-    public function testAPromotedPropertyOfAContractTraitIsReportedOnce(): void
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads { public function __construct(/** @var list<int> */ public array \$items) {} }\n");
-        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader { use Reads; }\n");
-
-        self::assertSame(1, substr_count($this->ruleFindingsIn($sandbox), 'intakt.contractArrayType'));
-    }
-
-    public function testATraitUnderContractReturningAListOfObjectsPassesStaticAnalysis(): void
-    {
-        self::assertSame('', $this->ruleFindingsIn($this->contractTraitSandbox('list<\\stdClass>', 'Consumer\\Domain')));
-    }
-
-    public function testAContractClassUsingAContractTraitDoesNotReportTheTraitsMembersAgain(): void
-    {
-        $findings = $this->ruleFindingsIn($this->contractTraitSandbox('list<int>', 'Sample\\Contract'));
-
-        self::assertStringStartsWith('src/Core/Sample/Contract/Reads.php:5 intakt.contractArrayType Method Intakt\\Core\\Sample\\Contract\\Reads::read() returns list<int>:', $findings);
-        self::assertCount(1, explode("\n", $findings));
+        self::assertSame($expected, $judged, $findings);
     }
 
     public function testAContractSpecializingAnInheritedContractSignatureToAListOfIntsFailsStaticAnalysis(): void
@@ -513,15 +493,6 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $types = self::getContainer()->getByType(FileTypeMapper::class);
 
         return new ContractArrayRules(new ContractArrayTypeRule($root, $types), new ContractTraitArrayTypeRule($root, $types, self::getContainer()->getByType(ReflectionProvider::class)));
-    }
-
-    private function contractTraitSandbox(string $returned, string $userNamespace): Sandbox
-    {
-        $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Core/Sample/Contract/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return {$returned} */\n    public function read(): array { return []; }\n}\n");
-        $sandbox->write('src/Core/'.str_replace('\\', '/', $userNamespace).'/Reader.php', "<?php\nnamespace Intakt\\Core\\{$userNamespace};\nfinal class Reader { use \\Intakt\\Core\\Sample\\Contract\\Reads; }\n");
-
-        return $sandbox;
     }
 
     private function findingsOfAReader(string $method, string $tag): string
