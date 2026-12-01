@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\JudgedFinding;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Mark;
+use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\VerdictPath;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,6 +20,7 @@ use Symfony\AI\Platform\Contract\JsonSchema\Factory;
 #[CoversClass(Judgement::class)]
 #[UsesClass(JudgedFinding::class)]
 #[UsesClass(Finding::class)]
+#[UsesClass(SameCause::class)]
 final class JudgementTest extends TestCase
 {
     public function testAnUnreadableJudgementMarksEveryP1AndP2FindingAct(): void
@@ -49,7 +51,7 @@ final class JudgementTest extends TestCase
 
     public function testAnAgreedJudgementRecordsThePlainCodePathAndKeepsItThroughWithMarks(): void
     {
-        $agreed = Judgement::agreed([$this->finding('a', Severity::P1)], []);
+        $agreed = Judgement::agreed([$this->finding('a', Severity::P1)], new SameCause());
 
         self::assertSame(VerdictPath::PlainCode, $agreed->path());
         self::assertSame(VerdictPath::PlainCode, $agreed->withMarks([])->path());

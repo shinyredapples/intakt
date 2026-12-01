@@ -73,7 +73,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
         // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
         $this->recordPick($decision, $read);
-        $free = $this->freeAccounts(AgentSession::holderFirst($options, $decision->inOrder), $failures, $routerProvider);
+        $session = $options[AgentSession::OPTION] ?? null;
+        $free = $this->freeAccounts(AgentSession::holderFirst($session instanceof AgentSession ? $session : null, $decision->inOrder), $failures, $routerProvider);
         if ([] === $free) {
             throw $this->outOfAccounts($decision, $waits, $failures);
         }

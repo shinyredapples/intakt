@@ -42,6 +42,12 @@ final readonly class ComposedTraitMethod
         return $this->fact['abstract'];
     }
 
+    // because TraitCompositionRules compares methods by PHP-Parser's modifiers, the abstract one included
+    public function modifiers(): int
+    {
+        return $this->fact['visibility'] | ($this->fact['abstract'] ? Modifiers::ABSTRACT : 0);
+    }
+
     // because an alias without a modifier keeps the visibility the trait gives the method, whatever the same block does to the original name
     /**
      * @param Place $alias

@@ -10,6 +10,7 @@ use Doctrine\DBAL\Types\Types;
 use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Override;
 use Psr\Log\LoggerInterface;
 
@@ -55,7 +56,7 @@ final readonly class StoredCheckResults implements CheckResults
                 'head' => $head,
                 'verdict' => $result->verdict->value,
                 'duration_ms' => $result->milliseconds,
-                'passed_gates' => $result->passedGates,
+                'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
                 'test_count' => $result->testCount,
             ],
             ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER],
@@ -87,11 +88,9 @@ final readonly class StoredCheckResults implements CheckResults
     }
 
     /**
-     * @return ?list<string>
-     *
      * @throws Exception
      */
-    private function gatesOf(mixed $stored): ?array
+    private function gatesOf(mixed $stored): ?PassedGates
     {
         $gates = $this->connection->convertToPHPValue($stored, Types::JSON);
 
@@ -99,7 +98,7 @@ final readonly class StoredCheckResults implements CheckResults
             return null;
         }
 
-        return array_values(array_filter($gates, is_string(...)));
+        return new PassedGates(...array_values(array_filter($gates, is_string(...))));
     }
 
     private function countOf(mixed $stored): ?int
