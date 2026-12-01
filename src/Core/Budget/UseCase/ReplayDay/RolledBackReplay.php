@@ -73,7 +73,7 @@ final readonly class RolledBackReplay
         $accountLock = new AccountReadingLock(new LockFactory(new InMemoryStore()));
         $measured = new DoctrineMeasuredUse($this->entities, $clock, $events, $accountLock);
         $holds = new DoctrineHolds($this->entities, $clock);
-        $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock)->noticeOnce(...));
+        $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
         $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
         $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts);
 

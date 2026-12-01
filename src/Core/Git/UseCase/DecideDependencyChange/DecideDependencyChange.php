@@ -9,6 +9,7 @@ use Intakt\Core\Git\Domain\ChangeNotRead;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
+use Intakt\Plugin\Language\Contract\DependencyPath;
 use Intakt\Plugin\Language\Contract\Language;
 use NoDiscard;
 
@@ -61,7 +62,7 @@ final readonly class DecideDependencyChange
      */
     private function sinceEachMergeBase(string $repository, string $main, string $head): array
     {
-        $paths = $this->language->dependencyFiles();
+        $paths = array_map(static fn (DependencyPath $path): string => $path->value, $this->language->dependencyFiles());
         $new = $this->files->at($repository, $head, $paths);
         $decisions = [];
 

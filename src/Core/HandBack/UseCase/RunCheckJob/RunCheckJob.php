@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\UseCase\RunCheckJob;
 
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\HandBack\Contract\CheckJob;
+use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
@@ -30,6 +32,8 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Plugin\Gate\Contract\Gate;
 use NoDiscard;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -62,6 +66,9 @@ final readonly class RunCheckJob implements CheckJobs
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
+        // Monotonic, so a wall clock set back or forward during the job never changes its seconds.
+        #[Autowire(service: MonotonicClock::class)]
+        private ClockInterface $clock,
         #[Autowire('%kernel.project_dir%/docker/job/check.sh')]
         private string $checkScript,
     ) {
@@ -74,6 +81,7 @@ final readonly class RunCheckJob implements CheckJobs
      * @throws JobRefused
      * @throws DockerEngineFailed
      * @throws JobEventNotRecorded
+     * @throws CheckJobNotRecorded
      */
     #[Override]
     #[NoDiscard]
@@ -105,7 +113,10 @@ final readonly class RunCheckJob implements CheckJobs
                 $this->egress(),
             );
 
-            return $this->outcomeOf($this->ranJob($spec));
+            $started = $this->clock->now();
+            $result = $this->ranJob($spec, $started);
+
+            return $this->outcomeOf($result, $this->secondsSince($started));
         } finally {
             $dependencies?->release();
         }
@@ -165,44 +176,82 @@ final readonly class RunCheckJob implements CheckJobs
         return $hosts->isEmpty() ? JobEgress::none() : JobEgress::to($hosts);
     }
 
-    private function ranJob(JobSpec $spec): ?JobResult
+    private function ranJob(JobSpec $spec, DateTimeImmutable $started): ?JobResult
     {
         try {
             return $this->jobs->run($spec);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read, which says nothing for the change.
             return null;
+        } catch (JobEventNotRecorded $failure) {
+            if (!$failure->afterTheJobEnded()) {
+                throw $failure;
+            }
+
+            throw CheckJobNotRecorded::after($this->secondsSince($started), $failure);
         }
     }
 
-    private function outcomeOf(?JobResult $result): CheckJobOutcome
+    // Both moments in whole microseconds and rounded down once, so rounding each moment to its second never adds a second the job did not run.
+    private function secondsSince(DateTimeImmutable $started): int
+    {
+        return max(0, intdiv($this->microsecondsOf($this->clock->now()) - $this->microsecondsOf($started), 1_000_000));
+    }
+
+    private function microsecondsOf(DateTimeImmutable $moment): int
+    {
+        return $moment->getTimestamp() * 1_000_000 + (int) $moment->format('u');
+    }
+
+    private function outcomeOf(?JobResult $result, int $seconds): CheckJobOutcome
     {
         if (!$result instanceof JobResult) {
-            return new CheckJobOutcome(CheckVerdict::NoResult);
+            return new CheckJobOutcome(CheckVerdict::NoResult, jobSeconds: $seconds);
         }
 
         $log = $result->output->contents(self::LOG) ?? '';
 
         return match ($result->end->cause) {
-            JobCause::MemoryKilled => new CheckJobOutcome(CheckVerdict::MemoryKilled, log: $log),
-            JobCause::TimedOut => new CheckJobOutcome(CheckVerdict::TimedOut, log: $log),
+            JobCause::MemoryKilled => new CheckJobOutcome(
+                CheckVerdict::MemoryKilled,
+                log: $log,
+                jobSeconds: $seconds,
+            ),
+            JobCause::TimedOut => new CheckJobOutcome(
+                CheckVerdict::TimedOut,
+                log: $log,
+                jobSeconds: $seconds,
+            ),
             // The container's own exit code is not read, because the result leaves the job through its output directory only.
-            JobCause::Exited => $this->reported($result->output, $log),
+            JobCause::Exited => $this->reported($result->output, $log, $seconds),
         };
     }
 
-    private function reported(JobOutput $output, string $log): CheckJobOutcome
+    private function reported(JobOutput $output, string $log, int $seconds): CheckJobOutcome
     {
         $result = $output->contents(self::RESULT) ?? '';
 
         if (1 !== preg_match(self::WELL_FORMED, $result, $match)) {
-            return new CheckJobOutcome(CheckVerdict::NoResult, log: $log);
+            return new CheckJobOutcome(
+                CheckVerdict::NoResult,
+                log: $log,
+                jobSeconds: $seconds,
+            );
         }
 
         if (isset($match[1])) {
-            return new CheckJobOutcome(CheckVerdict::Failed, (int) $match[1], log: $log);
+            return new CheckJobOutcome(
+                CheckVerdict::Failed,
+                (int) $match[1],
+                log: $log,
+                jobSeconds: $seconds,
+            );
         }
 
-        return new CheckJobOutcome(CheckVerdict::from(trim($result)), log: $log);
+        return new CheckJobOutcome(
+            CheckVerdict::from(trim($result)),
+            log: $log,
+            jobSeconds: $seconds,
+        );
     }
 }

@@ -11,6 +11,7 @@ use Intakt\Core\Build\Domain\BuildProgress;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\BuildWatch;
+use Intakt\Core\Build\Domain\TaskSoFar;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -18,10 +19,11 @@ use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(BuildStopRule::class)]
+#[CoversClass(BuildWatch::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildProgress::class)]
-#[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildStopCause::class)]
+#[UsesClass(TaskSoFar::class)]
 final class BuildStopRuleTest extends TestCase
 {
     private const int ALLOWANCE = 1_000;
@@ -32,6 +34,10 @@ final class BuildStopRuleTest extends TestCase
 
     private const int TASK_TOTAL = 10_000;
 
+    private const int TASK_TOTAL_SECONDS = 9_000;
+
+    private const int LOOK_SECONDS = 30;
+
     private MockClock $clock;
 
     private BuildStopRule $rule;
@@ -41,7 +47,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 900,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(500);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -58,14 +64,33 @@ final class BuildStopRuleTest extends TestCase
         self::assertNull($this->rule->stopCause($watch));
     }
 
+    public function testABuildPastItsTokenAllowanceThatKeepsMakingProgressUnderEveryLimitIsNotStopped(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), new TaskSoFar(5_999, 5_000));
+
+        foreach (range(1, 5) as $commit) {
+            $this->clock->sleep(500);
+            $watch = $this->rule->observe($watch, $this->progress(
+                tokens: 1_200 + $commit * 500,
+                content: (string) $commit,
+            ));
+        }
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS - 1 - 500 * 5);
+
+        self::assertNull($this->rule->stopCause($watch));
+    }
+
     public function testABuildUnderItsAllowanceIsNeverStoppedForLackOfProgress(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 100,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
-        $this->clock->sleep(self::IDLE_SECONDS * 10);
+        $this->clock->sleep(self::IDLE_SECONDS * 4);
         $watch = $this->rule->observe($watch, $this->progress(
             tokens: 900,
             content: 'a',
@@ -79,7 +104,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -93,7 +118,7 @@ final class BuildStopRuleTest extends TestCase
 
     public function testAChangeInTheSetOfFailingTestsResetsTheIdleTime(): void
     {
-        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['testA' => 'failed', 'testB' => 'failed']));
+        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['testA' => 'failed', 'testB' => 'failed']), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->failing(1_300, ['testB' => 'failed']));
@@ -107,7 +132,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -121,7 +146,7 @@ final class BuildStopRuleTest extends TestCase
 
     public function testARewordedFailureOfTheSameTestDoesNotResetTheIdleTime(): void
     {
-        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['testA' => 'expected 1, got 2', 'testB' => 'timed out']));
+        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['testA' => 'expected 1, got 2', 'testB' => 'timed out']), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->failing(1_300, ['testB' => 'timed out after 30 s', 'testA' => 'expected 1, got 3']));
@@ -135,7 +160,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -152,7 +177,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $this->clock->sleep(0.2);
@@ -162,7 +187,7 @@ final class BuildStopRuleTest extends TestCase
 
     public function testReorderingNumericLookingTestNamesIsNoProgress(): void
     {
-        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['01' => 'failed', '1e0' => 'failed']));
+        $watch = $this->rule->startWatching($this->limits(), $this->failing(1_200, ['01' => 'failed', '1e0' => 'failed']), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->failing(1_300, ['1e0' => 'failed', '01' => 'failed']));
@@ -176,7 +201,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -185,6 +210,33 @@ final class BuildStopRuleTest extends TestCase
         ));
 
         self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
+    }
+
+    public function testADecisionStraddlingBothTimeLimitsReadsTheClockOnceAndPrefersTheTaskTotal(): void
+    {
+        $clock = new class implements ClockInterface {
+            public DateTimeImmutable $instant;
+
+            public bool $advance = false;
+
+            public function now(): DateTimeImmutable
+            {
+                $now = $this->instant;
+                if ($this->advance) {
+                    $this->instant = $now->modify('+1 microsecond');
+                }
+
+                return $now;
+            }
+        };
+        $clock->instant = new DateTimeImmutable('2026-11-30T00:00:00.000000Z');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(1, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), new TaskSoFar(6000, 0));
+        $clock->instant = $clock->instant->modify('+2999 seconds +999999 microseconds');
+        $clock->advance = true;
+
+        self::assertNull($rule->stopCause($watch));
+        self::assertSame(BuildStopCause::PerTaskTotal, $rule->stopCause($watch));
     }
 
     public function testOneElapsedSecondAtTheEndOfDaylightSavingTimeCountsAsOneSecond(): void
@@ -200,7 +252,7 @@ final class BuildStopRuleTest extends TestCase
         };
         $clock->instant = new DateTimeImmutable('2026-11-01T05:59:59Z')->setTimezone($zone);
         $rule = new BuildStopRule($clock);
-        $watch = $rule->startWatching(new BuildLimits(10, 1, 100, 200), new BuildProgress(10, 10, 'same', [], false));
+        $watch = $rule->startWatching(new BuildLimits(10, 1, 100, 200, BuildLimits::SESSION_SECONDS), new BuildProgress(10, 'same', [], false), $this->nothingEarlier());
 
         $clock->instant = new DateTimeImmutable('2026-11-01T06:00:00Z')->setTimezone($zone);
 
@@ -212,7 +264,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 100,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -228,7 +280,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 3_000,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(10);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -244,7 +296,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 3_000,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(10);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -255,21 +307,104 @@ final class BuildStopRuleTest extends TestCase
         self::assertNull($this->rule->stopCause($watch));
     }
 
-    public function testATaskReachingItsTotalAcrossContinuationsStopsWhileStillMakingProgress(): void
+    public function testABuildReachingTheSessionAllowanceOnTheClockStopsAtTheCeilingWhateverItsTokens(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), $this->nothingEarlier());
+
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS - 1);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 0,
+            content: 'b',
+        ));
+        $justBefore = $this->rule->stopCause($watch);
+        $this->clock->sleep(1);
+
+        self::assertNull($justBefore);
+        self::assertSame(BuildStopCause::RunawayCeiling, $this->rule->stopCause($watch));
+    }
+
+    public function testATaskReachingItsTotalOfTokensAcrossContinuationsStopsWhileStillMakingProgress(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 100,
             content: 'a',
-            taskTokens: 9_500,
-        ));
+        ), new TaskSoFar(0, 9_400));
 
         $this->clock->sleep(10);
+        $justBelow = $this->rule->stopCause($this->rule->observe($watch, $this->progress(
+            tokens: 599,
+            content: 'b',
+        )));
         $watch = $this->rule->observe($watch, $this->progress(
             tokens: 600,
             content: 'b',
-            taskTokens: self::TASK_TOTAL,
         ));
 
+        self::assertNull($justBelow);
+        self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
+    }
+
+    public function testATaskReachingItsTotalOfSecondsOnTheClockStopsWhateverItsTokens(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), new TaskSoFar(self::TASK_TOTAL_SECONDS - 1_000, 0));
+
+        $this->clock->sleep(999);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 0,
+            content: 'b',
+        ));
+        $justBefore = $this->rule->stopCause($watch);
+        $this->clock->sleep(1);
+
+        self::assertNull($justBefore);
+        self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
+    }
+
+    public function testABuildStartedAtAMomentWithMicrosecondsStopsAtTheCeilingExactlyAtTheSessionAllowance(): void
+    {
+        $clock = new MockClock('2038-01-19T02:24:08.000003Z');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(10, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), $this->nothingEarlier());
+
+        $clock->sleep(BuildLimits::SESSION_SECONDS);
+
+        self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
+    }
+
+    public function testATaskStartedAtAMomentWithMicrosecondsStopsAtItsTotalOfSecondsExactlyAtTheLimit(): void
+    {
+        $clock = new MockClock('2038-01-19T02:24:08.000003Z');
+        $rule = new BuildStopRule($clock);
+        $watch = $rule->startWatching(new BuildLimits(10, 600, 100, 1000, 9000), new BuildProgress(0, '', [], false), new TaskSoFar(7_000, 0));
+
+        $clock->sleep(1_999.999999);
+        $justBefore = $rule->stopCause($watch);
+        $clock->sleep(0.000001);
+
+        self::assertNull($justBefore);
+        self::assertSame(BuildStopCause::PerTaskTotal, $rule->stopCause($watch));
+    }
+
+    public function testAnEarlierTotalOfTokensNearTheLargestIntegerStopsWithThePerTaskTotal(): void
+    {
+        $watch = $this->rule->startWatching(new BuildLimits(1, 600, 1, PHP_INT_MAX, 9000), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), new TaskSoFar(0, PHP_INT_MAX - 1));
+
+        $justBefore = $this->rule->stopCause($watch);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 1,
+            content: 'b',
+        ));
+
+        self::assertNull($justBefore);
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
     }
 
@@ -278,7 +413,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS - 1);
         $watch = $this->rule->observe($watch, $this->checking(1_300));
@@ -293,11 +428,11 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
-        $this->clock->sleep(self::IDLE_SECONDS * 3);
+        $this->clock->sleep(self::IDLE_SECONDS + 1);
         $watch = $this->rule->observe($watch, $this->checking(1_300));
-        $this->clock->sleep(self::IDLE_SECONDS * 3);
+        $this->clock->sleep(self::IDLE_SECONDS + 1);
         $watch = $this->rule->observe($watch, $this->progress(
             tokens: 1_300,
             content: 'a',
@@ -318,19 +453,104 @@ final class BuildStopRuleTest extends TestCase
         self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
     }
 
+    public function testARefusedOutputRightAfterARunningCheckDoesNotKeepThatCheckRunning(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), $this->nothingEarlier());
+
+        $this->clock->sleep(60);
+        $watch = $this->rule->observe($watch, $this->checking(1_300));
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $watch->seeingNothing();
+        $this->clock->sleep(self::IDLE_SECONDS - self::LOOK_SECONDS);
+
+        self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
+    }
+
+    public function testOnlyRefusedLooksAfterARunningCheckStopTheBuildAtTheFirstLookAtTheIdleLimit(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), $this->nothingEarlier());
+        $this->clock->sleep(60);
+        $watch = $this->rule->observe($watch, $this->checking(1_300));
+        $checkSeenAt = $this->clock->now();
+
+        do {
+            $this->clock->sleep(self::LOOK_SECONDS);
+            $watch = $watch->seeingNothing();
+            $cause = $this->rule->stopCause($watch);
+        } while (!$cause instanceof BuildStopCause);
+
+        self::assertSame(BuildStopCause::NoProgress, $cause);
+        self::assertEquals($checkSeenAt->modify(sprintf('+%d seconds', self::IDLE_SECONDS)), $this->clock->now());
+    }
+
+    public function testACheckSeenEndedAfterARefusedLookIsNoProgress(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), $this->nothingEarlier());
+
+        $this->clock->sleep(60);
+        $watch = $this->rule->observe($watch, $this->checking(1_300));
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $watch->seeingNothing();
+        $this->clock->sleep(self::IDLE_SECONDS - self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 1_300,
+            content: 'a',
+        ));
+
+        self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
+    }
+
+    public function testARefusedLookKeepsTheContentOfTheLastReadableLook(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), $this->nothingEarlier());
+
+        $this->clock->sleep(self::LOOK_SECONDS);
+        $watch = $watch->seeingNothing();
+        $this->clock->sleep(self::IDLE_SECONDS - self::LOOK_SECONDS);
+        $watch = $this->rule->observe($watch, $this->progress(
+            tokens: 1_300,
+            content: 'a',
+        ));
+
+        self::assertSame(BuildStopCause::NoProgress, $this->rule->stopCause($watch));
+    }
+
     public function testThePerTaskTotalWinsOverTheCeilingAndNoProgress(): void
     {
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), new TaskSoFar(0, self::TASK_TOTAL - self::CEILING));
 
         $this->clock->sleep(self::IDLE_SECONDS);
         $watch = $this->rule->observe($watch, $this->progress(
             tokens: self::CEILING,
             content: 'a',
-            taskTokens: self::TASK_TOTAL,
         ));
+
+        self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
+    }
+
+    public function testThePerTaskTotalOnTheClockWinsOverTheCeilingOnTheClock(): void
+    {
+        $watch = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 0,
+            content: 'a',
+        ), new TaskSoFar(self::TASK_TOTAL_SECONDS - BuildLimits::SESSION_SECONDS, 0));
+
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS);
 
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($watch));
     }
@@ -340,7 +560,7 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
 
         $this->clock->sleep(self::IDLE_SECONDS);
         $watch = $this->rule->observe($watch, $this->progress(
@@ -356,14 +576,21 @@ final class BuildStopRuleTest extends TestCase
         $watch = $this->rule->startWatching($this->limits(), $this->progress(
             tokens: 1_200,
             content: 'a',
-        ));
+        ), $this->nothingEarlier());
+        $continuation = $this->rule->startWatching($this->limits(), $this->progress(
+            tokens: 1_200,
+            content: 'a',
+        ), new TaskSoFar(0, self::TASK_TOTAL - 1_300));
 
         $this->clock->sleep(10);
         $ceiling = $this->rule->observe($watch, $this->checking(self::CEILING));
-        $total = $this->rule->observe($watch, $this->checking(1_300, self::TASK_TOTAL));
+        $total = $this->rule->observe($continuation, $this->checking(1_300));
+        $this->clock->sleep(BuildLimits::SESSION_SECONDS);
+        $onTheClock = $this->rule->observe($watch, $this->checking(1_300));
 
         self::assertSame(BuildStopCause::RunawayCeiling, $this->rule->stopCause($ceiling));
         self::assertSame(BuildStopCause::PerTaskTotal, $this->rule->stopCause($total));
+        self::assertSame(BuildStopCause::RunawayCeiling, $this->rule->stopCause($onTheClock));
     }
 
     protected function setUp(): void
@@ -374,12 +601,17 @@ final class BuildStopRuleTest extends TestCase
 
     private function limits(): BuildLimits
     {
-        return new BuildLimits(self::ALLOWANCE, self::IDLE_SECONDS, self::CEILING, self::TASK_TOTAL);
+        return new BuildLimits(self::ALLOWANCE, self::IDLE_SECONDS, self::CEILING, self::TASK_TOTAL, self::TASK_TOTAL_SECONDS);
     }
 
-    private function progress(int $tokens, string $content = 'a', ?int $taskTokens = null): BuildProgress
+    private function progress(int $tokens, string $content = 'a'): BuildProgress
     {
-        return new BuildProgress($tokens, $taskTokens ?? $tokens, $content, [], false);
+        return new BuildProgress($tokens, $content, [], false);
+    }
+
+    private function nothingEarlier(): TaskSoFar
+    {
+        return new TaskSoFar(0, 0);
     }
 
     /**
@@ -387,11 +619,11 @@ final class BuildStopRuleTest extends TestCase
      */
     private function failing(int $tokens, array $failing): BuildProgress
     {
-        return new BuildProgress($tokens, $tokens, 'a', $failing, false);
+        return new BuildProgress($tokens, 'a', $failing, false);
     }
 
-    private function checking(int $tokens, ?int $taskTokens = null): BuildProgress
+    private function checking(int $tokens): BuildProgress
     {
-        return new BuildProgress($tokens, $taskTokens ?? $tokens, 'a', [], true);
+        return new BuildProgress($tokens, 'a', [], true);
     }
 }
