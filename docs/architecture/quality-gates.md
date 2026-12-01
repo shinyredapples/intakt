@@ -242,7 +242,7 @@ Route "x" of <Class> is registered in config, but a route of an Intakt\ class is
 
 A route whose class the console cannot load gets a finding that asks for an existing controller class. These are never findings:
 
-- a `_controller` that is a function in the booted console and shares its name with no service and no class (one that does is a finding, because the function may be missing where the application serves requests);
+- a `_controller` that is a function in the booted console and shares its name with no service and no class (one that does is a finding, because the function may be missing where the application serves requests; it names only the route, because the console lists the controller with its parameters resolved);
 - a controller whose reflected class is outside `Intakt\` (a vendor controller), also one that the factory of a service declared with an `Intakt\` class returns (an abstract class declared there fails the gate, because the attribute scan stops before the factory runs);
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a `_controller` that is neither a string nor an array of two strings.
@@ -254,7 +254,7 @@ These fail the gate:
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a console that does not boot, named by its exit code alone;
 - output that is no JSON route or service list, named without anything the console printed (unlike `routes`, `registration` repeats no error line of the change's console);
-- a service run that fails, such as a factory that throws, named by the service and the error's class and never by a message, which may hold a password, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
+- a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output), or writes no `routes` object.
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
