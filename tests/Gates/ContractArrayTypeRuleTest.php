@@ -425,6 +425,18 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame(['exposed'], $this->namesIn($this->ruleFindingsIn($sandbox)));
     }
 
+    #[TestWith(['read as private; read as public exposed;'], 'the private original first')]
+    #[TestWith(['read as public exposed; read as private;'], 'the public alias first')]
+    public function testAnAnonymousClassIsJudgedOnlyOnItsPublicTraitAlias(string $adaptations): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    public function read(): array { return [1]; }\n}\nfunction reader(): object {\n    return new class {\n        use Reads { {$adaptations} }\n    };\n}\n");
+
+        $findings = array_values(array_filter(explode("\n", $this->ruleFindingsIn($sandbox)), static fn (string $line): bool => '' !== $line));
+        self::assertCount(1, $findings, implode("\n", $findings));
+        self::assertStringContainsString('::exposed() returns list<int>', $findings[0]);
+    }
+
     public function testAConstructorATraitBringsIsJudgedOnlyWhileItEndsPublic(): void
     {
         $sandbox = $this->emptySandbox();
