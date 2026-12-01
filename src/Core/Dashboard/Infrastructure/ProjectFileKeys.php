@@ -10,7 +10,7 @@ final readonly class ProjectFileKeys
     // Maps whose keys are values (window and model names): their trees keep these keys as written (normalizeKeys(false)).
     private const array KEYS_AS_WRITTEN = [['budget', 'ceilings'], ['budget', 'prices']];
 
-    // Read by trees that key a project by the entry's own name attribute: the projects tree (tiers) and the size limit (ReviewSizeLimitConfiguration::keyOf()).
+    // Listed under the entry's name attribute, because the projects tree (tiers) and ReviewSizeLimitConfiguration::keyOf() key a project by it.
     private const array KEYED_BY_ENTRY_NAME = ['tiers', 'review_size_limit'];
 
     // Sections handed to their tree on their own, so the tree keys them by the section's name attribute, not the entry's.
@@ -37,7 +37,21 @@ final readonly class ProjectFileKeys
         return $paths;
     }
 
-    // The way each tree keys a project: the build, mode, protected files and cleanup trees get the section under the entry's key in the file (a list entry's index), the others take a name attribute (useAttributeAsKey('name')).
+    // The way Symfony's array nodes normalize a key: a dash becomes an underscore, unless the key holds an underscore or its underscored spelling is set too.
+    /**
+     * @param array<array-key, mixed> $siblings
+     */
+    private static function normalized(string $key, array $siblings): string
+    {
+        $underscored = str_replace('-', '_', $key);
+        if (!str_contains($key, '-') || str_contains($key, '_') || array_key_exists($underscored, $siblings)) {
+            return $key;
+        }
+
+        return $underscored;
+    }
+
+    // Each key under the project its tree files it by, because config/packages/ai.php hands the build, mode, protected files and cleanup trees the section under the entry's key in the file (a list entry's index), without the name attribute the other trees key by.
     /**
      * @param array<array-key, mixed> $projects
      *
@@ -69,6 +83,20 @@ final readonly class ProjectFileKeys
     }
 
     /**
+     * @param list<string> $path
+     *
+     * @return list<list<string>>
+     */
+    private static function withChildren(array $path, mixed $value): array
+    {
+        if (is_array($value) && !array_is_list($value)) {
+            return [$path, ...self::below($value, $path)];
+        }
+
+        return [$path];
+    }
+
+    /**
      * @param array<array-key, mixed> $contents
      * @param list<string>            $above
      *
@@ -83,34 +111,6 @@ final readonly class ProjectFileKeys
         }
 
         return $paths;
-    }
-
-    // The way Symfony's array nodes normalize a key: a dash becomes an underscore, unless the key holds an underscore or its underscored spelling is set too.
-    /**
-     * @param array<array-key, mixed> $siblings
-     */
-    private static function normalized(string $key, array $siblings): string
-    {
-        $underscored = str_replace('-', '_', $key);
-        if (!str_contains($key, '-') || str_contains($key, '_') || array_key_exists($underscored, $siblings)) {
-            return $key;
-        }
-
-        return $underscored;
-    }
-
-    /**
-     * @param list<string> $path
-     *
-     * @return list<list<string>>
-     */
-    private static function withChildren(array $path, mixed $value): array
-    {
-        if (is_array($value) && !array_is_list($value)) {
-            return [$path, ...self::below($value, $path)];
-        }
-
-        return [$path];
     }
 
     private static function nameOf(mixed $entry): ?string

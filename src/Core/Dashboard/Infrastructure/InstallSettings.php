@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
+use Intakt\Core\Ai\Contract\AiServices;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\BranchCleanup\Contract\BranchCleanupServices;
 use Intakt\Core\Budget\Contract\BudgetServices;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -19,13 +21,11 @@ use Intakt\Core\Dashboard\Domain\SettingOrigin;
 use Intakt\Core\Dashboard\Domain\SettingsInForce;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Git\Contract\GitServices;
-use Intakt\Core\Ai\Contract\AiServices;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
-use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
-use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\GitHubForge\Contract\GitHubForgeServices;
 use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
@@ -39,22 +39,22 @@ final readonly class InstallSettings
     private const string NOT_SET = 'Not set';
 
     /**
-     * @param list<list<string>>                                                                              $fileKeys
-     * @param array<string, float>                                                                            $ceilings
-     * @param array<array-key, array{input: float, output: float, cache_read: float, cache_write: float}>    $prices
-     * @param list<string>                                                                                    $trustedVendors
-     * @param list<string>                                                                                    $packageTypes
-     * @param array<array-key, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $watched
-     * @param array<array-key, array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}> $routing
-     * @param array<array-key, list<string>>                                                                  $protectedPaths
-     * @param array<array-key, int>                                                                           $sizeLimits
-     * @param array<array-key, array{clean_other_branches: bool, keep_branches: list<string>}>                $branchCleanups
-     * @param array<string, list<string>>                                                                     $accounts
-     * @param array{model: string, effort: string}|null                                                       $codex
-     * @param array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}> $tierProjects
+     * @param list<list<string>>                                                                                                                                                      $fileKeys
+     * @param array<string, float>                                                                                                                                                    $ceilings
+     * @param array<array-key, array{input: float, output: float, cache_read: float, cache_write: float}>                                                                             $prices
+     * @param list<string>                                                                                                                                                            $trustedVendors
+     * @param list<string>                                                                                                                                                            $packageTypes
+     * @param array<array-key, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}>                                                     $watched
+     * @param array<array-key, array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}>                                                                         $routing
+     * @param array<array-key, list<string>>                                                                                                                                          $protectedPaths
+     * @param array<array-key, int>                                                                                                                                                   $sizeLimits
+     * @param array<array-key, array{clean_other_branches: bool, keep_branches: list<string>}>                                                                                        $branchCleanups
+     * @param array<string, list<string>>                                                                                                                                             $accounts
+     * @param array{model: string, effort: string}|null                                                                                                                               $codex
+     * @param array<array-key, array{tiers: array<string, array{provider: string, model: string, max_output: int, substitutes: list<array{provider: string, model: string}>}>}>       $tierProjects
      * @param array<array-key, array{quorum: string, reviewers: list<array{role: string, tier: string, provider: string}>, technical_writer?: array{tier: string, provider: string}}> $panels
-     * @param array<array-key, string>                                                                        $jobImages
-     * @param array<array-key, string>                                                                        $modes
+     * @param array<array-key, string>                                                                                                                                                $jobImages
+     * @param array<array-key, string>                                                                                                                                                $modes
      */
     public function __construct(
         private DashboardHost $host,
@@ -189,6 +189,28 @@ final readonly class InstallSettings
         return $prices;
     }
 
+    private function bytes(int $bytes): string
+    {
+        foreach (['GiB' => 1024 ** 3, 'MiB' => 1024 ** 2, 'KiB' => 1024] as $unit => $size) {
+            if ($bytes >= $size) {
+                return $this->amount($bytes / $size).' '.$unit;
+            }
+        }
+
+        return $bytes.' bytes';
+    }
+
+    private function percent(float $share): string
+    {
+        return $this->amount($share).'%';
+    }
+
+    // At most two decimals and no trailing zeros, so 90.0 reads 90 and a third reads 33.33.
+    private function amount(float $number): string
+    {
+        return rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
+    }
+
     private function exact(float $rate): string
     {
         $written = (string) $rate;
@@ -196,7 +218,15 @@ final readonly class InstallSettings
         return str_contains($written, 'E') ? rtrim(rtrim(sprintf('%.15F', $rate), '0'), '.') : $written;
     }
 
-    // Names and providers only: a credential never reaches the page, not even masked.
+    /**
+     * @param list<string> $entries
+     */
+    private function listed(array $entries, string $none = self::NO_PATHS): string
+    {
+        return [] === $entries ? $none : implode(', ', $entries);
+    }
+
+    // Names and providers only, because a credential must never reach the page, not even masked.
     private function accountList(): string
     {
         $listed = [];
@@ -205,6 +235,26 @@ final readonly class InstallSettings
         }
 
         return $this->listed($listed, 'None');
+    }
+
+    /**
+     * @param array<array-key, string> $values
+     */
+    private function perProject(string $default, array $values, string ...$keyInProject): ProjectDefault
+    {
+        $overrides = [];
+        foreach ($values as $project => $value) {
+            if ($this->fileSets('projects', (string) $project, ...$keyInProject)) {
+                $overrides[] = new ProjectOverride((string) $project, $value);
+            }
+        }
+
+        return new ProjectDefault(new SettingInForce($default, SettingOrigin::Default), $overrides);
+    }
+
+    private function characters(int $count): string
+    {
+        return number_format($count).' characters';
     }
 
     /**
@@ -240,55 +290,5 @@ final readonly class InstallSettings
         }
 
         return sprintf('Quorum %s: %s', $panel['quorum'], implode(', ', $reviewers));
-    }
-
-    private function bytes(int $bytes): string
-    {
-        foreach (['GiB' => 1024 ** 3, 'MiB' => 1024 ** 2, 'KiB' => 1024] as $unit => $size) {
-            if ($bytes >= $size) {
-                return $this->amount($bytes / $size).' '.$unit;
-            }
-        }
-
-        return $bytes.' bytes';
-    }
-
-    private function percent(float $share): string
-    {
-        return $this->amount($share).'%';
-    }
-
-    // At most two decimals and no trailing zeros, so 90.0 reads 90 and a third reads 33.33.
-    private function amount(float $number): string
-    {
-        return rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
-    }
-
-    /**
-     * @param list<string> $entries
-     */
-    private function listed(array $entries, string $none = self::NO_PATHS): string
-    {
-        return [] === $entries ? $none : implode(', ', $entries);
-    }
-
-    /**
-     * @param array<array-key, string> $values
-     */
-    private function perProject(string $default, array $values, string ...$keyInProject): ProjectDefault
-    {
-        $overrides = [];
-        foreach ($values as $project => $value) {
-            if ($this->fileSets('projects', (string) $project, ...$keyInProject)) {
-                $overrides[] = new ProjectOverride((string) $project, $value);
-            }
-        }
-
-        return new ProjectDefault(new SettingInForce($default, SettingOrigin::Default), $overrides);
-    }
-
-    private function characters(int $count): string
-    {
-        return number_format($count).' characters';
     }
 }

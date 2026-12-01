@@ -131,7 +131,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
     }
 
     /**
-     * @param array<string, mixed>                              $file
+     * @param array<string, mixed>                                                                     $file
      * @param array<string, array{input: float, output: float, cache_read: float, cache_write: float}> $prices
      */
     private function showSettings(array $file, ?string $variable = null, array $prices = []): void

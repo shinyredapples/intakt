@@ -310,7 +310,7 @@ final class InstallSettingsTest extends TestCase
         /** @var array<string, array{eligibility_label: string}> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $routing */
-        // Every configured project routes by the defaults when it has no build section, as config/packages/ai.php fills them in.
+        // Filled in for every configured project, because config/packages/ai.php does so and a project without a build section routes by the defaults.
         $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace(array_fill_keys($sections['names'], []), $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);
@@ -382,7 +382,7 @@ final class InstallSettingsTest extends TestCase
         return $sections;
     }
 
-    // The accounts the file lists, as config/packages/ai.php lists them for a provider the file names.
+    // Only the providers the file names, because config/packages/ai.php lists no implicit default account of a provider without a key.
     /**
      * @param array<string, mixed>    $file
      * @param array<array-key, mixed> $tierProjects
