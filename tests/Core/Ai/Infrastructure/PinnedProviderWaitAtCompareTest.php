@@ -78,7 +78,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
 
         $answer = $platform->invoke('owner/model:router', 'Review.');
 
-        $out = self::failureOf(static fn (): string => $answer->asText());
+        $out = $this->failureOf(static fn (): string => $answer->asText());
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
         self::assertSame([100, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
@@ -87,14 +87,15 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
     public function testTheLastSecondOfAnUnsavedPinnedLimitOutlastsACeilingThatHasEnded(): void
     {
         $clock = new MockClock('2026-11-19T12:00:00+00:00');
-        // The account is free while the call is sent and cooling down from the moment it ends, when the ranking leaves it out for a ceiling that ends during that ranking.
-        $cooling = new ArrayObject();
+        // Free while the call is sent and cooling down once it ends, because only then does the ranking leave it out, for a ceiling that ends while it ranks.
+        /** @var ArrayObject<int, bool> $cooling */
+        $cooling = new ArrayObject([false]);
         $accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (): int => [] === $cooling->getArrayCopy() ? 0 : 110);
+        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (): int => $cooling[0] ? 110 : 0);
         $ranking = self::createStub(AccountRanking::class);
         $ranking->method('rank')->willReturnCallback(static function (array $ranked) use ($clock, $cooling): RankedAccounts {
             /** @var list<Account> $ranked */
-            if ([] === $cooling->getArrayCopy() || [] === $ranked) {
+            if (!$cooling[0] || [] === $ranked) {
                 return new RankedAccounts($ranked, []);
             }
 
@@ -116,15 +117,15 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         );
 
         $answer = $platform->invoke('owner/model:router', 'Review.');
-        $cooling->append(true);
+        $cooling[0] = true;
 
-        $out = self::failureOf(static fn (): string => $answer->asText());
+        $out = $this->failureOf(static fn (): string => $answer->asText());
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
         self::assertSame([1, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    private static function failureOf(callable $call): Throwable
+    private function failureOf(callable $call): Throwable
     {
         try {
             $call();
