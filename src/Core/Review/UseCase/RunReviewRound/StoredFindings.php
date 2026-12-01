@@ -136,10 +136,15 @@ final readonly class StoredFindings
         return true;
     }
 
-    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored, which is canonical unless an old spelling collided with another (Version20261122100000) and then names its own row; without the plain existence read, because under MySQL's REPEATABLE READ that read would fix the snapshot before the wait and hide the other judging's judge_done (a judged round completed through this row, so it exists).
+    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored, which is canonical unless an old spelling collided with another (Version20261122100000) and then names its own row; without the plain existence read, because under MySQL's REPEATABLE READ that read would fix the snapshot before the wait and hide the other judging's judge_done (a judged round completed through this row, so it exists). The canonical row too for a round left under an old spelling, because judgings of both sequences read each other's rounds; always after its own, so no two of them wait for each other.
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
+        $canonical = ChangeAddress::canonical($round->change());
+
+        if ($canonical !== $round->change()) {
+            $this->lockRow($round->project(), $canonical);
+        }
     }
 
     // Every verdict of the round at once, when it completes, so a round reaches the ledger as one step that the recorded round number orders against the other rounds of the change.
@@ -181,10 +186,15 @@ final readonly class StoredFindings
 
     private function lockedRow(string $project, string $change): ?ChangeFindings
     {
-        // Locked with a write, because on SQLite only a write takes the lock, and a snapshot gone stale then fails here, where the transaction starts over, rather than in the flush, which closes the entity manager.
-        $this->entities->getConnection()->executeStatement('UPDATE change_findings SET rounds = rounds WHERE project = ? AND change_ref = ?', [$project, $change]);
+        $this->lockRow($project, $change);
 
         return $this->entities->find(ChangeFindings::class, ['project' => $project, 'change' => $change], LockMode::PESSIMISTIC_WRITE);
+    }
+
+    // Locked with a write, because on SQLite only a write takes the lock, and a snapshot gone stale then fails here, where the transaction starts over, rather than in the flush, which closes the entity manager.
+    private function lockRow(string $project, string $change): void
+    {
+        $this->entities->getConnection()->executeStatement('UPDATE change_findings SET rounds = rounds WHERE project = ? AND change_ref = ?', [$project, $change]);
     }
 
     // A row that does not exist yet cannot be locked, so two first rounds of a change can both find none; the one whose insert loses takes the other's row instead of failing.
