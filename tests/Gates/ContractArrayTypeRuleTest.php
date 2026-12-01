@@ -110,7 +110,7 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 
     public function testAContractExposingAListOfStringsThroughATraitFailsStaticAnalysis(): void
     {
-        $this->assertRuleRejects('contract-array-trait-method', 'src/Core/Sample/Contract/Names.php:18 intakt.contractArrayType Method Intakt\Core\Sample\Contract\Names::names() returns list<string>');
+        $this->assertRuleRejects('contract-array-trait-method', 'src/Core/Sample/Contract/Names.php:12 intakt.contractArrayType Method Intakt\Core\Sample\Contract\ReadsNames::names() returns list<string>');
     }
 
     public function testAPromotedPropertyWhoseParameterTakesAnIntKeyedMapFailsAsItsParameter(): void
