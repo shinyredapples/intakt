@@ -90,6 +90,23 @@ final class StandingHandOversTest extends KernelTestCase
         $this->outcome();
     }
 
+    public function testAJudgedRoundBackOnAnEarlierCleanHeadKeepsTheRefusal(): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+        $this->judgedAt('e', null);
+
+        foreach (['a', 'b', 'c'] as $head) {
+            $record->of($this->fixture->round($this->judgedAt($head, self::KEY)));
+        }
+
+        self::assertContains(LedgerEventKind::RecurringP1HandedOver, $this->fixture->ledgerKinds());
+        $this->judgedAt('e', null);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
     public function testAnUnjudgedRoundOnAFifthHeadDoesNotBringBackAHandOverTheFourthHeadReleased(): void
     {
         $this->handedOverOnTheThirdHead();
