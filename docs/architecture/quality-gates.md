@@ -129,7 +129,7 @@ A member a trait brings is reported on the class's line. Each name of a trait me
 
 `TraitComposition` of `testMethodSentence` uses the same rules: a change without a visibility, such as `method as final;`, gives back the visibility the used trait gives the method, as PHP 8.5's reflection shows.
 
-A public method or promoted public property that a parent under `src/` outside every `Contract/` folder brings is reported on the class's line too. A member of a parent under `Contract/` is judged in the parent's own file, and in this class too when that parent is generic, with the types its `@extends` or `@implements` passes. What a built-in or vendor class declares is not judged.
+A public method or promoted public property that a parent under `src/` outside every `Contract/` folder brings is reported on the class's line too. A member of a parent under `Contract/` is judged in the parent's own file, and in this class too when that parent is generic, with the types its `@extends` or `@implements` passes. What a built-in or vendor class or a vendor trait declares is not judged.
 
 Each member of a union or nullable type, and each branch of a conditional return type, is judged on its own, after PHPStan merges the union while it resolves the PHPDoc. So a shape that an allowed collection absorbs, such as `array{}|list<Foo>`, is not reported, and two allowed forms that merge into one array, such as `array<string, Foo>|list<Foo>`, are refused.
 

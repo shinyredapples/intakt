@@ -79,7 +79,7 @@ final readonly class ContractArrayTypeRule implements Rule
      */
     private function promotedPublicNamesOf(ClassReflection $class): array
     {
-        $promoted = array_filter($class->getNativeReflection()->getProperties(ReflectionProperty::IS_PUBLIC), fn (ReflectionProperty $property): bool => $property->isPromoted() && $this->boundary->isJudgedIn($class, $property->getDeclaringClass()));
+        $promoted = array_filter($class->getNativeReflection()->getProperties(ReflectionProperty::IS_PUBLIC), fn (ReflectionProperty $property): bool => $property->isPromoted() && !$this->boundary->isOfVendorTrait($property) && $this->boundary->isJudgedIn($class, $property->getDeclaringClass()));
 
         return array_values(array_map(static fn (ReflectionProperty $property): string => $property->getName(), $promoted));
     }
@@ -109,7 +109,7 @@ final readonly class ContractArrayTypeRule implements Rule
             $named[strtolower($method)] ??= $method;
         }
 
-        return array_values(array_filter($named, fn (string $method): bool => !$this->isFixedByBuiltInInterface($method, $class)));
+        return array_values(array_filter($named, fn (string $method): bool => !$types->isOfVendorTrait($method) && !$this->isFixedByBuiltInInterface($method, $class)));
     }
 
     // not judged, because the built-in interface fixes the method's name and purpose (json_encode() calls JsonSerializable::jsonSerialize() whatever it returns)
@@ -165,7 +165,7 @@ final readonly class ContractArrayTypeRule implements Rule
         $class = $types->class;
         $constructor = $class->getNativeReflection()->getConstructor();
 
-        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || !$this->boundary->isJudgedIn($class, $constructor->getDeclaringClass())) {
+        if (!$constructor instanceof ReflectionMethod || !TraitMethodVisibility::isPublic($constructor) || $types->isOfVendorTrait($constructor->getName()) || !$this->boundary->isJudgedIn($class, $constructor->getDeclaringClass())) {
             return [];
         }
 

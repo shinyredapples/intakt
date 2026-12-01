@@ -51,13 +51,13 @@ final readonly class ContractMemberTypes
      */
     public function ofMethod(string $method, array $promoted): array
     {
-        $read = $this->class->hasNativeMethod($method) ? ContractSignatureTypes::of($method, $this->class, $promoted) : [];
         $name = sprintf('Method %s::%s()', $this->class->getDisplayName(), $method);
         $origins = $this->declarationsOf($method);
         $typed = array_merge([], ...array_map(fn (TraitMethodOrigin $origin): array => $this->typesOf($origin, $name), $origins));
         $skipped = array_map(static fn (string $parameter): string => sprintf('%s parameter $%s is typed', $name, $parameter), $promoted);
         $kept = array_filter($typed, fn (array $one): bool => !in_array($one['label'], $skipped, true) && ($one['documented'] || !$this->isReadFrom($origins, $method)));
         $replaced = $this->isReadElsewhere($origins, $method) ? [] : array_column(array_filter($kept, static fn (array $one): bool => $one['documented']), 'label');
+        $read = $this->class->hasNativeMethod($method) && !$this->boundary->isOfVendorTrait($this->readMethod($method)) ? ContractSignatureTypes::of($method, $this->class, $promoted) : [];
 
         return [...array_values(array_map(static fn (array $one): array => [$one['label'], $one['type']], $kept)), ...array_values(array_filter($read, static fn (array $labeled): bool => !in_array($labeled[0], $replaced, true)))];
     }
@@ -84,7 +84,13 @@ final readonly class ContractMemberTypes
         return ContractArrayTypes::specialized($this->broughtPropertyType($name) ?? $property->getReadableType(), $this->class, $property->getDeclaringClass()->getName());
     }
 
-    // because what PHP or a vendor package declares stays with PHPStan's answer
+    // because a vendor's signature is not this project's to change; where the source does not settle which of several traits a name is from, one under src/ is enough to judge it
+    public function isOfVendorTrait(string $method): bool
+    {
+        return [] === $this->declarationsOf($method) && ([] !== $this->publicNamed($method) || $this->boundary->isOfVendorTrait($this->readMethod($method)));
+    }
+
+    // because what PHP or a vendor package declares is not judged here
     /**
      * @return list<TraitMethodOrigin>
      */
@@ -137,13 +143,6 @@ final readonly class ContractMemberTypes
         return $read instanceof ReflectionMethod && array_all($origins, static fn (TraitMethodOrigin $origin): bool => $origin->isDeclarationOf($read));
     }
 
-    private function readMethod(string $method): ?ReflectionMethod
-    {
-        $reflected = $this->class->getNativeReflection();
-
-        return $reflected->hasMethod($method) ? $reflected->getMethod($method) : null;
-    }
-
     // because a name the source does not settle, or that PHPStan reads from another method, must keep what PHPStan reads beside every declaration it may have; only of two abstract methods PHP may keep the other one
     /**
      * @param list<TraitMethodOrigin> $origins
@@ -153,6 +152,13 @@ final readonly class ContractMemberTypes
         $read = $this->readMethod($method);
 
         return 1 !== count($origins) || ($read instanceof ReflectionMethod && !$this->isReadFrom($origins, $method) && (!$origins[0]->isAbstract() || !$read->isAbstract()));
+    }
+
+    private function readMethod(string $method): ?ReflectionMethod
+    {
+        $reflected = $this->class->getNativeReflection();
+
+        return $reflected->hasMethod($method) ? $reflected->getMethod($method) : null;
     }
 
     // null for a property no trait promotes; the property's own @var counts before the constructor's @param, since PHPStan reads a promoted property that way
