@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
+use JsonException;
 use Symfony\AI\Platform\Exception\RuntimeException;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Encoder\JsonDecode;
@@ -34,12 +36,16 @@ final readonly class VerdictInText
     }
 
     /**
+     * @param (Closure(string): string)|null $redacted
+     *
      * @throws RuntimeException
      */
-    public function verdictOf(string $content): ReviewerAnswer
+    public function verdictOf(string $content, ?Closure $redacted = null): ReviewerAnswer
     {
         try {
-            return $this->deserialized(AnswerForm::ProseAroundBlock === $this->form ? $this->fencedBlockOf($content) : $content);
+            $json = AnswerForm::ProseAroundBlock === $this->form ? $this->fencedBlockOf($content) : $content;
+
+            return $this->deserialized($redacted instanceof Closure ? $redacted($this->unescaped($json)) : $json);
         } catch (ExceptionInterface $exception) {
             // Named after the contract Verdict, the serializer's detail too, because both reach VerdictUnreadable and the reviewers' failure texts must not change.
             $detail = new UnexpectedValueException(strtr($exception->getMessage(), [ReviewerAnswer::class => Verdict::class]), $exception->getCode(), $exception);
@@ -83,6 +89,16 @@ final readonly class VerdictInText
         }
 
         return $open instanceof FenceLine;
+    }
+
+    // The same JSON without its optional escapes, so a redactor sees each key and value as it will be read; empty, which is no verdict, when it cannot be read or written again (a number like 1e999), because text kept with its escapes could hide what is redacted.
+    private function unescaped(string $json): string
+    {
+        try {
+            return json_encode(json_decode($json, flags: JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS | JSON_PRESERVE_ZERO_FRACTION);
+        } catch (JsonException) {
+            return '';
+        }
     }
 
     /**

@@ -14,6 +14,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
 #[CoversClass(ReviewJobAnswer::class)]
 #[CoversClass(ClaudeCodeJobEvents::class)]
@@ -24,7 +25,7 @@ final class ReviewJobAnswerTest extends TestCase
 {
     public function testClaudeCodesResultIsTheAnswer(): void
     {
-        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","subtype":"success","is_error":false,"result":"looks fine","usage":{}}');
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","subtype":"success","is_error":false,"result":"looks fine","usage":{}}', strval(...));
 
         self::assertSame('looks fine', $answer->text);
     }
@@ -38,9 +39,37 @@ final class ReviewJobAnswerTest extends TestCase
             '{"type":"item.completed","item":{"id":"3","type":"agent_message","text":"last"}}',
             '{"type":"turn.completed","usage":{"input_tokens":1}}',
             '',
-        ]));
+        ]), strval(...));
 
         self::assertSame('last', $answer->text);
+    }
+
+    #[DataProvider('failedAnswersWithUsage')]
+    public function testAFailedAnswerKeepsTheUsageTheCliReported(string $output): void
+    {
+        try {
+            ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...));
+            self::fail('A failed answer was taken as one.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame([[100, 20]], array_map(static fn (TokenUsageInterface $part): array => [$part->getPromptTokens(), $part->getCompletionTokens()], $failure->usage));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function failedAnswersWithUsage(): iterable
+    {
+        yield 'an empty result' => ['{"type":"result","is_error":false,"result":"","usage":{"input_tokens":100,"output_tokens":20}}'];
+        yield 'an error' => ['{"type":"result","is_error":true,"result":"rate limited","usage":{"input_tokens":100,"output_tokens":20}}'];
+
+        $message = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}'."\n";
+        $error = static fn (string $usage): string => '{"type":"result","is_error":true,"result":"provider error","usage":'.$usage.'}';
+        yield 'an error without counts after a message' => [$message.$error('{}')];
+        yield 'an error with an invalid count after a message' => [$message.$error('{"input_tokens":-1}')];
+        yield 'an error that counts nothing after a message' => [$message.$error('{"input_tokens":0,"output_tokens":0}')];
+        yield 'a last line cut off after a message' => [$message.'{"type":"result"'];
+        yield 'a message repeated without a valid count' => [$message.'{"type":"assistant","message":{"id":"msg_1","usage":{"output_tokens":null}}}'."\n".'{"type":"assistant","message":{"id":"msg_1"}}'."\n".$error('{}')];
     }
 
     /**
@@ -64,7 +93,7 @@ final class ReviewJobAnswerTest extends TestCase
         $this->expectException(ReviewJobFailure::class);
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI claude_code gave no answer the review job can read.');
 
-        ReviewJobAnswer::read(Provider::ClaudeCode, $output);
+        ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...));
     }
 
     /**
@@ -100,7 +129,7 @@ final class ReviewJobAnswerTest extends TestCase
             '{"type":"turn.completed","usage":{}}',
             '{"type":"turn.started"}',
             '{"type":"turn.failed","error":{"message":"gone"}}',
-        ]));
+        ]), strval(...));
 
         self::assertSame('answer', $answer->text);
     }
@@ -111,21 +140,21 @@ final class ReviewJobAnswerTest extends TestCase
         $this->expectException(ReviewJobFailure::class);
         $this->expectExceptionMessageIsOrContains('The reviewer\'s CLI codex gave no answer the review job can read.');
 
-        ReviewJobAnswer::read(Provider::Codex, $output);
+        ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
     }
 
     public function testAnAnswerOfAProviderWithoutAReviewerCliIsRefused(): void
     {
         $this->expectException(ReviewJobFailure::class);
 
-        ReviewJobAnswer::read(Provider::Anthropic, '{"type":"result","is_error":false,"result":"looks fine"}');
+        ReviewJobAnswer::read(Provider::Anthropic, '{"type":"result","is_error":false,"result":"looks fine"}', strval(...));
     }
 
     public function testAClaudeCodeStreamWithASuccessfulReadOfACheckoutFileShowsTheRead(): void
     {
-        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', ReviewJob::CHECKOUT.'/src/Cart.php'), self::readResult('toolu_1', false)));
+        $answer = ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(self::read('toolu_1', ReviewJob::CHECKOUT.'/src/Cart.php'), self::readResult('toolu_1', false)), strval(...));
 
-        self::assertTrue($answer->readTheCheckout);
+        self::assertSame(['src/Cart.php'], $answer->readFiles);
         self::assertSame('looks fine', $answer->text);
     }
 
@@ -156,29 +185,57 @@ final class ReviewJobAnswerTest extends TestCase
     #[DataProvider('streamsWithoutARead')]
     public function testAClaudeCodeStreamWithoutASuccessfulReadOfACheckoutFileShowsNoRead(array $events): void
     {
-        self::assertFalse(ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(...$events))->readTheCheckout);
+        self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, $this->claudeStream(...$events), strval(...))->readFiles);
     }
 
     public function testTheModelsTextClaimingAReadShowsNoRead(): void
     {
         $output = (string) json_encode(['type' => 'result', 'is_error' => false, 'result' => 'I used Read on '.ReviewJob::CHECKOUT.'/src/Cart.php and it looks fine']);
 
-        self::assertFalse(ReviewJobAnswer::read(Provider::ClaudeCode, $output)->readTheCheckout);
+        self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...))->readFiles);
     }
 
     public function testClaudeCodesUsageIsReadFromItsFinalResult(): void
     {
         $output = (string) json_encode(['type' => 'result', 'is_error' => false, 'result' => 'fine', 'usage' => ['input_tokens' => 4, 'cache_creation_input_tokens' => 1500, 'cache_read_input_tokens' => 38000, 'output_tokens' => 700]]);
 
-        $usage = ReviewJobAnswer::read(Provider::ClaudeCode, $output)->usage;
+        $usage = ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...))->usage;
 
         self::assertCount(1, $usage);
         self::assertSame([4, 700, 39500], [$usage[0]->getPromptTokens(), $usage[0]->getCompletionTokens(), $usage[0]->getCachedTokens()]);
     }
 
+    public function testAFinalResultsUsageStandsForTheMessagesBeforeIt(): void
+    {
+        $output = implode("\n", [
+            '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}',
+            '{"type":"result","is_error":false,"result":"fine","usage":{"input_tokens":120,"output_tokens":30}}',
+        ]);
+
+        $usage = ReviewJobAnswer::usageIn(Provider::ClaudeCode, $output, strval(...));
+
+        self::assertCount(1, $usage);
+        self::assertSame([120, 30], [$usage[0]->getPromptTokens(), $usage[0]->getCompletionTokens()]);
+    }
+
+    public function testOnlyTheLastLineMayBeCutOffWhereUsageIsRead(): void
+    {
+        $message = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}';
+
+        self::assertCount(1, ReviewJobAnswer::usageIn(Provider::ClaudeCode, $message."\n".'{"type":"assis', strval(...)));
+        self::assertSame([], ReviewJobAnswer::usageIn(Provider::ClaudeCode, '{"type":"assis'."\n".$message, strval(...)));
+    }
+
+    public function testACutOffLastLineStillRefusesTheAnswer(): void
+    {
+        $this->expectException(ReviewJobFailure::class);
+
+        ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine"}'."\n".'{"type":"assis', strval(...));
+    }
+
     public function testAnEmptyUsageBlockCountsAsNoUsageReported(): void
     {
-        self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{}}')->usage);
+        self::assertSame([], ReviewJobAnswer::read(Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{}}', strval(...))->usage);
     }
 
     /**
@@ -201,7 +258,7 @@ final class ReviewJobAnswerTest extends TestCase
     #[DataProvider('invalidUsage')]
     public function testAUsageWithACountThatIsNoWholeNumberOfZeroOrMoreCountsAsNoUsageReported(Provider $provider, string $output): void
     {
-        self::assertSame([], ReviewJobAnswer::read($provider, $output)->usage);
+        self::assertSame([], ReviewJobAnswer::read($provider, $output, strval(...))->usage);
     }
 
     public function testEveryCompletedCodexTurnHandsOnItsUsageAndNoRead(): void
@@ -215,10 +272,10 @@ final class ReviewJobAnswerTest extends TestCase
             '{"type":"turn.completed","usage":{"input_tokens":1300,"cached_input_tokens":0,"output_tokens":60}}',
         ])."\n";
 
-        $answer = ReviewJobAnswer::read(Provider::Codex, $output);
+        $answer = ReviewJobAnswer::read(Provider::Codex, $output, strval(...));
 
         self::assertSame([[1200, 50, 800], [1300, 60, 0]], array_map(static fn ($usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $answer->usage));
-        self::assertFalse($answer->readTheCheckout);
+        self::assertSame([], $answer->readFiles);
     }
 
     /**

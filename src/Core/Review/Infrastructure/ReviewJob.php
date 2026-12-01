@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeInterface;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
@@ -23,15 +25,24 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
+use SensitiveParameter;
+use SplFileInfo;
+use SplFileObject;
+use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Finder;
+use Throwable;
 
-// Not called by the review flow yet, because the choice between this and the in-process reviewer belongs to part 2 of #2017.
 final readonly class ReviewJob
 {
     public const string CHECKOUT = '/input/checkout';
 
     public const string PROMPT = '/input/prompt.md';
+
+    public const string LOGIN = '/input/login';
 
     public const string ANSWER = 'answer';
 
@@ -46,10 +57,17 @@ final readonly class ReviewJob
     // Fixed, because sizing the limits for each review is plan task T60 (#1710).
     private const int SECONDS = 1800;
 
+    private const int LEFT_BEHIND_AFTER_SECONDS = self::SECONDS + 60;
+
+    private const string PROMPT_PREFIX = 'review-';
+
+    private const string LOGIN_PREFIX = 'login-';
+
     public function __construct(
         private ReviewJobImages $images,
         private JobRunner $jobs,
         private Filesystem $filesystem,
+        private ClockInterface $clock,
         #[Autowire('%kernel.project_dir%/docker/job/review.sh')]
         private string $reviewScript,
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
@@ -71,14 +89,18 @@ final readonly class ReviewJob
         $egress = $this->egressOf($request->model->provider);
         $image = $this->images->imageFor($request->project);
         $checkout = new JobInput($this->folder($request->checkout), self::CHECKOUT);
-        $prompt = $this->promptFileFor($request);
+        $this->removeInputsLeftBehind();
+        $prompt = $this->inputFile(self::PROMPT_PREFIX, '.md', $request->prompt);
+        $login = null;
 
         try {
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), [$checkout, new JobInput($prompt, self::PROMPT)], new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
+            $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
 
-            return $this->answerOf($request->model->provider, $this->ranJob($spec));
+            return $this->answerOf($request, $this->ranJob($spec));
         } finally {
-            $this->filesystem->remove($prompt);
+            $this->filesystem->remove(array_map(static fn (SplFileObject $held): string => $held->getPathname(), array_filter([$prompt, $login])));
         }
     }
 
@@ -103,14 +125,60 @@ final readonly class ReviewJob
         return $absolute;
     }
 
-    // A file of its own for each run, readable by the orchestrator's user only, so two reviews never share one.
-    private function promptFileFor(ReviewJobRequest $request): string
+    // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no job that runs, or that its engine is still starting, reads the file.
+    private function removeInputsLeftBehind(): void
+    {
+        if (!is_dir($this->promptFolder)) {
+            return;
+        }
+        $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+
+        try {
+            $this->filesystem->remove($leftBehind);
+        } catch (IOException) {
+            // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.
+        }
+    }
+
+    private function isFree(SplFileInfo $file): bool
+    {
+        try {
+            return $file->openFile()->flock(LOCK_EX | LOCK_NB);
+            // Boundary: a file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone.
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    // A file of its own for each run, readable by the orchestrator's user only, so two reviews never share one; the login is a file too, because a command line is shown in process lists and messages. Locked until it is let go, because a lock dies with its process and so tells a file in use from one a killed worker left.
+    private function inputFile(string $prefix, string $suffix, #[SensitiveParameter] string $content): SplFileObject
     {
         $this->filesystem->mkdir($this->promptFolder, 0o700);
-        $file = $this->filesystem->tempnam($this->promptFolder, 'review-', '.md');
-        $this->filesystem->appendToFile($file, $request->prompt);
+        $file = $this->filesystem->tempnam($this->promptFolder, $prefix, $suffix);
+        $held = new SplFileObject($file);
+        if (!$held->flock(LOCK_SH)) {
+            throw $this->notWritten($file, 'The input file cannot be locked.');
+        }
 
-        return $file;
+        // A failed write throws a new exception without the write's own, because a trace of that one holds the content.
+        try {
+            $this->filesystem->appendToFile($file, $content);
+        } catch (IOException $failed) {
+            throw $this->notWritten($file, $failed->getMessage());
+        }
+
+        return $held;
+    }
+
+    private function notWritten(string $file, string $reason): IOException
+    {
+        try {
+            $this->filesystem->remove($file);
+        } catch (IOException) {
+            // Ignored, because the failed write is the cause to report, and the file is tried again before the next review.
+        }
+
+        return new IOException($reason, path: $file);
     }
 
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
@@ -124,7 +192,7 @@ final readonly class ReviewJob
 
     private function commandFor(ReviewJobRequest $request): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model);
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...($request->login instanceof AccountLogin ? [self::LOGIN] : []));
     }
 
     private function ranJob(JobSpec $spec): ?JobResult
@@ -137,48 +205,57 @@ final readonly class ReviewJob
         }
     }
 
-    private function answerOf(Provider $provider, ?JobResult $result): ReviewJobAnswer
+    private function answerOf(ReviewJobRequest $request, ?JobResult $result): ReviewJobAnswer
     {
         if (!$result instanceof JobResult) {
             throw ReviewJobFailure::withoutResult();
         }
 
         return match ($result->end->cause) {
-            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory(),
-            JobCause::TimedOut => throw ReviewJobFailure::outOfTime(),
+            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output)),
+            JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output)),
             // The CLI cannot set the script's exit code, which is not 0 only for a refusal before the CLI ran.
             JobCause::Exited => 0 === $result->end->exitCode
-                ? $this->answered($provider, $result->output)
-                : throw ReviewJobFailure::refused($this->refusalIn($result->output) ?? sprintf('it exited with %d', $result->end->exitCode)),
+                ? $this->answered($request, $result->output)
+                : throw ReviewJobFailure::refused($this->refusalIn($request, $result->output) ?? sprintf('it exited with %d', $result->end->exitCode)),
         };
     }
 
-    private function answered(Provider $provider, JobOutput $output): ReviewJobAnswer
+    /**
+     * @return list<TokenUsageInterface>
+     */
+    private function usageIn(ReviewJobRequest $request, JobOutput $output): array
     {
-        $status = $this->cliStatusIn($provider, $output);
+        return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+    }
+
+    private function answered(ReviewJobRequest $request, JobOutput $output): ReviewJobAnswer
+    {
+        $provider = $request->model->provider;
+        $status = $this->cliStatusIn($request, $output) ?? throw ReviewJobFailure::withoutCliExit($provider, $this->usageIn($request, $output));
 
         if (0 !== $status) {
-            throw ReviewJobFailure::cliFailed($provider, $status);
+            throw ReviewJobFailure::cliFailed($provider, $status, $this->usageIn($request, $output));
         }
 
-        return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '');
+        return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.
-    private function refusalIn(JobOutput $output): ?string
+    private function refusalIn(ReviewJobRequest $request, JobOutput $output): ?string
     {
-        $refusals = array_filter(explode("\n", $output->contents(self::LOG) ?? ''), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
+        $refusals = array_filter(explode("\n", $request->withoutLogin($output->contents(self::LOG) ?? '')), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
         $last = array_last($refusals);
 
         return null === $last ? null : substr($last, strlen(self::REFUSAL));
     }
 
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.
-    private function cliStatusIn(Provider $provider, JobOutput $output): int
+    private function cliStatusIn(ReviewJobRequest $request, JobOutput $output): ?int
     {
-        preg_match_all('/^'.preg_quote($provider->value, '/').' exited with (\d+)$/m', $output->contents(self::LOG) ?? '', $exits);
+        preg_match_all('/^'.preg_quote($request->model->provider->value, '/').' exited with (\d+)$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''), $exits);
         $status = array_last($exits[1]);
 
-        return null === $status ? throw ReviewJobFailure::withoutCliExit($provider) : (int) $status;
+        return null === $status ? null : (int) $status;
     }
 }
