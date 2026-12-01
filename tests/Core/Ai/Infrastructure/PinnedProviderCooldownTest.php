@@ -602,7 +602,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced order: a 10 s window runs when an unsaved 120 s pin limit comes.
+    // Forced: a 10 s window runs, so an unsaved 120 s pin limit is cut short.
     public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(): void
     {
         $this->clock = new MockClock();
