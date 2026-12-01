@@ -192,9 +192,8 @@ final class ReviewerInJobTest extends TestCase
 
     public function testTwoRolesOnOneHeadGetJobsOfTheirOwn(): void
     {
-        $runner = $this->approving();
-        $this->jobVerdictOf($runner, role: 'correctness');
-        $this->jobVerdictOf($runner, role: 'security');
+        $this->jobVerdictOf($this->approving());
+        $this->jobVerdictOf($this->approving(), role: 'security');
 
         self::assertCount(2, array_unique($this->jobIds));
     }
@@ -241,7 +240,6 @@ final class ReviewerInJobTest extends TestCase
     public function testThePromptEndsWithTheSchemaItsAnswerIsReadBy(): void
     {
         $formats = new ResponseFormatFactory();
-
         $prompt = new JobPrompt($formats)->textOf(new MessageBag());
 
         self::assertStringEndsWith(json_encode($formats->create(ReviewerAnswer::class)['json_schema']['schema'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $prompt);
@@ -397,17 +395,14 @@ final class ReviewerInJobTest extends TestCase
         $source = $this->folder.'/source';
         new Filesystem()->dumpFile($source.'/'.$file, $content);
         $this->git($source, 'add', '--all');
-        $this->git($source, ...[...self::IDENTITY, 'commit', '--quiet', '-m', 'Change '.$file]);
+        $this->git($source, ...self::IDENTITY, ...['commit', '--quiet', '-m', 'Change '.$file]);
 
         return trim($this->git($source, 'rev-parse', 'HEAD'));
     }
 
     private function git(string $directory, string ...$arguments): string
     {
-        $git = new Process(['git', ...$arguments], $directory);
-        $git->mustRun();
-
-        return $git->getOutput();
+        return new Process(['git', ...$arguments], $directory)->mustRun()->getOutput();
     }
 
     /**
@@ -424,7 +419,7 @@ final class ReviewerInJobTest extends TestCase
         }
     }
 
-    // The real job script on the mounted clone, read-only, so the clone is held to the checks a job makes; claude is scripted because no test reaches a vendor.
+    // claude is scripted, because no test reaches a vendor.
     /**
      * @param list<array<string, mixed>> $before
      * @param array<string, int>         $usage
