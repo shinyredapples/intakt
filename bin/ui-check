@@ -169,14 +169,15 @@ async function followIndex(page, errors) {
   await page.waitForTimeout(300);
   const scrolled = await page.evaluate(indexMarked);
   if (scrolled !== '#defaults') errors.push(`after a scroll to Project defaults, ${scrolled} is marked instead of #defaults`);
-  // A scroll that fires no wheel, touch or key event, as a dragged scrollbar does, once the jump's own scroll has ended.
+  // A scroll with no wheel, touch or key event (a dragged scrollbar) after the jump's own scroll, in a browser without scrollend.
+  await page.evaluate(() => window.addEventListener('scrollend', (event) => event.stopImmediatePropagation(), true));
   await page.focus('.snav a[href="#defaults"]');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(300);
   const dragged = await page.evaluate(indexMarked);
-  if (dragged !== '#danger') errors.push(`after a jump to Project defaults and a scroll with no input event to the page's end, ${dragged} is marked instead of #danger`);
+  if (dragged !== '#danger') errors.push(`without scrollend, after a jump to Project defaults and a scroll with no input event to the page's end, ${dragged} is marked instead of #danger`);
 }
 
 // The hash of the one index link marked current, or what is wrong instead.

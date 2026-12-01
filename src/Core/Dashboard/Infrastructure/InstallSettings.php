@@ -22,6 +22,7 @@ use Intakt\Core\Dashboard\Domain\SettingsInForce;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
@@ -33,7 +34,7 @@ use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
 use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The values come from the compiled container, because those are the ones in force until the cache is cleared, whatever the file says now; every text is redacted before it is shown, because a key can hold a credential by mistake (a token in a repository address).
+// From the compiled container, since its values are in force until the cache is cleared; every text is redacted, since a key may hold a credential by mistake.
 /**
  * @phpstan-type Rates array{input: float, output: float, cache_read: float, cache_write: float}
  * @phpstan-type Watch array{repository: string, base: string, task: string, github?: string, eligibility_label: string}
@@ -138,7 +139,7 @@ final readonly class InstallSettings
             $this->fromFile($this->listed($this->trustedVendors), 'composer_policy', 'trusted_vendors'),
             $this->fromFile($this->listed($this->packageTypes), 'composer_policy', 'package_types'),
             $this->fromFile($this->accountList(), 'accounts'),
-            $this->fromFile(null === $this->codex ? 'Not set' : sprintf('%s, %s effort', $this->codex['model'], $this->codex['effort']), Provider::Codex->configKey()),
+            $this->fromFile(null === $this->codex ? self::NOT_SET : sprintf('%s, %s effort', $this->codex['model'], $this->codex['effort']), Provider::Codex->configKey()),
             $this->perProject(WorkLabels::ELIGIBILITY, array_map(static fn (array $watch): string => $watch['eligibility_label'], $this->watched), 'watch', 'eligibility_label'),
             $this->perProject(BuildRouting::DEFAULT_TIER->value, array_map(static fn (array $build): string => $build['tier'], $this->routing), 'build', 'tier'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $build): string => $this->listed($build['sensitive_paths']), $this->routing), 'build', 'sensitive_paths'),
@@ -199,7 +200,7 @@ final readonly class InstallSettings
     {
         $prices = [];
         foreach ($this->prices as $model => $rates) {
-            // Cast because PHP turns a numeric model name into an integer key; each rate exactly as configured, so $0.004 never reads $0.
+            // Cast, since PHP turns a numeric model name into an integer key.
             $prices[] = new ModelPrice($this->redactor->redact((string) $model), sprintf('$%s input, $%s output, $%s cache read, $%s cache write per million tokens', $this->exact($rates['input']), $this->exact($rates['output']), $this->exact($rates['cache_read']), $this->exact($rates['cache_write'])));
         }
 
@@ -228,11 +229,12 @@ final readonly class InstallSettings
         return rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
     }
 
+    // As many decimals as PHP's form of the rate holds, so 1.0E-16 never reads $0.
     private function exact(float $rate): string
     {
-        $written = (string) $rate;
+        [$mantissa, $exponent] = explode('E', (string) $rate) + [1 => '0'];
 
-        return str_contains($written, 'E') ? rtrim(rtrim(sprintf('%.15F', $rate), '0'), '.') : $written;
+        return sprintf('%.'.max(0, strlen(rtrim(explode('.', $mantissa.'.')[1], '0')) - (int) $exponent).'F', $rate);
     }
 
     /**
@@ -279,7 +281,13 @@ final readonly class InstallSettings
      */
     private function watchedAt(array $watch): string
     {
-        return sprintf('%s, base %s%s, task: %s', $watch['repository'], $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
+        return sprintf('%s, base %s%s, task: %s', $this->withoutQuery($watch['repository']), $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
+    }
+
+    // Hidden, since a query or fragment may hold a credential of no known shape.
+    private function withoutQuery(string $repository): string
+    {
+        return (string) preg_replace('~^([a-z][a-z0-9+.-]*://[^?#]*)([?#]).*$~is', '$1$2'.Redaction::MARKER, $repository);
     }
 
     /**

@@ -38,7 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Processor;
 
-// Each file goes through the module trees as config/packages/ai.php sends it, so a spelling the trees accept is checked against the values they put in force.
+// Through the module trees as config/packages/ai.php sends it, so values match those in force.
 #[CoversClass(InstallSettings::class)]
 #[UsesClass(DashboardHost::class)]
 #[UsesClass(ProjectFileKeys::class)]
@@ -48,6 +48,11 @@ use Symfony\Component\Config\Definition\Processor;
 #[UsesClass(SettingInForce::class)]
 #[UsesClass(SettingOrigin::class)]
 #[UsesClass(SettingsInForce::class)]
+#[UsesClass(ProjectsConfiguration::class)]
+#[UsesClass(PanelConfiguration::class)]
+#[UsesClass(ReviewJobConfiguration::class)]
+#[UsesClass(ProjectModeConfiguration::class)]
+#[UsesClass(WatchConfiguration::class)]
 final class InstallSettingsTest extends TestCase
 {
     private const array WATCH = ['repository' => '/fixture', 'base' => 'main', 'task' => 'review'];
@@ -74,6 +79,8 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals(new SettingInForce('33.33%', SettingOrigin::Default), $settings->urgentShare);
         self::assertEquals(new SettingInForce('symfony, doctrine', SettingOrigin::Default), $settings->trustedVendors);
         self::assertSame(SettingOrigin::Default, $settings->packageTypes->origin);
+        self::assertSame('Not set', $settings->tiers->default->value);
+        self::assertSame('live', $settings->mode->default->value);
     }
 
     public function testAProjectFileThatINTAKTCONFIGNamesSaysSo(): void
@@ -234,6 +241,13 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals([new ModelPrice('m', '$0.004 input, $0.016 output, $0.0004 cache read, $0.005 cache write per million tokens')], $settings->modelPrices);
     }
 
+    public function testATinyOrHugeRateKeepsAllItsDigits(): void
+    {
+        $settings = $this->settingsOf(['budget' => ['prices' => ['m' => ['input' => 1e-16, 'output' => 1e15]]]]);
+
+        self::assertSame('$0.0000000000000001 input, $1000000000000000 output, $0.0000000000000001 cache read, $0.0000000000000001 cache write per million tokens', $settings->modelPrices[0]->rates);
+    }
+
     public function testAProjectListWithNamedEntriesListsTheSizeLimitUnderTheName(): void
     {
         $settings = $this->settingsOf(['projects' => [['name' => 'alpha', 'review_size_limit' => 350000]]]);
@@ -273,20 +287,25 @@ final class InstallSettingsTest extends TestCase
         self::assertEquals(new SettingInForce('gpt-5, high effort', SettingOrigin::ProjectFile), $this->settingsOf(['codex' => ['model' => 'gpt-5', 'effort' => 'high']])->codex);
     }
 
-    public function testAProjectsAiWiringIsListed(): void
+    /**
+     * @return iterable<string, array{array<string, mixed>, Closure(SettingsInForce): ProjectDefault, string}>
+     */
+    public static function aiWiring(): iterable
     {
-        $review = ['quorum' => 'all', 'reviewers' => [['role' => 'code', 'tier' => 'strong', 'provider' => 'anthropic', 'prompt' => 'Review.', 'budget' => 10]]];
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['tiers' => self::TIERS, 'review' => $review, 'review_job' => ['image' => 'php:8.5'], 'mode' => 'reviewer-for-loop', 'watch' => self::WATCH + ['github' => 'acme/alpha']]]]);
+        yield 'tiers' => [['tiers' => self::TIERS], static fn (SettingsInForce $settings): ProjectDefault => $settings->tiers, 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
+        yield 'review job' => [['review_job' => ['image' => 'php:8.5']], static fn (SettingsInForce $settings): ProjectDefault => $settings->reviewJob, 'php:8.5'];
+        yield 'mode' => [['mode' => 'reviewer-for-loop'], static fn (SettingsInForce $settings): ProjectDefault => $settings->mode, 'reviewer-for-loop'];
+        yield 'watched repository, its query hidden' => [['watch' => ['repository' => 'https://h/a.git?access_token=v'] + self::WATCH + ['github' => 'acme/alpha']], static fn (SettingsInForce $settings): ProjectDefault => $settings->watchedRepository, 'https://h/a.git?[redacted], base main, GitHub acme/alpha, task: review'];
+    }
 
-        self::assertSame('Not set', $settings->tiers->default->value);
-        self::assertCount(1, $settings->tiers->overrides);
-        self::assertStringContainsString('strong: anthropic g, up to', $settings->tiers->overrides[0]->value);
-        self::assertStringContainsString('then openai o', $settings->tiers->overrides[0]->value);
-        self::assertEquals([new ProjectOverride('alpha', 'Quorum all; code (strong, anthropic, budget 10, "Review.")')], $settings->reviewPanel->overrides);
-        self::assertEquals([new ProjectOverride('alpha', 'php:8.5')], $settings->reviewJob->overrides);
-        self::assertSame('live', $settings->mode->default->value);
-        self::assertEquals([new ProjectOverride('alpha', 'reviewer-for-loop')], $settings->mode->overrides);
-        self::assertEquals([new ProjectOverride('alpha', '/fixture, base main, GitHub acme/alpha, task: review')], $settings->watchedRepository->overrides);
+    /**
+     * @param array<string, mixed>                     $project
+     * @param Closure(SettingsInForce): ProjectDefault $setting
+     */
+    #[DataProvider('aiWiring')]
+    public function testAProjectsAiWiringIsListed(array $project, Closure $setting, string $value): void
+    {
+        self::assertEquals([new ProjectOverride('alpha', $value)], $setting($this->settingsOf(['projects' => ['alpha' => $project]]))->overrides);
     }
 
     public function testAPanelsRulesAndItsTechnicalWriterAreListedWithWhatTriggersThem(): void
@@ -349,7 +368,7 @@ final class InstallSettingsTest extends TestCase
         /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $routing */
-        // Filled in for every configured project, because config/packages/ai.php does so and a project without a build section routes by the defaults.
+        // For every project, since config/packages/ai.php does so.
         $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace(array_fill_keys($sections['names'], []), $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected']);

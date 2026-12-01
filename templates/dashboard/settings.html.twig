@@ -57,7 +57,7 @@
     {{ _self.row('urgent-share', 'Urgent share', settings.urgentShare, "When more of the open tasks than this are urgent, the Maintainer's report says so. Set `maintainer.urgent_share` (0 to 1) in the project file.") }}
     {{ _self.row('vendors', 'Trusted package vendors', settings.trustedVendors, "A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set `composer_policy.trusted_vendors` in the project file.") }}
     {{ _self.row('package-types', 'Routine package types', settings.packageTypes, 'The Composer package types a routine update may have. Set `composer_policy.package_types` in the project file.') }}
-    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts of each provider, in the order they are tried. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
+    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts the project file lists for each provider, in the order Intakt tries them; an account whose key is not set is skipped. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
     {{ _self.row('codex', 'Codex model and effort', settings.codex, 'The model and reasoning effort every Codex call runs on. Set `codex.model` and `codex.effort` in the project file.') }}
 </section>
 
@@ -126,6 +126,12 @@
     let jumped = null;
     // False while the jump's own scroll runs; once it has ended, any scroll (a dragged scrollbar, a Tab that scrolls) is the reader's.
     let settled = true;
+    // Or 150 ms without a scroll, for browsers without scrollend.
+    let quiet = 0;
+    const settleWhenQuiet = () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => { settled = true; }, 150);
+    };
     const inView = () => {
         if (jumped !== null) {
             return;
@@ -140,15 +146,14 @@
         jumped = hash;
         settled = false;
         mark(hash);
-        // A jump to a group already in place scrolls nowhere and fires no scrollend.
-        const from = window.scrollY;
-        setTimeout(() => { if (window.scrollY === from) { settled = true; } }, 150);
+        settleWhenQuiet();
     };
     links.forEach((link) => link.addEventListener('click', () => jump(link.hash), { signal }));
     ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
     window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
-    window.addEventListener('scroll', () => { if (settled) { jumped = null; } inView(); }, { passive: true, signal });
-    window.addEventListener('scrollend', () => { settled = true; }, { signal });
+    window.addEventListener('scroll', () => { if (settled) { jumped = null; } else { settleWhenQuiet(); } inView(); }, { passive: true, signal });
+    window.addEventListener('scrollend', () => { clearTimeout(quiet); settled = true; }, { signal });
+    signal.addEventListener('abort', () => clearTimeout(quiet));
     document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
     document.addEventListener('turbo:before-cache', () => left.abort(), { once: true, signal });
     if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {

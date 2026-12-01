@@ -132,6 +132,8 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   It also reads the listed AI accounts (names and providers only, never a credential), the Codex model and effort (bound in `config/packages/ai.php`, as `Provider::Codex->parameter()` holds its name), the tier mappings, the review panels, the review job images and the project modes.
 
+  A watched repository's URL query and fragment show as `[redacted]`.
+
   A value's origin is `ProjectFile` when `DashboardServices::PROJECT_FILE_KEYS` lists its key path, even if it equals the default. `config/packages/ai.php` sets that parameter from `Infrastructure/ProjectFileKeys::of()` (every map key path of the file; a list is one value, except a list of project entries) before the module trees take their sections.
 
   `ProjectFileKeys` normalizes a key as Symfony's array nodes do (a dash becomes an underscore unless the key holds one or its underscored spelling is set too), except under maps whose keys are values (`budget.ceilings`, `budget.prices`) and for project names.
@@ -140,7 +142,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   The four groups (General, Project defaults, Notifications with the fixed notify rule, Danger zone) each have an id and `tabindex="-1"`, so the index `nav.snav` moves the focus into the group. The index shows from 1100 px, sticky, with `aria-current` on the last group whose top has passed a line, worked out on each scroll: 120 px from the window's top, moving down to its bottom at the page's end.
 
-  A jump from the index (a click, or Enter on the link) marks its own group until the reader scrolls with the wheel, touch or a key other than Enter and Tab, or until any scroll after the jump's own scroll has ended (`scrollend`, or no movement 150 ms after the jump), such as a dragged scrollbar.
+  A jump from the index (a click, or Enter on the link) marks its own group until the reader scrolls with the wheel, touch or a key other than Enter and Tab, or until any scroll after the jump's own scroll has ended (`scrollend`, or 150 ms without movement), such as a dragged scrollbar.
 
   The listeners share one `AbortController`, aborted at `turbo:before-visit` or `turbo:before-cache`. `bin/ui-check` walks it at 1440 wide (`followIndex`): Enter on Notifications marks and focuses it, a wheel scroll to Project defaults marks that, and after another jump a `window.scrollTo` to Danger zone with no input event marks Danger zone.
 

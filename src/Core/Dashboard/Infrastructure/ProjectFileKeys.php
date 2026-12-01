@@ -10,7 +10,7 @@ final readonly class ProjectFileKeys
     // Maps whose keys are values (window and model names): their trees keep these keys as written (normalizeKeys(false)).
     private const array KEYS_AS_WRITTEN = [['budget', 'ceilings'], ['budget', 'prices']];
 
-    // Listed under the entry's name attribute, because the projects tree (tiers) and ReviewSizeLimitConfiguration::keyOf() key a project by it.
+    // Under the entry's name, since the projects tree and ReviewSizeLimitConfiguration::keyOf() key by it.
     private const array KEYED_BY_ENTRY_NAME = ['tiers', 'review_size_limit'];
 
     // Sections handed to their tree on their own, so the tree keys them by the section's name attribute, not the entry's.
@@ -37,7 +37,7 @@ final readonly class ProjectFileKeys
         return $paths;
     }
 
-    // The way Symfony's array nodes normalize a key: a dash becomes an underscore, unless the key holds an underscore or its underscored spelling is set too.
+    // As Symfony's array nodes do: a dash becomes `_` unless the key holds one or its `_` spelling is set too.
     /**
      * @param array<array-key, mixed> $siblings
      */
@@ -51,7 +51,7 @@ final readonly class ProjectFileKeys
         return $underscored;
     }
 
-    // Each key under the project its tree files it by, because config/packages/ai.php hands the build, mode, protected files and cleanup trees the section under the entry's key in the file (a list entry's index), without the name attribute the other trees key by.
+    // Under the key each tree files a project by, since config/packages/ai.php hands the build, mode, protected files and cleanup trees the entry's key (a list's index).
     /**
      * @param array<array-key, mixed> $projects
      *
