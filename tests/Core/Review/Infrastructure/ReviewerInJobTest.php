@@ -18,6 +18,7 @@ use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -53,14 +54,17 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
+use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Symfony\AI\Platform\Message\MessageBag;
+use RuntimeException;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -68,6 +72,7 @@ use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\UuidV7;
 use Symfony\Component\Validator\Validation;
+use Throwable;
 
 // The job runner is scripted, because the build sandbox has no Docker daemon, but what it runs is the real job script on the clone the reviewer is given, made read-only as the job's mount makes it.
 #[CoversClass(ReviewerInJob::class)]
@@ -322,13 +327,47 @@ final class ReviewerInJobTest extends TestCase
         self::assertMatchesRegularExpression('/'.preg_quote(ReviewerPrompt::ESCALATIONS_INTRO, '/').'\s+<<<UNTRUSTED '.UntrustedSource::EscalationVerdicts->value.' (fence-[0-9a-f]{16})>>>\nF1 rejected\n  The retry in send\(\) delivers it\.\n<<<END \1>>>/', $this->seen['prompt'] ?? '');
     }
 
-    // The inner JSON may escape any character, so only its decoded form shows the login.
-    public function testALoginEscapedInTheVerdictsOwnJsonComesOutRedacted(): void
+    // The inner JSON may escape any character, so only its decoded form shows the login; whatever cannot be decoded and written again is refused.
+    #[DataProvider('verdictsQuotingTheLoginEscaped')]
+    public function testALoginEscapedInTheVerdictsOwnJsonReachesNoVerdictAndNoExceptionOfItsChain(string $json, ?string $text): void
     {
-        $verdict = $this->jobVerdictOf($this->quoting(str_replace(['"Split the chapter."', '"follow_ups":[]'], ['"It is '.self::ESCAPED_TOKEN.'."', '"follow_ups":["'.self::ESCAPED_TOKEN.'"]'], self::PROPOSAL_ONLY)))->verdict();
+        $answer = $this->jobVerdictOf($this->quoting($json));
+        $shown = [];
+        $read = null;
+        try {
+            $verdict = $answer->verdict();
+            $read = $verdict->findings[0]->text;
+            $shown[] = print_r($verdict, true);
+        } catch (RuntimeException $failure) {
+            for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                $shown[] = $cause->getMessage();
+            }
+        }
 
-        self::assertSame('It is [redacted].', $verdict->findings[0]->text);
-        self::assertStringNotContainsString(self::TOKEN, print_r($verdict, true));
+        self::assertSame($text, $read);
+        self::assertStringNotContainsString('LANT-login-token', implode("\n", $shown));
+        self::assertSame(10, $answer->usage[0]->getPromptTokens());
+    }
+
+    /**
+     * @return iterable<string, array{string, ?string}>
+     */
+    public static function verdictsQuotingTheLoginEscaped(): iterable
+    {
+        $quoted = str_replace('Split the chapter.', self::ESCAPED_TOKEN, self::PROPOSAL_ONLY);
+        $read = Redaction::MARKER;
+        yield 'a finding' => [$quoted, $read];
+        yield 'a follow-up' => [str_replace('"follow_ups":[]', '"follow_ups":["'.self::ESCAPED_TOKEN.'"]', $quoted), $read];
+        yield 'a key given twice, the first hidden by the second' => [str_replace('"text":', '"text":"'.self::ESCAPED_TOKEN.'","text":', $quoted), $read];
+        yield 'a hidden number that cannot be written again' => [str_replace('"line":1', '"line":1e999,"line":1', $quoted), $read];
+        yield 'a number that cannot be written again' => [str_replace('"line":1', '"line":1e999', $quoted), null];
+        yield 'an integer that loses precision' => [str_replace('"line":1', '"line":12345678901234567890123', $quoted), null];
+        yield 'a key' => [str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1,"resolved"', $quoted), null];
+        yield 'an id that was not open' => [str_replace('"resolved":[]', '"resolved":["'.self::ESCAPED_TOKEN.'"]', $quoted), null];
+        yield 'a nested list' => [str_replace('"resolved":[]', '"resolved":[["'.self::ESCAPED_TOKEN.'"]]', $quoted), null];
+        yield 'too deep a nesting' => [str_replace('"resolved":[]', '"resolved":['.str_repeat('[', 600).str_repeat(']', 600).']', $quoted), null];
+        yield 'half a surrogate pair' => [str_replace('"symbol":null', '"symbol":"\ud800"', $quoted), null];
+        yield 'a byte that is no UTF-8' => [str_replace('"symbol":null', '"symbol":"BYTE"', $quoted), null];
     }
 
     public function testTheCloneIsRemovedAfterTheJob(): void
@@ -472,10 +511,9 @@ final class ReviewerInJobTest extends TestCase
     private function quoting(string $json): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(
-            new JobOutputFile(ReviewJob::ANSWER, json_encode(['type' => 'result', 'is_error' => false, 'result' => "```json\n".$json."\n```"], JSON_THROW_ON_ERROR)),
-            new JobOutputFile(ReviewJob::LOG, "claude_code exited with 0\n"),
-        )));
+        $result = json_encode(['type' => 'result', 'is_error' => false, 'result' => "```json\n".$json."\n```"], JSON_THROW_ON_ERROR);
+        $answer = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":10,"output_tokens":2}}}'."\n".str_replace('BYTE', "\xff", $result);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => "claude_code exited with 0\n"])));
 
         return $runner;
     }

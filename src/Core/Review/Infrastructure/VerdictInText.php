@@ -91,13 +91,13 @@ final readonly class VerdictInText
         return $open instanceof FenceLine;
     }
 
-    // The same JSON without its optional escapes, so a redactor sees each value as it will be read; JSON that cannot be read stays as it is, and fails as such.
+    // The same JSON without its optional escapes, so a redactor sees each key and value as it will be read; empty, which is no verdict, when it cannot be read or written again (a number like 1e999), because text kept with its escapes could hide what is redacted.
     private function unescaped(string $json): string
     {
         try {
             return json_encode(json_decode($json, flags: JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS | JSON_PRESERVE_ZERO_FRACTION);
         } catch (JsonException) {
-            return $json;
+            return '';
         }
     }
 
