@@ -1,6 +1,6 @@
-# Rector's parallel workers fail to start on a long list of command-line paths
+# Rector's parallel workers fail to start on a long list of paths
 
-Versions: `rector/rector` 2.8.3 (Intakt's lock); PHP 8.5.12; Linux (`ARG_MAX` 2097152, a single argument string capped at 128 KiB).
+Versions: `rector/rector` 2.8.3 (Intakt's lock when reported), 2.9.2 (Intakt's lock now); PHP 8.5.12; Linux (`ARG_MAX` 2097152, a single argument string capped at 128 KiB).
 
 ## What happens
 
@@ -12,7 +12,11 @@ In Process.php line 205:
    list too long
 ```
 
-`WorkerCommandLineFactory::create()` (`src/Parallel/Command/WorkerCommandLineFactory.php`) appends every path given as the `source` argument to the worker's command and joins it into one string (`implode(' ', $workerCommandArray)`), which is started through `/bin/sh -c`. Linux limits one argument string to 128 KiB (`MAX_ARG_STRLEN`), so once the paths pass that size no worker starts, although the main process itself accepted the same paths (its arguments are separate strings, each far below the limit). `reproduce.php` writes 1,000 empty classes under a long folder (264,889 bytes of paths) and runs Rector on them with `withParallel()`.
+`WorkerCommandLineFactory::create()` (`src/Parallel/Command/WorkerCommandLineFactory.php`) appends every path given as the `source` argument to the worker's command and joins it into one string (`implode(' ', $workerCommandArray)`), which is started through `/bin/sh -c`. Linux limits one argument string to 128 KiB (`MAX_ARG_STRLEN`), so once the paths pass that size no worker starts, although the main process itself accepted the same paths (its arguments are separate strings, each far below the limit).
+
+Up to 2.8.5 paths set with `withPaths()` in the configuration did not go there. Since 2.9.0 (rectorphp/rector-src#9031) they do, so the same error follows with no path on the command line.
+
+`reproduce.php` writes 1,000 empty classes under a long folder (at least 185,889 bytes of paths, more with a longer temp folder) and runs Rector on them with `withParallel()` twice: with the paths on the command line, and with the same paths in `withPaths()` and none on the command line. It passes only when both runs do.
 
 ## Expected
 
@@ -24,7 +28,7 @@ The `rector` gate passed every selected file on Rector's command line; a full ru
 
 ## Upstream status
 
-- **Pinned versions:** still fails at `rector/rector` 2.8.3: `reproduce.php` exits with 1 and prints the error above (run 2026-11-21).
+- **Pinned versions:** still fails at `rector/rector` 2.8.3: `reproduce.php` exits with 1 and prints the error above (run 2026-11-21). At `rector/rector` 2.9.2 both cases fail, each with exit code 1 and the error above (PHP 8.5.13, run 2026-12-01); a configuration whose paths are patterns stays below the limit.
 - **Development branch:** still fails at `rector/rector` `dev-main` 95b536f (built from `rectorphp/rector-src` `main` e9fc2fd5db52, 2026-11-20), and at the newest release 2.8.5 (`rector-src` tag 2.8.5, 9f30de4a6caa), each installed in a scratch copy outside Intakt: `reproduce.php` exits with 1 and prints the same `posix_spawn() failed: Argument list too long` (run 2026-11-21). `src/Parallel/Command/WorkerCommandLineFactory.php` on `main` still appends every `source` path and returns `implode(' ', $workerCommandArray)`.
 - **Existing issue or pull request:** rectorphp/rector#9591 (https://github.com/rectorphp/rector/issues/9591) shows the same error on a large codebase; it was closed on 2026-01-11 after the workaround of running Rector in batches of about 1,000 files, with no fix and no named cause, and is locked. No other issue matches.
 - **Pull requests and commits:** none found (checked 2026-11-21). Pull requests (open, merged and closed) in `rectorphp/rector-src` and `rectorphp/rector` for `Argument list too long` and `posix_spawn` found none; for `WorkerCommandLineFactory` they found only merged changes that keep the single command string (rectorphp/rector-src#8812, #8401, #5398, #4813, #1637, #1620). Of the 116 `rector-src` `main` commits since 2.8.3 (8323e93e55a4), two touch `src/Parallel/`: 392637a285ed (#8957, skip reporting) and 56f92f70f806 (#8917, JSON changed files); neither changes the worker command line. The release notes of 2.8.4 and 2.8.5 name no parallel change.
