@@ -43,7 +43,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
 ## In the container
 
-`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`) runs as the job's command after the [start check](job-containers.md#start-check). It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`. Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status, so the CLI can never end the job with the code of a refused checkout. Five or six arguments are needed (`refused: usage: ...` otherwise).
+`docker/job/review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]` (POSIX `sh`, with `env`, `sed`, `grep`, `find`, `git` and `claude` or `codex`) runs as the job's command after the [start check](job-containers.md#start-check). It writes `review.log` (each refusal as `refused: <reason>`, git's errors, `<provider> started` just before the CLI runs, the CLI's errors, then `<provider> exited with <status>`) and `answer` (the CLI's standard output as it wrote it) into `INTAKT_JOB_OUTPUT`.
+
+Any refusal exits with 1 before the CLI runs, and leaves no `answer`; otherwise the script exits with 0 whatever the CLI's status, so the CLI can never end the job with the code of a refused checkout. Five or six arguments are needed (`refused: usage: ...` otherwise).
 
 The sixth, `<login file>`, is optional and for `claude_code` alone (with `codex` it is `a login is for claude_code only`, and `ReviewJobRequest` refuses a login unless both the reviewer's model and the login's account are `claude_code`). After the checkout checks the script reads it with `cat` into an unexported variable; a failed or empty read is `the login cannot be read`, before the CLI runs. The CLI gets the content as `CLAUDE_CODE_OAUTH_TOKEN`, in its environment only.
 
