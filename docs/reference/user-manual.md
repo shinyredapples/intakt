@@ -196,7 +196,9 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   General has the dashboard port, phone access, the project file's path, the five-hour and weekly ceilings, `github.reserve_percent`, `retention.conversation_days`, the model prices with every rate of each model, `disk.min_free_bytes`, `disk.min_free_inodes`, `maintainer.urgent_share`, the two `composer_policy` lists, the AI accounts (names only) and the Codex model and effort.
 
-  Project defaults has `watch.eligibility_label`, `build.tier`, `build.sensitive_paths`, `build.escalate_on`, `protected_paths`, `review_size_limit`, `clean_other_branches`, `keep_branches`, `watch`, `tiers`, `review` (with its rules and technical writer), `review_job`, `mode` and the weekly share and reserve. A credential in any of them is shown as `[redacted]`.
+  Project defaults has `watch.eligibility_label`, `build.tier`, `build.sensitive_paths`, `build.escalate_on`, `protected_paths`, `review_size_limit`, `clean_other_branches`, `keep_branches`, `watch`, `tiers`, `review` (with its rules and technical writer), `review_job`, `mode` and the weekly share and reserve.
+
+  A credential in any of them is shown as `[redacted]`, and so is a text that may hold an address with a sign-in. A `watch.task` that may hold one says so and that the project file has it.
 
   Each value names its origin: `Default`, `Project file` (the file sets the key, in either spelling the file accepts, even to the default value) or `Config` (the port, from `DASHBOARD_PORT`). The project file's row says `Set by INTAKT_CONFIG` when that variable names it. A project whose section sets its own value is listed under that row.
 

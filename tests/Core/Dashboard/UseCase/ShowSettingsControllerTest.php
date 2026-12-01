@@ -14,6 +14,7 @@ use Intakt\Core\Dashboard\Infrastructure\DashboardHost;
 use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
 use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Dashboard\Infrastructure\RefuseForeignHost;
+use Intakt\Core\Dashboard\Infrastructure\SignIn;
 use Intakt\Core\Dashboard\UseCase\ShowSettings\ShowSettingsController;
 use Intakt\Core\Platform\Contract\Redactor;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -24,6 +25,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(InstallSettings::class)]
 #[UsesClass(DashboardHost::class)]
 #[UsesClass(ProjectFileKeys::class)]
+#[UsesClass(SignIn::class)]
 #[UsesClass(ModelPrice::class)]
 #[UsesClass(ProjectDefault::class)]
 #[UsesClass(ProjectOverride::class)]
@@ -98,7 +100,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
         $page = $this->settings();
 
-        self::assertSame(['alpha uses https://[redacted]@example.com/alpha.git, base main, task: review (project file).'], $page->filter('#s-watch .txt p.d + p.d')->each($this->text(...)));
+        self::assertSame(['alpha uses https://[redacted]@example.com/alpha.git, base main, task: '.InstallSettings::HIDDEN_TASK.' (project file).'], $page->filter('#s-watch .txt p.d + p.d')->each($this->text(...)));
         self::assertStringNotContainsString(self::SECRET, (string) $this->browser->getResponse()->getContent());
     }
 
@@ -185,7 +187,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
             1 / 3,
             ['symfony', 'doctrine'],
             ['library'],
-            ['alpha' => ['repository' => 'https://user:'.self::SECRET.'@example.com/alpha.git', 'base' => 'main', 'task' => 'review', 'eligibility_label' => 'ready']],
+            ['alpha' => ['repository' => 'https://user:'.self::SECRET.'@example.com/alpha.git', 'base' => 'main', 'task' => 'Review [https://u:123 '.self::SECRET.'%40h/a] or git@h:a?t='.self::SECRET, 'eligibility_label' => 'ready']],
             ['alpha' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => ['stall']]],
             [],
             ['alpha' => 200_000],

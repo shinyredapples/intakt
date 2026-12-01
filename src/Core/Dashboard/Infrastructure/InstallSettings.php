@@ -49,6 +49,7 @@ final readonly class InstallSettings
 {
     private const string NO_PATHS = 'None listed';
     private const string NOT_SET = 'Not set';
+    public const string HIDDEN_TASK = 'hidden, since it holds an address with a possible sign-in; read it in the project file';
 
     /**
      * @param list<list<string>>                        $fileKeys
@@ -126,7 +127,7 @@ final readonly class InstallSettings
     {
         return new SettingsInForce(
             $this->setting((string) $this->host->port(), SettingOrigin::Config),
-            $this->setting($this->projectFile, null === $this->projectFileVariable ? SettingOrigin::Default : SettingOrigin::Config),
+            $this->setting($this->shown($this->projectFile), null === $this->projectFileVariable ? SettingOrigin::Default : SettingOrigin::Config),
             $this->ceiling(UsageWindow::FiveHour),
             $this->ceiling(UsageWindow::Weekly),
             $this->fromFile($this->reservePercent.'%', 'github', 'reserve_percent'),
@@ -139,8 +140,8 @@ final readonly class InstallSettings
             $this->fromFile($this->listed($this->trustedVendors), 'composer_policy', 'trusted_vendors'),
             $this->fromFile($this->listed($this->packageTypes), 'composer_policy', 'package_types'),
             $this->fromFile($this->accountList(), 'accounts'),
-            $this->fromFile(null === $this->codex ? self::NOT_SET : sprintf('%s, %s effort', $this->codex['model'], $this->codex['effort']), Provider::Codex->configKey()),
-            $this->perProject(WorkLabels::ELIGIBILITY, array_map(static fn (array $watch): string => $watch['eligibility_label'], $this->watched), 'watch', 'eligibility_label'),
+            $this->fromFile(null === $this->codex ? self::NOT_SET : sprintf('%s, %s effort', $this->shown($this->codex['model']), $this->codex['effort']), Provider::Codex->configKey()),
+            $this->perProject(WorkLabels::ELIGIBILITY, array_map(fn (array $watch): string => $this->shown($watch['eligibility_label']), $this->watched), 'watch', 'eligibility_label'),
             $this->perProject(BuildRouting::DEFAULT_TIER->value, array_map(static fn (array $build): string => $build['tier'], $this->routing), 'build', 'tier'),
             $this->perProject(self::NO_PATHS, array_map(fn (array $build): string => $this->listed($build['sensitive_paths']), $this->routing), 'build', 'sensitive_paths'),
             $this->perProject($this->listed(array_column(Setback::cases(), 'value')), array_map(fn (array $build): string => $this->listed($build['escalate_on'], 'Never'), $this->routing), 'build', 'escalate_on'),
@@ -151,14 +152,20 @@ final readonly class InstallSettings
             $this->perProject(self::NOT_SET, array_map($this->watchedAt(...), $this->watched), 'watch'),
             $this->perProject(self::NOT_SET, array_map($this->tierList(...), $this->tierProjects), 'tiers'),
             $this->perProject(self::NOT_SET, array_map($this->panel(...), $this->panels), 'review'),
-            $this->perProject(self::NOT_SET, $this->jobImages, 'review_job'),
+            $this->perProject(self::NOT_SET, array_map($this->shown(...), $this->jobImages), 'review_job'),
             $this->perProject(ProjectMode::Live->value, $this->modes, 'mode'),
         );
     }
 
     private function setting(string $value, SettingOrigin $origin): SettingInForce
     {
-        return new SettingInForce($this->shown($value), $origin);
+        return new SettingInForce($value, $origin);
+    }
+
+    // Whole or not at all, since no pattern can tell where a credential in free text ends.
+    private function shown(string $text, string $hidden = Redaction::MARKER): string
+    {
+        return SignIn::mayBeIn($text) ? $hidden : $this->redactor->redact($text);
     }
 
     private function ceiling(UsageWindow $window): SettingInForce
@@ -189,9 +196,9 @@ final readonly class InstallSettings
     {
         $models = count($this->prices);
         $value = match (true) {
-            0 !== $models => sprintf('%d %s, %s', $models, 1 === $models ? 'model' : 'models', null === $this->priceDate ? 'price date unknown' : 'prices of '.$this->priceDate),
+            0 !== $models => sprintf('%d %s, %s', $models, 1 === $models ? 'model' : 'models', null === $this->priceDate ? 'price date unknown' : 'prices of '.$this->shown($this->priceDate)),
             null === $this->priceDate => 'None',
-            default => 'None, price date '.$this->priceDate,
+            default => 'None, price date '.$this->shown($this->priceDate),
         };
 
         return $this->setting($value, $this->fileSets('budget', 'prices') || $this->fileSets('budget', 'price_date') ? SettingOrigin::ProjectFile : SettingOrigin::Default);
@@ -240,7 +247,7 @@ final readonly class InstallSettings
      */
     private function listed(array $entries, string $none = self::NO_PATHS): string
     {
-        return [] === $entries ? $none : implode(', ', $entries);
+        return [] === $entries ? $none : implode(', ', array_map($this->shown(...), $entries));
     }
 
     // Names and providers only, so no credential reaches the page, even masked.
@@ -254,7 +261,7 @@ final readonly class InstallSettings
                 [] === [...Provider::from($provider)->variables()] => ' (default account)',
                 default => ' (default account, its key is set)',
             };
-            $listed[] = $provider.': '.implode(', ', $names).$note;
+            $listed[] = $provider.': '.$this->listed($names).$note;
         }
 
         return [] === $listed ? 'None' : implode('; ', $listed);
@@ -268,7 +275,7 @@ final readonly class InstallSettings
         $overrides = [];
         foreach ($values as $project => $value) {
             if ($this->fileSets('projects', (string) $project, ...$keyInProject)) {
-                $overrides[] = new ProjectOverride($this->shown((string) $project), $this->shown($value));
+                $overrides[] = new ProjectOverride($this->shown((string) $project), $value);
             }
         }
 
@@ -285,17 +292,7 @@ final readonly class InstallSettings
      */
     private function watchedAt(array $watch): string
     {
-        return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $watch['base'], isset($watch['github']) ? ', GitHub '.$watch['github'] : '', $watch['task']);
-    }
-
-    // Masks each address in a text as a watched one (a URL to the last @ before its path, host:path with a user or query, a .git path), since the redactor knows only some spellings. A digest is none; punctuation stays.
-    private function shown(string $text): string
-    {
-        return preg_replace_callback(
-            '~(?![\s("\'<])\S*?(?:://(?:[^/?#\v]*|[^\s@/?#[]*:(?!\d*+(?:[\s/?#,;.")]|\z))[^@]*)@\S*?)?(?=[,;.")\'>]*(?!\S))~',
-            fn (array $word): string => 1 === preg_match('~://|(?<colon>:|%(?:25)*3a).*(?<at>@|%(?:25)*40)(?!sha\d+:)|.(?&at)(?!sha\d+:).*(?&colon).|.(?&at)(?:[^/]*\.[a-z]{2,}/|.*\.git\b)|\.git(?&query).|(?&colon).*(?<query>[?#]|%(?:25)*(?:3f|23)).|[\w/](?&query)\w.*(?:=|%(?:25)*3d)~i', $word[0]) ? $this->address($word[0]) : $word[0],
-            $this->redactor->redact($text),
-        ) ?? Redaction::MARKER;
+        return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $this->shown($watch['base']), isset($watch['github']) ? ', GitHub '.$this->shown($watch['github']) : '', $this->shown($watch['task'], self::HIDDEN_TASK));
     }
 
     // Hides a query or fragment, and all before the last @ but the scheme or a plain git@, percent-encoded too, since each may hold a credential; all of it when an @ follows the first ? or #, as both may be in a password.
@@ -316,8 +313,8 @@ final readonly class InstallSettings
         $tiers = [];
 
         foreach ($project['tiers'] as $tier => $mapping) {
-            $substitutes = array_map(static fn (array $substitute): string => $substitute['provider'].' '.$substitute['model'], $mapping['substitutes']);
-            $tiers[] = sprintf('%s: %s %s, up to %s output tokens', $tier, $mapping['provider'], $mapping['model'], number_format($mapping['max_output'])).([] === $substitutes ? '' : ', then '.implode(', then ', $substitutes));
+            $substitutes = array_map(fn (array $substitute): string => $substitute['provider'].' '.$this->shown($substitute['model']), $mapping['substitutes']);
+            $tiers[] = sprintf('%s: %s %s, up to %s output tokens', $tier, $mapping['provider'], $this->shown($mapping['model']), number_format($mapping['max_output'])).([] === $substitutes ? '' : ', then '.implode(', then ', $substitutes));
         }
 
         return implode('; ', $tiers);
@@ -334,7 +331,7 @@ final readonly class InstallSettings
             $triggers = isset($rule['min_lines']) ? [sprintf('from %d changed lines', $rule['min_lines'])] : [];
 
             if ([] !== $rule['paths']) {
-                $triggers[] = 'on '.implode(', ', $rule['paths']);
+                $triggers[] = 'on '.$this->listed($rule['paths']);
             }
 
             $parts[] = sprintf('%s: %s', implode(' or ', $triggers), $this->reviewers($rule['reviewers']));
@@ -342,7 +339,7 @@ final readonly class InstallSettings
 
         if (isset($panel['technical_writer'])) {
             $writer = $panel['technical_writer'];
-            $parts[] = sprintf('on %s: %s', implode(', ', $writer['paths']), $this->member('technical writer', $writer));
+            $parts[] = sprintf('on %s: %s', $this->listed($writer['paths']), $this->member('technical writer', $writer));
         }
 
         return implode('; ', $parts);
@@ -361,6 +358,6 @@ final readonly class InstallSettings
      */
     private function member(string $role, array $member): string
     {
-        return sprintf('%s (%s, %s, budget %d, "%s")', $role, $member['tier'], $member['provider'], $member['budget'], $member['prompt']);
+        return sprintf('%s (%s, %s, budget %d, "%s")', $this->shown($role), $member['tier'], $member['provider'], $member['budget'], $this->shown($member['prompt']));
     }
 }

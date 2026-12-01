@@ -18,6 +18,7 @@ use Intakt\Core\Dashboard\Domain\SettingsInForce;
 use Intakt\Core\Dashboard\Infrastructure\DashboardHost;
 use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
 use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
+use Intakt\Core\Dashboard\Infrastructure\SignIn;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
@@ -47,6 +48,7 @@ use Symfony\Component\Config\Definition\Processor;
  * @phpstan-import-type Watch from InstallSettings
  */
 #[CoversClass(InstallSettings::class)]
+#[CoversClass(SignIn::class)]
 #[UsesClass(DashboardHost::class)]
 #[UsesClass(ProjectFileKeys::class)]
 #[UsesClass(ModelPrice::class)]
@@ -169,7 +171,7 @@ final class InstallSettingsTest extends TestCase
         yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
         yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
         yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
-        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', 'r:5000/i@sha256:d'];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
         yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
     }
 
@@ -312,29 +314,36 @@ final class InstallSettingsTest extends TestCase
         yield '.git path' => ['h/a.git?v', 'h/a.git?[redacted]'];
         yield 'no scheme' => ['h.x/a?k=v', 'h.x/a?[redacted]'];
         yield 'query or password' => ['https://u:v?v@h', '[redacted]'];
+        yield 'space, query or password' => ['https://u:123 v?v@h/a', '[redacted]'];
+        yield 'space, slash' => ['https://u:123 v/v@h/a', 'https://[redacted]@h/a'];
+        yield 'space, two @' => ['https://u:123 v@v@h/a', 'https://[redacted]@h/a'];
+        yield 'space, encoded @' => ['https://u:123 v%40h/a', 'https://[redacted]%40h/a'];
+        yield 'no scheme, encoded space' => ['u:v%20@h', '[redacted]@h'];
+        yield 'encoded space and @' => ['u:v%20w%40h', '[redacted]%40h'];
+        yield 'encoded space and query' => ['h:a%20b%3Fv', 'h:a%20b%3F[redacted]'];
+        yield 'no path' => ['t@h.xy/', '[redacted]@h.xy/'];
+        yield 'no host' => ['u:v@', '[redacted]@'];
+        yield 'encoded tab' => ['u:v%09w%40h', '[redacted]%40h'];
+        yield 'encoded newline' => ['u:v%0Aw%40h', '[redacted]%40h'];
+        yield 'encoded NUL' => ['u:v%00w%40h', '[redacted]%40h'];
+        yield 'encoded often' => ['u:v%25252525252540h', '[redacted]%25252525252540h'];
     }
 
     #[DataProvider('addresses')]
-    public function testNoCredentialInAnAddressIsShownAloneOrInATask(string $address, string $shown): void
+    public function testAnAddressIsMaskedAsTheRepositoryAndHidesATaskWhole(string $address, string $shown): void
     {
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['watch' => ['repository' => $address, 'base' => 'main', 'task' => 'Review '.$address]]]]);
+        foreach (['Review %s', '[%s]', '"%s"', '[repo](%s)', 'Review https://h:80/a then %s', '%s, ask a@b.example'] as $task) {
+            $watch = ['repository' => $address, 'base' => 'main', 'task' => sprintf($task, $address)];
 
-        self::assertStringStartsWith($shown.', base main, task: Review '.$shown, $settings->watchedRepository->overrides[0]->value);
+            $this->assertOverride($shown.', base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => $watch], 'watchedRepository');
+        }
     }
 
-    public function testAnAddressInAnyTextIsMaskedToo(): void
+    public function testAnOrdinaryTaskIsShownAsItIs(): void
     {
-        $settings = $this->settingsOf(['projects' => ['alpha' => ['build' => ['sensitive_paths' => ['https://h/a?v', 'u:v@h/a', 'u%3Av%40h/a']], 'review_job' => ['image' => 'u:v@r/i']]]]);
-
-        self::assertSame('https://h/a?[redacted], [redacted]@h/a, [redacted]%40h/a', $settings->sensitivePaths->overrides[0]->value);
-        self::assertSame('[redacted]@r/i', $settings->reviewJob->overrides[0]->value);
-    }
-
-    public function testATextWithNoAddressIsShownAsItIs(): void
-    {
-        $task = '@team: is it (git@h:a.git) or "https://h:80/a", a@b.example? Foo::bar() of acme/x@1.0 #12, a?b/*.php 12:30!';
-
-        $this->assertOverride('/fixture, base main, task: '.$task, ['watch' => ['task' => $task] + self::WATCH], 'watchedRepository');
+        foreach (['Note: Foo::bar() at 12:30!', 'Is it "done"? See a?b/*.php', 'Fix #123', 'Ask a@b.example, is it ready?', 'Note: is it #12?', 'Read https://h:80/a (and http://h/b)', '@team, 100% of 20%25'] as $task) {
+            $this->assertOverride('/fixture, base main, task: '.$task, ['watch' => ['task' => $task] + self::WATCH], 'watchedRepository');
+        }
     }
 
     public function testEveryRowOfThePageHasItsValuesInATable(): void
@@ -357,29 +366,55 @@ final class InstallSettingsTest extends TestCase
     // Every text of a project file carries the marker, so a row that shows one unredacted fails.
     public function testNoTextOfTheProjectFileReachesThePageUnredacted(): void
     {
-        $member = ['tier' => 'strong', 'provider' => 'anthropic', 'prompt' => self::SECRET, 'budget' => 1];
-        $reviewer = ['role' => self::SECRET] + $member;
-        $tier = ['provider' => 'anthropic', 'model' => self::SECRET, 'substitutes' => [['provider' => 'openai', 'model' => self::SECRET]]];
-        $settings = $this->settingsOf([
-            'accounts' => ['claude_code' => [self::SECRET]],
-            'codex' => ['model' => self::SECRET, 'effort' => 'high'],
-            'budget' => ['prices' => [self::SECRET => ['input' => 1, 'output' => 2]]],
-            'composer_policy' => ['trusted_vendors' => [self::SECRET], 'package_types' => [self::SECRET]],
-            'projects' => [self::SECRET => [
-                'watch' => ['repository' => 'https://user:'.self::SECRET.'@example.com/acme.git', 'base' => self::SECRET, 'task' => self::SECRET, 'github' => 'acme/'.self::SECRET, 'eligibility_label' => self::SECRET],
-                'build' => ['sensitive_paths' => [self::SECRET]],
-                'protected_paths' => [self::SECRET],
-                'keep_branches' => [self::SECRET],
-                'tiers' => array_fill_keys(['strong', 'standard', 'light'], $tier),
-                'review' => ['quorum' => 'all', 'reviewers' => [$reviewer], 'rules' => [['paths' => [self::SECRET], 'reviewers' => [$reviewer]]], 'technical_writer' => $member + ['paths' => [self::SECRET]]],
-                'review_job' => ['image' => 'registry.example.com/'.self::SECRET],
-            ]],
-        ], null, 'var/'.self::SECRET.'.yaml');
+        $settings = $this->settingsWith(self::SECRET);
         $shown = json_encode($settings, JSON_THROW_ON_ERROR);
 
         self::assertStringNotContainsString(self::SECRET, $shown);
         $redacted = array_filter(get_object_vars($settings), static fn (mixed $row): bool => str_contains(json_encode($row, JSON_THROW_ON_ERROR), '[redacted]'));
         self::assertSame(['projectFile', 'modelPrices', 'trustedVendors', 'packageTypes', 'accounts', 'codex', 'issueLabel', 'sensitivePaths', 'protectedFiles', 'keepBranches', 'watchedRepository', 'tiers', 'reviewPanel', 'reviewJob'], array_keys($redacted));
+    }
+
+    public function testEachFreeTextWithAnAddressIsHiddenWhole(): void
+    {
+        $settings = $this->settingsWith('u:v@');
+        $tier = 'anthropic [redacted], up to %s output tokens, then openai [redacted]';
+        $member = '(strong, anthropic, budget 1, "[redacted]")';
+
+        self::assertSame(['[redacted]', '[redacted], high effort', '[redacted]'], [$settings->projectFile->value, $settings->codex->value, $settings->modelPrices[0]->model]);
+        self::assertEquals([
+            'issueLabel' => '[redacted]',
+            'sensitivePaths' => '[redacted], src/a?c',
+            'protectedFiles' => '[redacted]',
+            'keepBranches' => '[redacted]',
+            'watchedRepository' => '[redacted]@, base [redacted], GitHub acme/[redacted], task: '.InstallSettings::HIDDEN_TASK,
+            'tiers' => sprintf("strong: $tier; standard: $tier; light: $tier", '16,000', '8,000', '4,000'),
+            'reviewPanel' => "Quorum all; [redacted] $member; on [redacted]: [redacted] $member; on [redacted]: technical writer $member",
+            'reviewJob' => '[redacted]',
+        ], array_map(static fn (ProjectDefault $row): string => $row->overrides[0]->value, array_filter(get_object_vars($settings), static fn (mixed $row): bool => $row instanceof ProjectDefault && [] !== $row->overrides)));
+        $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => 'u:v＠h'] + self::WATCH], 'watchedRepository');
+    }
+
+    private function settingsWith(string $text): SettingsInForce
+    {
+        $member = ['tier' => 'strong', 'provider' => 'anthropic', 'prompt' => $text, 'budget' => 1];
+        $reviewer = ['role' => $text] + $member;
+        $tier = ['provider' => 'anthropic', 'model' => $text, 'substitutes' => [['provider' => 'openai', 'model' => $text]]];
+
+        return $this->settingsOf([
+            'accounts' => ['claude_code' => [self::SECRET]],
+            'codex' => ['model' => $text, 'effort' => 'high'],
+            'budget' => ['prices' => [$text => ['input' => 1, 'output' => 2]]],
+            'composer_policy' => ['trusted_vendors' => [self::SECRET], 'package_types' => [self::SECRET]],
+            'projects' => [$text => [
+                'watch' => ['repository' => $text, 'base' => $text, 'task' => $text, 'github' => 'acme/'.self::SECRET, 'eligibility_label' => $text],
+                'build' => ['sensitive_paths' => [$text, 'src/a?c']],
+                'protected_paths' => [$text],
+                'keep_branches' => [$text],
+                'tiers' => array_fill_keys(['strong', 'standard', 'light'], $tier),
+                'review' => ['quorum' => 'all', 'reviewers' => [$reviewer], 'rules' => [['paths' => [$text], 'reviewers' => [$reviewer]]], 'technical_writer' => $member + ['paths' => [$text]]],
+                'review_job' => ['image' => $text],
+            ]],
+        ], null, $text);
     }
 
     /**
