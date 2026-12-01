@@ -558,18 +558,6 @@ final class ReviewScriptTest extends TestCase
         $this->assertRefusedBeforeTheStartLine($run, 'the image exports a shell function');
     }
 
-    // Because a value may span lines, a line inside it that starts like an exported function must not refuse the job.
-    public function testALineOfAValueThatLooksLikeAnExportedFunctionIsNoFunction(): void
-    {
-        $this->shell = [$this->bash(), '--posix'];
-
-        $run = $this->whenTheReviewRuns(['IMAGE_NOTE' => "ordinary text\nBASH_FUNC_example%%=documentation"]);
-
-        self::assertSame(0, $run->getExitCode());
-        self::assertStringEndsWith("claude_code started\n\nclaude_code exited with 0\n", $this->outputFile('review.log'));
-        self::assertSame("{\"type\":\"result\"}\n", $this->outputFile('answer'));
-    }
-
     public function testAShellThatRunsNothingEndsWithZeroAndLeavesNoLogAndNoAnswer(): void
     {
         $this->shell = [$this->bash(), '--posix'];

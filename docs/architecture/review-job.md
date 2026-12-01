@@ -77,7 +77,7 @@ The script first turns off every shell option that is on, because bash as the im
 
 It also drops the functions bash took from the environment and the variables that steer a shell. `SHELLOPTS`, `BASHOPTS`, `POSIXLY_CORRECT` and `BASH_XTRACEFD` are no longer exported (unset where the shell has no `export -n`, such as dash). `BASH_ARGV0`, `BASH_COMPAT`, `BASH_ENV`, `BASH_LOADABLES_PATH`, `CDPATH`, `ENV`, `EXECIGNORE`, `FUNCNEST`, `GLOBIGNORE`, `GLOBSORT`, `HISTFILE`, `HISTFILESIZE`, `HISTSIZE` (bash with `history` and `allexport` on exports the last two before the script's first command), `IFS`, `OPTERR`, `PS4`, `TIMEFORMAT` and `TMOUT` are unset.
 
-So no shell that the script or the CLI starts gets any of them, under bash or dash. A function bash cannot drop, because posix mode takes no such name, is refused (`the image exports a shell function`). Only a variable's name counts, read by `awk` from the environment, because a value may hold a line that starts like such a name; without `awk` every line of `env` counts, which can only refuse more.
+So no shell that the script or the CLI starts gets any of them, under bash or dash. A function bash cannot drop, because posix mode takes no such name, is refused (`the image exports a shell function`). A value with a line that starts with `BASH_FUNC_` is refused too, because `env` cannot tell such a line from a name; refusing is the safe side.
 
 Then the script sets `nounset` and `noglob`. A shell with `noexec`, or with `onecmd` in the start check, runs none of it: the job ends with 0 without a log, which counts as after the CLI.
 

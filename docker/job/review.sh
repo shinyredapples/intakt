@@ -72,25 +72,15 @@ index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
 
-# Names only: awk reads them from the environment itself, while a line of env may be part of a value that spans lines; without awk every line counts, which can only refuse more.
-exports_a_function() {
-    if command -v awk > /dev/null 2>&1; then
-        # Any status but 1, the one for no such name, counts as a function, so an awk that fails refuses.
-        awk 'BEGIN { for (name in ENVIRON) if (name ~ /^BASH_FUNC_/) exit 0; exit 1 }' 2>> "$log"
-        [ "$?" -ne 1 ]
-    else
-        env | grep -q '^BASH_FUNC_'
-    fi
-}
-
 # The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like), NODE_OPTIONS, which would point git elsewhere or load code into the CLI.
 # A function whose name posix mode refuses stays in the environment, where no shell command removes it and a bash the CLI starts would take it.
+# Also refuses on a value with a line that starts with BASH_FUNC_, because env cannot tell such a line from a name, and refusing is the safe side (decided in #2017).
 harden_environment() {
     for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
         unset "$name"
     done
     unset NODE_OPTIONS
-    if exports_a_function; then
+    if env | grep -q '^BASH_FUNC_'; then
         refuse 'the image exports a shell function'
     fi
     GIT_CONFIG_GLOBAL=/dev/null
