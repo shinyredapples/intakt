@@ -152,7 +152,7 @@ final readonly class InstallSettings
             $this->perProject(self::NOT_SET, array_map($this->watchedAt(...), $this->watched), 'watch'),
             $this->perProject(self::NOT_SET, array_map($this->tierList(...), $this->tierProjects), 'tiers'),
             $this->perProject(self::NOT_SET, array_map($this->panel(...), $this->panels), 'review'),
-            $this->perProject(self::NOT_SET, array_map($this->shown(...), $this->jobImages), 'review_job'),
+            $this->perProject(self::NOT_SET, array_map($this->image(...), $this->jobImages), 'review_job'),
             $this->perProject(ProjectMode::Live->value, $this->modes, 'mode'),
         );
     }
@@ -166,6 +166,14 @@ final readonly class InstallSettings
     private function shown(string $text, string $hidden = Redaction::MARKER): string
     {
         return SignIn::mayBeIn($text) ? $hidden : $this->redactor->redact($text);
+    }
+
+    // Judged without its digest, because only there an @ is part of an image's name; hidden when the pattern fails.
+    private function image(string $image): string
+    {
+        $name = preg_replace('~@sha256:[0-9a-f]{64}\z~', '', $image);
+
+        return null === $name || SignIn::mayBeIn($name) ? Redaction::MARKER : $this->redactor->redact($image);
     }
 
     private function ceiling(UsageWindow $window): SettingInForce
