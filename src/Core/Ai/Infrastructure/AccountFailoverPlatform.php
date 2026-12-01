@@ -7,6 +7,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -72,7 +73,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
         // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
         $this->recordPick($decision, $read);
-        $free = $this->freeAccounts($decision->inOrder, $failures, $routerProvider);
+        $free = $this->freeAccounts(AgentSession::holderFirst($options, $decision->inOrder), $failures, $routerProvider);
         if ([] === $free) {
             throw $this->outOfAccounts($decision, $waits, $failures);
         }
