@@ -25,7 +25,6 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
-use RuntimeException;
 use SensitiveParameter;
 use SplFileInfo;
 use SplFileObject;
@@ -35,6 +34,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 final readonly class ReviewJob
 {
@@ -95,7 +95,7 @@ final readonly class ReviewJob
 
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
-            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...(null === $login ? [] : [new JobInput($login->getPathname(), self::LOGIN)])];
+            $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
@@ -144,7 +144,8 @@ final readonly class ReviewJob
     {
         try {
             return $file->openFile()->flock(LOCK_EX | LOCK_NB);
-        } catch (RuntimeException) {
+            // Boundary: a file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone.
+        } catch (Throwable) {
             return false;
         }
     }
