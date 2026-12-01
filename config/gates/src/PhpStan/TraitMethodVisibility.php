@@ -89,7 +89,8 @@ final class TraitMethodVisibility
         }
 
         $origins = array_merge([], ...array_map(static fn (ReflectionClass $trait): array => array_values(self::composedOf($trait)), array_values($class->getTraits())));
-        $exposed = array_filter($origins, static fn (TraitMethodOrigin $origin): bool => $origin->isPublic() && ($origin->isAbstract() || ($class->hasMethod($origin->name) && $class->getMethod($origin->name)->isPublic())));
+        $own = self::declaredBy($class);
+        $exposed = array_filter($origins, static fn (TraitMethodOrigin $origin): bool => $origin->isPublic() && !isset($own[strtolower($origin->name)]) && ($origin->isAbstract() || ($class->hasMethod($origin->name) && $class->getMethod($origin->name)->isPublic())));
 
         return array_values(array_map(static fn (TraitMethodOrigin $origin): TraitMethodOrigin => $origin->usedBy(self::asClass($class)), $exposed));
     }
@@ -105,14 +106,9 @@ final class TraitMethodVisibility
     private static function composedOf(ReflectionClass|ReflectionEnum $class): array
     {
         $declaration = self::declarationOf($class);
+        $own = self::declaredBy($class);
         if (!$declaration instanceof ClassLike) {
-            return [];
-        }
-
-        $own = [];
-        foreach ($declaration->getMethods() as $method) {
-            $name = $method->name->toString();
-            $own[strtolower($name)] = new TraitMethodOrigin($name, (self::visibilityIn($method->flags) ?? Modifiers::PUBLIC) | ($method->flags & Modifiers::ABSTRACT), $class->getMethod($name), [$name]);
+            return $own;
         }
 
         return $own + self::broughtBy($class, new TraitCompositionRules(array_map(strval(...), array_keys($own)), ...self::adaptationsIn($declaration)));
@@ -132,11 +128,33 @@ final class TraitMethodVisibility
         return 1 === count($found) ? reset($found) : null;
     }
 
-    private static function visibilityIn(?int $modifiers): ?int
+    // from the reflection, because it also knows what a class declares whose declaration is not found
+    /**
+     * @return array<string, TraitMethodOrigin>
+     */
+    private static function declaredBy(ReflectionClass|ReflectionEnum $class): array
     {
-        $visibility = ($modifiers ?? 0) & Modifiers::VISIBILITY_MASK;
+        $own = [];
+        foreach ($class->getMethods() as $method) {
+            $origin = new TraitMethodOrigin($method->getName(), self::modifiersOf($method), $method, [$method->getName()]);
 
-        return 0 === $visibility ? null : $visibility;
+            if ($origin->declaringName() === $class->getName()) {
+                $own[strtolower($method->getName())] = $origin;
+            }
+        }
+
+        return $own;
+    }
+
+    private static function modifiersOf(ReflectionMethod $method): int
+    {
+        $visibility = match (true) {
+            $method->isPublic() => Modifiers::PUBLIC,
+            $method->isProtected() => Modifiers::PROTECTED,
+            default => Modifiers::PRIVATE,
+        };
+
+        return $method->isAbstract() ? $visibility | Modifiers::ABSTRACT : $visibility;
     }
 
     /**
