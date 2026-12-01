@@ -15,6 +15,8 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(StoredFindings::class)]
@@ -51,6 +53,17 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         $this->judgedRound($fixture, self::OTHER_SPELLING);
 
         self::assertTrue($fixture->transactions()->judgedAfter($fixture->round($earlier)));
+    }
+
+    public function testARoundLeftUnderAnOldSpellingLocksTheCanonicalSequenceAfterItsOwn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $old = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::OTHER_SPELLING);
+        $canonical = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+
+        self::assertSame([self::OTHER_SPELLING, self::PULL], $this->changesLockedBy($fixture, $old));
+        self::assertSame([self::PULL], $this->changesLockedBy($fixture, $canonical));
     }
 
     public function testTheRoundsOfAChangeAreOneSequenceAcrossSpellings(): void
@@ -106,5 +119,28 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         }
 
         return $round;
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function changesLockedBy(RoundFixture $fixture, string $round): array
+    {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+        $fixture->transactions()->withLockedRoundAndChange(Uuid::fromString($round), static function (): void {
+        });
+        $ran = array_merge(...array_values($queries->getData()));
+        $bound = array_column($ran, 'params');
+        $locked = [];
+
+        foreach (array_column($ran, 'sql') as $index => $sql) {
+            if (is_string($sql) && str_starts_with($sql, 'UPDATE change_findings') && is_array($bound[$index])) {
+                $locked[] = $bound[$index][1] ?? null;
+            }
+        }
+
+        return $locked;
     }
 }

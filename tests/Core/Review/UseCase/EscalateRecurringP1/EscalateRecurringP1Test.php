@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1;
 
-use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -76,6 +75,7 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
@@ -494,6 +494,45 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->commands()->dispatch(new Envelope(new RecordFailedEscalation($message->round, $message->finding, $message->key), [new ReceivedStamp('async')]));
 
         self::assertSame([[$message->round], []], [array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'), $this->payloadsOf(LedgerEventKind::EscalationFailed)]);
+    }
+
+    /**
+     * @return iterable<string, array{?Throwable}>
+     */
+    public static function failuresDuringTheCall(): iterable
+    {
+        yield 'an error' => [new RuntimeException('Scripted provider failure.')];
+        yield 'a busy account' => [VendorAccountBusy::at('main')];
+        yield 'a rate limit' => [new ProviderRateLimited(30, new RuntimeException('limited'))];
+        yield 'a transient failure' => [new ProviderFailedTransiently(new RuntimeException('unavailable'))];
+        yield 'no readable answer' => [null];
+    }
+
+    #[DataProvider('failuresDuringTheCall')]
+    public function testACallThatFailsAfterAHandOverCommittedDuringItIsNeitherRetriedNorRecorded(?Throwable $failure): void
+    {
+        [$a, $message] = $this->queuedBeforeTheFirstHeadIsJudged();
+
+        $this->fixture->escalate($message, new ScriptedEscalations(null, function () use ($a, $failure): void {
+            $this->judgedAfterAll($a);
+
+            if ($failure instanceof Throwable) {
+                throw $failure;
+            }
+        }));
+
+        self::assertSame([$message->round], array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'));
+        self::assertSame([[], [], []], [$this->payloadsOf(LedgerEventKind::EscalationReviewed), $this->payloadsOf(LedgerEventKind::EscalationFailed), $this->fixture->reviewStarts->starts]);
+    }
+
+    public function testARejectionThatArrivesAfterAHandOverCommittedDuringTheCallIsDiscarded(): void
+    {
+        [$a, $message] = $this->queuedBeforeTheFirstHeadIsJudged();
+
+        $this->fixture->escalate($message, new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.'), fn () => $this->judgedAfterAll($a)));
+
+        self::assertSame([$message->round], array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'));
+        self::assertSame([[], [], []], [$this->payloadsOf(LedgerEventKind::EscalationReviewed), $this->payloadsOf(LedgerEventKind::EscalationFailed), $this->fixture->reviewStarts->starts]);
     }
 
     public function testAHandOverCommittedRightAfterTheFirstCheckOfARejectionStartsNoReReview(): void
@@ -966,21 +1005,11 @@ final class EscalateRecurringP1Test extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Moved after the confirmation, because only an older install stored a round under another spelling, and migration Version20261122100000 left such a spelling apart.
     private function confirmedUnder(string $address): void
     {
-        if ($this->fixture->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
-            self::markTestSkipped('MySQL and MariaDB compare the address without letter case, so an old spelling that differs only in letter case shares the row of the canonical one there.');
-        }
-
         $this->recurredOnASecondHead();
         $this->escalateQueued(new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Confirmed, 'The bus drops it.')));
-
-        foreach (['change_findings', 'review_round'] as $table) {
-            $this->fixture->entities->getConnection()->executeStatement(sprintf('UPDATE %s SET change_ref = ? WHERE change_ref = ?', $table), [$address, self::CHANGE]);
-        }
-
-        $this->fixture->entities->clear();
+        $this->fixture->moveToOldSpelling(self::CHANGE, $address);
     }
 
     /**

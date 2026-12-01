@@ -142,6 +142,25 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         self::assertSame([], $this->recordedOutcomes());
     }
 
+    public function testAQueuedEscalationOfARoundLeftUnderAnOldSpellingRecordsNothingOnceItsHeadIsHandedOverUnderTheCanonicalOne(): void
+    {
+        $change = 'https://github.com/example/example/pull/1';
+        $this->judgedOf($change, 'a');
+        $old = $this->judgedOf($change, 'b');
+        $queued = $this->fixture->escalations->messages[0];
+        self::assertInstanceOf(EscalateRecurringP1::class, $queued);
+        self::assertSame($old, $queued->round);
+        $this->fixture->moveToOldSpelling($change, 'https://github.com/Example/Example/pull/1');
+        $this->judgedOf($change, 'c', ['F1' => self::OTHER_KEY]);
+        $this->judgedOf($change, 'd', ['F1' => self::OTHER_KEY]);
+        $canonical = $this->judgedOf($change, 'b', ['F1' => self::OTHER_KEY]);
+        self::assertSame([$canonical], array_column($this->handOvers(), 'round'));
+
+        $this->fixture->escalate($queued, self::createStub(EscalationReviews::class));
+
+        self::assertSame([], $this->recordedOutcomes());
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -183,7 +202,15 @@ final class EscalationAfterHandOverTest extends KernelTestCase
 
     private function judgedAt(string $head): string
     {
-        return $this->judged($this->fixture->startFromRepositoryAtHead(self::CHANGE, str_repeat($head, 40)));
+        return $this->judgedOf(self::CHANGE, $head);
+    }
+
+    /**
+     * @param array<string, string> $keys
+     */
+    private function judgedOf(string $change, string $head, array $keys = ['F1' => self::KEY]): string
+    {
+        return $this->judged($this->fixture->startFromRepositoryAtHead($change, str_repeat($head, 40)), $keys);
     }
 
     /**

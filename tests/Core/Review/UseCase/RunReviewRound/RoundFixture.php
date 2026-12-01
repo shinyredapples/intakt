@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -96,6 +97,7 @@ use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\StartedReviews;
 use Intakt\Tests\Core\Review\UseCase\SettleRejectedFindings\QueuedSettlements;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\ScriptedConnectivity;
+use PHPUnit\Framework\Assert;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\TestContainer;
 use Symfony\Component\Clock\ClockInterface;
@@ -336,6 +338,20 @@ final readonly class RoundFixture
     public function escalate(EscalateRecurringP1 $message, EscalationReviews $reviews, ?LockFactory $locks = null): void
     {
         $this->escalationHandler($reviews, $locks ?? $this->locks, $this->ledger)($message);
+    }
+
+    // Moved after the rounds were stored, because only an older install stored a round under another spelling, and migration Version20261122100000 left such a spelling apart.
+    public function moveToOldSpelling(string $change, string $oldSpelling): void
+    {
+        if ($this->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            Assert::markTestSkipped('MySQL and MariaDB compare the address without letter case, so an old spelling that differs only in letter case shares the row of the canonical one there.');
+        }
+
+        foreach (['change_findings', 'review_round'] as $table) {
+            $this->entities->getConnection()->executeStatement(sprintf('UPDATE %s SET change_ref = ? WHERE change_ref = ?', $table), [$oldSpelling, $change]);
+        }
+
+        $this->entities->clear();
     }
 
     // Another ledger for the hand-over reads alone, so a test can commit a hand-over right after one of them.

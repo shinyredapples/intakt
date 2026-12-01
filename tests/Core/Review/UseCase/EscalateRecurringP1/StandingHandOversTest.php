@@ -31,6 +31,8 @@ final class StandingHandOversTest extends KernelTestCase
 {
     private const string CHANGE = 'handed-over-change';
     private const string KEY = 'k';
+    private const string PULL_REQUEST = 'https://github.com/example/example/pull/1';
+    private const string OLD_SPELLING = 'https://github.com/Example/Example/pull/1';
 
     private RoundFixture $fixture;
 
@@ -204,6 +206,23 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
+    public function testAP1FlaggedOnTwoHeadsUnderAnOldSpellingAndOnAThirdUnderTheCanonicalOneIsFoundAndHandedOver(): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+        [$first, $second] = [$this->judgedOnPullRequest('a'), $this->judgedOnPullRequest('b')];
+        array_map(fn (string $round) => $record->of($this->fixture->round($round)), [$first, $second]);
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
+        $third = $this->judgedOnPullRequest('c');
+
+        $record->of($this->fixture->round($third));
+
+        self::assertSame([[$second, $first], [$third, $first]], array_map(static fn (array $found): array => [$found['round'], $found['first_round']], $this->payloadsOf(LedgerEventKind::RecurringP1Found)));
+        self::assertSame([[$third, [$first, $second]]], array_map(static fn (array $handOver): array => [$handOver['round'], $handOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -229,6 +248,27 @@ final class StandingHandOversTest extends KernelTestCase
     private function judgedAt(string $head, ?string $key): string
     {
         return $this->judgedOn($this->fixture->startAtHead(self::CHANGE, str_repeat($head, 40)), $key);
+    }
+
+    private function judgedOnPullRequest(string $head): string
+    {
+        return $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat($head, 40)), self::KEY);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function payloadsOf(LedgerEventKind $kind): array
+    {
+        $payloads = [];
+
+        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
+            /** @var array<string, mixed> $payload */
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
     }
 
     private function judgedOn(string $round, ?string $key): string
