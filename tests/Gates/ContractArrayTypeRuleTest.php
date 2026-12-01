@@ -456,7 +456,7 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     public function testAClassDeclaredInBothBranchesOfAConditionIsJudgedOnThePublicTraitAliasOfEachBranch(string $first, string $second): void
     {
         $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    public function read(): array { return [1]; }\n}\nif (extension_loaded('example')) {\n    final class Reader {\n        use Reads { read as public {$first}; read as private; }\n    }\n} else {\n    final class Reader {\n        use Reads { read as public {$second}; read as private; }\n    }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    private function read(): array { return [1]; }\n}\nif (extension_loaded('example')) {\n    final class Reader {\n        use Reads { read as public {$first}; read as private; }\n    }\n} else {\n    final class Reader {\n        use Reads { read as public {$second}; read as private; }\n    }\n}\n");
 
         preg_match_all('~^\S+:(\d+) .*::(\w+)\(\) returns~m', $this->ruleFindingsIn($sandbox), $found);
         self::assertSame([['8', '12'], [$first, $second]], [$found[1], $found[2]]);
@@ -467,7 +467,7 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
     public function testAnAnonymousClassIsJudgedOnlyOnItsPublicTraitAlias(string $adaptations): void
     {
         $sandbox = $this->emptySandbox();
-        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    public function read(): array { return [1]; }\n}\nfunction reader(): object {\n    return new class {\n        use Reads { {$adaptations} }\n    };\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\ntrait Reads {\n    /** @return list<int> */\n    private function read(): array { return [1]; }\n}\nfunction reader(): object {\n    return new class {\n        use Reads { {$adaptations} }\n    };\n}\n");
 
         $findings = array_values(array_filter(explode("\n", $this->ruleFindingsIn($sandbox)), static fn (string $line): bool => '' !== $line));
         self::assertCount(1, $findings, implode("\n", $findings));
