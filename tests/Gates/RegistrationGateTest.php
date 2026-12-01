@@ -306,7 +306,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method', $run->findingsOf('registration'));
     }
 
     /**
@@ -318,6 +318,47 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a closure of the method the attribute is on' => ['\Closure::class', 'return new \\'.self::CONTROLLER.'()->__invoke(...);'];
         yield 'a closure of no application class' => ['\Closure::class', 'return strlen(...);'];
         yield 'an anonymous class' => ['\stdClass::class', 'return new class { public function __invoke(): void {} };'];
+    }
+
+    #[DataProvider('controllersThatNameNoClassAndMethod')]
+    public function testARouteWhoseControllerNamesNoClassAndMethodFailsTheGate(string $controller): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.php', "<?php\nuse Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;\nuse ".self::CONTROLLER.";\nreturn static function (RoutingConfigurator \$routes): void {\n    \$routes->add('probe_unnamed', '/unnamed')->defaults(['_controller' => ".$controller."]);\n};\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_unnamed" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function controllersThatNameNoClassAndMethod(): iterable
+    {
+        yield 'an application method as a first-class callable' => ['new ShowProbeController()->raw(...)'];
+        yield 'a closure' => ['static function (): void {}'];
+        yield 'an invokable object' => ['new ShowProbeController()'];
+        yield 'an invokable object with public properties' => ["new class { public string \$a = 'a'; public string \$b = 'b'; public function __invoke(): void {} }"];
+        yield 'an array of an object and a method' => ["[new ShowProbeController(), 'raw']"];
+        yield 'an array of a class and a closure' => ['[ShowProbeController::class, strlen(...)]'];
+        yield 'an array of one string' => ['[ShowProbeController::class]'];
+        yield 'an array of three strings' => ["[ShowProbeController::class, 'raw', 'x']"];
+        yield 'an array with names for keys' => ["['class' => ShowProbeController::class, 'method' => 'raw']"];
+        yield 'an empty array' => ['[]'];
+        yield 'a nested array' => ["[[ShowProbeController::class, 'raw']]"];
+        yield 'null' => ['null'];
+        yield 'an integer' => ['7'];
+        yield 'a float' => ['0.5'];
+        yield 'a boolean' => ['false'];
+    }
+
+    public function testARouteWithoutAControllerPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_none:\n    path: /none\n");
+
+        self::assertTrue($sandbox->check('--only=registration')->passed('registration'));
     }
 
     public function testAConfigRouteNamingAClassTheContainerHoldsAsAPrivateServiceOfAnotherClassFailsTheGate(): void
@@ -344,7 +385,7 @@ final class RegistrationGateTest extends SandboxTestCase
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertStringContainsString('Route "probe_show_probe" is served by a service that is a closure, an object of an anonymous class or set at run time', $run->findingsOf('registration'));
+        self::assertStringContainsString('Route "probe_show_probe" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method', $run->findingsOf('registration'));
     }
 
     /**
@@ -375,8 +416,8 @@ final class RegistrationGateTest extends SandboxTestCase
      */
     public static function namesTheKernelSetsUnlisted(): iterable
     {
-        yield 'a class name' => [self::CONTROLLER, '', 'is served by a service that is a closure'];
-        yield 'a service ID' => ['probe.unlisted', '', 'is served by a service that is a closure'];
+        yield 'a class name' => [self::CONTROLLER, '', 'is served by a closure, an object of an anonymous class, one set at run time'];
+        yield 'a service ID' => ['probe.unlisted', '', 'is served by a closure, an object of an anonymous class, one set at run time'];
         yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names a controller that is both a function and a service or class'];
     }
 

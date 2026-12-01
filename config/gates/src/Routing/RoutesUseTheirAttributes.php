@@ -121,14 +121,21 @@ final readonly class RoutesUseTheirAttributes
 
     private function findingFor(string $name, Route $route): ?string
     {
-        $controller = $this->controllerIn($route->getDefault('_controller'));
+        $spelled = $route->getDefault('_controller');
+        $controller = $this->controllerIn($spelled);
 
-        // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved.
+        // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved; the console lists a closure or another object as an array, so whatever is set and is neither a string nor a list of two strings is refused too.
         return match (true) {
+            null === $controller && $route->hasDefault('_controller') && !is_string($spelled) => $this->unnamed($name),
             null === $controller => $this->ambiguous($name, $route),
             '' === $controller[0] => $this->unnamed($name),
             default => $this->findingOn($name, $route, $controller),
         };
+    }
+
+    private function unnamed(string $name): string
+    {
+        return sprintf('Route "%s" is served by a closure, an object of an anonymous class, one set at run time or a controller that names no class and method, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name);
     }
 
     // Because a function may be declared where the console boots and not where the application serves requests, which then serves the service or class of that name, a name that is both a function and one of those is refused; the finding names only the route, since the console lists the controller with its container parameters resolved.
@@ -141,11 +148,6 @@ final readonly class RoutesUseTheirAttributes
         }
 
         return sprintf('Route "%s" names a controller that is both a function and a service or class, so what serves it cannot be told: rename one of them, or put #[Route] on the controller class and remove the route from config.', $name);
-    }
-
-    private function unnamed(string $name): string
-    {
-        return sprintf('Route "%s" is served by a service that is a closure, an object of an anonymous class or set at run time, so its #[Route] attributes cannot be read: put #[Route] on a named controller class and remove the route from config.', $name);
     }
 
     /**
