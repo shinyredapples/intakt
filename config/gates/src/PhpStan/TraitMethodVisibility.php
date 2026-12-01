@@ -18,6 +18,7 @@ use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
+use PHPStan\BetterReflection\Reflection\Adapter\ReflectionEnum;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
 
 // Read from the source as PHP composes it, because the reflection keeps one visibility per trait method and so gives the original and every alias of it the same one.
@@ -31,30 +32,93 @@ final class TraitMethodVisibility
     public static function isPublic(ReflectionMethod $method): bool
     {
         $class = $method->getDeclaringClass();
-        $visibility = [] === $class->getTraits() ? null : self::visibilitiesOf($class)[strtolower($method->getName())] ?? null;
+        $origin = [] === $class->getTraits() ? null : self::composedOf($class)[strtolower($method->getName())] ?? null;
 
-        return null === $visibility ? $method->isPublic() : 0 !== ($visibility & Modifiers::PUBLIC);
+        return $origin?->isPublic() ?? $method->isPublic();
+    }
+
+    // The methods a class has from its own traits and its parents' traits, by lower-case name; several declarations share a name only where the source does not settle which one PHP keeps.
+    /**
+     * @return array<string, non-empty-list<TraitMethodOrigin>>
+     */
+    public static function broughtTo(ReflectionClass|ReflectionEnum $class): array
+    {
+        $brought = [];
+        foreach (self::methodsOf($class) as $name => $origin) {
+            if ($origin->user instanceof ReflectionClass) {
+                $brought[$name][] = $origin;
+            }
+        }
+
+        foreach (self::unsettledIn($class) as $origin) {
+            $brought[strtolower($origin->name)][] = $origin;
+        }
+
+        return $brought;
+    }
+
+    // Abstract methods come last, because PHP binds the concrete methods of the traits, then the parent's methods, and the abstract ones only where no method has the name.
+    /**
+     * @return array<string, TraitMethodOrigin>
+     */
+    private static function methodsOf(ReflectionClass|ReflectionEnum $class): array
+    {
+        $parent = $class->getParentClass();
+        $inherited = $parent instanceof ReflectionClass ? self::methodsOf($parent) : [];
+
+        if ([] === $inherited && [] === $class->getTraits()) {
+            return [];
+        }
+
+        $user = self::asClass($class);
+        $methods = array_map(static fn (TraitMethodOrigin $origin): TraitMethodOrigin => $origin->isDeclaredIn($user) ? $origin : $origin->usedBy($user), self::composedOf($class));
+        $late = array_filter($methods, static fn (TraitMethodOrigin $origin): bool => $origin->isAbstract() && $origin->user instanceof ReflectionClass);
+        $bound = array_filter($late, static fn (TraitMethodOrigin $origin): bool => !$parent instanceof ReflectionClass || !$parent->hasMethod($origin->name));
+
+        return array_diff_key($methods, $late) + $inherited + $bound;
+    }
+
+    // Where no declaration is found, the reflection's answer decides about a concrete method, and each public abstract one counts, because PHP may keep any of them.
+    /**
+     * @return list<TraitMethodOrigin>
+     */
+    private static function unsettledIn(ReflectionClass|ReflectionEnum $class): array
+    {
+        if ([] === $class->getTraits() || self::declarationOf($class) instanceof ClassLike) {
+            return [];
+        }
+
+        $origins = array_merge([], ...array_map(static fn (ReflectionClass $trait): array => array_values(self::composedOf($trait)), array_values($class->getTraits())));
+        $exposed = array_filter($origins, static fn (TraitMethodOrigin $origin): bool => $origin->isPublic() && ($origin->isAbstract() || ($class->hasMethod($origin->name) && $class->getMethod($origin->name)->isPublic())));
+
+        return array_values(array_map(static fn (TraitMethodOrigin $origin): TraitMethodOrigin => $origin->usedBy(self::asClass($class)), $exposed));
+    }
+
+    private static function asClass(ReflectionClass|ReflectionEnum $class): ReflectionClass
+    {
+        return $class instanceof ReflectionClass ? $class : new ReflectionClass($class->getBetterReflection());
     }
 
     /**
-     * @return array<string, int>
+     * @return array<string, TraitMethodOrigin>
      */
-    private static function visibilitiesOf(ReflectionClass $class): array
+    private static function composedOf(ReflectionClass|ReflectionEnum $class): array
     {
         $declaration = self::declarationOf($class);
         if (!$declaration instanceof ClassLike) {
             return [];
         }
 
-        $names = [];
+        $own = [];
         foreach ($declaration->getMethods() as $method) {
-            $names[$method->name->toLowerString()] = (self::visibilityIn($method->flags) ?? Modifiers::PUBLIC) | ($method->flags & Modifiers::ABSTRACT);
+            $name = $method->name->toString();
+            $own[strtolower($name)] = new TraitMethodOrigin($name, (self::visibilityIn($method->flags) ?? Modifiers::PUBLIC) | ($method->flags & Modifiers::ABSTRACT), $class->getMethod($name), [$name]);
         }
 
-        return $names + self::broughtBy($class, new TraitCompositionRules(array_map(strval(...), array_keys($names)), ...self::adaptationsIn($declaration)));
+        return $own + self::broughtBy($class, new TraitCompositionRules(array_map(strval(...), array_keys($own)), ...self::adaptationsIn($declaration)));
     }
 
-    private static function declarationOf(ReflectionClass $class): ?ClassLike
+    private static function declarationOf(ReflectionClass|ReflectionEnum $class): ?ClassLike
     {
         $file = $class->getFileName();
         $source = is_string($file) && is_file($file) ? file_get_contents($file) : false;
@@ -94,14 +158,14 @@ final class TraitMethodVisibility
     }
 
     /**
-     * @return array<string, int>
+     * @return array<string, TraitMethodOrigin>
      */
-    private static function broughtBy(ReflectionClass $class, TraitCompositionRules $rules): array
+    private static function broughtBy(ReflectionClass|ReflectionEnum $class, TraitCompositionRules $rules): array
     {
         $brought = [];
         foreach ($class->getTraits() as $trait) {
-            foreach (self::visibilitiesOf($trait) as $name => $visibility) {
-                $brought = self::bound($brought, self::namesOf($name, $visibility, $rules->adapted($name, $trait->getName())), $rules);
+            foreach (self::composedOf($trait) as $name => $origin) {
+                $brought = self::bound($brought, self::namesOf($origin, $trait, $rules->adapted($name, $trait->getName(), $origin->modifiers)), $rules);
             }
         }
 
@@ -112,29 +176,30 @@ final class TraitMethodVisibility
     /**
      * @param array{aliases: list<AliasRecord>, visibility: int, excluded: bool} $adapted
      *
-     * @return array<string, int>
+     * @return array<string, TraitMethodOrigin>
      */
-    private static function namesOf(string $method, int $visibility, array $adapted): array
+    private static function namesOf(TraitMethodOrigin $origin, ReflectionClass $trait, array $adapted): array
     {
-        $abstract = $visibility & Modifiers::ABSTRACT;
+        $aliases = array_map(static fn (array $alias): string => (string) $alias['name'], $adapted['aliases']);
+        $named = $origin->isDeclaredIn($trait) ? $origin->documentedUnder($aliases) : $origin;
         $names = [];
         foreach ($adapted['aliases'] as $alias) {
-            $names[strtolower((string) $alias['name'])] ??= (self::visibilityIn($alias['visibility']) ?? $visibility) | $abstract;
+            $names[strtolower((string) $alias['name'])] ??= $named->under((string) $alias['name'], $alias['visibility']);
         }
 
-        return $adapted['excluded'] ? $names : $names + [$method => (self::visibilityIn($adapted['visibility']) ?? $visibility) | $abstract];
+        return $adapted['excluded'] ? $names : $names + [strtolower($origin->name) => $named->under($origin->name, $adapted['visibility'])];
     }
 
     /**
-     * @param array<string, int> $brought
-     * @param array<string, int> $names
+     * @param array<string, TraitMethodOrigin> $brought
+     * @param array<string, TraitMethodOrigin> $names
      *
-     * @return array<string, int>
+     * @return array<string, TraitMethodOrigin>
      */
     private static function bound(array $brought, array $names, TraitCompositionRules $rules): array
     {
         foreach ($names as $as => $found) {
-            if ($rules->replaces($as, $brought[$as] ?? null, $found)) {
+            if ($rules->replaces($as, ($brought[$as] ?? null)?->modifiers, $found->modifiers)) {
                 $brought[$as] = $found;
             }
         }

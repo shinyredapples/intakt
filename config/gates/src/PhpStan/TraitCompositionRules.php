@@ -46,11 +46,11 @@ final readonly class TraitCompositionRules
         $this->excluded = array_flip(array_map(static fn (array $exclusion): string => strtolower($exclusion['trait'].'::'.$exclusion['method']), $exclusions));
     }
 
-    // An alias without a trait's name is about every trait, because PHP looks for the method in each trait of the class; insteadof is about each trait it leaves out. A modifier alias without a new name sets the original's modifiers, the last one wins, and one without a visibility gives back the trait's own (PHP 8.5's reflection: `read as public; read as final;` on a protected method ends protected), so its visibility 0 means the trait's.
+    // An alias without a trait's name is about every trait, because PHP looks for the method in each trait of the class; insteadof is about each trait it leaves out. A modifier alias without a new name sets the original's modifiers, the last one wins, and one without a visibility gives back the trait's own (PHP 8.5's reflection: `read as public; read as final;` on a protected method ends protected), so its visibility 0 means the trait's. An abstract method keeps its name whatever insteadof says, because PHP 8.5 applies the exclusions before it binds the abstract methods.
     /**
      * @return array{aliases: list<AliasRecord>, visibility: int, excluded: bool}
      */
-    public function adapted(string $method, string $trait): array
+    public function adapted(string $method, string $trait, int $declared): array
     {
         $about = array_values(array_filter(
             $this->aliasesOf[strtolower($method)] ?? [],
@@ -61,7 +61,7 @@ final readonly class TraitCompositionRules
         return [
             'aliases' => array_values(array_filter($about, static fn (array $alias): bool => null !== $alias['name'])),
             'visibility' => [] === $modifiers ? 0 : $modifiers[count($modifiers) - 1]['visibility'],
-            'excluded' => isset($this->excluded[strtolower($trait.'::'.$method)]),
+            'excluded' => 0 === ($declared & Modifiers::ABSTRACT) && isset($this->excluded[strtolower($trait.'::'.$method)]),
         ];
     }
 

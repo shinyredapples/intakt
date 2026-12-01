@@ -134,7 +134,7 @@ final readonly class TraitComposition
      */
     private function copiesOf(ComposedTraitMethod $method, string $trait, array $uses): array
     {
-        $adapted = $uses['rules']->adapted($method->name(), $trait);
+        $adapted = $uses['rules']->adapted($method->name(), $trait, $method->modifiers());
         $copies = [];
         $kept = 0 === $adapted['visibility'] ? $method : $method->withVisibility($adapted['visibility']);
 

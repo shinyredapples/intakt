@@ -969,6 +969,20 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
+    public function testOnlyTheClassesOwnMethodIsReportedBesideAnAliasOfTheAbstractOneInsteadofExcludesAndPhpKeeps(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/ExcludedSlots.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait WantedSlot { abstract public function testRuns(): void; }\ntrait HeldSlot { abstract protected function testRuns(): void; }\ntrait ExcludedSlotWrapper { use WantedSlot, HeldSlot { WantedSlot::testRuns insteadof HeldSlot; HeldSlot::testRuns insteadof WantedSlot; } }\n");
+        $sandbox->write('tests/ExcludedSlotTest.php', "<?php\n\nnamespace Intakt\\Sample;\n\nabstract class ExcludedSlotTest extends \\PHPUnit\\Framework\\TestCase { use ExcludedSlotWrapper { testRuns as testGo; } public function testRuns(): void {} }\n");
+
+        foreach (['src/ExcludedSlots', 'tests/ExcludedSlotTest'] as $file) {
+            require_once $sandbox->root.'/'.$file.'.php';
+        }
+
+        self::assertSame('tests/ExcludedSlotTest.php:5 intakt.testMethodSentence Test method Intakt\Sample\ExcludedSlotTest::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+        self::assertTrue(new ReflectionMethod('Intakt\Sample\ExcludedSlotTest', 'testGo')->isAbstract(), 'PHP keeps the method, so the alias is abstract and no test.');
+    }
+
     public function testAConcreteMethodAnAnalyzedWrapperTakesBesideAProtectedAbstractOneIsReportedAtTheAlias(): void
     {
         $sandbox = $this->emptySandbox();

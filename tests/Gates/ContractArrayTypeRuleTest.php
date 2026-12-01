@@ -6,23 +6,33 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\PhpStan\ContractArrayTypeRule;
 use Intakt\Gates\PhpStan\ContractArrayTypes;
+use Intakt\Gates\PhpStan\ContractBoundary;
+use Intakt\Gates\PhpStan\ContractMemberTypes;
 use Intakt\Gates\PhpStan\ContractSignatureTypes;
 use Intakt\Gates\PhpStan\ContractTraitArrayTypeRule;
 use Intakt\Gates\PhpStan\TraitCompositionRules;
+use Intakt\Gates\PhpStan\TraitMethodOrigin;
 use Intakt\Gates\PhpStan\TraitMethodVisibility;
+use Intakt\Gates\PhpStan\TraitPhpDoc;
 use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Type\FileTypeMapper;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use ReflectionMethod;
 
 /**
  * @extends PhpStanRuleTestCase<ContractArrayRules>
  */
 #[CoversClass(ContractArrayTypeRule::class)]
 #[CoversClass(ContractArrayTypes::class)]
+#[CoversClass(ContractBoundary::class)]
+#[CoversClass(ContractMemberTypes::class)]
 #[CoversClass(ContractSignatureTypes::class)]
 #[CoversClass(ContractTraitArrayTypeRule::class)]
+#[CoversClass(TraitMethodOrigin::class)]
 #[CoversClass(TraitMethodVisibility::class)]
+#[CoversClass(TraitPhpDoc::class)]
 #[CoversClass(TraitCompositionRules::class)]
 final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
 {
@@ -274,6 +284,93 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame($expected, $judged, $findings);
     }
 
+    #[TestWith(['Contract', ''], 'a contract trait in a full run')]
+    #[TestWith(['Contract', 'src/Core/Sample/Contract/Reader.php'], 'a contract trait in a run over the class alone')]
+    #[TestWith(['Domain', ''], 'a domain trait in a full run')]
+    #[TestWith(['Domain', 'src/Core/Sample/Contract/Reader.php'], 'a domain trait in a run over the class alone')]
+    public function testATraitMethodTheClassAlsoAliasesIsJudgedByItsDeclaration(string $folder, string $only): void
+    {
+        $found = $this->judgedIn($this->ruleFindingsIn($this->readerOf($folder, '/** @return list<int> */ public function read(): mixed { return [1]; }', 'use Reads { read as protected hidden; }'), $only));
+
+        self::assertSame('Contract' === $folder && '' === $only ? ['Reader::read() returns list<int>', 'Reads::read() returns list<int>'] : ['Reader::read() returns list<int>'], $found);
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[TestWith(['/** @return list<\stdClass> */ public function read(): array { return []; }', 'use Reads { read as protected hidden; }', []], 'a documented list of objects behind a native array')]
+    #[TestWith(['/** @return list<\stdClass> */ public function read(): ?array { return []; }', 'use Reads { read as protected hidden; read as public shown; }', []], 'a nullable one under two aliases')]
+    #[TestWith(['/** @return list<int> */ public function read(): ?array { return []; }', 'use Reads { READ as protected hidden; read as private again; }', ['Reader::read() returns list<int>|null']], 'an alias in another case')]
+    #[TestWith(['/** @param list<int> $items */ public function read(mixed $items): void {}', 'use Reads { read as protected hidden; }', ['Reader::read() parameter $items is typed list<int>']], 'a parameter')]
+    #[TestWith(['/** @param-out list<int> $items */ public function read(mixed &$items): void { $items = []; }', 'use Reads { read as protected hidden; }', ['Reader::read() parameter $items is written as list<int>']], 'a parameter written to')]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', '/** @use Reads<list<int>> */ use Reads { read as protected hidden; }', ['Reader::read() returns list<int>']], 'a template the class fills')]
+    #[TestWith(['/** @return T */ public function read(): mixed { return []; }', '/** @use Reads<list<\stdClass>> */ use Reads { read as protected hidden; }', []], 'a template filled with a list of objects')]
+    #[TestWith(['/** @return self::ITEMS */ public function read(): mixed { return []; }', 'use Reads { read as protected hidden; } private const array ITEMS = [1];', ['Reader::read() returns array{1}']], 'a constant of the class')]
+    #[TestWith(['/** @return static::ITEMS */ public function read(): ?array { return []; }', 'use Reads { read as protected hidden; } private const array ITEMS = [1];', ['Reader::read() returns array{1}|null']], 'a constant of the late static class')]
+    #[TestWith(['/** @param list<int> $items */ public function __construct(private mixed $items) {}', 'use Reads { __construct as protected built; }', ['Reader::__construct() parameter $items is typed list<int>']], 'a promoted constructor parameter')]
+    #[TestWith(['public function __construct(/** @var list<int> */ public mixed $items) {}', 'use Reads { __construct as protected built; }', ['Reader::$items is typed list<int>']], 'a promoted property')]
+    #[TestWith(['/** @return list<int> */ private function read(): mixed { return []; }', 'use Wraps; } trait Wraps { use Reads { read as public; read as hidden; }', ['Reader::read() returns list<int>']], 'a nested trait that aliases it')]
+    #[TestWith(['/** @return list<int> */ private function read(): mixed { return []; }', 'use Wraps { read as public shown; } } trait Wraps { use Reads;', ['Reader::shown() returns list<int>']], 'an alias of a method a nested trait brings')]
+    public function testAnAliasedTraitMemberIsJudgedWithTheTypesItsDeclarationGivesTheClass(string $member, string $body, array $expected): void
+    {
+        self::assertSame($expected, $this->judgedIn($this->ruleFindingsIn($this->readerOf('Domain', $member, $body), 'src/Core/Sample/Contract/Reader.php')));
+    }
+
+    #[TestWith(['enum Reader { use Reads { read as protected hidden; } case One; }', 1], 'an enum')]
+    #[TestWith(['function readers(): array { return [new class { use Reads { read as protected hidden; } }, new class { use Reads { read as private again; } }]; }', 2], 'two anonymous classes on one line')]
+    #[TestWith(['abstract class Base { use Reads { read as private; } } function readers(): array { return [new class extends Base { /** @return list<int> */ public function load(): mixed { return []; } }, new class extends Base { /** @return list<int> */ public function load(): mixed { return []; } }]; }', 2], 'two that override a method a trait brings their parent')]
+    public function testAnAliasedTraitMethodIsJudgedInEveryKindOfClassThatUsesIt(string $declaration, int $findings): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/Core/Sample/Domain/Reads.php', "<?php\nnamespace Intakt\\Core\\Sample\\Domain;\ntrait Reads {\n    /** @return list<int> */\n    public function read(): mixed { return []; }\n    /** @return list<\\stdClass> */\n    public function load(): mixed { return []; }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nuse Intakt\\Core\\Sample\\Domain\\Reads;\n{$declaration}\n");
+
+        self::assertSame($findings, substr_count($this->ruleFindingsIn($sandbox), '() returns list<int>'));
+    }
+
+    #[DataProvider('compositionsThatExcludeAnAbstractMethod')]
+    public function testAnAbstractTraitMethodInsteadofExcludesIsJudgedAsPhpKeepsIt(string $folder, string $use): void
+    {
+        // because PHP keeps a class for the whole process, each case declares its classes in a namespace of its own
+        $namespace = 'Intakt\Core\Sample\\'.$folder.'\Case'.hash('crc32b', $use);
+        $sandbox = $this->emptySandbox();
+        $sandbox->write("src/Core/Sample/{$folder}/Traits.php", "<?php\nnamespace {$namespace};\ntrait Required {\n    /** @return list<int> */\n    abstract public function read(): mixed;\n}\ntrait Preferred {\n    /** @return list<int> */\n    abstract protected function read(): mixed;\n}\ntrait Loose {\n    /** @return list<\\stdClass> */\n    abstract public function read(): mixed;\n}\ntrait Plain {\n    abstract public function read(): array;\n}\ntrait Wraps {\n    use Required, Preferred { Preferred::read insteadof Required; }\n}\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace {$namespace};\nabstract class Reader {\n    {$use}\n}\n");
+
+        foreach ([$folder.'/Traits', 'Contract/Reader'] as $file) {
+            require_once $sandbox->root.'/src/Core/Sample/'.$file.'.php';
+        }
+
+        preg_match_all('~^src/Core/Sample/Contract/Reader\.php:3 .*Reader::(\w+)\(\) returns~m', $this->ruleFindingsIn($sandbox), $found);
+        $class = $namespace.'\Reader';
+        $refused = array_filter(['read', 'shown'], static fn (string $name): bool => method_exists($class, $name) && self::refusesAsPhpReflects(new ReflectionMethod($class, $name)));
+
+        self::assertSame(array_values($refused), $found[1]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function compositionsThatExcludeAnAbstractMethod(): iterable
+    {
+        foreach (['Contract', 'Domain'] as $folder) {
+            foreach ([
+                'a public one' => 'use Required, Preferred { Preferred::read insteadof Required; }',
+                'a public one after the preferred one' => 'use Preferred, Required { Preferred::read insteadof Required; }',
+                'a protected one' => 'use Preferred, Required { Required::read insteadof Preferred; }',
+                'a public one made protected' => 'use Required, Preferred { Preferred::read insteadof Required; Required::read as protected; }',
+                'a public one beside an allowed one' => 'use Required, Loose { Loose::read insteadof Required; }',
+                'an allowed one' => 'use Loose, Required { Required::read insteadof Loose; }',
+                'one without a PHPDoc beside an allowed one' => 'use Plain, Loose { Loose::read insteadof Plain; }',
+                'each of two' => 'use Required, Loose { Required::read insteadof Loose; Loose::read insteadof Required; }',
+                'each of two with an alias' => 'use Preferred, Required { Required::read insteadof Preferred; Preferred::read insteadof Required; Preferred::read as public shown; }',
+                'one a nested trait excludes' => 'use Wraps;',
+            ] as $case => $use) {
+                yield $case.', '.$folder => [$folder, $use];
+            }
+        }
+    }
+
     public function testAContractSpecializingAnInheritedContractSignatureToAListOfIntsFailsStaticAnalysis(): void
     {
         $sandbox = $this->emptySandbox();
@@ -512,6 +609,32 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\nfinal class Reader {\n    /** {$tag} */\n    {$method}\n}\n");
 
         return $this->ruleFindingsIn($sandbox);
+    }
+
+    private static function refusesAsPhpReflects(ReflectionMethod $method): bool
+    {
+        return $method->isPublic() && ('array' === (string) $method->getReturnType() || str_contains((string) $method->getDocComment(), 'list<int>'));
+    }
+
+    private function readerOf(string $folder, string $member, string $body): Sandbox
+    {
+        $sandbox = $this->emptySandbox();
+        $templates = str_contains($member, ' T ') ? '/** @template T */' : '';
+        $sandbox->write("src/Core/Sample/{$folder}/Reads.php", "<?php\nnamespace Intakt\\Core\\Sample\\{$folder};\n{$templates}\ntrait Reads { {$member} }\n");
+        $sandbox->write('src/Core/Sample/Contract/Reader.php', "<?php\nnamespace Intakt\\Core\\Sample\\Contract;\n".('Contract' === $folder ? '' : "use Intakt\\Core\\Sample\\{$folder}\\Reads;\n")."final class Reader { {$body} }\n");
+
+        return $sandbox;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function judgedIn(string $findings): array
+    {
+        preg_match_all('~\\\\(Read\w+::.+?): a module~', $findings, $found);
+        sort($found[1]);
+
+        return $found[1];
     }
 
     /**
