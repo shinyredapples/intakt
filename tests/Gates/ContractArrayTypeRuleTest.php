@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\PhpStan\ContractArrayTypeRule;
 use Intakt\Gates\PhpStan\ContractArrayTypes;
 use Intakt\Gates\PhpStan\ContractSignatureTypes;
+use Intakt\Gates\PhpStan\ContractTraitArrayTypeRule;
 use Intakt\Gates\PhpStan\TraitCompositionRules;
 use Intakt\Gates\PhpStan\TraitMethodVisibility;
 use PHPStan\Reflection\ReflectionProvider;
@@ -15,11 +16,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 
 /**
- * @extends PhpStanRuleTestCase<ContractArrayTypeRule>
+ * @extends PhpStanRuleTestCase<ContractArrayRules>
  */
 #[CoversClass(ContractArrayTypeRule::class)]
 #[CoversClass(ContractArrayTypes::class)]
 #[CoversClass(ContractSignatureTypes::class)]
+#[CoversClass(ContractTraitArrayTypeRule::class)]
 #[CoversClass(TraitMethodVisibility::class)]
 #[CoversClass(TraitCompositionRules::class)]
 final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
@@ -483,9 +485,11 @@ final class ContractArrayTypeRuleTest extends PhpStanRuleTestCase
         self::assertSame(['Opened::__construct', 'Reader::exposed'], $this->judgedNamesIn($this->ruleFindingsIn($sandbox)));
     }
 
-    protected function ruleFor(string $root): ContractArrayTypeRule
+    protected function ruleFor(string $root): ContractArrayRules
     {
-        return new ContractArrayTypeRule($root, self::getContainer()->getByType(FileTypeMapper::class), self::getContainer()->getByType(ReflectionProvider::class));
+        $types = self::getContainer()->getByType(FileTypeMapper::class);
+
+        return new ContractArrayRules(new ContractArrayTypeRule($root, $types), new ContractTraitArrayTypeRule($root, $types, self::getContainer()->getByType(ReflectionProvider::class)));
     }
 
     private function contractTraitSandbox(string $returned, string $userNamespace): Sandbox

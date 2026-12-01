@@ -8,7 +8,6 @@ use PhpParser\Node;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Stmt\ClassLike;
 use PhpParser\Node\Stmt\ClassMethod;
-use PhpParser\Node\Stmt\Trait_;
 use PHPStan\Analyser\Scope;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionClass;
 use PHPStan\BetterReflection\Reflection\Adapter\ReflectionMethod;
@@ -17,36 +16,29 @@ use PHPStan\BetterReflection\Reflection\Adapter\ReflectionProperty;
 use PHPStan\Node\InClassNode;
 use PHPStan\PhpDoc\Tag\ParamTag;
 use PHPStan\Reflection\ClassReflection;
-use PHPStan\Reflection\ReflectionProvider;
 use PHPStan\Rules\IdentifierRuleError;
-use PHPStan\Rules\MultipleNodeTypesRule;
+use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\FileTypeMapper;
 use PHPStan\Type\Type;
 use PHPStan\Type\VerbosityLevel;
 
 /**
- * @implements MultipleNodeTypesRule<Node>
+ * @implements Rule<InClassNode>
  */
-final readonly class ContractArrayTypeRule implements MultipleNodeTypesRule
+final readonly class ContractArrayTypeRule implements Rule
 {
     private const string CONTRACT_FOLDER = '~^src/[^/]+/[^/]+/Contract/~';
 
     private const string HOW_TO_COMPLY = ': a module contract takes and returns typed objects, never array shapes, arrays of scalars or untyped arrays; pass a readonly value object, or a list<Object> or array<string, Object> of objects or enums.';
 
-    public function __construct(private string $root, private FileTypeMapper $typeMapper, private ReflectionProvider $reflections)
+    public function __construct(private string $root, private FileTypeMapper $typeMapper)
     {
     }
 
     public function getNodeType(): string
     {
-        return Node::class;
-    }
-
-    // a trait under Contract/ is published code of its module, so it is judged on its own declaration, whoever uses it; PHPStan gives a trait no InClassNode
-    public function getNodeTypes(): array
-    {
-        return [InClassNode::class, Trait_::class];
+        return InClassNode::class;
     }
 
     /**
@@ -54,22 +46,19 @@ final readonly class ContractArrayTypeRule implements MultipleNodeTypesRule
      */
     public function processNode(Node $node, Scope $scope): array
     {
-        if (!$this->isContract($scope->getFile()) || $scope->isInTrait()) {
-            return [];
-        }
-
-        if ($node instanceof Trait_) {
-            return null === $node->namespacedName ? [] : $this->findingsIn($this->reflections->getClass($node->namespacedName->toString()), $node);
-        }
-
-        return $node instanceof InClassNode ? $this->findingsIn($node->getClassReflection(), $node->getOriginalNode()) : [];
+        return $this->findingsIn($node->getClassReflection(), $node->getOriginalNode(), $scope->getFile());
     }
 
+    // ContractTraitArrayTypeRule judges a trait under Contract/ here too
     /**
      * @return list<IdentifierRuleError>
      */
-    private function findingsIn(ClassReflection $class, ClassLike $declaration): array
+    public function findingsIn(ClassReflection $class, ClassLike $declaration, string $file): array
     {
+        if (!$this->isContract($file)) {
+            return [];
+        }
+
         $promoted = $this->promotedPublicNamesOf($class);
         $findings = [];
 
@@ -141,7 +130,7 @@ final readonly class ContractArrayTypeRule implements MultipleNodeTypesRule
     {
         $origin = $method->getBetterReflection()->getDeclaringClass();
 
-        return $origin->getName() !== $class->getName() && $origin->isTrait() && $this->isContract((string) $origin->getFileName()) && true === $origin->getMethod($method->getName())?->isPublic();
+        return $origin->getName() !== $class->getName() && $origin->isTrait() && $this->isContract((string) $origin->getFileName()) && true === $origin->getMethod($method->getBetterReflection()->getName())?->isPublic();
     }
 
     // not judged, because the built-in interface fixes the method's name and purpose (json_encode() calls JsonSerializable::jsonSerialize() whatever it returns)
