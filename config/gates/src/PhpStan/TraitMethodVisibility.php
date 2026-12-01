@@ -61,8 +61,9 @@ final class TraitMethodVisibility
         $nodes = is_string($source) ? new ParserFactory()->createForNewestSupportedVersion()->parse($source) : null;
         $declarations = new NodeFinder()->findInstanceOf(new NodeTraverser(new NameResolver())->traverse($nodes ?? []), ClassLike::class);
         $named = array_filter($declarations, static fn (ClassLike $node): bool => $node->namespacedName?->toString() === $class->getName());
-        // PHPStan gives an anonymous class a name of its own that the source lacks, so it is found by the line it starts on; two on one line keep the reflection's answer.
-        $found = [] !== $named ? $named : array_filter($declarations, static fn (ClassLike $node): bool => $node instanceof Class_ && !$node->name instanceof Identifier && $node->getStartLine() === $class->getStartLine());
+        // PHPStan gives an anonymous class a name of its own that the source lacks, so only its line finds it; a name declared in several branches of a condition is the declaration on the class's line. Two on one line keep the reflection's answer.
+        $candidates = [] !== $named ? $named : array_filter($declarations, static fn (ClassLike $node): bool => $node instanceof Class_ && !$node->name instanceof Identifier);
+        $found = array_filter($candidates, static fn (ClassLike $node): bool => $node->getStartLine() === $class->getStartLine());
 
         return 1 === count($found) ? reset($found) : null;
     }
