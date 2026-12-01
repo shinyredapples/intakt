@@ -14,6 +14,7 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
 #[CoversClass(ConsumerProcess::class)]
@@ -377,7 +378,7 @@ final class ConsumerProcessTest extends TestCase
             $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
         });
 
-        self::assertSame('not the recorded child of a stopped parent: PID 200 has the state T and the parent 150', $this->refusalOf($table, 200, $entryOf));
+        self::assertSame('the parent is not stopped: PID 150 has the state Z and the parent 100', $this->refusalOf($table, 200, $entryOf));
     }
 
     public function testAKillUnderAConsumerThatHasEndedNamesThat(): void
@@ -392,6 +393,25 @@ final class ConsumerProcessTest extends TestCase
     {
         self::assertSame('SIGSTOP not sent: PID 150 has the state S and the parent 100', $this->refusalOf($this->table(failsFor: [150 => SIGSTOP])));
         self::assertSame('SIGKILL not sent: PID 200 has the state T and the parent 150', $this->refusalOf($this->table(failsFor: [200 => SIGKILL])));
+    }
+
+    public function testAWorkerCheckKeepsTheRefusalOfTheLastKill(): void
+    {
+        $consumer = $this->killing($this->table(failsFor: [200 => SIGKILL]));
+        $consumer->killWorker(200, self::START);
+
+        self::assertTrue($consumer->isWorker(200, self::START));
+        self::assertFalse($consumer->isWorker(201, self::START));
+        self::assertSame('SIGKILL not sent: PID 200 has the state T and the parent 150', $consumer->killRefusal());
+    }
+
+    public function testAKillThatSucceedsAfterARefusedOneNamesNoState(): void
+    {
+        $consumer = $this->killing($this->table());
+
+        self::assertFalse($consumer->killWorker(201, self::START));
+        self::assertTrue($consumer->killWorker(200, self::START));
+        self::assertSame('', $consumer->killRefusal());
     }
 
     public function testAWorkerOfARealConsumerIsKilledThroughTheSystemsProcessTableAndTheConsumerGoesOn(): void
@@ -426,6 +446,27 @@ final class ConsumerProcessTest extends TestCase
         } finally {
             $shell->stop(0);
         }
+    }
+
+    public function testTheWorkerOfAShellEndsWithTheShell(): void
+    {
+        $shell = $this->startedShell();
+
+        try {
+            $worker = $this->workerOf($shell);
+        } finally {
+            $shell->stop(0);
+        }
+
+        $clock = new MonotonicClock();
+        $until = $clock->now()->modify('+10 seconds');
+
+        // A zombie has ended too, because a container may have no process that reaps it.
+        while (!in_array(new ProcParents()->entryOf($worker)?->state, [null, 'Z'], true) && $clock->now() < $until) {
+            $clock->sleep(0.01);
+        }
+
+        self::assertContains(new ProcParents()->entryOf($worker)?->state, [null, 'Z']);
     }
 
     private function running(Closure $entryOf): ConsumerProcess
@@ -511,21 +552,22 @@ final class ConsumerProcessTest extends TestCase
         return $consumer->killRefusal();
     }
 
-    // A shell as the consumer, because stopping this test's own process would stop the test.
+    // A shell as the consumer, because stopping this test's own process would stop the test. Its worker reads the input this test holds open, so that it ends with the shell's Process on every way out.
     private function startedShell(): Process
     {
-        $shell = new Process(['sh', '-c', 'sleep 30 & echo $!; wait $!; echo "worker ended $?"']);
+        $shell = new Process(['sh', '-c', 'exec 3<&0; cat <&3 & echo $!; wait $!; echo "worker ended $?"'], null, null, new InputStream());
         $shell->start();
 
         return $shell;
     }
 
-    // Read from all the output so far, because waitUntil() passes its callback only what it reads itself: a line that start() had read already left it waiting until the worker ended by itself after 30 seconds.
+    // Read from all the output so far, because waitUntil() passes its callback only what it reads itself: a line that start() had read already left it waiting until the worker ended.
     private function workerOf(Process $shell): int
     {
         $clock = new MonotonicClock();
+        $until = $clock->now()->modify('+10 seconds');
 
-        for ($tries = 0; $tries < 1000 && !str_contains($shell->getOutput(), "\n"); ++$tries) {
+        while (!str_contains($shell->getOutput(), "\n") && $clock->now() < $until) {
             $clock->sleep(0.01);
         }
 

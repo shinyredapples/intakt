@@ -78,6 +78,7 @@ final class RecordingHubTest extends TestCase
 
         // All the output so far, because waitUntil() never sees a line that start() has read already.
         while ($process->isRunning() && !str_contains($process->getOutput(), 'ready')) {
+            $process->checkTimeout();
             $clock->sleep(0.001);
         }
 

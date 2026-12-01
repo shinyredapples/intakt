@@ -27,6 +27,8 @@ final class ConsumerProcess
 
     private string $killRefusal = '';
 
+    private string $lastCheck = '';
+
     /**
      * @param Closure(int): ?ProcessEntry $entryOf
      * @param Closure(int, int): bool     $send
@@ -88,10 +90,24 @@ final class ConsumerProcess
     // Stops the consumer, then the shells between it and the worker, then the worker, each only once the one above reads as stopped, and kills them, worker first, only once every one does. A stopped parent cannot reap its child (neither PHP nor sh ignores SIGCHLD), so a stopped chain holds its PIDs unless a level is killed from outside, which hands its child to a parent that can reap; each kill therefore reads its level and the level above again first. Returns false, and resumes only what it stopped itself, when a stop or kill cannot be sent, a process does not read as stopped within about a second, or a process no longer reads as the recorded, stopped child of the stopped one above: the PID may have gone to another process between isWorker() and that parent's stop, or after an outside kill of the parent.
     public function killWorker(int $pid, int $processStart): bool
     {
+        $killed = $this->isKilled($pid, $processStart);
+        $this->killRefusal = $this->lastCheck;
+
+        return $killed;
+    }
+
+    // The step and the state that made the last killWorker() return false, so that a failed test names it; empty after a kill.
+    public function killRefusal(): string
+    {
+        return $this->killRefusal;
+    }
+
+    private function isKilled(int $pid, int $processStart): bool
+    {
         $consumer = $this->recordedConsumer();
 
         if (!$consumer instanceof RecordedProcess) {
-            $this->killRefusal = 'the consumer has ended';
+            $this->lastCheck = 'the consumer has ended';
 
             return false;
         }
@@ -113,12 +129,6 @@ final class ConsumerProcess
         $this->resume(array_values(array_filter($stoppedHere, static fn (RecordedProcess $level): bool => in_array($level, [$consumer, ...$alive], true))));
 
         return [] === $alive;
-    }
-
-    // The step and the state that made the last killWorker() return false, so that a failed test names it; it says nothing after a kill.
-    public function killRefusal(): string
-    {
-        return $this->killRefusal;
     }
 
     // From the consumer's child down to the worker, or empty when the PID is not the recorded worker, because the stop must start at the top so no level can respawn the one below.
@@ -165,7 +175,7 @@ final class ConsumerProcess
     // Set before a check decides, so that it names the very entry the check read; always false, so that a refusal can return it.
     private function refusedAs(string $refusal, RecordedProcess $process, ?ProcessEntry $entry): false
     {
-        $this->killRefusal = $refusal.': '.$process->readAs($entry);
+        $this->lastCheck = $refusal.': '.$process->readAs($entry);
 
         return false;
     }
@@ -259,6 +269,9 @@ final class ConsumerProcess
             }
         }
 
+        // Cleared, because the checks above set it before they pass.
+        $this->lastCheck = '';
+
         return [];
     }
 
@@ -279,7 +292,10 @@ final class ConsumerProcess
     // Its recorded start time and state T, so not a zombie left by an outside kill.
     private function stillReadsAsStopped(RecordedProcess $level): bool
     {
-        return $level->isStoppedIn(($this->entryOf)($level->pid));
+        $entry = ($this->entryOf)($level->pid);
+        $this->refusedAs('the parent is not stopped', $level, $entry);
+
+        return $level->isStoppedIn($entry);
     }
 
     // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, so a replacement process that is itself stopped would be resumed by it.
