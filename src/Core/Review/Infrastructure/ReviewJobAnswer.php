@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Provider;
+use SensitiveParameter;
 use Symfony\AI\Platform\Bridge\Codex\TokenUsageExtractor;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -34,7 +35,7 @@ final readonly class ReviewJobAnswer
      *
      * @throws ReviewJobFailure
      */
-    public static function read(Provider $provider, string $output, Closure $redacted): self
+    public static function read(Provider $provider, #[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): self
     {
         $events = self::redacted(self::events($output) ?? [], $redacted);
         $claudeCode = new ClaudeCodeJobEvents($events);
@@ -61,7 +62,7 @@ final readonly class ReviewJobAnswer
      *
      * @return list<TokenUsageInterface>
      */
-    public static function usageIn(Provider $provider, string $output, Closure $redacted): array
+    public static function usageIn(Provider $provider, #[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): array
     {
         return self::usageOf($provider, self::redacted(self::events(self::withoutCutLastLine($output)) ?? [], $redacted));
     }
@@ -70,7 +71,7 @@ final readonly class ReviewJobAnswer
      * @return list<array<mixed>>|null
      */
     // Every line must be an event, so output that is not the CLI's event stream is never searched for an answer, a read or usage.
-    private static function events(string $output): ?array
+    private static function events(#[SensitiveParameter] string $output): ?array
     {
         $events = [];
 
@@ -85,7 +86,7 @@ final readonly class ReviewJobAnswer
         return $events;
     }
 
-    private static function withoutCutLastLine(string $output): string
+    private static function withoutCutLastLine(#[SensitiveParameter] string $output): string
     {
         $lines = self::linesOf($output);
         $last = array_pop($lines);
@@ -96,7 +97,7 @@ final readonly class ReviewJobAnswer
     /**
      * @return list<string>
      */
-    private static function linesOf(string $output): array
+    private static function linesOf(#[SensitiveParameter] string $output): array
     {
         return array_values(array_filter(explode("\n", $output), static fn (string $line): bool => '' !== trim($line)));
     }
@@ -104,7 +105,7 @@ final readonly class ReviewJobAnswer
     /**
      * @return array<mixed>|null
      */
-    private static function eventOf(string $line): ?array
+    private static function eventOf(#[SensitiveParameter] string $line): ?array
     {
         $event = json_decode($line, true);
 
@@ -118,7 +119,7 @@ final readonly class ReviewJobAnswer
      *
      * @return list<array<mixed>>
      */
-    private static function redacted(array $events, Closure $redacted): array
+    private static function redacted(#[SensitiveParameter] array $events, #[SensitiveParameter] Closure $redacted): array
     {
         array_walk_recursive($events, static function (mixed &$value) use ($redacted): void {
             $value = is_string($value) ? $redacted($value) : $value;

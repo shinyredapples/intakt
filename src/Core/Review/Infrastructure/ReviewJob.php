@@ -34,7 +34,6 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
-use Throwable;
 
 final readonly class ReviewJob
 {
@@ -140,14 +139,17 @@ final readonly class ReviewJob
         }
     }
 
+    // A file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone; the handle is closed after the check, which lets the lock go before the file is removed.
     private function isFree(SplFileInfo $file): bool
     {
-        try {
-            return $file->openFile()->flock(LOCK_EX | LOCK_NB);
-            // Boundary: a file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone.
-        } catch (Throwable) {
+        $handle = @fopen($file->getPathname(), 'r');
+        if (false === $handle) {
             return false;
         }
+        $free = flock($handle, LOCK_EX | LOCK_NB);
+        fclose($handle);
+
+        return $free;
     }
 
     // A file of its own for each run, readable by the orchestrator's user only, so two reviews never share one; the login is a file too, because a command line is shown in process lists and messages. Locked until it is let go, because a lock dies with its process and so tells a file in use from one a killed worker left.
@@ -205,15 +207,15 @@ final readonly class ReviewJob
         }
     }
 
-    private function answerOf(ReviewJobRequest $request, ?JobResult $result): ReviewJobAnswer
+    private function answerOf(ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result): ReviewJobAnswer
     {
         if (!$result instanceof JobResult) {
             throw ReviewJobFailure::withoutResult();
         }
 
         return match ($result->end->cause) {
-            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output)),
-            JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output)),
+            JobCause::MemoryKilled => throw ReviewJobFailure::outOfMemory($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
+            JobCause::TimedOut => throw ReviewJobFailure::outOfTime($this->usageIn($request, $result->output), $this->stageOf($request, $result->output)),
             // The CLI cannot set the script's exit code, which is not 0 only for a refusal before the CLI ran.
             JobCause::Exited => 0 === $result->end->exitCode
                 ? $this->answered($request, $result->output)
@@ -224,12 +226,12 @@ final readonly class ReviewJob
     /**
      * @return list<TokenUsageInterface>
      */
-    private function usageIn(ReviewJobRequest $request, JobOutput $output): array
+    private function usageIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): array
     {
         return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
-    private function answered(ReviewJobRequest $request, JobOutput $output): ReviewJobAnswer
+    private function answered(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobAnswer
     {
         $provider = $request->model->provider;
         $status = $this->cliStatusIn($request, $output) ?? throw ReviewJobFailure::withoutCliExit($provider, $this->usageIn($request, $output));
@@ -241,8 +243,16 @@ final readonly class ReviewJob
         return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
+    // Before the CLI only without the script's start line, which it writes just before the CLI runs; a line the CLI forges comes after its start anyway, and a start line without a CLI counts as after it, which leaves the call unsettled instead of settling it as free.
+    private function stageOf(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
+    {
+        $started = preg_match('/^'.preg_quote($request->model->provider->value, '/').' started$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''));
+
+        return 1 === $started ? ReviewJobStage::AfterTheCli : ReviewJobStage::BeforeTheCli;
+    }
+
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.
-    private function refusalIn(ReviewJobRequest $request, JobOutput $output): ?string
+    private function refusalIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?string
     {
         $refusals = array_filter(explode("\n", $request->withoutLogin($output->contents(self::LOG) ?? '')), static fn (string $line): bool => str_starts_with($line, self::REFUSAL));
         $last = array_last($refusals);
@@ -251,7 +261,7 @@ final readonly class ReviewJob
     }
 
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.
-    private function cliStatusIn(ReviewJobRequest $request, JobOutput $output): ?int
+    private function cliStatusIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?int
     {
         preg_match_all('/^'.preg_quote($request->model->provider->value, '/').' exited with (\d+)$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''), $exits);
         $status = array_last($exits[1]);

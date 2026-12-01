@@ -76,6 +76,53 @@ final class ReviewScriptTest extends TestCase
         $this->assertRefused($run, 'the login cannot be read');
     }
 
+    public function testALoginWhoseReadFailsAfterTheFileCheckIsRefusedBeforeTheCli(): void
+    {
+        $this->givenTheCli('claude', 'echo answered');
+        file_put_contents($this->bin.'/cat', "#!/bin/sh\nexit 1\n");
+        chmod($this->bin.'/cat', 0o755);
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, 'PLANT-login-token');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], []);
+
+        new Filesystem()->remove($login);
+        $this->assertRefused($run, 'the login cannot be read');
+        self::assertStringNotContainsString('claude_code started', $this->outputFile('review.log'));
+    }
+
+    public function testALoginForACodexReviewIsRefused(): void
+    {
+        $this->givenTheCli('codex', 'echo answered');
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, 'PLANT-login-token');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], []);
+
+        new Filesystem()->remove($login);
+        $this->assertRefused($run, 'a login is for claude_code only');
+    }
+
+    public function testTheScriptLogsItsStartLineJustBeforeTheCli(): void
+    {
+        $this->givenTheCli('claude', 'echo "cli error" >&2');
+
+        $run = $this->whenTheReviewRuns();
+
+        self::assertSame(0, $run->getExitCode());
+        self::assertStringEndsWith("claude_code started\ncli error\nclaude_code exited with 0\n", $this->outputFile('review.log'));
+    }
+
+    public function testARefusedCheckoutLogsNoStartLine(): void
+    {
+        $this->givenTheCli('claude', 'echo answered');
+
+        $run = $this->whenTheReviewRunsAt(str_repeat('0', 40));
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertStringNotContainsString('started', $this->outputFile('review.log'));
+    }
+
     public function testACodexReviewSwitchesOffEveryToolTheInProcessCodexReviewerSwitchesOff(): void
     {
         $this->givenTheCli('codex', 'printf "%s\n" "$@" > "$RECORD/arguments"; pwd > "$RECORD/directory"; cat > "$RECORD/input"');

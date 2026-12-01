@@ -121,6 +121,25 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'a later completed turn after the unfinished turn holding the last message' => [$started."\n".$message."\n".$started."\n".$completed."\n"];
     }
 
+    public function testAFailedAnswerKeepsTheRawOutputAndTheRedactorOutOfItsTrace(): void
+    {
+        $plant = 'PLANT-review-login';
+        $output = '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":15,"output_tokens":5}}}'."\n".'{"type":"result","is_error":true,"result":"'.$plant.'"}'."\n".'{"type":';
+
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            (void) ReviewJobAnswer::read(Provider::ClaudeCode, $output, static fn (string $text): string => str_replace($plant, '[redacted]', $text));
+        } catch (ReviewJobFailure $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertSame(15, $failure->usage[0]->getPromptTokens());
+        self::assertStringNotContainsString($plant, print_r($failure->getTrace(), true));
+    }
+
     public function testCodexsAnswerOfACompletedTurnStandsWhenALaterTurnWithoutAMessageFails(): void
     {
         $answer = ReviewJobAnswer::read(Provider::Codex, implode("\n", [

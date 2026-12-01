@@ -57,6 +57,9 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobResult::class)]
 #[UsesClass(JobEnd::class)]
 #[UsesClass(JobOutput::class)]
+#[UsesClass(JobOutputFile::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(AccountLogin::class)]
 final class ReviewJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -274,7 +277,7 @@ final class ReviewJobTest extends TestCase
     #[DataProvider('endsWithoutAnExitLine')]
     public function testAJobCutOffAfterItsCliRanKeepsTheUsageItReported(JobEnd $end): void
     {
-        $output = OutputFiles::of([ReviewJob::LOG => '', ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\n", ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
 
         try {
             (void) $this->reviews(new JobResult($end, $output))->run($this->request());
@@ -289,7 +292,7 @@ final class ReviewJobTest extends TestCase
     #[DataProvider('endsWithoutAnExitLine')]
     public function testAJobKilledBeforeItsResultKeepsTheUsageOfEachMessageOnce(JobEnd $end): void
     {
-        $output = OutputFiles::of([ReviewJob::LOG => '', ReviewJob::ANSWER => implode("\n", [
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\n", ReviewJob::ANSWER => implode("\n", [
             '{"type":"system","subtype":"init"}',
             '{"type":"assistant","message":{"id":"msg_1","content":[{"type":"text","text":"Reading"}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":40}}}',
             '{"type":"assistant","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"'.ReviewJob::CHECKOUT.'/src/Cart.php"}}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":40}}}',
@@ -303,6 +306,29 @@ final class ReviewJobTest extends TestCase
             self::fail('A job that was cut off was taken as an answer.');
         } catch (ReviewJobFailure $failure) {
             self::assertSame([[100, 20, 40], [300, 7, null]], array_map(static fn (TokenUsageInterface $usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $failure->usage));
+        }
+    }
+
+    /**
+     * @return iterable<string, array{JobCause}>
+     */
+    public static function engineStops(): iterable
+    {
+        yield 'timed out' => [JobCause::TimedOut];
+        yield 'out of memory' => [JobCause::MemoryKilled];
+    }
+
+    #[DataProvider('engineStops')]
+    public function testAJobTheEngineStoppedBeforeTheScriptStartedTheCliIsBeforeTheCli(JobCause $cause): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "error: claude_code started\n"]);
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd($cause, 137), $output))->run($this->request());
+            self::fail('A stopped job was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame(ReviewJobStage::BeforeTheCli, $failure->stage);
+            self::assertSame([], $failure->usage);
         }
     }
 
@@ -350,6 +376,54 @@ final class ReviewJobTest extends TestCase
         $this->expectExceptionMessageIsOrContains('The review job left an output the runner refuses to read.');
 
         (void) $this->useCase($runner)->run($this->request());
+    }
+
+    public function testAnOutputTheRunnerRefusesCountsAsAfterTheCli(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(JobOutputRefused::tooLarge('answer', 16));
+
+        try {
+            (void) $this->useCase($runner)->run($this->request());
+            self::fail('A refused output was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
+        }
+    }
+
+    public function testAFailedAnswerKeepsTheLoginOutOfItsTrace(): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 0\n", ReviewJob::ANSWER => '{"type":"result","is_error":true,"result":"PLANT-login-token"}'."\n".'{"type":']);
+
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), $output))->run($this->requestWithLogin());
+        } catch (ReviewJobFailure $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
+    }
+
+    /**
+     * @return iterable<string, array{ResolvedModel, Provider}>
+     */
+    public static function loginsOfAnotherProvider(): iterable
+    {
+        yield 'a codex login for a claude_code reviewer' => [new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), Provider::Codex];
+        yield 'a codex login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::Codex];
+        yield 'a claude_code login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::ClaudeCode];
+    }
+
+    #[DataProvider('loginsOfAnotherProvider')]
+    public function testARequestRefusesALoginTheReviewersCliDoesNotTake(ResolvedModel $model, Provider $account): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        (void) new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
     }
 
     public function testACliThatExitedWithAFailingStatusFailsWhateverItsAnswerSays(): void

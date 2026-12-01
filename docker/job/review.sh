@@ -1,9 +1,9 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
 # Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file>]
-# Refuses with exit 1, before the CLI runs, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
+# Refuses with exit 1, before the CLI runs, a login for codex or one that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, and a job without the proxy; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
-# Writes review.log (refusals and the CLI's errors) and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
+# Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors) and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 set -u
 set -f
 
@@ -171,11 +171,22 @@ require_no_change() {
     rm -f -- "$index"
 }
 
-# From the file into the CLI's environment alone, never on a command line; an API key or another address of the image would win over the login.
+# Read before the CLI starts and kept unexported, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
+read_the_login() {
+    token="$(cat -- "$login" 2>> "$log")" || refuse 'the login cannot be read'
+    if [ -z "$token" ]; then
+        refuse 'the login cannot be read'
+    fi
+}
+
+# Into the CLI's environment alone, never on a command line; an API key or another address of the image would win over the login.
 use_the_login() {
     if [ -n "$login" ]; then
+        if [ -z "${token:-}" ]; then
+            refuse 'the login cannot be read'
+        fi
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL
-        CLAUDE_CODE_OAUTH_TOKEN="$(cat -- "$login")"
+        CLAUDE_CODE_OAUTH_TOKEN="$token"
         export CLAUDE_CODE_OAUTH_TOKEN
     fi
 }
@@ -211,6 +222,9 @@ esac
 if [ ! -f "$prompt" ] || [ ! -r "$prompt" ]; then
     refuse 'the prompt cannot be read'
 fi
+if [ "$#" -eq 6 ] && [ "$provider" != claude_code ]; then
+    refuse 'a login is for claude_code only'
+fi
 if [ "$#" -eq 6 ] && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
 fi
@@ -220,7 +234,12 @@ require_a_read_only_checkout
 require_only_clone_settings
 require_the_head
 require_no_change
+if [ -n "$login" ]; then
+    read_the_login
+fi
 
+# Written before the CLI starts, so a job the engine stops later is known to have run it and may have spent tokens.
+printf '%s started\n' "$provider" >> "$log"
 # The redirections are opened before the subshell enters the checkout, so a relative path names the same file as above.
 (
     cd "$checkout" || exit 1
