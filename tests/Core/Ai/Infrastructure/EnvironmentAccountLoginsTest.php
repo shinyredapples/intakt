@@ -195,7 +195,9 @@ final class EnvironmentAccountLoginsTest extends TestCase
     {
         $until = null;
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => 'default' === $account->name ? $until : null);
+        $cooldowns->method('freeAt')->willReturnCallback(static function (Account $account) use (&$until): ?DateTimeImmutable {
+            return 'default' === $account->name ? $until : null;
+        });
         $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use (&$until): bool {
             if ('default' !== $account->name) {
                 return false;
@@ -207,7 +209,7 @@ final class EnvironmentAccountLoginsTest extends TestCase
         });
 
         self::assertSame(['team', 'team'], $this->pickAndLoginOf($cooldowns));
-        self::assertSame(['default'], array_map(static fn (LeftOutAccount $left): string => $left->account->name, $this->picks->recorded[0]->leftOut));
+        self::assertEquals([new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), LeftOutCause::CoolingDown, $until)], $this->picks->recorded[0]->leftOut);
     }
 
     public function testAKeyThatStaysRejectedWithoutACooldownIsNeverTheRecordedPick(): void
@@ -218,6 +220,49 @@ final class EnvironmentAccountLoginsTest extends TestCase
 
         self::assertSame(['team', 'team'], $this->pickAndLoginOf($cooldowns));
         self::assertSame(['default'], array_map(static fn (LeftOutAccount $left): string => $left->account->name, $this->picks->recorded[0]->leftOut));
+    }
+
+    public function testARejectedKeyWithoutACooldownIsNoWait(): void
+    {
+        self::assertSame(300, $this->waitOf($this->logins($this->cooldownsBesideARejectedKey(0))));
+    }
+
+    public function testARejectedKeyWhoseCooldownRunsIsTheShorterWait(): void
+    {
+        self::assertSame(60, $this->waitOf($this->logins($this->cooldownsBesideARejectedKey(60))));
+    }
+
+    #[TestWith([LeftOutCause::CoolingDown], 'a hold')]
+    #[TestWith([LeftOutCause::AtWeeklyCeiling], 'a ceiling')]
+    public function testARejectedKeyWhoseRecordedEndHasPassedIsNoWait(LeftOutCause $cause): void
+    {
+        $left = new LeftOutAccount(new Account(Provider::ClaudeCode, 'default'), $cause, $this->clock->now());
+        $ranking = self::createStub(AccountRanking::class);
+        $ranking->method('rank')->willReturn(new RankedAccounts([new Account(Provider::ClaudeCode, 'team')], [$left]));
+
+        self::assertSame(300, $this->waitOf($this->logins($this->cooldownsBesideARejectedKey(0), ranking: $ranking)));
+    }
+
+    // The hold ends inside the cooldown read of the decision that is recorded, because only there has the ranking left the account out of a pick that its login then differs from.
+    /**
+     * @param list<string> $tokens
+     * @param list<string> $pickAndLogin
+     */
+    #[TestWith([['default'], ['default', 'default']], 'the only account')]
+    #[TestWith([['default', 'team'], ['team', 'default']], 'after the order of the ranking, beside a free account')]
+    public function testAHoldThatEndsDuringTheCooldownReadIsNotLeftOutOfTheRecordedPick(array $tokens, array $pickAndLogin): void
+    {
+        $this->holds->coolDown(new Account(Provider::ClaudeCode, 'default'), $this->clock->now()->modify('+1 second'));
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturnCallback(function (): ?DateTimeImmutable {
+            $this->clock->sleep(1);
+
+            return null;
+        });
+
+        $login = $this->logins($cooldowns, array_intersect_key(self::TOKENS, array_flip($tokens)))->claudeCode();
+
+        self::assertSame([$pickAndLogin, []], [[$this->picks->recorded[0]->picked?->name, $login->account->name], $this->picks->recorded[0]->leftOut]);
     }
 
     public function testNoEnabledAccountIsNothingToWaitFor(): void
@@ -510,6 +555,16 @@ final class EnvironmentAccountLoginsTest extends TestCase
         $login = $this->login($cooldowns);
 
         return [$this->picks->recorded[0]->picked?->name, $login->account->name];
+    }
+
+    private function cooldownsBesideARejectedKey(int $seconds): AccountCooldowns
+    {
+        $windows = ['default' => $seconds, 'team' => 300];
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => $this->inSeconds($windows[$account->name]));
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
+
+        return $cooldowns;
     }
 
     // Rejected by the question itself once a pick is recorded, because only there does a rejection land after the cooldown was read as 0.
