@@ -280,6 +280,18 @@ final class ReviewJobAnswerTest extends TestCase
         self::assertSame([], ReviewJobAnswer::usageIn($provider, $events."\r".$events."\n", strval(...)));
     }
 
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    #[TestWith([Provider::Codex, '{"type":"item.completed","item":{"type":"agent_message","text":"fine"}}'."\n".'{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testALineThatNamesNoEventTypeIsNoEvent(Provider $provider, string $events): void
+    {
+        foreach (['{"note":"diagnostics"}', '{"type":null}', '{"type":""}', '{"type":1}', '{"type":["result"]}', '{}'] as $line) {
+            foreach ([$events."\n".$line."\n", $line."\n".$events."\n"] as $output) {
+                self::assertSame([], ReviewJobAnswer::usageIn($provider, $output, strval(...)), $output);
+                self::assertTrue($this->refuses($provider, $output), $output);
+            }
+        }
+    }
+
     public function testACutOffLastLineStillRefusesTheAnswer(): void
     {
         $this->expectException(ReviewJobFailure::class);
