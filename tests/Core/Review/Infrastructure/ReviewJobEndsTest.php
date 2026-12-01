@@ -163,6 +163,21 @@ final class ReviewJobEndsTest extends TestCase
         self::assertStringNotContainsString('PLANT', $told);
     }
 
+    // What the CLI itself writes to its errors stays in the raw log, so nothing a caller is told may take text from there unredacted, or at all once the CLI started.
+    public function testALoginTheCliWritesToItsErrorsReachesNothingTheCallerIsTold(): void
+    {
+        $login = new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login-token');
+        $log = self::STARTED."authorization: PLANT-login-token\nrefused: PLANT-login-token\n";
+        $ends = [[new JobEnd(JobCause::Exited, 0), $log.self::EXITED], [new JobEnd(JobCause::Exited, 0), $log], [new JobEnd(JobCause::Exited, 0), $log."claude_code exited with 1\n"], [new JobEnd(JobCause::Exited, 1), $log], [new JobEnd(JobCause::TimedOut, 137), $log], [new JobEnd(JobCause::MemoryKilled, 137), $log]];
+
+        foreach ($ends as [$end, $written]) {
+            $told = $this->toldOf($this->requestOf(Provider::ClaudeCode, $login), $end, [ReviewJob::LOG => $written, ReviewJob::ANSWER => "{\"type\":\"result\",\"is_error\":true,\"result\":\"PLANT-login-token\"}\n"]);
+
+            self::assertStringStartsWith('after_the_cli: ', $told);
+            self::assertStringNotContainsString('PLANT', $told);
+        }
+    }
+
     public function testAnEndWithoutALogIsAfterTheCliUnlessTheScriptEndedItself(): void
     {
         $this->assertEach([JobCause::TimedOut->value => [137]], [], 'after_the_cli: The review job ran out of time.');
@@ -209,6 +224,7 @@ final class ReviewJobEndsTest extends TestCase
     #[TestWith([null, ''])]
     #[TestWith(['', ''])]
     #[TestWith([self::USAGE.self::CUT_LINE, ' 100'])]
+    #[TestWith([self::USAGE.self::CUT_LINE."\n", ''])]
     #[TestWith(["noise\n".self::USAGE, ''])]
     #[TestWith([self::USAGE, ' 100'])]
     public function testACliThatSucceededWithoutAReadableAnswerIsAfterTheCli(?string $answer, string $tokens): void

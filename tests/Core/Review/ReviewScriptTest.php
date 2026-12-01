@@ -31,6 +31,8 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROXY = 'http://egress-proxy:3128';
 
+    /** @var list<string> */
+    private array $shell = ['/bin/sh'];
     private string $folder = '';
     private string $source = '';
     private string $checkout = '';
@@ -62,7 +64,7 @@ final class ReviewScriptTest extends TestCase
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], ['ANTHROPIC_API_KEY' => 'PLANT-key']);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], ['ANTHROPIC_API_KEY' => 'PLANT-key', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token']);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame(['PLANT-login-token', 'unset'], $this->recordedLines('environment'));
@@ -71,14 +73,45 @@ final class ReviewScriptTest extends TestCase
         new Filesystem()->remove($login);
     }
 
+    // In bash, because it takes its options from SHELLOPTS and a script's startup file from BASH_ENV, and the image's sh or the CLI itself may be bash.
     /**
      * @param array<string, string> $environment
      */
+    #[TestWith([['SHELLOPTS' => 'xtrace']])]
+    #[TestWith([['SHELLOPTS' => 'verbose']])]
+    #[TestWith([['SHELLOPTS' => 'verbose:xtrace', 'PS4' => '${token-}+ ']])]
+    #[TestWith([['BASH_ENV' => '{folder}/startup']])]
+    #[TestWith([['ENV' => '{folder}/startup']])]
+    public function testNoTracingTheImageTurnsOnShowsTheLogin(array $environment): void
+    {
+        file_put_contents($this->folder.'/startup', "set -xv\n");
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, 'PLANT-login-token');
+        foreach ([['--posix'], []] as $mode) {
+            $this->shell = [$this->bash(), ...$mode];
+            $this->givenTheCli('claude', 'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/received"', $this->bash());
+
+            $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], str_replace('{folder}', $this->folder, $environment));
+
+            self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+            self::assertSame('PLANT-login-token', $this->recorded('received'));
+            self::assertStringNotContainsString('PLANT-login-token', $run->getOutput().$run->getErrorOutput().$this->outputFile('review.log').$this->outputFile('answer'));
+            new Filesystem()->remove($this->folder.'/received');
+        }
+        new Filesystem()->remove($login);
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[TestWith([true, ['SHELLOPTS' => 'allexport'], true])]
+    #[TestWith([false, ['SHELLOPTS' => 'allexport'], true])]
     #[TestWith([true, []])]
     #[TestWith([true, ['token' => 'of the image']])]
     #[TestWith([false, ['token' => 'of the image']])]
-    public function testNoCommandButTheCliSeesTheLogin(bool $startLineFails, array $environment): void
+    public function testNoCommandButTheCliSeesTheLogin(bool $startLineFails, array $environment, bool $inBash = false): void
     {
+        $this->shell = $inBash ? [$this->bash(), '--posix'] : $this->shell;
         foreach (['cat', 'env', 'find', 'git', 'grep', 'rm', 'sed'] as $name) {
             $this->givenACommandThat($name, 'export -p > "$RECORD/environment-'.$name.'-$$"');
         }
@@ -972,9 +1005,14 @@ final class ReviewScriptTest extends TestCase
         return new ExecutableFinder()->find($command) ?? throw new RuntimeException($command.' is not on the path.');
     }
 
-    private function givenTheCli(string $name, string $script): void
+    private function bash(): string
     {
-        file_put_contents($this->bin.'/'.$name, "#!/bin/sh\ntouch \"\$RECORD/ran\"\n".$script."\n");
+        return new ExecutableFinder()->find('bash') ?? self::markTestSkipped('This machine has no bash.');
+    }
+
+    private function givenTheCli(string $name, string $script, string $shell = '/bin/sh'): void
+    {
+        file_put_contents($this->bin.'/'.$name, '#!'.$shell."\ntouch \"\$RECORD/ran\"\n".$script."\n");
         chmod($this->bin.'/'.$name, 0o755);
     }
 
@@ -1037,7 +1075,7 @@ final class ReviewScriptTest extends TestCase
     private function runTheScript(array $arguments, array $environment, ?string $directory = null): Process
     {
         $run = new Process(
-            ['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', ...$arguments],
+            [...$this->shell, '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', ...$arguments],
             $directory,
             [...$this->jobEnvironment(), ...$environment],
             timeout: 20,

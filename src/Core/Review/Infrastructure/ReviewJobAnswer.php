@@ -86,12 +86,13 @@ final readonly class ReviewJobAnswer
         return $events;
     }
 
+    // Only what follows the last line end, because a line with its line end was written whole, and one that is no event shows that the output is not the CLI's event stream.
     private static function withoutCutLastLine(#[SensitiveParameter] string $output): string
     {
-        $lines = self::linesOf($output);
+        $lines = explode("\n", $output);
         $last = array_pop($lines);
 
-        return null === $last || null !== self::eventOf($last) ? $output : implode("\n", $lines);
+        return '' === trim($last) || null !== self::eventOf($last) ? $output : implode("\n", $lines);
     }
 
     /**
@@ -121,7 +122,7 @@ final readonly class ReviewJobAnswer
      */
     private static function redacted(#[SensitiveParameter] array $events, #[SensitiveParameter] Closure $redacted): array
     {
-        array_walk_recursive($events, static function (mixed &$value) use ($redacted): void {
+        array_walk_recursive($events, static function (#[SensitiveParameter] mixed &$value) use ($redacted): void {
             $value = is_string($value) ? $redacted($value) : $value;
         });
 

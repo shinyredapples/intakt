@@ -84,7 +84,7 @@ final readonly class ReviewJob
      * @throws JobEventNotRecorded
      */
     #[NoDiscard]
-    public function run(ReviewJobRequest $request): ReviewJobAnswer
+    public function run(#[SensitiveParameter] ReviewJobRequest $request): ReviewJobAnswer
     {
         $egress = $this->egressOf($request->model->provider);
         $image = $this->images->imageFor($request->project);
@@ -186,7 +186,7 @@ final readonly class ReviewJob
     }
 
     // Length-prefixed, so no project, head and reviewer names another's job; one id each, so the runner refuses a second run of the same reviewer on the same head while one runs.
-    private function idOf(ReviewJobRequest $request): JobId
+    private function idOf(#[SensitiveParameter] ReviewJobRequest $request): JobId
     {
         $parts = [$request->project, $request->head, $request->reviewer, $request->model->provider->value];
         $key = implode('', array_map(static fn (string $part): string => strlen($part).':'.$part, $parts));
@@ -194,7 +194,7 @@ final readonly class ReviewJob
         return new JobId('review-'.substr(hash('sha256', $key), 0, 40));
     }
 
-    private function commandFor(ReviewJobRequest $request): JobCommand
+    private function commandFor(#[SensitiveParameter] ReviewJobRequest $request): JobCommand
     {
         return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->reviewScript), 'intakt-review', self::CHECKOUT, $request->head, self::PROMPT, $request->model->provider->value, $request->model->model, ...($request->login instanceof AccountLogin ? [self::LOGIN] : []));
     }
@@ -209,7 +209,7 @@ final readonly class ReviewJob
         }
     }
 
-    private function answerOf(ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result): ReviewJobAnswer
+    private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result): ReviewJobAnswer
     {
         if (!$result instanceof JobResult) {
             throw ReviewJobFailure::withoutResult();
@@ -225,13 +225,13 @@ final readonly class ReviewJob
     /**
      * @return list<TokenUsageInterface>
      */
-    private function usageIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): array
+    private function usageIn(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): array
     {
         return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
     // Before the CLI only with a log and no sign of the CLI; any doubt, a missing log too, counts as after, because that leaves the call unsettled instead of settling a paid call as free.
-    private function stageOf(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
+    private function stageOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
     {
         $before = null !== $output->contents(self::LOG) && !$this->showsTheCli($request, $output);
 
@@ -239,12 +239,12 @@ final readonly class ReviewJob
     }
 
     // The script's start or exit line, or anything in the answer, because only the CLI writes to it and the script removes it when the CLI does not run; either may be lost without the other. Read before the redaction, because a login that is part of the line would hide it.
-    private function showsTheCli(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): bool
+    private function showsTheCli(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): bool
     {
         return '' !== ($output->contents(self::ANSWER) ?? '') || [] !== $this->linesIn($output->contents(self::LOG) ?? '', preg_quote($request->model->provider->value, '/').' (started|exited with \d+)');
     }
 
-    private function answered(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobAnswer
+    private function answered(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobAnswer
     {
         $provider = $request->model->provider;
         $status = $this->cliStatusIn($request, $output) ?? throw ReviewJobFailure::withoutCliExit($provider, $this->usageIn($request, $output));
@@ -257,7 +257,7 @@ final readonly class ReviewJob
     }
 
     // The CLI cannot set the script's exit code, which is not 0 only before the CLI ran or when the log could not be written; with a sign of the CLI, it ran. Without a log, a signal may have ended a job that had one, and any other code is the script's own or that of the start check before it.
-    private function endedWith(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, int $exitCode): ReviewJobFailure
+    private function endedWith(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, int $exitCode): ReviewJobFailure
     {
         $neverLogged = null === $output->contents(self::LOG) && $exitCode <= self::LAST_OWN_EXIT_CODE && !$this->showsTheCli($request, $output);
 
@@ -268,13 +268,13 @@ final readonly class ReviewJob
     }
 
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.
-    private function refusalIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?string
+    private function refusalIn(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?string
     {
         return array_last($this->linesIn($request->withoutLogin($output->contents(self::LOG) ?? ''), 'refused: (.*)'));
     }
 
     // The last such line, because the script writes it after the CLI ended, and the CLI's own errors in the log come before it.
-    private function cliStatusIn(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?int
+    private function cliStatusIn(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ?int
     {
         $status = array_last($this->linesIn($output->contents(self::LOG) ?? '', preg_quote($request->model->provider->value, '/').' exited with (\d+)'));
 

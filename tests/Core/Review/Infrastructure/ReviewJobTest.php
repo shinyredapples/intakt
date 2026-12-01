@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
@@ -39,10 +40,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use SensitiveParameter;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
@@ -465,6 +468,25 @@ final class ReviewJobTest extends TestCase
         self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
     }
 
+    public function testNoFailuresTraceHoldsThePrompt(): void
+    {
+        $wrongAccount = new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-login-token');
+        $model = new ResolvedModel(Provider::ClaudeCode, 'model');
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', str_repeat('0', 40), 'correctness', $model, 'PLANT-prompt');
+        $calls = [static fn (): ReviewJobRequest => new ReviewJobRequest('demo', '/checkout', str_repeat('0', 40), 'correctness', $model, 'PLANT-prompt', $wrongAccount)];
+        foreach ([new JobEnd(JobCause::Exited, 0), new JobEnd(JobCause::Exited, 1), new JobEnd(JobCause::TimedOut, 137)] as $end) {
+            $job = $this->reviews(new JobResult($end, OutputFiles::of([])));
+            $calls[] = static fn (): ReviewJobAnswer => $job->run($request);
+        }
+
+        foreach ($calls as $number => $call) {
+            $shown = $this->shownByAFailureOf($call);
+
+            self::assertStringStartsWith('told:', $shown, (string) $number);
+            self::assertStringNotContainsString('PLANT-', $shown, (string) $number);
+        }
+    }
+
     /**
      * @return iterable<string, array{ResolvedModel, Provider}>
      */
@@ -650,5 +672,23 @@ final class ReviewJobTest extends TestCase
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
         return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
+    }
+
+    // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.
+    private function shownByAFailureOf(#[SensitiveParameter] Closure $call): string
+    {
+        $shown = '';
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $call();
+        } catch (ReviewJobFailure|InvalidArgumentException $failure) {
+            for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                $shown .= 'told:'.$cause->getMessage().print_r(array_filter($cause->getTrace(), static fn (array $frame): bool => !str_starts_with($frame['class'] ?? '', 'PHPUnit')), true);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        return $shown;
     }
 }

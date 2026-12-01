@@ -12,6 +12,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
@@ -124,7 +125,7 @@ final class ReviewJobAnswerTest extends TestCase
     public function testAFailedAnswerKeepsTheRawOutputAndTheRedactorOutOfItsTrace(): void
     {
         $plant = 'PLANT-review-login';
-        $output = '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":15,"output_tokens":5}}}'."\n".'{"type":"result","is_error":true,"result":"'.$plant.'"}'."\n".'{"type":';
+        $output = '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":15,"output_tokens":5}}}'."\n".'{"type":"result","is_error":true,"result":"'.$plant.'","\u0050LANT-review-login":1}'."\n".'{"type":';
 
         $failure = null;
         $arguments = ini_set('zend.exception_ignore_args', '0');
@@ -137,7 +138,7 @@ final class ReviewJobAnswerTest extends TestCase
 
         self::assertInstanceOf(ReviewJobFailure::class, $failure);
         self::assertSame(15, $failure->usage[0]->getPromptTokens());
-        self::assertStringNotContainsString($plant, print_r($failure->getTrace(), true));
+        self::assertStringNotContainsString('LANT-review-login', print_r($failure->getTrace(), true));
     }
 
     public function testCodexsAnswerOfACompletedTurnStandsWhenALaterTurnWithoutAMessageFails(): void
@@ -243,6 +244,18 @@ final class ReviewJobAnswerTest extends TestCase
 
         self::assertCount(1, ReviewJobAnswer::usageIn(Provider::ClaudeCode, $message."\n".'{"type":"assis', strval(...)));
         self::assertSame([], ReviewJobAnswer::usageIn(Provider::ClaudeCode, '{"type":"assis'."\n".$message, strval(...)));
+    }
+
+    #[TestWith([Provider::ClaudeCode, '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":100,"output_tokens":20}}}'])]
+    #[TestWith([Provider::Codex, '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testOnlyALineWithoutItsLineEndIsACutOne(Provider $provider, string $event): void
+    {
+        foreach (['', "\n", "\r\n", "\n".'{"type":', "\n".$event."\n".'{"type":'] as $end) {
+            self::assertNotSame([], ReviewJobAnswer::usageIn($provider, $event.$end, strval(...)), $end);
+        }
+        foreach (['{"type:'."\n", '{"type":'."\n", '{"type":'."\r\n", '{"type":'."\n\n", '{"type":'."\n  ", 'noise'."\n", '{"type":'."\n".'{"type":', '["list"]'."\n"] as $end) {
+            self::assertSame([], ReviewJobAnswer::usageIn($provider, $event."\n".$end, strval(...)), $end);
+        }
     }
 
     public function testACutOffLastLineStillRefusesTheAnswer(): void

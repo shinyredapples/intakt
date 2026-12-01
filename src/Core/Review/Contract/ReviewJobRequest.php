@@ -11,6 +11,7 @@ use Intakt\Core\Platform\Contract\HeldCredentialSpans;
 use Intakt\Core\Platform\Contract\RedactedSpans;
 use Intakt\Core\Platform\Contract\Redaction;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 final readonly class ReviewJobRequest
 {
@@ -23,6 +24,7 @@ final readonly class ReviewJobRequest
         public string $reviewer,
         public ResolvedModel $model,
         // Passed to the CLI as it is, so untrusted text in it is fenced by whoever writes it.
+        #[SensitiveParameter]
         public string $prompt,
         // Null only for a run whose CLI needs none, because a job is given the login of the account it runs on and no other.
         public ?AccountLogin $login = null,
@@ -34,7 +36,7 @@ final readonly class ReviewJobRequest
     }
 
     // Only the login's value, not the other shapes of a log line, because a cut header in the answer could take the verdict with it; they are redacted where the verdict is stored.
-    public function withoutLogin(string $text): string
+    public function withoutLogin(#[SensitiveParameter] string $text): string
     {
         if (!$this->login instanceof AccountLogin) {
             return $text;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use SensitiveParameter;
 use Symfony\AI\Platform\Exception\RuntimeException;
 use Throwable;
 
@@ -74,6 +76,27 @@ final class VerdictInTextTest extends TestCase
         yield 'half a surrogate pair' => [str_replace('"symbol":null', '"symbol":"\ud800"', $quoted), null];
     }
 
+    public function testARefusedVerdictKeepsItsRawTextOutOfEveryTraceOfTheChain(): void
+    {
+        $extra = str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1,"resolved"', self::PROPOSAL_ONLY);
+        $tooLarge = str_replace('"resolved"', '"'.self::ESCAPED_TOKEN.'":1e999,"resolved"', self::PROPOSAL_ONLY);
+        $answers = [
+            [AnswerForm::ProseAroundBlock, $this->fenced($extra)],
+            [AnswerForm::ProseAroundBlock, "~~~\n".self::TOKEN."\n~~~\n".$this->fenced($tooLarge)],
+            [AnswerForm::ProseAroundBlock, '```'.self::TOKEN."\n".$this->fenced($extra)],
+            [AnswerForm::ProseAroundBlock, $this->fenced($extra).$this->fenced($extra)],
+            [AnswerForm::Json, $extra],
+            [AnswerForm::Json, $tooLarge],
+        ];
+        $request = $this->request();
+        foreach ($answers as $number => [$form, $answer]) {
+            $shown = $this->shownByAFailureOf(static fn (): Verdict => new VerdictInText(StoredSerializerFactory::create(), $form)->verdictOf($answer, $request->withoutLogin(...)));
+
+            self::assertStringStartsWith('told:', $shown, (string) $number);
+            self::assertStringNotContainsString('LANT-login-token', $shown, (string) $number);
+        }
+    }
+
     // Asked of the redactor, because the strict mapping refuses such JSON whatever the redactor was given.
     #[DataProvider('jsonThatCannotBeWrittenAgain')]
     public function testJsonThatCannotBeWrittenAgainIsNeverReadWithItsEscapes(string $json): void
@@ -106,9 +129,7 @@ final class VerdictInTextTest extends TestCase
 
     private function read(string $json): Verdict
     {
-        $request = new ReviewJobRequest('alpha', '/checkout', str_repeat('a', 40), 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'prompt', new AccountLogin(new Account(Provider::ClaudeCode, 'team'), self::TOKEN));
-
-        return $this->reader()->verdictOf($this->fenced($json), $request->withoutLogin(...));
+        return $this->reader()->verdictOf($this->fenced($json), $this->request()->withoutLogin(...));
     }
 
     private function reader(): VerdictInText
@@ -119,5 +140,28 @@ final class VerdictInTextTest extends TestCase
     private function fenced(string $json): string
     {
         return "```json\n".$json."\n```";
+    }
+
+    private function request(): ReviewJobRequest
+    {
+        return new ReviewJobRequest('alpha', '/checkout', str_repeat('a', 40), 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'prompt', new AccountLogin(new Account(Provider::ClaudeCode, 'team'), self::TOKEN));
+    }
+
+    // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.
+    private function shownByAFailureOf(#[SensitiveParameter] Closure $call): string
+    {
+        $shown = '';
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $call();
+        } catch (RuntimeException $failure) {
+            for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                $shown .= 'told:'.$cause->getMessage().print_r(array_filter($cause->getTrace(), static fn (array $frame): bool => !str_starts_with($frame['class'] ?? '', 'PHPUnit')), true);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        return $shown;
     }
 }

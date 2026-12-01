@@ -6,6 +6,9 @@
 # Also exits with 1 before the CLI runs when the log or its start line cannot be written, and after it when its exit line cannot.
 # Writes review.log (refusals, '<provider> started' just before the CLI, the CLI's errors, '<provider> exited with <status>') and answer (the CLI's standard output) into INTAKT_JOB_OUTPUT.
 # Each of its own lines starts on a new line, because git or the CLI may have left its last error without a line end.
+# Before anything reads the login, because bash as the image's sh takes its options from SHELLOPTS: tracing would write the login to the log, allexport would put it into the environment of every command.
+set +xv
+set +a
 set -u
 set -f
 
@@ -38,12 +41,12 @@ index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
 
-# The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like) and NODE_OPTIONS, which would point git elsewhere or load code into the CLI.
+# The image may export git variables (GIT_DIR, GIT_INDEX_FILE, GIT_CONFIG_COUNT and the like), NODE_OPTIONS and BASH_ENV, which would point git elsewhere or load code into the CLI.
 harden_environment() {
     for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
         unset "$name"
     done
-    unset NODE_OPTIONS
+    unset NODE_OPTIONS BASH_ENV
     GIT_CONFIG_GLOBAL=/dev/null
     GIT_CONFIG_NOSYSTEM=1
     GIT_ATTR_NOSYSTEM=1
