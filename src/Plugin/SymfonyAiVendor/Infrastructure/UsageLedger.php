@@ -95,7 +95,7 @@ final readonly class UsageLedger
      *
      * @throws UsageNotRecorded
      */
-    public function settleReported(UsageReservation $reservation, array $usage, ?Account $account = null): void
+    public function settleReported(UsageReservation $reservation, array $usage, ?Account $account): void
     {
         $this->record(new UsageSettled($reservation->call, 'settled', array_map(fn (TokenUsageInterface $part): TokenUsageRow => $this->asRow($part, $account?->key()), $usage)));
     }
