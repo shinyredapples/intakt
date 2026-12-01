@@ -179,10 +179,9 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $named > $stored ? EveryAccountCoolingDown::inNoStore($this->provider, $named) : new EveryAccountCoolingDown($this->provider, $stored);
     }
 
-    // Per account the longer of its stored wait and what this call's own limit still has to run, because a window that already ran when the limit came keeps its shorter end (a pin whose save failed falls back to it): the stores would let the next call send again before the limit resets, so a longer named wait is held by the catcher alone.
+    // A running account window keeps its shorter end, so the call's own limit counts too; a longer wait no store holds.
     /**
      * @param array<string, int> $waits
-     *
      * @return array<string, int>
      */
     private function withNamedLimits(array $waits, SendFailures $failures): array
