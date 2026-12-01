@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\EarlierRound;
 use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
@@ -183,7 +184,7 @@ final readonly class RecurringP1s
                 $coveredHeads[$head] = true;
 
                 if (!isset($handedOver[$key][$head])) {
-                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, $earlier);
+                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, array_map(static fn (string $round): EarlierRound => new EarlierRound($round), $earlier));
                 }
 
                 $earlier[] = $first;

@@ -7,7 +7,7 @@ namespace Intakt\Core\Review\Contract;
 final readonly class RecurringP1HandedOver
 {
     /**
-     * @param list<string> $earlierRounds
+     * @param list<EarlierRound> $earlierRounds
      */
     public function __construct(
         public string $round,

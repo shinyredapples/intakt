@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception as DatabaseFailure;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Review\Contract\ChangeAddress;
@@ -98,7 +98,7 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
             $fixture->transactions()->withLockedRoundAndChange(Uuid::fromString($round), static function (): void {
             });
             self::fail('The insert of the canonical row should end the transaction.');
-        } catch (DatabaseFailure) {
+        } catch (Exception) {
             self::assertFalse($connection->isTransactionActive());
         } finally {
             $connection->executeStatement('DROP TRIGGER IF EXISTS abort_findings_insert');

@@ -331,7 +331,7 @@ final class StandingHandOversTest extends KernelTestCase
         $record->of($this->fixture->round($third));
 
         self::assertSame([[$second, $first], [$third, $first]], array_map(static fn (array $found): array => [$found['round'], $found['first_round']], $this->payloadsOf(LedgerEventKind::RecurringP1Found)));
-        self::assertSame([[$third, [$first, $second]]], array_map(static fn (array $handOver): array => [$handOver['round'], $handOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+        self::assertSame([[$third, [$first, $second]]], array_map(static fn (array $handOver): array => [$handOver['round'], array_column($handOver['earlier_rounds'], 'round')], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
         $this->expectException(TaskHandedOverOnRecurringP1::class);
 
         $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);

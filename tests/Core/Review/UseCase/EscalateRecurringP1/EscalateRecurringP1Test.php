@@ -799,7 +799,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         self::assertSame(2, substr_count($printed, ' recurring_p1_found '));
         self::assertSame(1, substr_count($printed, ' escalation_reviewed {"round":"'.$second.'","finding":"F1"'));
         self::assertSame(1, substr_count($printed, ' recurring_p1_handed_over {"round":"'.$third.'","finding":"F1"'));
-        self::assertStringContainsString('"earlier_rounds":["'.$first.'","'.$second.'"]', $printed);
+        self::assertStringContainsString('"earlier_rounds":[{"round":"'.$first.'"},{"round":"'.$second.'"}]', $printed);
         self::assertGreaterThan(strpos($printed, ' escalation_reviewed '), strpos($printed, ' recurring_p1_handed_over '));
         self::assertCount(1, $this->fixture->escalations->messages);
     }

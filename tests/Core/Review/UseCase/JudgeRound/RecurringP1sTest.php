@@ -390,7 +390,7 @@ final class RecurringP1sTest extends KernelTestCase
 
         self::assertCount(1, $handedOver);
         self::assertSame($third, $handedOver[0]['round']);
-        self::assertSame([$first, $second], $handedOver[0]['earlier_rounds']);
+        self::assertSame([$first, $second], array_column($handedOver[0]['earlier_rounds'], 'round'));
     }
 
     public function testARecurrenceOnAThirdHeadQueuesNoEscalationReviewAndReusesNoVerdict(): void
@@ -448,7 +448,7 @@ final class RecurringP1sTest extends KernelTestCase
 
         $this->recordedInOrder($b, $c, $a);
 
-        self::assertSame([[$c, [$a, $b]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], $handedOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+        self::assertSame([[$c, [$a, $b]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], array_column($handedOver['earlier_rounds'], 'round')], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
     }
 
     public function testAnotherRoundOnTheHandedOverHeadQueuesNoEscalationAndHandsNothingOverAgain(): void
@@ -492,7 +492,7 @@ final class RecurringP1sTest extends KernelTestCase
 
         $this->recordedInOrder($a, $b, $c, $d);
 
-        self::assertSame([[$c, [$a, $b]], [$d, [$a, $b, $c]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], $handedOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+        self::assertSame([[$c, [$a, $b]], [$d, [$a, $b, $c]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], array_column($handedOver['earlier_rounds'], 'round')], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
     }
 
     public function testAnEarlierHeadJudgedLateWithOnlyTwoHeadsHandsNothingOver(): void
