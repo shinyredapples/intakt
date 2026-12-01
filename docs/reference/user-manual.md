@@ -4,7 +4,7 @@ The complete reference, kept as it was; the user guide starts at [docs/user/READ
 
 For owners who run Intakt. Each feature gets a page here, written in the same change as the feature: what it does, how to set it up, and what to do when it goes wrong.
 
-Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0-RC1 (some components are still on an 8.2 beta).
+Intakt runs on PHP 8.5.12 or later and Symfony 8.2: an install holds Symfony 8.2.0.
 
 The [README](../../README.md) opens with a picture of the whole team: the octopus conducts, then the Tech lead, Developer, Code reviewer, Judge, Security engineer, Designer, AI engineer, Maintainer and Technical writer, in that order. It follows your light or dark color scheme and is decoration only.
 
