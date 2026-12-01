@@ -80,12 +80,12 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     public function testAProjectFileThatINTAKTCONFIGNamesSaysSoAndEachModelShowsItsRates(): void
     {
-        $this->showSettings(['budget' => ['prices' => ['m' => ['input' => 3, 'output' => 15]]]], 'var/data/intakt.yaml', ['m' => ['input' => 3.0, 'output' => 15.0]]);
+        $this->showSettings(['budget' => ['prices' => ['m' => ['input' => 3, 'output' => 15]]]], 'var/data/intakt.yaml', ['m' => ['input' => 3.0, 'output' => 15.0, 'cache_read' => 0.3, 'cache_write' => 3.75]]);
 
         $page = $this->browser->request('GET', '/settings');
 
         self::assertSame(['var/data/intakt.yaml', 'Set by INTAKT_CONFIG'], [$page->filter('#s-file .v')->text(), $page->filter('#s-file .from')->text()]);
-        self::assertSame(['m: $3 input, $15 output per million tokens.'], $page->filter('#s-prices .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
+        self::assertSame(['m: $3 input, $15 output, $0.3 cache read, $3.75 cache write per million tokens.'], $page->filter('#s-prices .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
     }
 
     public function testEveryRowSaysWhereItsValueComesFromAndOffersNoControl(): void
@@ -132,7 +132,7 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
 
     /**
      * @param array<string, mixed>                              $file
-     * @param array<string, array{input: float, output: float}> $prices
+     * @param array<string, array{input: float, output: float, cache_read: float, cache_write: float}> $prices
      */
     private function showSettings(array $file, ?string $variable = null, array $prices = []): void
     {
@@ -155,6 +155,12 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
             ['alpha' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => ['stall']]],
             [],
             ['alpha' => 200_000],
+            [],
+            [],
+            null,
+            [],
+            [],
+            [],
             [],
         ));
     }

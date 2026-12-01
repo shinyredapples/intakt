@@ -52,6 +52,7 @@ final readonly class ProjectFileKeys
 
                 continue;
             }
+            $paths[] = ['projects', (string) $key];
             $entryName = self::nameOf($entry) ?? (string) $key;
             foreach ($entry as $setting => $value) {
                 $setting = self::normalized((string) $setting, $entry);
