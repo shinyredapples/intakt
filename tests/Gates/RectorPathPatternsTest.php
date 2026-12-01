@@ -50,14 +50,18 @@ final class RectorPathPatternsTest extends TestCase
         self::assertSame([$this->root.'/src/[ab]/A.php', $this->root.'/src/[ab]/B.php'], $this->patternsFor('src/[ab]/A.php', 'src/[ab]/B.php'));
     }
 
-    public function testASingleFileAndAMissingFileKeepTheirPaths(): void
+    public function testAFolderWithASingleFileKeepsItsPath(): void
     {
-        $this->write('src/A.php', 'lib/B.php');
+        $this->write('src/A.php');
 
-        self::assertSame(
-            [$this->root.'/src/A.php', $this->root.'/lib/B.php', $this->root.'/lib/Gone.php'],
-            $this->patternsFor('src/A.php', 'lib/B.php', 'lib/Gone.php'),
-        );
+        self::assertSame([$this->root.'/src/A.php'], $this->patternsFor('src/A.php'));
+    }
+
+    public function testAMissingFileKeepsItsPath(): void
+    {
+        $this->write('lib/A.php', 'lib/B.php');
+
+        self::assertSame([$this->root.'/lib/*.php', $this->root.'/lib/Gone.php'], $this->patternsFor('lib/A.php', 'lib/B.php', 'lib/Gone.php'));
     }
 
     protected function setUp(): void
