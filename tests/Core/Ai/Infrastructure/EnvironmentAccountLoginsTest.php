@@ -191,6 +191,35 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(60, $this->waitOf($this->logins($cooldowns)));
     }
 
+    public function testAKeyRejectedAfterItsCooldownReadIsNotTheRecordedPick(): void
+    {
+        $until = null;
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => 'default' === $account->name ? $until : null);
+        $cooldowns->method('isRejected')->willReturnCallback(function (Account $account) use (&$until): bool {
+            if ('default' !== $account->name) {
+                return false;
+            }
+
+            $until = $this->clock->now()->modify('+60 seconds');
+
+            return true;
+        });
+
+        self::assertSame(['team', 'team'], $this->pickAndLoginOf($cooldowns));
+        self::assertSame(['default'], array_map(static fn (LeftOutAccount $left): string => $left->account->name, $this->picks->recorded[0]->leftOut));
+    }
+
+    public function testAKeyThatStaysRejectedWithoutACooldownIsNeverTheRecordedPick(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('freeAt')->willReturn(null);
+        $cooldowns->method('isRejected')->willReturnCallback(static fn (Account $account): bool => 'default' === $account->name);
+
+        self::assertSame(['team', 'team'], $this->pickAndLoginOf($cooldowns));
+        self::assertSame(['default'], array_map(static fn (LeftOutAccount $left): string => $left->account->name, $this->picks->recorded[0]->leftOut));
+    }
+
     public function testNoEnabledAccountIsNothingToWaitFor(): void
     {
         try {

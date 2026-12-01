@@ -60,19 +60,18 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         $ranked = $this->ranked();
         $ends = $this->freeInstants($ranked);
+        $rejected = $this->rejected();
         // Typed apart and recorded as no pick, because a wait brings nothing back when every key was rejected.
-        $this->refuseWhenEveryKeyIsIn($this->rejected());
-        $this->ranking->record($this->pickOf($ranked, $ends, $this->clock->now()));
+        $this->refuseWhenEveryKeyIsIn($rejected);
+        $ends = $this->withRejectedReadAgain($ends, $rejected);
+        $this->ranking->record($this->pickOf($ranked, $this->readOf($ends, $rejected, $this->clock->now())));
 
         // Decided anew after the write and nothing of the pick is used again, because another worker's limit, reading or rejected key can land during it.
         $ranked = $this->ranked();
         $ends = $this->freeInstants($ranked);
         $rejected = $this->rejected();
         $this->refuseWhenEveryKeyIsIn($rejected);
-        // Read again, because the cooldown of a key seen rejected here was read before the rejection landed.
-        foreach ($rejected as $name) {
-            $ends[$name] = $this->cooldowns->freeAt($this->logins[$name]->account);
-        }
+        $ends = $this->withRejectedReadAgain($ends, $rejected);
 
         $seconds = $this->secondsUntilStart($ends, $ranked, $rejected);
         $first = array_search(0, $seconds, true);
@@ -123,15 +122,37 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
     }
 
+    // Read again, because the cooldown of a key seen rejected was read before the rejection landed.
     /**
      * @param array<string, DateTimeImmutable|null> $ends
+     * @param list<string>                          $rejected
+     *
+     * @return array<string, DateTimeImmutable|null>
      */
-    private function pickOf(RankedAccounts $ranked, array $ends, DateTimeImmutable $now): RankedAccounts
+    private function withRejectedReadAgain(array $ends, array $rejected): array
     {
-        $read = new AccountWaits(
-            array_map(fn (?DateTimeImmutable $end): int => $this->secondsTo($end ?? $now, $now), $ends),
+        foreach ($rejected as $name) {
+            $ends[$name] = $this->cooldowns->freeAt($this->logins[$name]->account);
+        }
+
+        return $ends;
+    }
+
+    // A key seen rejected waits as one that cools down, so the recorded pick never names it and lists it as left out.
+    /**
+     * @param array<string, DateTimeImmutable|null> $ends
+     * @param list<string>                          $rejected
+     */
+    private function readOf(array $ends, array $rejected, DateTimeImmutable $now): AccountWaits
+    {
+        return new AccountWaits(
+            $this->waitsOf($ends, $rejected, $now),
             array_map(static fn (?DateTimeImmutable $end): DateTimeImmutable => $end ?? $now, $ends),
         );
+    }
+
+    private function pickOf(RankedAccounts $ranked, AccountWaits $read): RankedAccounts
+    {
         $open = array_values(array_filter($ranked->inOrder, static fn (Account $account): bool => 0 === $read->waits[$account->name]));
 
         return new CoolingAccounts(Provider::ClaudeCode, $this->ranking)->pickOf(new RankedAccounts($open, $ranked->leftOut), $read);
@@ -147,14 +168,27 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     private function secondsUntilStart(array $ends, RankedAccounts $ranked, array $rejected): array
     {
         $now = $this->clock->now();
+        $seconds = $this->waitsOf($ends, $rejected, $now);
+        foreach ($ranked->leftOut as $left) {
+            $seconds[$left->account->name] = max($seconds[$left->account->name], $this->secondsLeftOut($left, $now));
+        }
+
+        return $seconds;
+    }
+
+    // One helper for the recorded pick and the login, because two ways to count a wait would let them name different accounts.
+    /**
+     * @param array<string, DateTimeImmutable|null> $ends
+     * @param list<string>                          $rejected
+     *
+     * @return array<string, int>
+     */
+    private function waitsOf(array $ends, array $rejected, DateTimeImmutable $now): array
+    {
         $seconds = [];
         foreach ($ends as $name => $end) {
             // At least a second for a rejected key, because its cooldown alone does not bring it back.
             $seconds[$name] = max(in_array($name, $rejected, true) ? 1 : 0, $this->secondsTo($end ?? $now, $now));
-        }
-
-        foreach ($ranked->leftOut as $left) {
-            $seconds[$left->account->name] = max($seconds[$left->account->name], $this->secondsLeftOut($left, $now));
         }
 
         return $seconds;
