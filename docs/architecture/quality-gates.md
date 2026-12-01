@@ -125,7 +125,7 @@ It judges the PHPDoc-resolved parameter, by-reference output (`@param-out`) and 
 
 A contract class judges every member it exposes as PHP and PHPStan resolve it in that class, also the members of a contract trait, so a type that only the class fills or resolves (`@use`, `self::ITEMS`) is refused there, also in a run over changed files that leaves the trait out. The same violation is therefore reported at the trait and at the class, on purpose: one fix clears both.
 
-A member a trait brings is reported on the class's line. Each name of a trait method, also a new public alias, is checked on the class with the visibility `TraitMethodVisibility` reads from the source's `use` blocks, composed by `TraitCompositionRules`.
+A member a trait brings is reported on the class's line. Each name of a trait method, also a new public alias, is checked on the class with the visibility `TraitMethodVisibility` reads from the source's `use` blocks, composed by `TraitCompositionRules`. Its types come from the PHPDoc of the declaration PHP keeps, also for a method the class aliases and for an abstract one that `insteadof` excludes.
 
 `TraitComposition` of `testMethodSentence` uses the same rules: a change without a visibility, such as `method as final;`, gives back the visibility the used trait gives the method, as PHP 8.5's reflection shows.
 
@@ -140,8 +140,6 @@ A promoted public property is judged as the property. When a public constructor'
 A promoted private or protected property is judged by the `@param` of a public constructor (in any letter case), whatever its `@var` says. The `@param` is read with PHPStan's `FileTypeMapper` where the constructor is declared, because PHPStan types the parameter like the property. A constructor parameter that only shares its name with a property a parent promotes is an ordinary parameter.
 
 Not judged are private and protected methods, a method that a built-in PHP interface of the class declares (such as `JsonSerializable::jsonSerialize()`), declared (not promoted) properties, arrays nested in a generic object type (`iterable<...>`, `Traversable<...>`) and files outside a `Contract/` folder. The finding names the member and its type and says how to comply. Tests: `tests/Gates/ContractArrayTypeRuleTest.php`.
-
-Two differences from PHP are known: PHPStan reads an aliased trait method under its original name by its native type, without its PHPDoc, and `TraitCompositionRules` applies `insteadof` to an abstract method that PHP keeps. A trait under `Contract/` is judged on its own declaration in both cases.
 
 ### Route names follow use cases
 
