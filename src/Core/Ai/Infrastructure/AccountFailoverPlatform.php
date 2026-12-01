@@ -182,6 +182,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // A running account window keeps its shorter end, so the call's own limit counts too; a longer wait no store holds.
     /**
      * @param array<string, int> $waits
+     *
      * @return array<string, int>
      */
     private function withNamedLimits(array $waits, SendFailures $failures): array

@@ -198,7 +198,7 @@ Only a platform that is not an `AccountFailoverPlatform` is judged by `AccountCo
 
 The tier's own provider is judged per model, so a cooling pin moves the tier to the same model on another router provider (the pinned fallback, issue #2825; another model on the provider is a substitute, tried in the order listed), which the account, not cooled by the pinned 429, serves at once; every other provider is judged by the first model listed on it.
 
-The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before a pinned `:provider`; other names, such as `ft:` IDs, compare whole); `SymfonyAiVendor` uses it too, so a review answered by another model on the own provider returns that provider and model as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, while a pinned fallback of the same model returns none, and the ledger records the model that answered.
+The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon); `SymfonyAiVendor` uses it too, so a review answered by another model on the own provider returns that provider and model as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, while a pinned fallback of the same model returns none, and the ledger records the model that answered.
 
 A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback, because the router may then pick a provider that refuses tools together with structured output; each fallback names its router provider, chosen among those the router lists with both. A substitute that names a policy keeps its listed place, because the router may send it to the provider whose pin cools.
 
