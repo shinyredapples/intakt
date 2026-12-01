@@ -69,7 +69,7 @@ final class InterruptedReviewerTest extends KernelTestCase
         $id = $this->fixture->bus->messages[0]->reviewerId;
         $leases = $this->fixture->leases($this->fixture->entities);
         $reviewer = $leases->take($id);
-        $reviewer->recordAgentSession('session-1');
+        $reviewer->recordAgentSession('session-1', 'claude_code.default');
         $this->fixture->entities->flush();
         $this->fixture->clock->modify('+1 hour');
 
@@ -120,7 +120,7 @@ final class InterruptedReviewerTest extends KernelTestCase
         $id = $this->fixture->bus->messages[0]->reviewerId;
         $leases = $this->fixture->leases($this->fixture->entities);
         $reviewer = $leases->take($id);
-        $reviewer->recordAgentSession($session);
+        $reviewer->recordAgentSession($session, 'claude_code.default');
         $this->fixture->entities->flush();
         $leases->recordInterrupted($reviewer);
 

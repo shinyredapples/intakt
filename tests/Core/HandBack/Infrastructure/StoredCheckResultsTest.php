@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\HandBack\Infrastructure;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
+use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Domain\CheckResultRecord;
+use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
+
+#[Group('persistence')]
+#[CoversClass(StoredCheckResults::class)]
+#[CoversClass(HeadCheckResult::class)]
+#[UsesClass(CheckResultRecord::class)]
+final class StoredCheckResultsTest extends KernelTestCase
+{
+    private const string HEAD = '3f9c0a1b2d4e5f603f9c0a1b2d4e5f603f9c0a1b';
+
+    private const string OTHER_HEAD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+
+    public function testARecordedResultIsReadBackForItsHead(): void
+    {
+        $result = new HeadCheckResult(CheckVerdict::Failed, 81234, ['cs', 'phpstan'], 4211);
+
+        $this->results()->record(self::HEAD, $result);
+
+        self::assertEquals($result, $this->results()->ofHead(self::HEAD));
+    }
+
+    public function testAResultWithoutAReadableLineIsReadBackWithVerdictAndDurationOnly(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::TimedOut, 1800000, null, null));
+
+        self::assertEquals(new HeadCheckResult(CheckVerdict::TimedOut, 1800000, null, null), $this->results()->ofHead(self::HEAD));
+    }
+
+    public function testAReadForAnotherHeadReturnsNone(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, ['cs'], null));
+
+        self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testASecondResultForTheSameHeadReplacesTheFirst(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, ['cs'], null));
+
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 6000, ['cs', 'docs'], 12));
+
+        self::assertEquals(new HeadCheckResult(CheckVerdict::Passed, 6000, ['cs', 'docs'], 12), $this->results()->ofHead(self::HEAD));
+    }
+
+    public function testAnEmptyListOfPassedGatesStaysApartFromAnUnreadableLine(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, [], null));
+
+        self::assertSame([], $this->results()->ofHead(self::HEAD)?->passedGates);
+    }
+
+    public function testARowWithAVerdictIntaktDoesNotKnowReadsAsNone(): void
+    {
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+        $connection->insert('handback_check_result', ['head' => self::HEAD, 'verdict' => 'green', 'duration_ms' => 5000]);
+
+        self::assertNull($this->results()->ofHead(self::HEAD));
+    }
+
+    public function testARecordTheDatabaseRefusesIsLoggedAndNotThrown(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with('The check result of a head was not recorded.');
+
+        $this->withoutTable($logger)->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, null, null));
+    }
+
+    public function testAReadTheDatabaseRefusesReturnsNone(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with('The check result of a head could not be read.');
+
+        self::assertNull($this->withoutTable($logger)->ofHead(self::HEAD));
+    }
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+        EmptyDatabase::rowsIn(self::getContainer());
+    }
+
+    private function results(): StoredCheckResults
+    {
+        $results = self::getContainer()->get(StoredCheckResults::class);
+        self::assertInstanceOf(StoredCheckResults::class, $results);
+
+        return $results;
+    }
+
+    private function withoutTable(LoggerInterface $logger): StoredCheckResults
+    {
+        return new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), $logger);
+    }
+}

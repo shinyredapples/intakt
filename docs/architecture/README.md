@@ -98,6 +98,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Task sizing](task-sizing.md): `intakt:build:size`, the readiness check and size estimate of one new task, and the split of an oversize task into its parts, once.
 - [Build job](build-job.md): the builder's CLI in a job container and what it returns.
 - [Build usage](build-usage.md): the tokens a build spent, read from the `usage.log` it hands back in a separate process under limits and recorded in its ledger row.
+- [Full check runs per task](check-runs.md): `intakt:build:check-runs`, the number and total duration of a task's pre-push check jobs, read from its build step rows.
 - [Builder prompt](builder-prompt.md): what a builder is told, with every untrusted input fenced.
 - [Hand-back checks](hand-back.md): the checks on what a build returns before anything is pushed.
 - [Check job](check-job.md): the pre-push run of the project's checks in a fresh clone, and the pull request text rule (Evidence references, body cap).

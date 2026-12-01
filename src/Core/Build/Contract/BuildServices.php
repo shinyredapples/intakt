@@ -20,4 +20,6 @@ final readonly class BuildServices
     public const string CEILING_TOKENS = 'intakt.build.ceiling_tokens';
 
     public const string TASK_TOTAL_TOKENS = 'intakt.build.task_total_tokens';
+
+    public const string TASK_TOTAL_SECONDS = 'intakt.build.task_total_seconds';
 }

@@ -47,7 +47,7 @@ final class RoundReviewerSessionTest extends TestCase
     public function testStartingAgainAfterAnInterruptionKeepsTheAgentSessionId(): void
     {
         $reviewer = $this->reviewer();
-        $reviewer->recordAgentSession('session-1');
+        $reviewer->recordAgentSession('session-1', 'claude_code.default');
         $reviewer->recordInterruption();
 
         $reviewer->recordStart(new DateTimeImmutable('2026-11-20 12:00:00Z'));
@@ -58,7 +58,7 @@ final class RoundReviewerSessionTest extends TestCase
     public function testARestartAfterAStoppedWorkerClearsTheAgentSessionId(): void
     {
         $reviewer = $this->reviewer();
-        $reviewer->recordAgentSession('session-1');
+        $reviewer->recordAgentSession('session-1', 'claude_code.default');
 
         $reviewer->recordRestart();
 

@@ -26,6 +26,8 @@ final class BuildLimitsKernel extends Kernel
 
     public const int TASK_TOTAL_TOKENS = 12_345;
 
+    public const int TASK_TOTAL_SECONDS = 4_321;
+
     public function getCacheDir(): string
     {
         return parent::getCacheDir().'/build-limits';
@@ -39,6 +41,7 @@ final class BuildLimitsKernel extends Kernel
             $container->setParameter(BuildServices::IDLE_SECONDS, self::IDLE_SECONDS);
             $container->setParameter(BuildServices::CEILING_TOKENS, self::CEILING_TOKENS);
             $container->setParameter(BuildServices::TASK_TOTAL_TOKENS, self::TASK_TOTAL_TOKENS);
+            $container->setParameter(BuildServices::TASK_TOTAL_SECONDS, self::TASK_TOTAL_SECONDS);
         });
     }
 

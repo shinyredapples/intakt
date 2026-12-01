@@ -35,7 +35,7 @@ final readonly class ShowFindingController
         $found = $reviewed instanceof ReviewedRound ? $reviewed->finding($this->paths->findingIn($finding)) : null;
 
         if (!$review instanceof Review || !$reviewed instanceof ReviewedRound || !$found instanceof RoundFinding) {
-            throw new NotFoundHttpException('The ledger holds no judged finding with this id in this round.');
+            throw new NotFoundHttpException('The ledger holds no checked finding with this id in this round.');
         }
 
         return new Response($this->pages->render($request, 'dashboard/finding.html.twig', [

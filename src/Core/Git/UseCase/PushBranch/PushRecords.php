@@ -9,6 +9,7 @@ use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
@@ -39,7 +40,7 @@ final readonly class PushRecords
     // Only when the last word on the pull request is a record of the text at hand: an intent after it is a write whose outcome the ledger never learned, so the forge may hold another text; a rework can also correct the text alone, and a text that went back to an earlier wording has to reach the forge again.
     public function openedChange(BranchPushRequest $request, string $head): ?string
     {
-        $last = $this->last($this->changeRecords(), $request, $head);
+        $last = $this->last($this->changeRecords($request), $request, $head);
 
         if (LedgerEventKind::ChangeOpened !== $last?->kind) {
             return null;
@@ -53,6 +54,22 @@ final readonly class PushRecords
         $known = is_string($opening) && null !== Opening::tryFrom($opening);
 
         return $known && is_string($change) && ($record[self::TEXT_DIGEST] ?? null) === $this->digestOf($request->text) ? $change : null;
+    }
+
+    // Of the branch and not of one head, because a later run can write the pull request for the same head or another one; a count, because the ledger only ever appends, so a write after a push raises it.
+    public function changeRecordsOf(BranchPushRequest $request): int
+    {
+        $count = 0;
+
+        foreach ($this->changeRecords($request) as $recorded) {
+            $payload = $this->decoded($recorded->event->payload);
+
+            if (($payload['project'] ?? null) === $request->project && ($payload['branch'] ?? null) === $request->branch) {
+                ++$count;
+            }
+        }
+
+        return $count;
     }
 
     /**
@@ -108,14 +125,10 @@ final readonly class PushRecords
     /**
      * @return iterable<RecordedEvent>
      */
-    // Read in ledger order across both kinds, because a read of one kind cannot say whether an intent came after the last record.
-    private function changeRecords(): iterable
+    // Read in ledger order across both kinds, because a read of one kind cannot say whether an intent came after the last record; narrowed in the query to rows naming the branch, because these reads run under the branch lock on every build and the callers still check project, branch and head exactly.
+    private function changeRecords(BranchPushRequest $request): iterable
     {
-        foreach ($this->ledger->readInOrder() as $recorded) {
-            if (in_array($recorded->event->kind, self::CHANGE_KINDS, true)) {
-                yield $recorded;
-            }
-        }
+        return $this->ledger->readOfKindsMentioning(new Mentions('"branch":'.json_encode($request->branch, JSON_THROW_ON_ERROR)), ...self::CHANGE_KINDS);
     }
 
     /**

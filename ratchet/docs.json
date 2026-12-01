@@ -61,9 +61,7 @@
       "fa4a6f022f603ee7": 121
     },
     "docs/architecture/build-allowance.md": {
-      "0c9d1a81b2469edf": 690,
       "1315cd0075d7a4da": 162,
-      "28d1f16d2a8871ec": 95,
       "49e8d23c6aa2f205": 176,
       "710d533f627b3e65": 305,
       "e0dacf9cf25b78bf": 303
@@ -141,12 +139,10 @@
       "2aa857fbb51b4e1a": 102,
       "443fa08c5a914fd7": 104,
       "462776949d873f5a": 407,
-      "472c5a7479b6e77b": 253,
       "526b42ee5128dd3d": 122,
       "545e15c8440fed57": 223,
       "5ea43d7bb5283126": 274,
       "616cec7836db248a": 1509,
-      "688a4cf02aaa4998": 82,
       "718ce2c37358a0d5": 81,
       "735e3cf55a723d8b": 189,
       "75feac8a637ffc15": 135,
@@ -1452,7 +1448,6 @@
       "89aacfb1a88ab53d": 279,
       "89f144ce1ed2662f": 133,
       "8dde46bf250ec287": 266,
-      "97f4834d1c9b7c68": 92,
       "99b2819e5f4a904f": 135,
       "9b5135289f17b3f6": 84,
       "a1fc57f3ea9a6f61": 895,
@@ -1576,7 +1571,6 @@
       "0d2d8d7fd2b9025b": 277,
       "0ead1e8575f1482b": 297,
       "23239700fa8dab33": 110,
-      "23301cd4a401a139": 81,
       "26adf27ab5dd8e52": 84,
       "274ae08c40d7f059": 128,
       "2c2085286662fcf2": 139,
@@ -1610,7 +1604,6 @@
       "7b4e63838ae1ae5f": 269,
       "7c9731da0f0f314f": 171,
       "8efbb250c681d9c5": 87,
-      "a44f50806e2bb969": 89,
       "a9a367c507419ca0": 127,
       "af8321be90330d5d": 220,
       "e459959848662e2f": 495,
@@ -1974,7 +1967,6 @@
       "7247e7d0b21c18b2": 93,
       "734b577fb92c5329": 502,
       "74738ad0a6780841": 266,
-      "769094450154f301": 111,
       "77bdc86b0a6d9a71": 264,
       "78d30f0d21766d13": 111,
       "7aad081053e458c4": 157,
@@ -2107,7 +2099,6 @@
       "f258013163f6a396": 305,
       "f2d9204e96df2401": 392,
       "f358c3e785ec6d4b": 376,
-      "f9a24d00501fe6c4": 166,
       "fa0ea45592ce330b": 92,
       "fb4b5c53d5ee497c": 122,
       "fb6bcdb6d88fdcfa": 110,
@@ -2143,7 +2134,6 @@
     },
     "docs/user/04-reading-the-verdict.md": {
       "07eaddf29f8b7a51": 165,
-      "910666a4fc5f8702": 104,
       "9679b3fb36b2ea36": 133
     },
     "docs/user/06-trends-and-status.md": {
@@ -2164,7 +2154,7 @@
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
-      "58042bb451d462c1": 95,
+      "638637fbbd2174d0": 84,
       "657f84f099fbb19e": 99,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
@@ -2178,7 +2168,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14793,
+    "docs/guide/a-tour-of-the-dashboard.md": 14778,
     "docs/guide/accounts-and-costs.md": 3007,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
@@ -2186,7 +2176,7 @@
     "docs/guide/steering-intakt.md": 2395,
     "docs/guide/symfony-in-intakt.md": 2649,
     "docs/guide/the-engine-room.md": 6199,
-    "docs/guide/the-journey-of-a-task.md": 5389,
+    "docs/guide/the-journey-of-a-task.md": 5390,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
@@ -2194,6 +2184,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2517
+    "docs/user/README.md": 2489
   }
 }

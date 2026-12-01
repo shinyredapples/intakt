@@ -65,6 +65,23 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertEqualsWithDelta(300, $this->secondsUntilFree($this->default()), 1);
     }
 
+    public function testAFreeAccountHasNoInstantItIsFreeAt(): void
+    {
+        self::assertNull($this->cooldowns()->freeAt($this->default()));
+    }
+
+    // At a fraction of a second, because the limiter closes its window at a whole one and an end counted on from the clock would keep the fraction; an hour ahead of the system time the limiter reads, so the window is open however slowly the test runs.
+    public function testACoolingAccountIsFreeAtTheVendorsReset(): void
+    {
+        $second = new NativeClock()->now()->getTimestamp() + 3600;
+        $clock = new MockClock(sprintf('@%d.250000', $second));
+        $cooldowns = new AccountCooldownWindows($this->readings, $this->pool, new LockFactory(new InMemoryStore()), $clock, $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
+
+        $cooldowns->coolDown($this->default(), 300);
+
+        self::assertSame(sprintf('%d.000000', $second + 300), $cooldowns->freeAt($this->default())?->format('U.u'));
+    }
+
     public function testTheCooldownOfOneAccountLeavesTheOtherAccountOfItsVendorFree(): void
     {
         $cooldowns = $this->cooldowns();

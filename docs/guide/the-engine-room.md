@@ -128,16 +128,20 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 ## Router providers and their pause
 
-Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model then goes to it.
+Some AI companies are routers: Hugging Face, for example, passes each call on to another company that runs the model. You can name that company, the **router provider**, after a colon in the model's name, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, and every call for that model goes to it.
 
-When the router provider says "too many calls" (a rate limit), Intakt pauses it on that account: for as long as the answer asked, for one minute when it gave no time, never longer than a day and never shorter than a second (a zero or past time waits one second). While the pause lasts, Intakt sends that router provider no call from that account, from any worker on this computer. The account pauses as well, as for any rate limit.
+A routing policy there (`:fastest`, `:cheapest`) names none: the router picks the company for each call, so a rate limit pauses only the account.
+
+When a router provider you named says "too many calls" (a rate limit), Intakt pauses it on that account for as long as the answer asked, or one minute when it gave no time, at most a day and at least a second (also for a zero or past time).
+
+Meanwhile, no worker on this computer calls it from that account. The account pauses too.
 
 What happens to the call then:
 - When another account of the same company is free, the call goes there at once.
 - When no account is free and you named substitutes, the first substitute that can answer reviews in its place. When none of them can answer either, the review ends blocked, with the reason on it.
-- Without a named substitute, the reviewer waits until an account can take the call again, which is never before the router provider's pause on it ends.
+- Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
 
-Moving on to another router provider instead of waiting is planned.
+Planned: moving on to another router provider instead.
 
 ## Cycles and generations: second chances
 

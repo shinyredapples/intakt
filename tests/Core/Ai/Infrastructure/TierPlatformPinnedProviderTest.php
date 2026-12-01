@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
@@ -38,6 +39,7 @@ use Throwable;
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(AccountFailoverPlatform::class)]
 #[UsesClass(ModelWaits::class)]
+#[UsesClass(RouterPolicy::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]

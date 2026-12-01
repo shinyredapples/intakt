@@ -16,13 +16,12 @@ final readonly class BuildObservation
     ) {
     }
 
-    // Both token figures from the caller, because they decide the runaway ceiling and the per-task total, and nothing the job hands back is out of the builder's reach; the untrusted usage may only feed the allowance.
+    // The token figure from the caller, because nothing the job hands back is out of the builder's reach; the ceiling and the per-task total rest on the orchestrator's clock, so a count may only bring their stop forward.
     #[NoDiscard]
-    public function progress(int $tokensUsed, int $taskTokensUsed): BuildProgress
+    public function progress(int $tokensUsed): BuildProgress
     {
         return new BuildProgress(
             $tokensUsed,
-            $taskTokensUsed,
             $this->untrusted->contentFingerprint,
             $this->untrusted->failingTests,
             $this->untrusted->checkRunning,

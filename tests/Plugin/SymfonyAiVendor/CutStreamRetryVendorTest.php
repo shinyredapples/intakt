@@ -8,6 +8,7 @@ use Closure;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -245,6 +246,21 @@ final class CutStreamRetryVendorTest extends KernelTestCase
         self::assertStringContainsString('The provider failed after the answer had started streaming.', $verdict->findings[0]->text);
         self::assertSame([true], $this->streamed);
         self::assertSame(['started', 'unsettled'], array_column($this->ledger->payloads(), 'phase'));
+    }
+
+    public function testAnApiProviderIsNeverGivenTheStepsAgentSession(): void
+    {
+        $given = [];
+        $answer = static function (Model $model, array|string|object $input, array $options) use (&$given): TextResult {
+            $given = $options;
+
+            return new TextResult(VerdictDocument::fromTheDesign()->with('resolved', [])->json());
+        };
+        $request = $this->request();
+
+        $this->vendor($answer)->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, AgentSession::resuming('session-1', 'anthropic.default', static function (): void {})));
+
+        self::assertArrayNotHasKey(AgentSession::OPTION, $given);
     }
 
     protected function setUp(): void

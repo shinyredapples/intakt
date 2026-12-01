@@ -71,6 +71,11 @@ final class AiProvidersTest extends KernelTestCase
         self::assertInstanceOf(PlatformInterface::class, $container->get(Provider::ClaudeCode->platformId(new Account(Provider::ClaudeCode, Account::DEFAULT))));
     }
 
+    public function testTheLoginTokenOfAClaudeCodeAccountIsReadFromItsVariable(): void
+    {
+        self::assertSame([Account::DEFAULT => 'test-value'], $this->bootWith($this->allSet())->getParameter(AiServices::CLAUDE_CODE_TOKENS));
+    }
+
     public function testTheSubscriptionProviderIsDisabledUntilItsLoginTokenIsSet(): void
     {
         $values = $this->allSet();

@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\RouterPolicy;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\AccountPlatform;
@@ -31,6 +32,7 @@ use Psr\Cache\CacheItemInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -47,6 +49,7 @@ use Throwable;
 #[CoversClass(ModelWaits::class)]
 #[UsesClass(PinnedProviderCooldownWindows::class)]
 #[UsesClass(PinnedProvider::class)]
+#[UsesClass(RouterPolicy::class)]
 #[UsesClass(AccountCooldownWindows::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(SendFailures::class)]
@@ -56,6 +59,10 @@ use Throwable;
 final class PinnedProviderCooldownTest extends TestCase
 {
     private const string PINNED = 'moonshotai/Kimi-K3.1-Pro:deepinfra';
+
+    private const string FALLBACK = 'moonshotai/Kimi-K3.1-Pro:together';
+
+    private const string UNPINNED = 'moonshotai/Kimi-K3.1-Pro';
 
     private MockClock $clock;
 
@@ -68,6 +75,29 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame('second', $answer->asText());
         self::assertSame(120, $this->pins->secondsUntilFree($this->deepinfra(Account::DEFAULT)));
         self::assertSame(0, $this->pins->secondsUntilFree($this->deepinfra('team')));
+    }
+
+    // Issue #2861: the router may send a policy's call to any of its providers, so its 429 cools the account, and neither an unpinned alias nor a pinned fallback on it goes back to the provider that refused.
+    public function testA429OfARoutingPolicyCoolsTheAccountLikeAnUnpinnedModel(): void
+    {
+        $requests = [];
+        $router = $this->answering(static function (string|Model $model) use (&$requests): never {
+            $requests[] = $model instanceof Model ? $model->getName() : $model;
+
+            throw new RateLimitExceededException(60);
+        });
+        $accounts = new AccountWindowsOnAClock($this->clock, [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
+        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => $router], $accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+
+        $waits = [];
+        foreach ([self::UNPINNED.':Fastest', self::UNPINNED, self::FALLBACK] as $model) {
+            $out = $this->failureOf(static fn (): object => $platform->invoke($model, 'Review.'));
+            self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
+            $waits[] = $out->secondsUntilAnAccountIsFree;
+        }
+
+        self::assertSame([[60, 60, 60], [self::UNPINNED.':Fastest']], [$waits, $requests]);
+        self::assertSame(0, $this->pins->secondsUntilFree(new PinnedProvider(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 'Fastest')));
     }
 
     public function testA429WithoutARetryAfterCoolsThePinForTheDefaultMinute(): void
