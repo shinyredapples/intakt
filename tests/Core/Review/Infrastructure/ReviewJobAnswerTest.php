@@ -129,7 +129,7 @@ final class ReviewJobAnswerTest extends TestCase
         $failure = null;
         $arguments = ini_set('zend.exception_ignore_args', '0');
         try {
-            (void) ReviewJobAnswer::read(Provider::ClaudeCode, $output, static fn (string $text): string => str_replace($plant, '[redacted]', $text));
+            ReviewJobAnswer::read(Provider::ClaudeCode, $output, static fn (string $text): string => str_replace($plant, '[redacted]', $text));
         } catch (ReviewJobFailure $failure) {
         } finally {
             ini_set('zend.exception_ignore_args', (string) $arguments);

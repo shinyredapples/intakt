@@ -231,6 +231,14 @@ final readonly class ReviewJob
         return ReviewJobAnswer::usageIn($request->model->provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
     }
 
+    // Before the CLI only without the script's start line, because the script writes it just before the CLI runs; any doubt counts as after, because that leaves the call unsettled instead of settling a paid call as free.
+    private function stageOf(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
+    {
+        $started = preg_match('/^'.preg_quote($request->model->provider->value, '/').' started$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''));
+
+        return 1 === $started ? ReviewJobStage::AfterTheCli : ReviewJobStage::BeforeTheCli;
+    }
+
     private function answered(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobAnswer
     {
         $provider = $request->model->provider;
@@ -241,14 +249,6 @@ final readonly class ReviewJob
         }
 
         return ReviewJobAnswer::read($provider, $output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
-    }
-
-    // Before the CLI only without the script's start line, which it writes just before the CLI runs; a line the CLI forges comes after its start anyway, and a start line without a CLI counts as after it, which leaves the call unsettled instead of settling it as free.
-    private function stageOf(ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output): ReviewJobStage
-    {
-        $started = preg_match('/^'.preg_quote($request->model->provider->value, '/').' started$/m', $request->withoutLogin($output->contents(self::LOG) ?? ''));
-
-        return 1 === $started ? ReviewJobStage::AfterTheCli : ReviewJobStage::BeforeTheCli;
     }
 
     // The script refuses before the CLI runs, so the log holds only its own lines and git's.

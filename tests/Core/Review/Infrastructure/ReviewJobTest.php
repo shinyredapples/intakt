@@ -423,7 +423,7 @@ final class ReviewJobTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        (void) new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
+        new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
     }
 
     public function testACliThatExitedWithAFailingStatusFailsWhateverItsAnswerSays(): void
