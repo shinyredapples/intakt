@@ -77,8 +77,6 @@ A controller that names a PHP function the console declares is judged by that fu
 
 Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one, also when a listing prints no JSON after a zero exit status ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
-The `rector` check runs in batches; `tool failed` comes first ([details](../reference/user-manual.md#running-the-gates-at-the-same-time)).
-
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
 Listeners are declared with Symfony's `#[AsEventListener]` attribute: the `architecture` check refuses an event subscriber in `src/` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
