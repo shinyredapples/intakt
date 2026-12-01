@@ -28,16 +28,16 @@
     <h2 id="g-general">General</h2>
     <p>How you reach the dashboard, and the limits that hold for the whole install.</p>
     <div class="srow" id="s-port">
-        <div class="txt"><span class="l">Dashboard port</span><p class="d">The dashboard answers on <code>localhost</code> at this port. To change it, set <code>DASHBOARD_PORT</code> and publish the same port, then restart Intakt.</p></div>
+        <div class="txt"><span class="l">Dashboard port</span><p class="d">The port the dashboard answers on. Whoever can reach it can use every button, as there is no login. To change it, set <code>DASHBOARD_PORT</code> and publish the same port, then restart Intakt.</p></div>
         {{ _self.value(settings.port.value, settings.port.origin.words) }}
     </div>
     <div class="srow" id="s-phone">
-        <div class="txt"><span class="l">Phone access</span><p class="d">The dashboard has no login, so it answers only on <code>localhost</code>. Phone access comes with pairing, which is not built yet, so it cannot be turned on today.</p></div>
+        <div class="txt"><span class="l">Phone access</span><p class="d">Planned: you publish the port to a network you trust, such as a VPN, and add the name your phone uses to the dashboard names. No setting adds a name yet, so the dashboard answers only to <code>localhost</code> and <code>127.0.0.1</code> today.</p></div>
         {{ _self.value('Off', 'Not built yet') }}
     </div>
     <div class="srow" id="s-file">
         <div class="txt"><span class="l">Project file</span><p class="d">Where the values marked "Project file" come from. Set <code>INTAKT_CONFIG</code> to use another file. After an edit, run <code>php bin/console cache:clear</code>: until then the values below stay in force.</p></div>
-        <div class="ctl"><span class="v"><code>{{ settings.projectFile }}</code></span></div>
+        {{ _self.value(settings.projectFile.value, settings.projectFile.origin == constant('Intakt\\Core\\Dashboard\\Domain\\SettingOrigin::Config') ? 'Set by INTAKT_CONFIG' : settings.projectFile.origin.words) }}
     </div>
     <div class="srow" id="s-five-hour">
         <div class="txt"><span class="l">Five-hour ceiling</span><p class="d">No AI call starts on an account while its use in the five-hour window is at this share. Set <code>budget.ceilings.five-hour</code> in the project file.</p></div>
@@ -56,8 +56,28 @@
         {{ _self.value(settings.conversationsKept.value, settings.conversationsKept.origin.words) }}
     </div>
     <div class="srow" id="s-prices">
-        <div class="txt"><span class="l">Model prices</span><p class="d">The prices a review's estimated cost is worked out from. Set <code>budget.prices</code> and <code>budget.price_date</code> in the project file.</p></div>
+        <div class="txt"><span class="l">Model prices</span><p class="d">The prices a review's estimated cost is worked out from. Set <code>budget.prices</code> and <code>budget.price_date</code> in the project file.</p>{% for price in settings.modelPrices %}<p class="d">{{ price.model }}: {{ price.rates }}.</p>{% endfor %}</div>
         {{ _self.value(settings.prices.value, settings.prices.origin.words) }}
+    </div>
+    <div class="srow" id="s-disk-space">
+        <div class="txt"><span class="l">Free disk space kept</span><p class="d">Below this much free space on its folder, new work waits until space is back. Set <code>disk.min_free_bytes</code> in the project file.</p></div>
+        {{ _self.value(settings.diskFreeSpace.value, settings.diskFreeSpace.origin.words) }}
+    </div>
+    <div class="srow" id="s-disk-files">
+        <div class="txt"><span class="l">Free file slots kept</span><p class="d">The same for the number of files the folder can still hold. Set <code>disk.min_free_inodes</code> in the project file.</p></div>
+        {{ _self.value(settings.diskFreeFiles.value, settings.diskFreeFiles.origin.words) }}
+    </div>
+    <div class="srow" id="s-urgent-share">
+        <div class="txt"><span class="l">Urgent share</span><p class="d">When more of the open tasks than this are urgent, the Maintainer's report says so. Set <code>maintainer.urgent_share</code> (0 to 1) in the project file.</p></div>
+        {{ _self.value(settings.urgentShare.value, settings.urgentShare.origin.words) }}
+    </div>
+    <div class="srow" id="s-vendors">
+        <div class="txt"><span class="l">Trusted package vendors</span><p class="d">A dependency update from these vendors counts as routine. Set <code>composer_policy.trusted_vendors</code> in the project file.</p></div>
+        {{ _self.value(settings.trustedVendors.value, settings.trustedVendors.origin.words) }}
+    </div>
+    <div class="srow" id="s-package-types">
+        <div class="txt"><span class="l">Routine package types</span><p class="d">The Composer package types a routine update may have. Set <code>composer_policy.package_types</code> in the project file.</p></div>
+        {{ _self.value(settings.packageTypes.value, settings.packageTypes.origin.words) }}
     </div>
 </section>
 
@@ -72,9 +92,29 @@
         <div class="txt"><span class="l">Build tier</span><p class="d">The tier an ordinary build starts on. Set <code>build.tier</code> in a project's section.</p>{{ _self.overrides(settings.buildTier) }}</div>
         {{ _self.value(settings.buildTier.default.value, settings.buildTier.default.origin.words) }}
     </div>
+    <div class="srow" id="s-sensitive">
+        <div class="txt"><span class="l">Files that need the strong tier</span><p class="d">A build that touches these path patterns starts on the strong tier. Set <code>build.sensitive_paths</code> in a project's section.</p>{{ _self.overrides(settings.sensitivePaths) }}</div>
+        {{ _self.value(settings.sensitivePaths.default.value, settings.sensitivePaths.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-escalate">
+        <div class="txt"><span class="l">Setbacks that raise the tier</span><p class="d">After one of these setbacks, the next build runs on the strong tier. Set <code>build.escalate_on</code> in a project's section; an empty list turns it off.</p>{{ _self.overrides(settings.escalateOn) }}</div>
+        {{ _self.value(settings.escalateOn.default.value, settings.escalateOn.default.origin.words) }}
+    </div>
     <div class="srow" id="s-protected">
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
         {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-size-limit">
+        <div class="txt"><span class="l">Review size limit</span><p class="d">A pull request with a larger diff is not reviewed. Set <code>review_size_limit</code> in a project's section.</p>{{ _self.overrides(settings.reviewSizeLimit) }}</div>
+        {{ _self.value(settings.reviewSizeLimit.default.value, settings.reviewSizeLimit.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-clean-branches">
+        <div class="txt"><span class="l">Clean up other branches</span><p class="d">Whether branches without Intakt's prefix are deleted once merged. Set <code>clean_other_branches</code> in a project's section.</p>{{ _self.overrides(settings.cleanOtherBranches) }}</div>
+        {{ _self.value(settings.cleanOtherBranches.default.value, settings.cleanOtherBranches.default.origin.words) }}
+    </div>
+    <div class="srow" id="s-keep-branches">
+        <div class="txt"><span class="l">Branches always kept</span><p class="d">Branches the cleanup never deletes. List them under <code>keep_branches</code> in a project's section.</p>{{ _self.overrides(settings.keepBranches) }}</div>
+        {{ _self.value(settings.keepBranches.default.value, settings.keepBranches.default.origin.words) }}
     </div>
     <div class="srow" id="s-share">
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
@@ -106,23 +146,39 @@
 <p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
 </div>
 </div>
-{# Marks the group in view in the index, as the mock does; Turbo runs it again on each visit. #}
+{# Marks the group in view in the index, as the mock does. Turbo runs this again on each visit, so the listeners end when the page is left. #}
 <script>(() => {
     const links = [...document.querySelectorAll('.snav a')];
-    const groups = document.querySelectorAll('.sgroup');
-    if (links.length === 0 || !('IntersectionObserver' in window)) {
+    const groups = [...document.querySelectorAll('.sgroup')];
+    if (links.length === 0) {
         return;
     }
     const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
-    // A jump marks its own group until the reader scrolls, because a group near the end of the page never reaches the band below.
-    let jumped = false;
-    links.forEach((link) => link.addEventListener('click', () => { jumped = true; mark(link.hash); }));
-    ['wheel', 'touchmove', 'keydown'].forEach((type) => window.addEventListener(type, () => { jumped = false; }, { passive: true }));
-    const seen = new IntersectionObserver((entries) => entries.forEach((entry) => {
-        if (entry.isIntersecting && !jumped) {
-            mark('#' + entry.target.id);
+    // Pixels from the top of the window, not percentages, so the band is the same at every window size.
+    const BAND = 120;
+    // A jump marks its own group until the reader scrolls, because a group near the end of the page never reaches the band.
+    let jumped = null;
+    const inView = () => {
+        if (jumped !== null) {
+            return;
         }
-    }), { rootMargin: '-20% 0px -70% 0px' });
-    groups.forEach((group) => seen.observe(group));
+        const passed = groups.filter((group) => group.getBoundingClientRect().top <= BAND);
+        mark('#' + (passed.at(-1) ?? groups[0]).id);
+    };
+    const left = new AbortController();
+    const signal = left.signal;
+    // A click fires for Enter on a link too, so one listener covers the mouse and the keyboard.
+    links.forEach((link) => link.addEventListener('click', () => { jumped = link.hash; mark(link.hash); }, { signal }));
+    ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
+    window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
+    window.addEventListener('scroll', inView, { passive: true, signal });
+    document.addEventListener('turbo:before-visit', () => left.abort(), { once: true, signal });
+    document.addEventListener('turbo:before-cache', () => left.abort(), { once: true, signal });
+    if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {
+        jumped = location.hash;
+        mark(location.hash);
+    } else {
+        inView();
+    }
 })();</script>
 {% endblock %}

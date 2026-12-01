@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Core\Dashboard\Domain\ModelPrice;
 use Intakt\Core\Dashboard\Domain\ProjectDefault;
 use Intakt\Core\Dashboard\Domain\ProjectOverride;
 use Intakt\Core\Dashboard\Domain\SettingInForce;
@@ -22,6 +23,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(InstallSettings::class)]
 #[UsesClass(DashboardHost::class)]
 #[UsesClass(ProjectFileKeys::class)]
+#[UsesClass(ModelPrice::class)]
 #[UsesClass(ProjectDefault::class)]
 #[UsesClass(ProjectOverride::class)]
 #[UsesClass(SettingInForce::class)]
@@ -76,13 +78,23 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
         self::assertSame(['alpha uses ready (project file).'], $page->filter('#s-label .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
     }
 
+    public function testAProjectFileThatINTAKTCONFIGNamesSaysSoAndEachModelShowsItsRates(): void
+    {
+        $this->showSettings(['budget' => ['prices' => ['m' => ['input' => 3, 'output' => 15]]]], 'var/data/intakt.yaml', ['m' => ['input' => 3.0, 'output' => 15.0]]);
+
+        $page = $this->browser->request('GET', '/settings');
+
+        self::assertSame(['var/data/intakt.yaml', 'Set by INTAKT_CONFIG'], [$page->filter('#s-file .v')->text(), $page->filter('#s-file .from')->text()]);
+        self::assertSame(['m: $3 input, $15 output per million tokens.'], $page->filter('#s-prices .txt p.d + p.d')->each(static fn (Crawler $line): string => $line->text()));
+    }
+
     public function testEveryRowSaysWhereItsValueComesFromAndOffersNoControl(): void
     {
         $page = $this->browser->request('GET', '/settings');
 
         $rows = $page->filter('.sgroup .srow');
         self::assertGreaterThan(10, $rows->count());
-        self::assertSame($rows->count() - 1, $page->filter('.sgroup .srow .ctl .from')->count(), 'every row but the project file itself names its origin');
+        self::assertSame($rows->count(), $page->filter('.sgroup .srow .ctl .from')->count(), 'every row names its origin');
         self::assertCount(0, $page->filter('.settings input, .settings select, .settings button, .settings form'));
     }
 
@@ -119,21 +131,30 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
     }
 
     /**
-     * @param array<string, mixed> $file
+     * @param array<string, mixed>                              $file
+     * @param array<string, array{input: float, output: float}> $prices
      */
-    private function showSettings(array $file): void
+    private function showSettings(array $file, ?string $variable = null, array $prices = []): void
     {
         self::getContainer()->set(InstallSettings::class, new InstallSettings(
             new DashboardHost(7780),
             'var/data/intakt.yaml',
+            $variable,
             ProjectFileKeys::of($file),
             ['five-hour' => 90.0, 'weekly' => 75.0],
-            [],
+            $prices,
             null,
             20,
             30,
+            2 * 1024 ** 3,
+            100_000,
+            1 / 3,
+            ['symfony', 'doctrine'],
+            ['library'],
             ['alpha' => ['eligibility_label' => 'ready']],
-            ['alpha' => ['tier' => 'standard']],
+            ['alpha' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => ['stall']]],
+            [],
+            ['alpha' => 200_000],
             [],
         ));
     }

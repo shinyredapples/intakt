@@ -36,4 +36,40 @@ final class ProjectFileKeysTest extends TestCase
     {
         self::assertSame([], ProjectFileKeys::of([]));
     }
+
+    public function testADashedKeyIsListedUnderscoredAsTheTreesNormalizeIt(): void
+    {
+        self::assertContains(['github', 'reserve_percent'], ProjectFileKeys::of(['github' => ['reserve-percent' => 5]]));
+    }
+
+    public function testADashedKeyBesideItsUnderscoredSpellingStaysAsWritten(): void
+    {
+        $keys = ProjectFileKeys::of(['github' => ['reserve-percent' => 5, 'reserve_percent' => 6]]);
+
+        self::assertContains(['github', 'reserve-percent'], $keys);
+        self::assertContains(['github', 'reserve_percent'], $keys);
+    }
+
+    public function testProjectWindowAndModelNamesKeepTheirDashes(): void
+    {
+        $keys = ProjectFileKeys::of(['projects' => ['my-app' => ['build' => ['escalate-on' => []]]], 'budget' => ['ceilings' => ['five-hour' => 80], 'prices' => ['gpt-x' => ['cache-read' => 1]]]]);
+
+        self::assertContains(['projects', 'my-app', 'build', 'escalate_on'], $keys);
+        self::assertContains(['budget', 'ceilings', 'five-hour'], $keys);
+        self::assertContains(['budget', 'prices', 'gpt-x', 'cache_read'], $keys);
+    }
+
+    public function testAProjectRenamedWithNameIsListedUnderThatNameToo(): void
+    {
+        $keys = ProjectFileKeys::of(['projects' => ['original' => ['name' => 'renamed', 'review_size_limit' => 5]]]);
+
+        self::assertContains(['projects', 'renamed', 'review_size_limit'], $keys);
+    }
+
+    public function testAWatchSectionRenamedWithNameIsListedUnderThatName(): void
+    {
+        $keys = ProjectFileKeys::of(['projects' => ['original' => ['watch' => ['name' => 'renamed', 'eligibility-label' => 'ready']]]]);
+
+        self::assertContains(['projects', 'renamed', 'watch', 'eligibility_label'], $keys);
+    }
 }

@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
-// Read-only, because a change from the dashboard needs the owner session, which is not built yet (docs/design/05-architecture/13-dashboard.md, Only the owner).
+// Read-only, because the first delivery of the page stops at showing the values in force (#3746, decision D3); saving from it comes later.
 final readonly class ShowSettingsController
 {
     public function __construct(

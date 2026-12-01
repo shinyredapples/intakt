@@ -17,6 +17,8 @@ const SIZES = [
   { width: 390, height: 844 },
 ];
 const PHONE_WIDTH = 390;
+// The group index shows from 1100 wide, so its marking is walked at the first desktop size.
+const INDEX_WIDTH = 1440;
 const FLOORS = { text: 15, target: 44 };
 const IMPACTS = ['critical', 'serious', 'moderate', 'minor'];
 const FAILING_IMPACTS = ['critical', 'serious'];
@@ -29,7 +31,7 @@ const PAGES = [
   { name: 'health', path: '/projects/health' },
   { name: 'reviews', path: '/reviews' },
   { name: 'search', path: '/reviews', search: 'Team' },
-  { name: 'settings', path: '/settings' },
+  { name: 'settings', path: '/settings', index: true },
   { name: 'setup', path: '/setup' },
   ...[2, 3, 4, 5].map((step) => ({ name: `setup-${step}`, path: `/setup?step=${step}` })),
   ...[1, 2, 3, 4, 5].map((step) => ({ name: `add-project-${step}`, path: `/projects/new?step=${step}` })),
@@ -115,6 +117,7 @@ async function check(browser, address, job, axe) {
     const violations = await page.evaluate(runAxe);
     const floors = job.width === PHONE_WIDTH ? await page.evaluate(measureFloors, FLOORS) : [];
     await page.screenshot({ path: path.join(OUT, `${job.name}-${job.theme}-${job.width}.png`), fullPage: true });
+    if (job.index && job.width === INDEX_WIDTH) await followIndex(page, errors);
 
     return { page: job.name, theme: job.theme, width: job.width, errors, violations, floors };
   } finally {
@@ -147,6 +150,32 @@ async function openSearch(page, query, errors) {
     return;
   }
   if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a shown link to /${query.toLowerCase()} in its Pages group`);
+}
+
+// The group index of /settings marks the group in view: after a jump with Enter, which also moves the keyboard into the group, and after a scroll to a later group. After the screenshot, so the shot shows the page as opened.
+async function followIndex(page, errors) {
+  await page.focus('.snav a[href="#notifications"]');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  const jumped = await page.evaluate(indexMarked);
+  if (jumped !== '#notifications') errors.push(`after Enter on Notifications in the index, ${jumped} is marked instead of #notifications`);
+  const focused = await page.evaluate(() => document.activeElement?.id ?? '');
+  if (focused !== 'notifications') errors.push(`after Enter on Notifications in the index, the focus is on "${focused}" instead of the group`);
+  await page.mouse.move(720, 450);
+  await page.mouse.wheel(0, -100000);
+  await page.waitForTimeout(300);
+  const later = await page.evaluate(() => document.querySelector('#defaults').getBoundingClientRect().top - 40);
+  await page.mouse.wheel(0, later);
+  await page.waitForTimeout(300);
+  const scrolled = await page.evaluate(indexMarked);
+  if (scrolled !== '#defaults') errors.push(`after a scroll to Project defaults, ${scrolled} is marked instead of #defaults`);
+}
+
+// The hash of the one index link marked current, or what is wrong instead.
+function indexMarked(view = globalThis) {
+  const marked = [...view.document.querySelectorAll('.snav a[aria-current="true"]')];
+
+  return marked.length === 1 ? marked[0].hash : `${marked.length} links`;
 }
 
 // True once the field holds the whole query and the newest answer has replaced the busy results.
@@ -257,7 +286,7 @@ function failed(runs) {
   return runs.some((run) => run.errors.length > 0 || run.floors.length > 0 || run.violations.some((violation) => FAILING_IMPACTS.includes(violation.impact)));
 }
 
-module.exports = { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown };
+module.exports = { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown, indexMarked };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then(
