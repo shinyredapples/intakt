@@ -44,7 +44,7 @@ final class CooldownReadTimeTest extends TestCase
         $ranking = new SlowCeilingRanking($clock, 2, $ceiling);
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('model');
+        $platform->secondsUntilStart('model');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
@@ -67,7 +67,7 @@ final class CooldownReadTimeTest extends TestCase
         $platforms = ['first' => MockPlatformFactory::createPlatform('answer'), 'second' => MockPlatformFactory::createPlatform('answer')];
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('model');
+        $platform->secondsUntilStart('model');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
     }
@@ -87,7 +87,7 @@ final class CooldownReadTimeTest extends TestCase
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('owner/model:router');
+        $platform->secondsUntilStart('owner/model:router');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
@@ -107,7 +107,7 @@ final class CooldownReadTimeTest extends TestCase
         $ranking = new SlowCeilingRanking($clock, 0, $clock->now()->modify('+1 second'));
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
-        self::assertSame(20, $platform->secondsUntilFree('owner/model:router'));
+        self::assertSame(20, $platform->secondsUntilStart('owner/model:router'));
         self::assertSame(LeftOutCause::CoolingDown, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:25+00:00'), $ranking->recorded->leftOut[0]->resetsAt);
     }
@@ -131,7 +131,7 @@ final class CooldownReadTimeTest extends TestCase
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor(2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('owner/model:router');
+        $platform->secondsUntilStart('owner/model:router');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);

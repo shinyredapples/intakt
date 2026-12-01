@@ -901,6 +901,8 @@ Intakt can tell the kind of a key from its form: `sk-ant-` is an Anthropic key, 
 
 When a provider limits a call (a rate limit or quota) or fails it with a temporary error, the account that made the call **cools down** until the reset time the provider sent, at most one day and at least one second (a reset of zero or already past waits one second). When the provider sent none, the account cools down for one minute.
 
+A rate limit from the router provider a model names (`owner/model:provider`) pauses only that router provider on the account, not the account, also when it arrives while the answer is being read, and the ledger records no event for it (see [Running the demo on a Hugging Face token](#running-the-demo-on-a-hugging-face-token)).
+
 The one exception is a subscription account (`claude_code` or `codex`) whose plan limit came without a reset time, as with a Codex plan whose usage limit is reached: it cools down until the latest reset of a usage window Intakt last measured as used up (100 percent or more) for that account, and for one minute when no such reading has a reset still ahead or the readings cannot be read.
 
 Today nothing outside the demo's replay records these readings, so on a real install that cooldown is one minute too. Every reviewer on that account waits out the same cooldown, also in other workers on this computer.
@@ -1330,7 +1332,7 @@ Every such review is recorded in the ledger as `usage_recorded` events: one when
 
 A call the provider refuses because of a rate limit or quota fails with a clear error that carries the time to wait when the provider sent one; other temporary provider errors fail with their own error, so a later retry can tell them apart.
 
-Either one cools the account down, also when it arrives while the answer is being streamed, and the review moves to another account of the same provider when one is free (see [More than one account of a provider](#more-than-one-account-of-a-provider)).
+Either one cools the account down, also when it arrives while the answer is being streamed (a router provider's limit pauses only that router provider), and the review moves to another account of the same provider when one is free (see [More than one account of a provider](#more-than-one-account-of-a-provider)).
 
 Run `php bin/console intakt:vendor:probe` after you set or change a provider key, to check the setup before a first review. It checks the real setup: it sends one tiny call to each enabled provider your projects use and prints a line with the model and the tokens used (prompt, completion, cached, total, remaining). It uses the keys from your environment, costs a few tokens per provider, and exits with 1 if any call fails. It checks only the providers your projects' tiers use, so a provider none of them uses is not called (the provider of an account the Waiting on you page names may be one of them), and it does not tell whether Intakt reads an account's usage again. A failed call shows only the kind of error, never the provider's message, so a key it echoes stays off your screen. A provider that is switched off (see the `Provider "..." is disabled` lines above) is not probed.
 
@@ -1650,9 +1652,11 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 - Name the router provider after the model, as the seeded models do (`:deepinfra`). Every reviewer call uses tools together with structured output, and some router providers refuse that combination: Groq and Cerebras did. DeepInfra accepted it for `moonshotai/Kimi-K3.1-Pro` and `deepseek-ai/DeepSeek-V4-Pro-0813`. The router's default provider may be one that refuses, and the error then says only "Bad Request".
 - A rate limit from the router provider you named (an answer of 429) pauses that router provider on that account until the reset time the answer gave (its `Retry-After` header, in seconds or as a date), or for one minute without one, at most a day and at least one second (a zero or past time waits one second).
 
-  Intakt sends it no call while the pause lasts, also from other workers on this computer, and calls it again once the pause has ended. When another account can take the call, the call goes there at once; when none can, a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less.
+  Intakt sends it no call while the pause lasts, also from other workers on this computer, and calls it again once the pause has ended. When another account can take the call and the rate limit comes before any part of the answer has arrived, also while the answer is read, the same call goes there at once.
 
-  The account itself also pauses as for any rate limit, so while its own pause runs another router provider or a model without one on that account waits too. Moving on to another router provider instead of waiting comes in a later change.
+  When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less.
+
+  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. Moving on to another router provider instead of waiting comes in a later change.
 
   Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none, and neither does a routing policy (`:fastest`, `:cheapest`, `:preferred`, `:nitro`, `:floor`): a rate limit on such a model pauses the account.
 

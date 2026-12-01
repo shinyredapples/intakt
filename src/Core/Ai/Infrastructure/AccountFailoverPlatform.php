@@ -66,8 +66,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     #[Override]
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
-        $failures = new SendFailures();
         $routerProvider = $this->modelWaits->routerProviderOf($model);
+        $failures = new SendFailures($routerProvider);
         $read = $this->modelWaits->withEnds($routerProvider);
         $waits = $read->waits;
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
@@ -75,7 +75,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $this->recordPick($decision, $read);
         $free = $this->freeAccounts(AgentSession::holderFirst($options, $decision->inOrder), $failures, $routerProvider);
         if ([] === $free) {
-            throw $this->outOfAccounts($decision, $waits, $failures);
+            throw $this->outOfAccounts($decision, $read, $failures);
         }
 
         $this->recordSwitch($free);
@@ -91,8 +91,17 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $answer;
     }
 
-    // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Tier selection reads this only right before a start, and a start it refuses never reaches invoke(), so the refused start is recorded here; a free one is recorded by invoke().
+    // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Records nothing, because a vendor also reads it after a started call failed, when no start is refused.
     public function secondsUntilFree(string|Model $model): int
+    {
+        $waits = $this->modelWaits->perAccount($this->modelWaits->routerProviderOf($model));
+        $ranked = $this->startable($waits);
+
+        return [] === $ranked->inOrder ? max(1, $this->secondsUntilStartable($this->cooling->rankedWith($ranked, $waits), $waits, $this->clock->now())) : 0;
+    }
+
+    // The same read before a start: one it refuses never reaches invoke(), so it is recorded here; a free one is recorded by invoke().
+    public function secondsUntilStart(string|Model $model): int
     {
         $read = $this->modelWaits->withEnds($this->modelWaits->routerProviderOf($model));
         $waits = $read->waits;
@@ -104,7 +113,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $decision = $this->cooling->rankedWith($ranked, $waits);
         $this->recordPick($decision, $read);
 
-        return $this->secondsUntilStartable($decision, $waits);
+        return max(1, $this->secondsUntilStartable($decision, $waits, $this->clock->now()));
     }
 
     #[Override]
@@ -119,14 +128,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
      */
     private function startable(array $waits): RankedAccounts
     {
-        $accounts = [];
-        foreach (array_keys($this->platforms) as $name) {
-            if (0 === $waits[$name]) {
-                $accounts[] = new Account($this->provider, $name);
-            }
-        }
-
-        return $this->ranking->rank($accounts);
+        return $this->ranking->rank(array_map(fn (string $name): Account => new Account($this->provider, $name), array_keys($waits, 0, true)));
     }
 
     // Never for a provider whose every key is rejected, because it takes no call and the ledger lists only accounts a call could have used; the check runs here and not earlier because another call can reject the last key after the waits were read. Each cooldown end counts from the lookup that read it, never from now or a later read, because a slow ranking or lookup would push a cooldown past a ceiling that really ends later.
@@ -162,31 +164,39 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     }
 
     // When every account of the provider rejected its key, in this call or in an earlier one it still cools down from, there is nothing to wait for, so a rejection is thrown; never the provider's own, because its message can echo a key and the judging's failure listener logs what it gets.
-    /**
-     * @param array<string, int> $waits
-     */
-    private function outOfAccounts(RankedAccounts $decision, array $waits, SendFailures $failures): Throwable
+    private function outOfAccounts(RankedAccounts $decision, AccountWaits $read, SendFailures $failures): Throwable
     {
         if ($this->isEveryKeyRejected($failures)) {
             return new EveryKeyRejected($this->provider);
         }
 
-        return new EveryAccountCoolingDown($this->provider, $this->secondsUntilStartable($decision, $waits));
+        // By the ends at one clock read, because each wait is as old as its lookup; at least a second only after the comparison, because a limit's last second outlasts an ended window.
+        $now = $this->clock->now();
+        $stored = $read->leftAt($now);
+        $named = [];
+        foreach ($stored as $name => $wait) {
+            $named[$name] = max($wait, $failures->pinnedLeft(new Account($this->provider, $name), $now));
+        }
+
+        $inAStore = $this->secondsUntilStartable($decision, $stored, $now);
+        $own = $this->secondsUntilStartable($decision, $named, $now);
+
+        return $own > $inAStore ? EveryAccountCoolingDown::inNoStore($this->provider, max(1, $own)) : new EveryAccountCoolingDown($this->provider, max(1, $inAStore));
     }
 
-    // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. At least a second, so a refused call never waits 0 s, and at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
+    // The soonest moment any account can start again. Per account the longer of its cooldown's wait, from the read that found no account free and never a second read, and its left-out end, because an account that is both cooling down and at a ceiling starts only once both have ended; then the shortest across the accounts. Its callers make that at least a second, so a refused call never waits 0 s, and only after outOfAccounts() compared the stored and the own waits, because an ended ceiling rounded up to a second would hide an unsaved limit's last second; at most the longest window, which also stands for an end the ranking cannot name. The left-out ends come from the decision CoolingAccounts::rankedWith() built, never a second ranking, so the wait matches the recorded pick.
     /**
      * @param array<string, int> $waits
      */
-    private function secondsUntilStartable(RankedAccounts $decision, array $waits): int
+    private function secondsUntilStartable(RankedAccounts $decision, array $waits, DateTimeImmutable $now): int
     {
-        $leftOut = $this->leftOutWaits($decision->leftOut);
+        $leftOut = $this->leftOutWaits($decision->leftOut, $now);
         $perAccount = [];
         foreach ($waits as $name => $wait) {
             $perAccount[] = max($wait, $leftOut[$name] ?? 0);
         }
 
-        return max(1, min([AccountCooldowns::LONGEST_SECONDS, ...$perAccount]));
+        return min([AccountCooldowns::LONGEST_SECONDS, ...$perAccount]);
     }
 
     /**
@@ -194,12 +204,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
      *
      * @return array<string, int>
      */
-    private function leftOutWaits(array $leftOut): array
+    private function leftOutWaits(array $leftOut, DateTimeImmutable $now): array
     {
-        $now = $this->clock->now()->getTimestamp();
         $waits = [];
         foreach ($leftOut as $left) {
-            $waits[$left->account->name] = $left->resetsAt instanceof DateTimeImmutable ? max(1, $left->resetsAt->getTimestamp() - $now) : AccountCooldowns::LONGEST_SECONDS;
+            $waits[$left->account->name] = $left->resetsAt instanceof DateTimeImmutable ? AccountWaits::secondsLeft($left->resetsAt, $now) : AccountCooldowns::LONGEST_SECONDS;
         }
 
         return $waits;
@@ -247,14 +256,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // Judged across calls through the shared cooldowns, because two accounts whose rejections land a moment apart would otherwise each be free in turn and the call would wait forever (one worker's rejection beside another's).
     private function isEveryKeyRejected(SendFailures $failures): bool
     {
-        foreach (array_keys($this->platforms) as $name) {
+        return array_all(array_keys($this->platforms), function (string $name) use ($failures): bool {
             $account = new Account($this->provider, $name);
-            if (!$failures->wasRejected($account) && !$this->cooldowns->isRejected($account)) {
-                return false;
-            }
-        }
 
-        return true;
+            return $failures->wasRejected($account) || $this->cooldowns->isRejected($account);
+        });
     }
 
     // Built per call over the free accounts only, because FailoverPlatform keys its limiter by platform class, which every account of a provider shares, and calls a failed platform again on the next call (upstream/ai-failover-platform-retries-a-failed-platform).
@@ -272,38 +278,32 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
     private function typed(RuntimeException $everyAccountFailed, SendFailures $failures, ?string $routerProvider): Throwable
     {
+        // A 429 read from the answer ends here too once no untried account is left (continued()), because it carries no Retry-After (issue #2861).
         if ($failures->isEveryTriedUnreachable()) {
             return new EveryEndpointUnreachable($this->provider);
         }
 
-        $waits = $this->waits($routerProvider);
+        $read = $this->modelWaits->withEnds($routerProvider);
+        $waits = $read->waits;
         $ranked = $this->startable($waits);
         if ([] === $ranked->inOrder) {
-            return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
+            return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $read, $failures);
         }
 
-        if (!$failures->isEveryTriedLimited()) {
+        if (!$failures->endedByLimits()) {
             return $everyAccountFailed;
         }
 
         // A wait of a second instead of the failover's error, because the vendor counts that error as a failure while an account that freed up during the call and was never sent to can take the retry (issue #2860); only an account the ranking still lets start counts, so one at its measured ceiling never asks for a retry it cannot take.
-        if ($this->freedUntried($ranked, $failures)) {
+        $freed = $this->freedUntried($ranked, $failures);
+        if ($freed && !$this->isALimitedOneStartable($ranked, $failures)) {
             return new EveryAccountCoolingDown($this->provider, 1);
         }
 
-        // Every free account was sent to and limited, so no window stands: a pin ended between its save and this read, or a store saved none (issue #3975). A pinned call then waits the shortest time its limits named, never a flat second, because a store that keeps refusing saves would otherwise let the caller send again every second against a longer reset. An unpinned call keeps the failover's error.
-        $named = null === $routerProvider ? null : $this->shortestWaitNamed($waits, $failures);
+        // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the shortest time the limits named, because a flat second would let the caller send every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest although another account may be limited longer, because no store tells the next call which: that costs one 429, and continued() answers it.
+        $named = null === $routerProvider && !$freed ? null : $this->shortestWaitNamed($read, $failures);
 
-        return null === $named ? $everyAccountFailed : new EveryAccountCoolingDown($this->provider, $named);
-    }
-
-    // Through ModelWaits, because tier selection must read the same values that decide which accounts are free and how long the call waits.
-    /**
-     * @return array<string, int>
-     */
-    private function waits(?string $routerProvider): array
-    {
-        return $this->modelWaits->perAccount($routerProvider);
+        return null === $named ? $everyAccountFailed : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
 
     private function freedUntried(RankedAccounts $ranked, SendFailures $failures): bool
@@ -311,13 +311,16 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return array_any($ranked->inOrder, static fn (Account $account): bool => !$failures->wasTried($account));
     }
 
-    // Per limited account the longer of what its limit still has to run and the window now stored for it, because another worker can have extended a window that this call's own limit names shorter. An account the call never sent to counts with its stored wait above zero, as in outOfAccounts(), so the wait does not depend on whether a limited account's window was saved. Null when no account of the call recorded a limit.
-    /**
-     * @param array<string, int> $waits
-     */
-    private function shortestWaitNamed(array $waits, SendFailures $failures): ?int
+    private function isALimitedOneStartable(RankedAccounts $ranked, SendFailures $failures): bool
     {
-        $now = $this->clock->now()->getTimestamp();
+        return array_any($ranked->inOrder, static fn (Account $account): bool => $failures->wasLimited($account));
+    }
+
+    // Per limited account the longer of what its limit still has to run and the window now stored for it, because another worker can have extended a window that this call's own limit names shorter. An account the call never sent to counts with what its stored hold still has to run now, above zero, as in outOfAccounts(), so a hold that ended during the scan never shortens the wait and the wait does not depend on whether a limited account's window was saved. Null when no account of the call recorded a limit.
+    private function shortestWaitNamed(AccountWaits $read, SendFailures $failures): ?int
+    {
+        $now = $this->clock->now();
+        $waits = $read->leftAt($now);
         $named = [];
         $stored = [];
         foreach (array_keys($this->platforms) as $name) {
@@ -360,16 +363,20 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // With a free account left the rejection is thrown as KeyRejected, never as the provider's own, because its message can echo a key and the judging's failure listener logs what it gets; FailoverPlatform already hides the provider's own when the key is rejected as the call is sent.
     private function rejectedWhenRead(DeferredResult $answer, SendFailures $failures, ?string $routerProvider): Throwable
     {
-        $waits = $this->waits($routerProvider);
+        $read = $this->modelWaits->withEnds($routerProvider);
+        $waits = $read->waits;
         $ranked = $this->startable($waits);
-        if ([] !== $ranked->inOrder) {
-            return new KeyRejected($this->accountThatAnswered($answer));
+        if ([] === $ranked->inOrder) {
+            return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $read, $failures);
         }
 
-        return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
+        // As in typed(), because KeyRejected starts the call again at once, on the limited account.
+        $named = null !== $routerProvider && $this->isALimitedOneStartable($ranked, $failures) ? $this->shortestWaitNamed($read, $failures) : null;
+
+        return null === $named ? new KeyRejected($this->accountThatAnswered($answer)) : EveryAccountCoolingDown::inNoStore($this->provider, $named);
     }
 
-    // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit reaches the caller as it did before, so the existing wait, stand-in and catch-up rules apply unchanged.
+    // Never to another provider, because a review restarts on another vendor only through the stand-in rules (T81); with no account left the limit ends the call through typed(), so the existing wait, stand-in and catch-up rules apply unchanged.
     /**
      * @param non-empty-array<string, AccountPlatform> $free
      */
@@ -377,7 +384,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     {
         $left = array_filter($free, fn (string $name): bool => !$call->failures->wasTried(new Account($this->provider, $name)), ARRAY_FILTER_USE_KEY);
         if ([] === $left) {
-            throw $limit;
+            throw $this->typed($limit, $call->failures, $call->routerProvider);
         }
 
         return $this->sentTo($left, $call);
