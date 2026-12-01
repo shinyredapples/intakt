@@ -66,6 +66,19 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         self::assertSame([self::PULL], $this->changesLockedBy($fixture, $canonical));
     }
 
+    public function testRoundsLeftUnderTwoOldSpellingsLockOneCanonicalRow(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $first = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::OTHER_SPELLING);
+        $second = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::PULL.'#x');
+        $this->changesLockedBy($fixture, $first);
+
+        self::assertSame([self::PULL.'#x', self::PULL], $this->changesLockedBy($fixture, $second));
+        self::assertSame([self::PULL], $fixture->entities->getConnection()->fetchFirstColumn('SELECT change_ref FROM change_findings WHERE change_ref = ?', [self::PULL]));
+    }
+
     public function testTheRoundsOfAChangeAreOneSequenceAcrossSpellings(): void
     {
         $fixture = new RoundFixture(self::getContainer());

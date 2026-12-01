@@ -143,7 +143,7 @@ final readonly class StoredFindings
         $canonical = ChangeAddress::canonical($round->change());
 
         if ($canonical !== $round->change()) {
-            $this->lockRow($round->project(), $canonical);
+            $this->locked($round->project(), $canonical);
         }
     }
 
