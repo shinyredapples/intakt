@@ -51,9 +51,9 @@ enum BoardColumn: string
             self::Planned => 'Tasks appear here once their plan is made',
             self::Building => 'Tasks appear here while an agent builds them',
             self::Checking => 'Tasks appear here while their checks run',
-            self::InReview => 'Reviews appear here while a panel reviews a change',
+            self::InReview => 'Reviews appear here while the Code reviewers review a change',
             self::Merging => 'Tasks appear here while they wait to merge',
-            self::Done => 'Reviews appear here once the judge has decided them',
+            self::Done => "Reviews appear here once the Code reviewers' verdict step has decided them",
         };
     }
 }

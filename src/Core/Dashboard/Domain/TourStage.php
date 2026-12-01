@@ -30,7 +30,7 @@ enum TourStage: string
             self::ChangeArrives => 'A change arrives, and Intakt starts its review.',
             self::ReviewersRead => 'The reviewers read the change.',
             self::FindingsArrive => 'Findings arrive as each reviewer answers.',
-            self::JudgeWeighs => 'The judge checks every finding against the change.',
+            self::JudgeWeighs => "The Code reviewers' verdict step checks every finding.",
             self::RoundEnds => 'Checked: To fix lists what still needs changing.',
         };
     }

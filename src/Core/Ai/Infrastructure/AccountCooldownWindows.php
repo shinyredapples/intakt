@@ -117,6 +117,13 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return max(1, $window->getRetryAfter()->getTimestamp() - $this->clock->now()->getTimestamp());
     }
 
+    public function freeAt(Account $account): ?DateTimeImmutable
+    {
+        $window = $this->window($account);
+
+        return 0 < $window->getRemainingTokens() ? null : $window->getRetryAfter();
+    }
+
     // Asked only for a spent plan's limit, which comes without a reset (issue #1749), so the account's measured readings say when it is usable again: the latest reset of a spent window still ahead.
     private function secondsUntilSpentWindowResets(Account $account): ?int
     {

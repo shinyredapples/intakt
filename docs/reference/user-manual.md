@@ -112,11 +112,13 @@ Every page sits in the same frame. On the left, the menu shows the Intakt logo, 
 
   Under the title "Task 42 in alpha", a meta line names the project, the issue number and when the latest step ended (UTC).
 
-  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed), `Every step passed.` when the `push` step passed, `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, or `Last recorded step: task passed.` otherwise.
+  A second line says `Stopped at mirror:` with the failure's reason when the latest step failed (`Stopped at push:` with the push's reason, for example the remote's refusal, when the push failed, and `Stopped at pull_request:` with GitHub's refusal when the pull request could not be opened) or `Every step passed.` when the `pull_request` step passed, or when an older run, recorded before that step existed, passed `push` as its last step (its timeline has no `Pull request` row).
+
+  It says `Parked at build_job: the build asked a question.` when the build ended with a question that parked the task, and `Last recorded step: <step> passed.` otherwise.
 
   A parked task also shows a "Parked question" section with the question, its choices, `Recommended:` and the recommended choice, and when it was parked (UTC), each text shown as plain text with any credential replaced by `[redacted]`; the section is left out when the question is no longer stored, and a later run whose build job built removes the stored question.
 
-  Under "Timeline", each recorded step (`Task`, `Mirror`, `Clone`, `Build job`, `Hand back check`, `Pre push check`, `Push`, in the order the command runs them) has a **Passed**, **Failed** or (for the build job of a parked task) **Asked** label, the time it ended (UTC) and, for a failed step, its reason, with any credential in it replaced by `[redacted]`; each step after the latest one says **Not reached**.
+  Under "Timeline", each recorded step (`Task`, `Mirror`, `Clone`, `Build job`, `Hand back check`, `Pre push check`, `Push`, `Pull request`, in the order the command runs them) has a **Passed**, **Failed** or (for the build job of a parked task) **Asked** label, the time it ended (UTC) and, for a failed step, its reason, with any credential in it replaced by `[redacted]`; each step after the latest one says **Not reached**.
 
   A step row the command does not write (an unknown step or outcome, a failed step without a reason, an `asked` step other than the build job) is left out. The page shows what the ledger held when it loaded; reload it to see a later step. Nothing links to it yet (the board has no build cards), so type its address. A project and issue number with no recorded step gets `404 Not Found`.
 
@@ -288,11 +290,11 @@ Intakt can describe what it is doing as one JSON document, the status, which the
 - `projects`: one entry per project the watcher watches or a section names, by name. Each has:
   - `mark`: `replay` for a project stored as a replay (a recording played back for the demo, whose verdicts never count), else `live`. Each entry of `lanes.review`, `waiting_for_owner` and `last_outcomes` carries the `mark` of the round it names, as that round was stored: `lanes.review` and `waiting_for_owner` that of the latest round, `last_outcomes` that of the last ended round. A round started before its project was marked stays `live`, and a replay round started after a live round of the same change is `replay` while the live round's outcome stays `live`.
   - `lanes.review`: the review rounds in progress, newest first, each with its change, round id and number, start, its number of reviewers and one step per reviewer a worker has started (role, tier and `running`, `verdict`, `failed`, `blocked` or `stopped`). The schema also accepts `interrupted` (a reviewer waiting for the network), but the status does not report it yet, because it does not read the ledger's `step_interrupted` rows yet. Fewer steps than reviewers means the others still wait for a worker.
-  - `lanes.build`: each task `intakt:build:task` worked on, newest first, with the latest step of its latest run (`task`, `mirror`, `clone`, `build_job`, `hand_back_check`, `pre_push_check` or `push`), whether that step `passed`, `failed` or `asked`, the failure's reason (or `null`), when the step ended and `question`.
+  - `lanes.build`: each task `intakt:build:task` worked on, newest first, with the latest step of its latest run (`task`, `mirror`, `clone`, `build_job`, `hand_back_check`, `pre_push_check`, `push` or `pull_request`), whether that step `passed`, `failed` or `asked`, the failure's reason (or `null`), when the step ended and `question`.
 
     A task parked on a question shows its `build_job` step as `asked`, and `question` then holds the question it is parked with: its `text`, its `choices`, the `recommendation` and `parked_at`, each text with any credential replaced by `[redacted]`; `question` is `null` for every other step, and for an `asked` one whose question is no longer stored.
 
-    A failed step is where the run stopped; a passed `push` means every step of the command passed. A task built again shows its latest run.
+    A failed step is where the run stopped; a passed `pull_request` means every step of the command passed. A task built again shows its latest run.
   - `guard_decisions`: the pull requests the watcher holds back: `pending` (CI still runs, with when it reads again), `red` (CI failed) or `failed` (the head could not be read, with the cause, the failures in a row and the next try).
   - `waiting_for_owner`: the changes on the board's Waiting on you column; empty for now, since Intakt places nothing there yet.
   - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures.
@@ -625,9 +627,19 @@ A zizmor finding in a YAML file under `.github/` may only be silenced with a com
 
 ## The release cooldown for dependencies
 
-`composer.json` sets a release cooldown of 3 days: `composer update` leaves out a package version published less than 3 days ago and locks the newest older one. The `audit` gate of `bin/check` also fails when `composer.lock` holds a release inside that period. Wait until the release is 3 days old; do not shorten the period to make the gate pass. Only the owner can let a release in before it is 3 days old, as a one-time decision: it is written in `config.policy.cooldown.ignore` in `composer.json` as a package pattern with a `constraint` and a `reason`, a passing `audit` gate names it in its note (`cooldown exceptions in force: ...`), and it is removed again once the release is older than 3 days. None is in force now. This needs Composer 2.11 or later (see above). Dependabot has its own cooldown, which only decides when its pull requests open: 7 days for the GitHub Actions the workflows use, 3 days for images and Composer packages. It also holds for the `FROM` images of `Dockerfile`, `.github/ci/Dockerfile` and `.github/ci/databases.Dockerfile` (the database images CI starts for the persistence tests), updated together in one pull request, with one exception: the images from GitHub's container registry, such as the gitleaks image. Dependabot cannot see there when a version was published, so an update of such an image can open with no wait.
+`composer.json` sets a release cooldown of 3 hours: `composer update` leaves out a package version published less than 3 hours ago and locks the newest older one. The `audit` gate of `bin/check` also fails when `composer.lock` holds a release inside that period. Wait until the release is 3 hours old; do not shorten the period to make the gate pass. This needs Composer 2.11 or later (see above).
 
-The dashboard's JavaScript packages in `importmap.php` follow the same 3-day rule: `bin/console importmap:update` keeps a package at its pinned version while the newer one is less than 3 days old (the pin can also move to an older release that is old enough while the newest one is held back), and takes the newest version that is at least 3 days old once there is one. `bin/console importmap:outdated` lists a version it holds back in its "Withheld" column. Each module in the dashboard's import map also carries a sha384 integrity hash of the file Intakt serves, so the browser refuses to run a module whose bytes changed after the import map was computed (on a deployed install, after `asset-map:compile`). Both are set in `config/packages/asset_mapper.yaml`; do not shorten the age or remove the hash to get a fresh package in sooner.
+The wait is short by the owner's decision, with one trade-off: a release that is pulled or found tampered with after 3 hours is no longer caught by it.
+
+Only the owner can let a release in before it is 3 hours old, as a one-time decision. It is written in `config.policy.cooldown.ignore` in `composer.json` as a package pattern with a `constraint` and a `reason`, and a passing `audit` gate names it in its note (`cooldown exceptions in force: ...`). It is removed again once the release is older than 3 hours. None is in force now.
+
+Dependabot has its own cooldown, which only decides when its pull requests open: 7 days for the GitHub Actions the workflows use, 3 days for images and Composer packages (7 for a Composer major). It also holds for the `FROM` images of `Dockerfile`, `.github/ci/Dockerfile` and `.github/ci/databases.Dockerfile` (the database images CI starts for the persistence tests), updated together in one pull request.
+
+One exception: the images from GitHub's container registry, such as the gitleaks image. Dependabot cannot see there when a version was published, so an update of such an image can open with no wait.
+
+The dashboard's JavaScript packages in `importmap.php` have a wait of their own, 3 days. `bin/console importmap:update` keeps a package at its pinned version while the newer one is less than 3 days old (the pin can also move to an older release that is old enough while the newest one is held back), and takes the newest version at least 3 days old once there is one. `bin/console importmap:outdated` lists a version it holds back in its "Withheld" column.
+
+Each module in the dashboard's import map also carries a sha384 integrity hash of the file Intakt serves, so the browser refuses to run a module whose bytes changed after the import map was computed (on a deployed install, after `asset-map:compile`). Both are set in `config/packages/asset_mapper.yaml`; do not shorten the age or remove the hash to get a fresh package in sooner.
 
 ## When `bin/check` reports a gate process that ended without a result line
 
@@ -1766,7 +1778,7 @@ The outcomes go to Intakt's log at info level (`The regression tests of a bug he
 
 A branch that adds no test, or whose new test passes on the base, fails this step with that reason and pushes nothing, like a red check; every other outcome leaves the step as the check job gave it ([Check job](../architecture/check-job.md#regression-tests-of-a-bug)).
 
-Last comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build), then opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
+Then comes the push: Intakt signs the checked commits with its own key and pushes `<branch>` to `<remote>`, as described in [Pushing an accepted build](#pushing-an-accepted-build). The `pull_request` step comes last: it opens the pull request of the branch on GitHub, or updates the open one, with the title from the first line of the Developer's `PR.md` and the rest as its text.
 
 For an issue with the `bug` label whose pre-push check passed with the outcomes of its regression tests, that text also gets three lines: `- Regression tests: <paths>`, `- On the base: <outcome>` and `- On the head: <outcome>` (an outcome is one of the five above, or `not run`).
 
@@ -1786,15 +1798,19 @@ It fails with `project "<project>" has no open issue <n>` when the issue is clos
 
 While one run of an issue reads it and records this step, a second run of the same issue does not wait: it fails this step at once with `another run of this task is starting` and runs no other step, so the dashboard can tell which run recorded its `task` step last; a lock that cannot be taken fails this step with `the start of the run could not be locked`.
 
-It prints each step that passed (`task passed`, `mirror passed`, `clone passed`, `build_job passed`, `hand_back_check passed`, `pre_push_check passed`, `push passed`) and the issue's title (once it was read; a control character in the title is printed as `?`, because the title is text anyone who can open an issue writes).
+It prints each step that passed (`task passed`, `mirror passed`, `clone passed`, `build_job passed`, `hand_back_check passed`, `pre_push_check passed`, `push passed`, `pull_request passed`) and the issue's title (once it was read; a control character in the title is printed as `?`, because the title is text anyone who can open an issue writes).
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
-An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the push and exits with 0.
+An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
-The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle. The push writes its own ledger events (`push_intended`, `branch_pushed` or `push_refused`, `change_intended`, `change_opened`) before the push step's `build_step_ended`.
+The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
+
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text and a recognized `opening` (no events then). The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+
+The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`).
 
 Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
@@ -1897,15 +1913,15 @@ An accepted bundle loses its attribution: from each new commit (main's own commi
 
 ## Pushing an accepted build
 
-Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its last step; the build lane that will call it is not built yet.
+Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building-one-task) does it as its push step and opens the pull request in the step after it; the build lane that will call it is not built yet.
 
 The push signs every new commit with Intakt's own SSH key (the file `/app/var/data/keys/signing_key`, on the volume you mount at `/app/var/data`, which `ssh-keygen` from OpenSSH reads; a build never sees it; it must be an ed25519 key, any other type stops the push) and checks that every commit of the branch carries a signature of that key alone, so a commit signed by another key, or not signed, stops the push.
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
 
-Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the push step as failed with `the lock store failed:` and the store's message.
+Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the step that took the lock, the push or the pull request step, as failed with `the lock store failed:` and the store's message.
 
-That can also happen after the branch was pushed and the pull request written, when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
+That can also happen after that step's work was done (the branch pushed, or the pull request written), when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
 
 When the push already failed for another reason, that reason is recorded instead. The push is never forced: a remote branch that is not where the build was checked is refused. Intakt reads the branch on the remote every time, also for a build whose push is already in the ledger.
 
@@ -1923,7 +1939,7 @@ Its own pull request of the branch to another branch is never retargeted: Intakt
 
 A rework that corrects only the title or the text and keeps the commits updates the pull request too: with `change_opened` the ledger keeps a digest of the text (never the text itself), and the pull request is neither looked up nor written again only when the commits and the text are the ones last recorded and no later write to GitHub was started.
 
-Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next push sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
+Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
 When the remote refuses the push (for example a local git forge repository that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
 

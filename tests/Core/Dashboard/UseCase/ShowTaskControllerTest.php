@@ -48,7 +48,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         self::assertResponseIsSuccessful();
         self::assertSame('Task 42 in alpha', $page->filter('h1')->text());
         self::assertSame('Stopped at mirror: git fetch exited with 128', $page->filter('#task-where')->text());
-        self::assertSame(['Task Passed', 'Mirror Failed', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached'], $this->stepHeads($page));
+        self::assertSame(['Task Passed', 'Mirror Failed', 'Clone Not reached', 'Build job Not reached', 'Hand back check Not reached', 'Pre push check Not reached', 'Push Not reached', 'Pull request Not reached'], $this->stepHeads($page));
         self::assertSame('git fetch exited with 128', $page->filter('#step-mirror .step-failure')->text());
     }
 
@@ -65,21 +65,51 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
         self::assertSame('the folder exists already', $page->filter('#step-clone .step-failure')->text());
     }
 
-    public function testATaskWhosePushStepPassedSaysEveryStepPassed(): void
+    public function testATaskWhosePullRequestStepPassedSaysEveryStepPassed(): void
     {
-        $this->ledger->passBuildStep('alpha', '42', 'task');
-        $this->ledger->passBuildStep('alpha', '42', 'mirror');
-        $this->ledger->passBuildStep('alpha', '42', 'clone');
-        $this->ledger->passBuildStep('alpha', '42', 'build_job');
-        $this->ledger->passBuildStep('alpha', '42', 'hand_back_check');
-        $this->ledger->passBuildStep('alpha', '42', 'pre_push_check');
+        $this->passStepsBeforeThePush();
+        $this->ledger->passBuildStep('alpha', '42', 'push');
+        $this->ledger->passBuildStep('alpha', '42', 'pull_request');
+
+        $page = $this->browser->request('GET', '/tasks/alpha/42');
+
+        self::assertSame('Every step passed.', $page->filter('#task-where')->text());
+        self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Passed', 'Push Passed', 'Pull request Passed'], $this->stepHeads($page));
+        self::assertCount(0, $page->filter('.step-failure'));
+    }
+
+    public function testARunRecordedBeforeThePullRequestStepThatPassedItsPushSaysEveryStepPassed(): void
+    {
+        $this->passStepsBeforeThePush();
         $this->ledger->passBuildStep('alpha', '42', 'push');
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 
         self::assertSame('Every step passed.', $page->filter('#task-where')->text());
         self::assertSame(['Task Passed', 'Mirror Passed', 'Clone Passed', 'Build job Passed', 'Hand back check Passed', 'Pre push check Passed', 'Push Passed'], $this->stepHeads($page));
-        self::assertCount(0, $page->filter('.step-failure'));
+    }
+
+    public function testARunWhosePushNamesThePullRequestStepAsNextSaysThePushIsTheLastRecordedStep(): void
+    {
+        $this->passStepsBeforeThePush();
+        $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '42', 'step' => 'push', 'outcome' => 'passed', 'failure' => null, 'next' => 'pull_request']);
+
+        $page = $this->browser->request('GET', '/tasks/alpha/42');
+
+        self::assertSame('Last recorded step: push passed.', $page->filter('#task-where')->text());
+        self::assertSame('Pull request Not reached', array_last($this->stepHeads($page)));
+    }
+
+    public function testATaskThatStoppedAtThePullRequestShowsThePullRequestStepFailedWithItsReason(): void
+    {
+        $this->passStepsBeforeThePush();
+        $this->ledger->passBuildStep('alpha', '42', 'push');
+        $this->ledger->failBuildStep('42', 'pull_request', 'the forge refused the pull request (HTTP 422)');
+
+        $page = $this->browser->request('GET', '/tasks/alpha/42');
+
+        self::assertSame('Stopped at pull_request: the forge refused the pull request (HTTP 422)', $page->filter('#task-where')->text());
+        self::assertSame('Pull request Failed', $this->stepHeads($page)[7]);
     }
 
     public function testATaskWhoseHandBackCheckStepPassedSaysTheHandBackCheckIsTheLastRecordedStep(): void
@@ -338,7 +368,7 @@ final class ShowTaskControllerTest extends DashboardPageTestCase
     {
         $this->ledger->passBuildStep('alpha', '42', 'task');
         $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '42', 'step' => 'mirror', 'outcome' => 'failed', 'failure' => null]);
-        $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '42', 'step' => 'pull_request', 'outcome' => 'passed', 'failure' => null]);
+        $this->ledger->recordBuildStep(['project' => 'alpha', 'task' => '42', 'step' => 'merge', 'outcome' => 'passed', 'failure' => null]);
 
         $page = $this->browser->request('GET', '/tasks/alpha/42');
 

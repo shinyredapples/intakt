@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 
 // The question a build ends with and the job that asked it, if any, because the parked or refused row of the build job names the job's stop cause and usage beside it.
@@ -17,7 +18,7 @@ final readonly class AskedQuestion
     ) {
     }
 
-    public static function in(BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|string|null $result): ?self
+    public static function in(BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null $result): ?self
     {
         if ($result instanceof BuildQuestion) {
             return new self($result);
