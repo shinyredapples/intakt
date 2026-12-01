@@ -80,7 +80,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 
-// Through the real vendor stack down to an in-memory router, so the fallback is proven end to end (issue #2825): the tier's pinned router provider answers HTTP 429, and the same reviewer starts again at once on the pinned fallback of the same provider.
+// Through the real vendor stack down to an in-memory router, so the fallback is proven end to end (issue #2825).
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(AccountLimitedVendor::class)]
@@ -149,7 +149,7 @@ final class RouterModelFallbackTest extends KernelTestCase
         self::assertSame(0, $this->cooldowns->secondsUntilAnAccountIsFree(Provider::OpenAiCompatible));
     }
 
-    // Maintainer decision 3 of issue #2861: another model on the own provider is a substitute, so its verdict owes a catch-up recorded under that model, even when a pinned fallback of the same model is listed before it on that provider.
+    // Maintainer decision 3 of issue #2861: another model on the own provider is a substitute, so its verdict owes a catch-up recorded under that model.
     public function testAnotherModelOnTheOwnProviderAnsweringAfterThePinned429OwesACatchUpUnderItsModel(): void
     {
         $round = $this->fixture->start(1);
@@ -170,7 +170,7 @@ final class RouterModelFallbackTest extends KernelTestCase
         self::assertSame([self::OTHER_MODEL], $this->catchUpModels());
     }
 
-    // Forced order: no store saves a window, so the selection still reads the pin as free and would send to it again at once; the reviewer waits what the limit named, then makes one request.
+    // Forced order: no store saves a window, so the selection would send to the pin again at once; the reviewer waits what the limit named.
     public function testAPinned429NoStoreHoldsIsWaitedForInsteadOfSentAgainAtOnce(): void
     {
         $refusing = new class extends ArrayAdapter {

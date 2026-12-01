@@ -207,7 +207,7 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame([Provider::Anthropic, 'other'], [$answering->provider, $answering->model]);
     }
 
-    // Written `Fastest` because RouterPolicy::isNamedBy() ignores letter case, and the policy keeps its place because the router may send it to the provider whose pin cools.
+    // Written `Fastest` because RouterPolicy::isNamedBy() ignores letter case.
     public function testARoutingPolicyOfTheOwnModelKeepsItsListedPlaceAfterAnEarlierSubstitute(): void
     {
         $this->pins->coolDown($this->pin(), 120);

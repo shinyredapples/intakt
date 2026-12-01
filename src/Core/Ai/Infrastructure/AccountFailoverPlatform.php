@@ -66,8 +66,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     #[Override]
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
-        $failures = new SendFailures();
         $routerProvider = $this->modelWaits->routerProviderOf($model);
+        $failures = new SendFailures($routerProvider);
         $read = $this->modelWaits->withEnds($routerProvider);
         $waits = $read->waits;
         $decision = $this->cooling->rankedWith($this->startable($waits), $waits);
@@ -91,7 +91,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $answer;
     }
 
-    // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Only a read: a vendor also reads it after a started call failed (AccountLimitedVendor), when no start is refused, so it records nothing; secondsUntilStart() is the read right before a start.
+    // 0 while an account can take the model, else the wait invoke() would report, by the same reads of the cooldowns, the pins and the ranking, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Only a read: a vendor also reads it after a started call failed (AccountLimitedVendor), when no start is refused, so it records nothing.
     public function secondsUntilFree(string|Model $model): int
     {
         $read = $this->modelWaits->withEnds($this->modelWaits->routerProviderOf($model));
@@ -173,11 +173,11 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return new EveryKeyRejected($this->provider);
         }
 
-        // A running window keeps its end, so the call's own limit counts too.
+        // A running window keeps its end, so a pinned call's own limit counts too.
         $now = $this->clock->now()->getTimestamp();
         $named = $waits;
         foreach ($named as $name => $wait) {
-            $named[$name] = max($wait, $failures->limitedWait(new Account($this->provider, $name), $now) ?? 0);
+            $named[$name] = max($wait, $failures->pinnedWait(new Account($this->provider, $name), $now));
         }
 
         $stored = $this->secondsUntilStartable($decision, $waits);
@@ -278,7 +278,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return new FailoverPlatform(array_values($free), $neverLimits, $this->clock, new NullLogger());
     }
 
-    // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. A 429 read from the answer ends here too once no untried account is left (continued()), so its wait reaches the caller at once instead of the provider's 429, which Symfony AI's bridge reads without its Retry-After (issue #2861). The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
+    // FailoverPlatform's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. A 429 read from the answer ends here too once no untried account is left (continued()), because the provider's 429 carries no Retry-After (issue #2861). The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.
     private function typed(RuntimeException $everyAccountFailed, SendFailures $failures, ?string $routerProvider): Throwable
     {
         if ($failures->isEveryTriedUnreachable()) {
@@ -291,7 +291,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $this->outOfAccounts($this->cooling->rankedWith($ranked, $waits), $waits, $failures);
         }
 
-        if (!$failures->endedByLimits($routerProvider)) {
+        if (!$failures->endedByLimits()) {
             return $everyAccountFailed;
         }
 

@@ -41,7 +41,7 @@ final class SendFailures
      */
     private WeakMap $seen;
 
-    public function __construct()
+    public function __construct(private readonly ?string $routerProvider = null)
     {
         $this->seen = new WeakMap();
     }
@@ -85,9 +85,9 @@ final class SendFailures
     }
 
     // True when limits ended the call: each account it was sent to was limited, or for a pinned call limited or rejected, because a pin's limit names a wait that keeps the next selection off it beside a rejected key too.
-    public function endedByLimits(?string $routerProvider): bool
+    public function endedByLimits(): bool
     {
-        return $this->isEveryTriedLimited() || (null !== $routerProvider && $this->isEveryTriedLimitedOrRejected());
+        return $this->isEveryTriedLimited() || (null !== $this->routerProvider && $this->isEveryTriedLimitedOrRejected());
     }
 
     // A number only, never the provider's text: when the limit this account failed with ends, after the minimum, the default and the cap were applied, kept by the call because the stores can fail to save it and because a window that ended since is no wait.
@@ -102,6 +102,12 @@ final class SendFailures
         $until = $this->limitedUntil[$account->key()] ?? null;
 
         return null === $until ? null : max(1, $until - $now);
+    }
+
+    // Zero for an unpinned call, because it cools the account, whose window tier selection reads.
+    public function pinnedWait(Account $account, int $now): int
+    {
+        return null === $this->routerProvider ? 0 : $this->limitedWait($account, $now) ?? 0;
     }
 
     // Kept apart from the account errors, because a transport error cools no account down.

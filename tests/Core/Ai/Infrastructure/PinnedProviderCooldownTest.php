@@ -26,6 +26,7 @@ use Intakt\Tests\Support\StoredSerializerFactory;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemInterface;
@@ -79,7 +80,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(0, $this->pins->secondsUntilFree($this->deepinfra('team')));
     }
 
-    // Issue #2861: the 429 cools the pin and ends the call after its one request, with the pin's wait; the account is not cooled, so another router provider on it is called at once, while the pin gets no request until its window ends.
+    // Issue #2861: the account is not cooled, so another router provider on it is called at once, while the pin gets no request until its window ends.
     public function testAPinned429EndsTheCallAfterOneRequestAndLeavesTheAccountFreeForAnotherRouterProvider(): void
     {
         $requests = [];
@@ -326,7 +327,7 @@ final class PinnedProviderCooldownTest extends TestCase
         yield 'a fine-tune id' => ['ft:gpt-4o-mini:org:custom:id', ['id']];
     }
 
-    // Forced order: the pin store's cache fails while saving, so the pin is not saved; the account cools for the 429's wait instead, so the provider is not called again at once, and the call reports that wait instead of the store's error.
+    // Forced order: the pin store's cache fails while saving, so the account cools for the 429's wait instead and the provider is not called again at once.
     public function testAPinStoreThatFailsWhileSavingCoolsTheAccountInsteadAndKeepsThe429(): void
     {
         $pool = new class extends ArrayAdapter {
@@ -582,7 +583,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([1, 1, 0], [$requests, $out->secondsUntilAnAccountIsFree, $pins->secondsUntilFree($this->deepinfra(Account::DEFAULT))]);
     }
 
-    // Forced order: the 429 is read from the answer and neither store saves a window, so the only account reads free again; the call still ends with the 120 seconds the limit named instead of the provider's 429, which would send the reviewer straight back to the limited pin.
+    // Forced order: neither store saves a window, so the only account reads free again; the provider's 429 would send the reviewer straight back to the limited pin.
     public function testAPinnedLimitReadFromTheAnswerWhoseWindowsAreNotSavedGivesATypedWaitOfTheResetTheProviderNamed(): void
     {
         $pool = new class extends ArrayAdapter {
@@ -602,25 +603,32 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced: a 10 s window runs, so an unsaved 120 s pin limit is cut short.
-    public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(): void
+    // Forced: a window runs before the 120 s limit is read, so it is kept; only a pinned call waits its own longer limit.
+    /**
+     * @param non-empty-string $model
+     * @param list<int|bool>   $wait
+     */
+    #[TestWith([self::PINNED, 10, [120, false]])]
+    #[TestWith([self::PINNED, 180, [180, true]])]
+    #[TestWith([self::UNPINNED.':fastest', 10, [10, true]])]
+    #[TestWith([self::UNPINNED, 10, [10, true]])]
+    public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, int $window, array $wait): void
     {
         $this->clock = new MockClock();
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => [Account::DEFAULT]]);
         $pins = new PinnedProviderCooldownWindows(new RefusingPool(), $this->clock, $locks);
         $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], $accounts, $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
-        $answer = $platform->invoke(self::PINNED, 'Review.');
-        $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), 10);
+        $answer = $platform->invoke($model, 'Review.');
+        $accounts->coolDown(new Account(Provider::OpenAiCompatible, Account::DEFAULT), $window);
 
         $out = $this->failureOf(static fn (): string => $answer->asText());
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
-        self::assertSame(120, $out->secondsUntilAnAccountIsFree);
-        self::assertFalse($out->isInAStore);
+        self::assertSame($wait, [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    // Forced order: the 429 is read from the answer and its one-second pin ends right after it was saved, before the call reads the waits again; the call still reports a typed wait, because the provider's 429 would let the reviewer call the limited pin again at once.
+    // Forced order: the one-second pin ends right after it was saved, before the waits are read again, because the provider's 429 would let the reviewer call the limited pin again at once.
     public function testAPinWhoseWindowEndsBetweenTheSaveAndTheReadOfTheAnswerStillGivesATypedWait(): void
     {
         $clock = $this->clock;
@@ -691,7 +699,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
     }
 
-    // Forced order: the second account's pin runs out while the first is limited, and the first's window is not saved, so a one-second wait would rank the limited account first again.
+    // Forced order: the second account's pin runs out while the first is limited and not saved, so a one-second wait would rank the limited one first again.
     public function testAnAccountFreedDuringTheCallNeverMakesTheNextSelectionSendToALimitedAccountNoStoreHolds(): void
     {
         $pool = new RefusingPool();
@@ -719,7 +727,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([1, 120, false], [$requests, $out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    // Forced order: the account store throws on any write; a pinned 429 never writes it (issue #2861), so the pin cools for the 429's wait and the caller gets that wait.
+    // Forced order: the account store throws on any write, because a pinned 429 must not write it (issue #2861).
     public function testAPinned429LeavesTheAccountStoreAloneAndTheCallerGetsThePinsWait(): void
     {
         $accounts = self::createStub(AccountCooldowns::class);
@@ -736,7 +744,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertNotContains('The cooldown of account {account} could not be saved.', array_column($logger->cleanLogs(), 1));
     }
 
-    // Forced order: the account store's cache refuses the window's save without throwing, so the account stays free; the refusal is logged instead of recorded as a cooldown and the caller gets the provider's own 429. A pinned 429 never writes the account window (issue #2861), so a model that pins nothing drives the write.
+    // Forced order: the account store's cache refuses the window's save without throwing. A pinned 429 never writes the account window (issue #2861), so a model that pins nothing drives the write.
     public function testAnAccountWindowTheCacheRefusesIsLoggedAndRecordsNoCooldown(): void
     {
         $pool = new class extends ArrayAdapter {

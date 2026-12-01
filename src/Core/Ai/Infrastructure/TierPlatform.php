@@ -73,7 +73,7 @@ final readonly class TierPlatform implements TierInvoker
         throw new EveryProviderOut($out);
     }
 
-    // Records nothing, because a vendor also reads it after a started call; a refused start is recorded only right before a start (AccountFailoverPlatform::secondsUntilStart()).
+    // Records nothing, because a vendor also reads it after a started call; AccountFailoverPlatform::secondsUntilStart() records.
     #[Override]
     public function secondsUntilFree(ResolvedModel $model): int
     {
@@ -115,7 +115,7 @@ final readonly class TierPlatform implements TierInvoker
         return $own;
     }
 
-    // The own model first, then its pinned fallbacks (same model on the own provider, another router provider), then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up and a free one beats a substitute listed earlier. An unpinned alias keeps its listed place, because the router may send it to the very provider whose pin cools.
+    // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up. An unpinned alias keeps its listed place, because the router may send it to the very provider whose pin cools.
     /**
      * @param list<ResolvedModel> $substitutes
      *
@@ -129,7 +129,7 @@ final readonly class TierPlatform implements TierInvoker
         return [$own, ...$fallbacks, ...$others];
     }
 
-    // Only a fallback that names another router provider moves up; a routing policy (`:fastest`) keeps its listed place, because the router may send it to the provider whose pin cools.
+    // Only a fallback that names another router provider, because a routing policy (`:fastest`) may go to the provider whose pin cools.
     private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
         $pinned = PinnedProvider::pinnedBy($model->model);
@@ -137,13 +137,13 @@ final readonly class TierPlatform implements TierInvoker
         return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
     }
 
-    // Another model on the own provider is a substitute. A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
+    // A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
     private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
         return $model !== $own && $model->isTheSameModelAs($own);
     }
 
-    // A provider judged again (the own provider, per model, because each pin has its own window) reads its wait without recording another refused start, so one selection records at most one refused start per provider.
+    // A provider judged again records no other refused start, so one selection records at most one per provider.
     /**
      * @param array<string, ProviderOutage> $outages
      *

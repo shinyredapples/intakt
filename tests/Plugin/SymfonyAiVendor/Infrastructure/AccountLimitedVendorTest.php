@@ -165,7 +165,7 @@ final class AccountLimitedVendorTest extends TestCase
         self::assertInstanceOf(VendorAccountOut::class, $out);
     }
 
-    // Tier selection reads the stores, so it would pick the limited model again at once: a wait no store holds is waited for here, also with substitutes, while a stored one is left to the selection.
+    // Tier selection reads the stores, so only a stored wait can be left to it.
     public function testAWaitNoStoreHoldsIsWaitedForEvenWhenTheTierHasSubstitutes(): void
     {
         $unstored = new ProviderRateLimited(120, EveryAccountCoolingDown::inNoStore(Provider::OpenAiCompatible, 120));

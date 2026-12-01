@@ -259,7 +259,7 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame(['openai', 'openai-model'], [$ledger->payloads()[0]['substitute'], $ledger->payloads()[0]['model']]);
     }
 
-    // Another model on the tier's own provider may answer after a pinned fallback of the same model listed before it, so the model the vendor names wins over the first one listed there.
+    // A pinned fallback of the same model may be listed first, so the model the vendor names wins over the first one listed there.
     public function testAnOwedCatchUpRecordsTheModelTheVendorNamedOverTheFirstListedOnThatProvider(): void
     {
         $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];

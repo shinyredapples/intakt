@@ -182,7 +182,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
         ], $this->clock->now())], $this->picks->recorded);
     }
 
-    // A vendor reads the wait after a started call failed (AccountLimitedVendor), when no start is refused, so the plain read records nothing even when no account is free.
+    // A vendor reads the wait after a started call failed, when no start is refused, so the plain read records nothing.
     public function testAWaitReadAfterAStartedCallRecordsNoPickEvenWhenNoAccountIsFree(): void
     {
         $this->weekly(Account::DEFAULT, 95.0, '+2 days');
