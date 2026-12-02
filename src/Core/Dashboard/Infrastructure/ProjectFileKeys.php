@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-// At container build, because the file now could name a key the compiled values never saw.
+// At container build, because the file may since name new keys.
 final readonly class ProjectFileKeys
 {
-    // Maps whose keys are values, so their trees keep them as written (normalizeKeys(false)).
+    // Keys that are values, so their trees keep them as written.
     private const array KEYS_AS_WRITTEN = [['budget', 'ceilings'], ['budget', 'prices']];
 
     // Under the entry's name, since these trees key by it.
     private const array KEYED_BY_ENTRY_NAME = ['tiers', 'review_size_limit'];
 
-    // Sections handed to their tree alone, so it keys them by the section's own name.
+    // Handed to their tree alone, so keyed by their own name.
     private const array KEYED_BY_SECTION_NAME = ['watch', 'review', 'review_job'];
 
     /**
@@ -37,7 +37,7 @@ final readonly class ProjectFileKeys
         return $paths;
     }
 
-    // For the container, which reads `%a%` as a parameter.
+    // For the container, since it reads `%a%` as a parameter.
     /**
      * @param array<array-key, mixed> $contents
      *
@@ -62,7 +62,7 @@ final readonly class ProjectFileKeys
         return $underscored;
     }
 
-    // Under each tree's key, since config/packages/ai.php hands some trees the entry's key.
+    // Under each tree's key, since ai.php hands some trees the entry's key.
     /**
      * @param array<array-key, mixed> $projects
      *
@@ -78,9 +78,7 @@ final readonly class ProjectFileKeys
                 continue;
             }
             $paths[] = ['projects', (string) $key];
-            $name = $entry['name'] ?? null;
-            // As ReviewSizeLimitConfiguration::keyOf(), which is out of reach.
-            $entryName = is_bool($name) || is_float($name) ? var_export(is_bool($name) ? (int) $name : $name, true) : self::nameOf($entry) ?? (string) $key;
+            $entryName = self::entryName($entry, (string) $key);
             foreach ($entry as $setting => $value) {
                 $setting = self::normalized((string) $setting, $entry);
                 $project = match (true) {
@@ -124,6 +122,17 @@ final readonly class ProjectFileKeys
         }
 
         return $paths;
+    }
+
+    // As ReviewSizeLimitConfiguration::keyOf(), since this module may not call it.
+    /**
+     * @param array<array-key, mixed> $entry
+     */
+    private static function entryName(array $entry, string $key): string
+    {
+        $name = $entry['name'] ?? null;
+
+        return is_bool($name) || is_float($name) ? var_export(is_bool($name) ? (int) $name : $name, true) : self::nameOf($entry) ?? $key;
     }
 
     private static function nameOf(mixed $entry): ?string

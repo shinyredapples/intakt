@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-// In every percent-decoding, since a credential may hide behind any encoding.
+// Every percent-decoding, since a credential may hide in any.
 final readonly class SignIn
 {
     public static function mayBeIn(string $text): bool

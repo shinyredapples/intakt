@@ -162,7 +162,7 @@ final readonly class InstallSettings
         return new SettingInForce($value, $origin);
     }
 
-    // Whole or not at all, since no pattern finds where a credential ends.
+    // Whole or not at all, since no pattern finds a credential's end.
     private function shown(string $text, string $hidden = Redaction::MARKER): string
     {
         return SignIn::mayBeIn($text) ? $hidden : $this->redactor->redact($text);
@@ -230,7 +230,7 @@ final readonly class InstallSettings
         return number_format($bytes).' bytes';
     }
 
-    // The shortest form that reads back as the same number; abs(), because -0.0 reads -0.
+    // The shortest form that reads back the same; abs(), because -0.0 reads -0.
     private function exact(float $number, int $places = 0): string
     {
         [$mantissa, $exponent] = explode('E', var_export(abs($number), true)) + [1 => '0'];

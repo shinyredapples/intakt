@@ -75,7 +75,7 @@ final class ProjectFileKeysTest extends TestCase
         $container->setParameter('k', ProjectFileKeys::escaped(['projects' => ['%a%' => ['name' => 'alpha', 'tiers' => []]]]));
         $container->compile();
 
-        self::assertSame([['projects'], ['projects', '%a%'], ['projects', '%a%', 'name'], ['projects', 'alpha', 'tiers']], $container->getParameter('k'));
+        self::assertSame([['projects'], ['projects', '%a%'], ['projects', '%a%', 'name'], ['projects', 'alpha', 'tiers']], $container->getParameterBag()->get('k'));
     }
 
     public function testABooleanOrDecimalNameIsKeyedAsTheTreeKeysIt(): void

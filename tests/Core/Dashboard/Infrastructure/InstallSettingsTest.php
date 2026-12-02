@@ -38,7 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Processor;
 
-// Through the trees as ai.php sends it, so values match those in force.
+// Through the trees as ai.php sends it, so values match.
 /**
  * @phpstan-import-type Cleanup from InstallSettings
  * @phpstan-import-type Panel from InstallSettings
@@ -574,7 +574,7 @@ final class InstallSettingsTest extends TestCase
         return $processed;
     }
 
-    // As ai.php lists them, so a provider neither named nor keyed is left out.
+    // As ai.php lists them, so an unnamed, unkeyed provider is left out.
     /**
      * @param array<string, mixed>    $file
      * @param array<array-key, mixed> $tierProjects

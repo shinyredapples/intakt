@@ -111,7 +111,7 @@
 <p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
 </div>
 </div>
-{# Marks the group in view; Turbo reruns this on each visit, so the listeners end with the page. #}
+{# Turbo reruns this on each visit, so the listeners end with the page. #}
 <script>(() => {
     const links = [...document.querySelectorAll('.snav a')];
     const groups = [...document.querySelectorAll('.sgroup')];

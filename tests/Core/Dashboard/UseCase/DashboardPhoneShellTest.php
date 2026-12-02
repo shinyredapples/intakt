@@ -28,7 +28,7 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         self::assertSame('Search', $search->filter('.ph-short')->text());
     }
 
-    // As DESIGN.md's phone bar holds Team, Projects and Settings are reached through More.
+    // DESIGN.md's phone bar holds Team, so Projects and Settings are reached through More.
     public function testTheMoreItemOpensTheSheetWithProjectsAndSettings(): void
     {
         $page = $this->browser->request('GET', '/projects');

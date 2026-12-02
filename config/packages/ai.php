@@ -101,9 +101,9 @@ return static function (ContainerConfigurator $container): void {
     $projectsFile = $environmentValue('INTAKT_CONFIG') ?? __DIR__.'/../intakt.yaml';
     /** @var array<string, mixed> $contents */
     $contents = is_file($projectsFile) ? Yaml::parseFile($projectsFile) ?? [] : [];
-    // Before the trees take their parts, so the page can tell a set value from a default.
+    // Before the trees take their parts, so the page tells set values from defaults.
     $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::escaped($contents));
-    // Null for the built-in path, so the Settings page can name the origin.
+    // Null for the built-in path, so the page can name the origin.
     $container->parameters()->set(DashboardServices::PROJECT_FILE_VARIABLE, $environmentValue('INTAKT_CONFIG'));
     $contentProjects = $contents['projects'] ?? [];
     // Each module's tree refuses keys it does not know, so a project's review section goes to the review tree only and its mode to the mode tree only; a projects value that is no map stays as written for the projects tree to refuse.
