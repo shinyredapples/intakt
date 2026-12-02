@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use RuntimeException;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
@@ -19,13 +22,25 @@ final readonly class RoundStarts
         private StartedRounds $rounds,
         private WatcherLedger $ledger,
         private ChangeLabels $labels,
+        private StartGuard $guard,
     ) {
     }
 
-    // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it.
+    // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
     public function startFor(WatchedProject $project, HeadDecision $decision): void
     {
-        $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
+        if (!$this->guard->decideRound()->admits()) {
+            return;
+        }
+
+        try {
+            $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
+        } catch (HandlerFailedException $failed) {
+            $this->rethrowUnlessRefused($failed);
+
+            return;
+        }
+
         $this->recordQueued($project->name);
     }
 
@@ -43,5 +58,13 @@ final readonly class RoundStarts
         $queued = $this->commands->dispatch($project->startAt($green, $labels))->last(HandledStamp::class)?->getResult();
 
         return $queued instanceof QueuedRound ? $queued : throw new RuntimeException('The review start did not answer the queued round.');
+    }
+
+    // A refusal by the review start is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
+    private function rethrowUnlessRefused(HandlerFailedException $failed): void
+    {
+        if (!StartRefused::foundIn($failed)) {
+            throw $failed;
+        }
     }
 }

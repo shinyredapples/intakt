@@ -14,6 +14,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\InstallWideFailures;
 use Intakt\Core\Budget\Contract\SharedHold;
+use Intakt\Core\Budget\Contract\StartDecision;
+use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\FullDisk;
 use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
@@ -103,6 +105,8 @@ use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -192,6 +196,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private RecordingCommandBus $commands;
     private InMemoryLedger $ledger;
     private MockClock $clock;
+    private FlippableOutageStatus $network;
     private StandingQueryBus $queries;
     private BeforeChangeLockStore $locks;
     private RecordingLogger $logger;
@@ -790,6 +795,57 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
 
         self::assertCount(1, $this->commands->started);
+    }
+
+    public function testAGreenHeadWhileOfflineQueuesNoRoundAndCountsNoHeadFailure(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->network->offline = true;
+
+        $this->tick();
+
+        self::assertSame([], $this->commands->started);
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertNotContains(LedgerEventKind::HeadFailed, $this->ledger->kinds());
+    }
+
+    public function testAGreenHeadRefusedOfflineStartsItsRoundOnTheNextTickOnceOnlineWithoutAClockAdvance(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->network->offline = true;
+        $this->tick();
+
+        $this->network->offline = false;
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAStartTheReviewRefusesAfterTheTickAskedTheGateCountsNoHeadFailureAndLeavesTheHeadDue(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->commands->whileStarting = static fn (object $start) => throw new HandlerFailedException(new Envelope($start), [new HandlerFailedException(new Envelope($start), [new StartRefused(StartDecision::Offline)])]);
+        $this->tick();
+        $this->commands->whileStarting = null;
+
+        $this->tick();
+
+        self::assertCount(2, $this->commands->started);
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAStartThatFailsInsideTheReviewForAnotherReasonIsStillAHeadFailure(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->commands->whileStarting = static fn (object $start) => throw new HandlerFailedException(new Envelope($start), [new RuntimeException('the review start failed')]);
+
+        $this->tick();
+
+        self::assertSame([LedgerEventKind::HeadFailed], $this->ledger->kinds());
     }
 
     public function testAFailedStartLeavesNoRoundRecordedForItsHead(): void
@@ -1638,7 +1694,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->commands = new RecordingCommandBus();
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
-        $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat(self::BASE, 40)), new CommitId(str_repeat(self::GREEN, 40))), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
+        $this->network = new FlippableOutageStatus();
+        $recorded =new VerdictIdentity(new CommitRange(new CommitId(str_repeat(self::BASE, 40)), new CommitId(str_repeat(self::GREEN, 40))), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $this->queries = new StandingQueryBus($recorded, $entities);
         $this->locks = new BeforeChangeLockStore();
         $this->logger = new RecordingLogger();
@@ -1816,7 +1873,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering);
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock));
         // Main's boot lines go to a ledger of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);

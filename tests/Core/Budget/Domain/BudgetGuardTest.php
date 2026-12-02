@@ -23,6 +23,7 @@ use Intakt\Core\Watchdog\Contract\OwnerCard;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Core\Watchdog\HaltsInMemory;
+use Intakt\Tests\Support\FlippableOutageStatus;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -49,6 +50,7 @@ final class BudgetGuardTest extends TestCase
     private ReadingsInMemory $readings;
     private HoldsInMemory $holds;
     private HaltsInMemory $halts;
+    private FlippableOutageStatus $network;
     private BudgetGuard $guard;
 
     /** @var list<string> */
@@ -169,6 +171,62 @@ final class BudgetGuardTest extends TestCase
         self::assertSame(StartDecision::Halted, $this->guard->decideMerge());
     }
 
+    public function testEveryAccountIsRefusedWithTheCauseOfflineWhileTheNetworkIsOffline(): void
+    {
+        $this->network->offline = true;
+
+        self::assertSame(StartDecision::Offline, $this->guard->decide($this->claude('main'), 0));
+        self::assertSame(StartDecision::Offline, $this->guard->decide(new Account(Provider::Anthropic, 'main'), 0));
+    }
+
+    public function testAStandingHaltStillShowsAsTheCauseWhileTheNetworkIsOffline(): void
+    {
+        $this->network->offline = true;
+        $this->halts->halt('acme/shop');
+
+        self::assertSame(StartDecision::Halted, $this->guard->decide($this->claude('main'), 0));
+    }
+
+    public function testAnOutageShowsAsTheCauseOverAPauseAndACooldown(): void
+    {
+        $this->network->offline = true;
+        $this->hold(SharedHold::Paused, '+1 hour');
+        $this->coolDown($this->claude('main'), '+2 hours');
+
+        self::assertSame(StartDecision::Offline, $this->guard->decide($this->claude('main'), 0));
+    }
+
+    public function testARoundStartIsRefusedWithTheCauseOfflineWhileTheNetworkIsOffline(): void
+    {
+        $this->network->offline = true;
+
+        self::assertSame(StartDecision::Offline, $this->guard->decideRound());
+    }
+
+    public function testARoundStartIsAllowedAgainOnceTheNetworkIsBackWithoutAnyClockAdvance(): void
+    {
+        $this->network->offline = true;
+        self::assertSame(StartDecision::Offline, $this->guard->decideRound());
+
+        $this->network->offline = false;
+
+        self::assertSame(StartDecision::Start, $this->guard->decideRound());
+    }
+
+    public function testARoundStartIsDecidedByTheNetworkAloneAndNotByASharedHold(): void
+    {
+        $this->hold(SharedHold::Paused, '+1 hour');
+
+        self::assertSame(StartDecision::Start, $this->guard->decideRound());
+    }
+
+    public function testAnOutageLeavesTheMergeDecisionAsItWas(): void
+    {
+        $this->network->offline = true;
+
+        self::assertSame(StartDecision::Start, $this->guard->decideMerge());
+    }
+
     public function testAWatchdogHaltWinsOverADrain(): void
     {
         $this->hold(SharedHold::Drain, '+15 minutes');
@@ -238,7 +296,8 @@ final class BudgetGuardTest extends TestCase
         });
         $ceilings = new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]);
         $this->halts = new HaltsInMemory();
-        $this->guard = new BudgetGuard($this->holds, $ceilings, new OutageWatch($this->readings, $this->clock, $events), $this->halts);
+        $this->network = new FlippableOutageStatus();
+        $this->guard = new BudgetGuard($this->holds, $ceilings, new OutageWatch($this->readings, $this->clock, $events), $this->halts, $this->network);
         foreach ([$this->claude('main'), $this->claude('team'), new Account(Provider::Anthropic, 'main')] as $account) {
             $this->readLow($account);
         }
