@@ -194,34 +194,6 @@ final readonly class ReviewerPrompt
         return [$this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->linesOf($check)))];
     }
 
-    // Cut at a fixed size, because the check's output can name any number of gates and an optional result must never crowd the diff out of the prompt.
-    private function gatesLineOf(PassedGates $passed): string
-    {
-        $gates = iterator_to_array($passed, false);
-        $shown = [];
-        $bytes = 0;
-
-        foreach ($gates as $gate) {
-            $bytes += strlen($gate) + 2;
-
-            if ($bytes > self::GATE_LINE_BYTES) {
-                break;
-            }
-
-            $shown[] = $gate;
-        }
-
-        $left = count($gates) - count($shown);
-
-        if ([] === $gates) {
-            return 'passed gates: none';
-        }
-
-        $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
-
-        return 'passed gates: '.implode(' ', $parts);
-    }
-
     // A line for each field the check left, because a result without a readable result line names no gates and no test count, and an empty line would read as none passed.
     private function linesOf(HeadCheckResult $check): string
     {
@@ -239,6 +211,34 @@ final readonly class ReviewerPrompt
         }
 
         return implode("\n", $lines);
+    }
+
+    // Cut at a fixed size, because the check's output can name any number of gates and an optional result must never crowd the diff out of the prompt.
+    private function gatesLineOf(PassedGates $passed): string
+    {
+        $gates = iterator_to_array($passed, false);
+
+        if ([] === $gates) {
+            return 'passed gates: none';
+        }
+
+        $shown = [];
+        $bytes = 0;
+
+        foreach ($gates as $gate) {
+            $bytes += strlen($gate) + 2;
+
+            if ($bytes > self::GATE_LINE_BYTES) {
+                break;
+            }
+
+            $shown[] = $gate;
+        }
+
+        $left = count($gates) - count($shown);
+        $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
+
+        return 'passed gates: '.implode(' ', $parts);
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.
