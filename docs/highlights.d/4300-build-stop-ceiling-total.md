@@ -1,0 +1,2 @@
+## Symfony components
+| Clock `ClockInterface` for the build stop rule | measures a running build's time since its job started, which with the earlier build jobs' times the orchestrator wrote to the ledger stops the build at the runaway ceiling or the per-task total, so a token count the builder writes can only bring those stops forward | in progress | #4300, `src/Core/Build/Domain/BuildStopRule.php`, `src/Core/Build/UseCase/BuildTask/EarlierBuildJobs.php` |

@@ -50,11 +50,11 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits are meant to stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
+A build went past its allowance but keeps fixing tests. It may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. Both count time on Intakt's own clock, so a build cannot hide from them by changing its token log. A build stopped by either keeps the commits it made, and they are checked and pushed like any other.
 
-Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run. The ceiling and the per-task total are planned. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
+Intakt watches a running build. One over its allowance that shows no progress for the idle limit is stopped, and keeps its commits. While it runs, two things count as progress: a commit that changes content (not only spaces, blank lines or where a line breaks), and a command of the Developer's that is still running, such as a long check or test run. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
 
-The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms a no-progress stop from what the job handed back, so when the runner fails before it returns the job's output, the watch cannot confirm the stop and records no cause.
+The ledger line of a stopped build's job step names why, also when the job then fails at its end, for example because Docker failed. Intakt confirms each stop from what the job handed back, so when the runner fails before it returns the job's output, the watch cannot confirm the stop and records no cause.
 
 To see what Intakt reads from a finished build, run `intakt:build:run` with `-v`. It prints, marked untrusted because the build wrote them, the tokens of its usage file and a fingerprint of what its commits changed (an empty commit, or one that changes only spaces, blank lines or where a line breaks, does not change it). Failing tests cannot be seen from outside the build yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
