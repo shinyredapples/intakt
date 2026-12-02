@@ -136,6 +136,7 @@ As a second safety net, a worker (one loaded copy of Intakt) does not live forev
 - **Validator and Serializer:** a reviewer's verdict is checked field by field; an unknown field or a missing one is refused rather than guessed. *(in progress)*
 - **Quality gates:** `bin/check` runs every check the same way locally and in CI; the walks through a fresh install ([the journeys](checking-the-whole-product.md)) run with `bin/check --journeys`. *(in use)*
 - **Routes:** a page's address is a `#[Route]`; a check refuses config routes of Intakt's controllers. *(in use)*
+- **Commands:** a console command is named by its `#[AsCommand]`; the same check refuses an Intakt command registered or renamed in config. *(in use)*
 
 ## Waiting before taking a new release
 
