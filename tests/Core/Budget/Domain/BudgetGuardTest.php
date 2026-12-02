@@ -190,7 +190,7 @@ final class BudgetGuardTest extends TestCase
     public function testAnOutageShowsAsTheCauseOverAPauseAndACooldown(): void
     {
         $this->network->offline = true;
-        $this->hold(SharedHold::Paused, '+1 hour');
+        $this->hold(SharedHold::Pause, '+1 hour');
         $this->coolDown($this->claude('main'), '+2 hours');
 
         self::assertSame(StartDecision::Offline, $this->guard->decide($this->claude('main'), 0));
@@ -215,7 +215,7 @@ final class BudgetGuardTest extends TestCase
 
     public function testARoundStartIsDecidedByTheNetworkAloneAndNotByASharedHold(): void
     {
-        $this->hold(SharedHold::Paused, '+1 hour');
+        $this->hold(SharedHold::Pause, '+1 hour');
 
         self::assertSame(StartDecision::Start, $this->guard->decideRound());
     }
