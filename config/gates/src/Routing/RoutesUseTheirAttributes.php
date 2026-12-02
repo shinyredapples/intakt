@@ -78,6 +78,12 @@ final readonly class RoutesUseTheirAttributes
         return array_values(array_filter($findings, is_string(...)));
     }
 
+    // Because the request replaces the default of a route whose path or host holds _controller, that default is never served, so it is neither looked up nor built.
+    private function servedDefaultOf(Route $route): mixed
+    {
+        return $this->takesTheControllerFromTheRequest($route) ? null : $route->getDefault('_controller');
+    }
+
     /**
      * @return array{string, string}|null
      */
@@ -138,12 +144,6 @@ final readonly class RoutesUseTheirAttributes
     private function takesTheControllerFromTheRequest(Route $route): bool
     {
         return array_any([$route->getPath(), $route->getHost()], static fn (string $pattern): bool => 1 === preg_match('/\{!?_controller\}/', $pattern));
-    }
-
-    // Because the request replaces the default of such a route, its default is never served, so it is neither looked up nor built.
-    private function servedDefaultOf(Route $route): mixed
-    {
-        return $this->takesTheControllerFromTheRequest($route) ? null : $route->getDefault('_controller');
     }
 
     private function fromTheRequest(string $name): string
