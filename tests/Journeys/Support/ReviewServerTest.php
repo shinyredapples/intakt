@@ -19,7 +19,7 @@ final class ReviewServerTest extends TestCase
 {
     private ?string $database = null;
 
-    /** @var array<string, mixed> */
+    /** @var array<mixed> */
     private array $environmentBefore = [];
 
     public function testAStartedDashboardServesTheBoardOnItsOwnPort(): void
