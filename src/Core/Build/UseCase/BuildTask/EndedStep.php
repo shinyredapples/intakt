@@ -30,7 +30,14 @@ final readonly class EndedStep
     // The branch and the pushed head only for a passed push, because a later run of the task on another branch finds the pull request opened on exactly this push through them, and not one another task opened on the same branch later.
     public static function ofPush(string $branch, string $head): self
     {
-        return new self(BuildStep::Push, BuildStepOutcome::Passed, null, null, branch: $branch, head: $head);
+        return new self(
+            BuildStep::Push,
+            BuildStepOutcome::Passed,
+            null,
+            null,
+            branch: $branch,
+            head: $head,
+        );
     }
 
     // The pull request it opened only for a passed pull request step, because a later run of the task finds the issue's pull request by it.
