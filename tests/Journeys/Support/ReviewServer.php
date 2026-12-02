@@ -33,7 +33,7 @@ final readonly class ReviewServer
         }
     }
 
-    // Started only once its own process bound the port's listening socket itself, the port answered with the board and the process still runs after that answer, so a port another program holds never counts, also not while the server is still starting, and neither does a server that exits right after it answered.
+    // Started only once its own process bound the port's listening socket itself, the port answered with the board and the process still runs after that answer, so a port another program holds never counts, also not while the server is still starting, and neither does a server that exits right after it answered or once the boot time ended.
     /**
      * @throws ReviewServerExited
      * @throws ReviewServerDidNotAnswer
@@ -67,6 +67,9 @@ final readonly class ReviewServer
             $clock->sleep(0.05);
         }
 
+        // Before stop(), because a process that exited during a late answer is an exit start() retries on a fresh port, not a timeout; and after the same settle, because its closed connection may end that answer before the system reports the exit.
+        $clock->sleep(self::SETTLE_SECONDS);
+        $server->throwIfExited();
         $server->stop();
 
         if ($heldByAnother) {

@@ -109,6 +109,28 @@ final class ReviewServerTest extends TestCase
         }
     }
 
+    public function testADashboardThatExitsAfterAnsweringOnlyAfterTheBootTimeThrowsWithItsErrorOutput(): void
+    {
+        // An ini file whose prepended script answers like the board only after the boot time, logs a line and then kills the dashboard's own process, so its exit comes after the boot time ended.
+        $directory = new Filesystem()->tempnam(sys_get_temp_dir(), 'dashboard-late-exit-');
+        new Filesystem()->remove($directory);
+        new Filesystem()->dumpFile($directory.'/prepend.php', '<?php usleep(850000); error_log("dashboard exit diagnostic"); echo "<title>Board - Intakt</title>"; flush(); posix_kill(posix_getpid(), SIGKILL);');
+        new Filesystem()->dumpFile($directory.'/php.ini', "output_buffering=0\nauto_prepend_file=".$directory."/prepend.php\n");
+        $_ENV['PHPRC'] = $directory.'/php.ini';
+        [$socket, $port] = $this->listening();
+        fclose($socket);
+
+        try {
+            $this->expectException(ReviewServerExited::class);
+            $this->expectExceptionMessageMatches('/port '.$port.' exited before it answered: .*dashboard exit diagnostic/s');
+
+            ReviewServer::startOn($port, 0.75)->stop();
+        } finally {
+            unset($_ENV['PHPRC']);
+            new Filesystem()->remove($directory);
+        }
+    }
+
     public function testAnotherProgramServingTheBoardWhileTheDashboardStillStartsIsNotTakenForIt(): void
     {
         // Another program that answers like the board, and a dashboard held at its start by an ini file nobody writes (a FIFO), so only the other program could answer.
