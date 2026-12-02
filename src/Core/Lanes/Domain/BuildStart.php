@@ -12,16 +12,16 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\Entity]
 #[ORM\Table(name: 'build_start')]
 #[ORM\Index(name: 'build_start_started_at', columns: ['started_at'])]
-final class BuildStart
+final readonly class BuildStart
 {
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
-        public readonly Uuid $id,
+        public Uuid $id,
         #[ORM\Column(length: 255)]
-        public readonly string $project,
+        public string $project,
         #[ORM\Column(name: 'started_at', type: 'utc_datetime_immutable')]
-        public readonly DateTimeImmutable $startedAt,
+        public DateTimeImmutable $startedAt,
     ) {
     }
 }
