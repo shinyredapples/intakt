@@ -847,6 +847,18 @@ The gate drops at most one leading `\` from a name, because it requires the cano
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line) or lists them without JSON, also after a zero exit status (the finding names the first error line, when the console printed one), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
 
+## When `bin/check` reports a registration finding
+
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+
+A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+
+A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+
+A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
+
+The gate fails when the console does not boot or prints no JSON. Run `php bin/console debug:container --tag=console.command --env=prod` to see the commands.
+
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
