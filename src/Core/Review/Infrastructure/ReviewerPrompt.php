@@ -89,6 +89,8 @@ final readonly class ReviewerPrompt
 
     public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
 
+    private const int GATE_LINE_BYTES = 2_000;
+
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -185,7 +187,39 @@ final readonly class ReviewerPrompt
      */
     private function checkResultOf(?HeadCheckResult $check): array
     {
-        return $check instanceof HeadCheckResult ? [$this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->linesOf($check)))] : [];
+        if (!$check instanceof HeadCheckResult) {
+            return [];
+        }
+
+        return [$this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->linesOf($check)))];
+    }
+
+    // Cut at a fixed size, because the check's output can name any number of gates and an optional result must never crowd the diff out of the prompt.
+    private static function gatesLineOf(PassedGates $passed): string
+    {
+        $gates = iterator_to_array($passed, false);
+        $shown = [];
+        $bytes = 0;
+
+        foreach ($gates as $gate) {
+            $bytes += strlen($gate) + 2;
+
+            if ($bytes > self::GATE_LINE_BYTES) {
+                break;
+            }
+
+            $shown[] = $gate;
+        }
+
+        $left = count($gates) - count($shown);
+
+        if ([] === $gates) {
+            return 'passed gates: none';
+        }
+
+        $parts = array_filter([implode(', ', $shown), 0 === $left ? '' : sprintf('(%d more not shown)', $left)], static fn (string $part): bool => '' !== $part);
+
+        return 'passed gates: '.implode(' ', $parts);
     }
 
     // A line for each field the check left, because a result without a readable result line names no gates and no test count, and an empty line would read as none passed.
@@ -197,8 +231,7 @@ final readonly class ReviewerPrompt
         ];
 
         if ($check->passedGates instanceof PassedGates) {
-            $gates = iterator_to_array($check->passedGates, false);
-            $lines[] = 'passed gates: '.([] === $gates ? 'none' : implode(', ', $gates));
+            $lines[] = self::gatesLineOf($check->passedGates);
         }
 
         if (null !== $check->testCount) {

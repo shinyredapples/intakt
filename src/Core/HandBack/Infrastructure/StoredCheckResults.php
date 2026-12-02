@@ -47,6 +47,33 @@ final readonly class StoredCheckResults implements CheckResults
         }
     }
 
+    // Logged and not thrown, because a result that is not carried only leaves the review without it and the push must go on.
+    #[Override]
+    public function carryToSigned(string $checked, string $signed): void
+    {
+        if ($checked === $signed) {
+            return;
+        }
+
+        try {
+            $this->connection->transactional(fn () => $this->carry($checked, $signed));
+        } catch (Exception $notCarried) {
+            $this->logger->warning('The check result of a head was not carried to its signed commit.', ['head' => $checked, 'signed' => $signed, 'exception' => $notCarried]);
+        }
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function carry(string $checked, string $signed): void
+    {
+        $result = $this->stored($checked);
+
+        if ($result instanceof HeadCheckResult) {
+            $this->replace($signed, $result);
+        }
+    }
+
     private function replace(string $head, HeadCheckResult $result): void
     {
         $this->connection->delete(self::TABLE, ['head' => $head]);

@@ -93,6 +93,32 @@ final class StoredCheckResultsTest extends KernelTestCase
         self::assertNull($this->withoutTable($logger)->ofHead(self::HEAD));
     }
 
+    public function testACarriedResultIsReadBackForTheSignedHeadToo(): void
+    {
+        $result = new HeadCheckResult(CheckVerdict::Passed, 5000, new PassedGates('cs'), 3);
+        $this->results()->record(self::HEAD, $result);
+
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($result, $this->results()->ofHead(self::OTHER_HEAD));
+        self::assertEquals($result, $this->results()->ofHead(self::HEAD));
+    }
+
+    public function testCarryingAHeadWithoutAResultGivesTheSignedHeadNone(): void
+    {
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testACarryTheDatabaseRefusesIsLoggedAndNotThrown(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with('The check result of a head was not carried to its signed commit.');
+
+        $this->withoutTable($logger)->carryToSigned(self::HEAD, self::OTHER_HEAD);
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();

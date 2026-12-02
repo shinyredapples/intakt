@@ -36,6 +36,7 @@ final readonly class PushScenario
     public RecordingChangeOpening $changes;
     public string $head;
     public LockFactory $locks;
+    public RememberedCheckResults $checks;
     private string $folder;
 
     public function __construct()
@@ -48,6 +49,7 @@ final readonly class PushScenario
         $this->changes = new RecordingChangeOpening();
         // One store for every PushBranch of the scenario, because a test holds the lock a push takes to show what waits for it.
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->checks = new RememberedCheckResults();
 
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('a.txt', "one\n");
@@ -115,7 +117,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, $this->locks);
+        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, $this->locks, $this->checks);
     }
 
     // Through another lock store than the in-memory one, because a store can fail where memory cannot.
@@ -123,7 +125,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, new LockFactory($store));
+        return new PushBranch($git, new SignedCommits($git, $key ?? $this->signingKey($this->key)), new PushRecords($this->ledger), $this->changes, new LockFactory($store), $this->checks);
     }
 
     // Through another forge than the recording one, because a test of the real opener must see what it lets through.
@@ -131,7 +133,7 @@ final readonly class PushScenario
     {
         $git = new BranchGit(new HardenedGit(), new GuardedRun());
 
-        return new PushBranch($git, new SignedCommits($git, $this->signingKey($this->key)), new PushRecords($ledger ?? $this->ledger), $changes, new LockFactory(new InMemoryStore()));
+        return new PushBranch($git, new SignedCommits($git, $this->signingKey($this->key)), new PushRecords($ledger ?? $this->ledger), $changes, new LockFactory(new InMemoryStore()), $this->checks);
     }
 
     public function signingKey(string $file): SigningKey

@@ -12,6 +12,7 @@ use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\Contract\RefusedPush;
+use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeOpening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
@@ -32,6 +33,7 @@ final readonly class PushBranch implements BranchPush
         private PushRecords $records,
         private ChangeOpening $changes,
         private LockFactory $locks,
+        private CheckResults $checks,
     ) {
     }
 
@@ -56,6 +58,7 @@ final readonly class PushBranch implements BranchPush
         $main = $this->mainOf($request->repository);
         $head = $this->signed->of($request->repository, $request->accepted, $main);
         $this->signed->verify($request->repository, $head, $main);
+        $this->checks->carryToSigned($request->accepted->head, $head);
 
         return $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
     }
