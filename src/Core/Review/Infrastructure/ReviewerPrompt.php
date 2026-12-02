@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\EscalationVerdict;
 use Intakt\Core\Review\Contract\Fence;
@@ -84,6 +86,8 @@ final readonly class ReviewerPrompt
 
     public const string ESCALATIONS_INTRO = 'An escalation review on the strong tier judged these open findings after they came back on another head: each entry names the finding id, the outcome (confirmed or rejected) and its indented reasons. The code may have changed since, so check the reasons against it. Weigh them before you hold or resolve the finding; hold a rejected finding again only when the reasons are wrong for the code you read.';
 
+    public const string CHECK_RESULT_INTRO = 'Intakt recorded this result of the gating check on the exact head under review: its verdict and duration and, when the check\'s output named them, the gates that passed and the number of tests. It says what the check already ran; a failed check is no finding by itself, so judge the code.';
+
     public function __construct(
         private Fence $fence,
         private PromptCut $cut,
@@ -118,6 +122,11 @@ final readonly class ReviewerPrompt
         // Fenced, because the reasons are the escalation model's text; a rejected finding is held again only against them.
         if ([] !== $brief->escalations) {
             $messages[] = $this->assembly->user(self::ESCALATIONS_INTRO, $this->fence->wrap(UntrustedSource::EscalationVerdicts, $this->escalationsOf($brief->escalations)));
+        }
+
+        // Fenced, because the gate names come from the output of a check that ran model-written code.
+        if ($brief->check instanceof HeadCheckResult) {
+            $messages[] = $this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->checkOf($brief->check)));
         }
 
         // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
@@ -170,6 +179,25 @@ final readonly class ReviewerPrompt
             array_keys($escalations),
             $escalations,
         ));
+    }
+
+    // A line for each field the check left, because a result without a readable result line names no gates and no test count, and an empty line would read as none passed.
+    private function checkOf(HeadCheckResult $check): string
+    {
+        $lines = [
+            sprintf('verdict: %s (%s)', $check->verdict->value, $check->verdict->reason()),
+            sprintf('duration: %.1f s', $check->milliseconds / 1000),
+        ];
+
+        if ($check->passedGates instanceof PassedGates) {
+            $lines[] = 'passed gates: '.(implode(', ', iterator_to_array($check->passedGates, false)) ?: 'none');
+        }
+
+        if (null !== $check->testCount) {
+            $lines[] = 'tests: '.$check->testCount;
+        }
+
+        return implode("\n", $lines);
     }
 
     // Looked up among the parts, because a multi-part result's own content is the list of its parts, never the verdict one of them holds.
