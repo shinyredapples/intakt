@@ -86,7 +86,7 @@ A call that fails when it is sent with such an exception (the CLI crashing, a no
 
 When `FailoverPlatform` fails with every account and all of them now cool down, the error becomes `EveryAccountCoolingDown`. When an account is free again and limits ended the call (`SendFailures::endedByLimits()`: each account it was sent to was limited, or for a pinned call at least one was and the others were rejected), the outcome depends on which account is free (`AccountFailoverPlatform::typed()`).
 
-When a free account is one the call never sent to (skipped by its pre-send read, or not free when the call began; `freedUntried()`), the error becomes `EveryAccountCoolingDown` with a wait of one second, so the vendor's retry reaches that account: always for an unpinned call, whose limit cooled the account, and for a pinned call when no limited account is startable (`PinnedProviderWaitAtCompareTest` forces the unpinned order).
+When a free account is one the call never sent to (skipped by its pre-send read, or not free when the call began; `freedUntried()`), the error becomes `EveryAccountCoolingDown` with a wait of one second, so the vendor's retry reaches that account: always for an unpinned call, and for a pinned call when no limited account is startable.
 
 Otherwise, as when no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975), a pinned call becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; an unpinned call keeps the failover's error.
 
@@ -196,7 +196,7 @@ Only when the pin write fails (logged at warning level, `The cooldown of pinned 
 
 `AccountFailoverPlatform` reads each account's end as the later of its own window's and its pin's, once per decision (`Infrastructure\ModelWaits::withEnds()`), so an account window that outlasts its pin sets the wait; both the free accounts and the reported wait come from that one read, and the exception carries that wait to the vendor.
 
-A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0. The cause of the earlier zero waits was a second read of the account store, kept in step with the pins, after the first read had refused every account.
+A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0.
 
 `TierPlatform` judges a model by the wait its provider platform reports for that model alone: `AccountFailoverPlatform::secondsUntilStart()`, which records the refused pick. It uses the same per-account read of the account window and the pin through `Infrastructure\ModelWaits::withEnds()`, and the same ranking, that `AccountFailoverPlatform` decides its calls by.
 
