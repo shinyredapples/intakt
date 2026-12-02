@@ -44,7 +44,9 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      The answer's text is untrusted: only its shape is checked here. Beside the text, the answer holds what the CLI's own events show, never the model's text: `readFiles`, the paths of `claude_code`'s reads, and `usage`.
 
-     `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link: `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
+     `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
+
+     `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
 
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
