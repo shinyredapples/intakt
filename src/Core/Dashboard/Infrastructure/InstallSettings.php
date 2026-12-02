@@ -152,7 +152,7 @@ final readonly class InstallSettings
             $this->perProject(self::NOT_SET, array_map($this->watchedAt(...), $this->watched), 'watch'),
             $this->perProject(self::NOT_SET, array_map($this->tierList(...), $this->tierProjects), 'tiers'),
             $this->perProject(self::NOT_SET, array_map($this->panel(...), $this->panels), 'review'),
-            $this->perProject(self::NOT_SET, array_map($this->image(...), $this->jobImages), 'review_job'),
+            $this->perProject(self::NOT_SET, array_map($this->shown(...), $this->jobImages), 'review_job'),
             $this->perProject(ProjectMode::Live->value, $this->modes, 'mode'),
         );
     }
@@ -295,10 +295,10 @@ final readonly class InstallSettings
         return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $this->shown($watch['base']), isset($watch['github']) ? ', GitHub '.$this->shown($watch['github']) : '', $this->shown($watch['task'], self::HIDDEN_TASK));
     }
 
-    // Hides a query or fragment and all before the last @ but the scheme or git@, encoded too, since each may hold a credential; all of it when an @ follows the first ? or #.
+    // Hides a query or fragment and all before the last @ but the scheme or git@, encoded too, since each may hold a credential; all of it when an @ follows the first ? or # or decoding shows a sign-in.
     private function address(string $address): string
     {
-        if (0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {
+        if (rawurldecode($address) !== $address && SignIn::mayBeIn($address) || 0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {
             return Redaction::MARKER;
         }
 
@@ -343,12 +343,6 @@ final readonly class InstallSettings
         }
 
         return implode('; ', $parts);
-    }
-
-    // Shown, since an OCI reference has no room for a sign-in.
-    private function image(string $image): string
-    {
-        return 1 !== preg_match('~\A(?:(?:[\w-]+(?:\.[\w-]+)*|\[[\dA-Fa-f:.]+\])(?::\d+)?/)?[a-z\d]+(?:[._-]+[a-z\d]+)*(?:/[a-z\d]+(?:[._-]+[a-z\d]+)*)*(?::\w[\w.-]{0,127})?@sha256:[\da-f]{64}\z~', $image) && SignIn::mayBeIn($image) ? Redaction::MARKER : $this->redactor->redact($image);
     }
 
     /**

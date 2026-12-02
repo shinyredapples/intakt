@@ -172,10 +172,11 @@ final class InstallSettingsTest extends TestCase
         yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
         yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
         yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
-        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i'.$digest]], 'reviewJob', 'r:5000/i'.$digest];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i'.$digest]], 'reviewJob', '[redacted]'];
         yield 'review job sign-in' => [['review_job' => ['image' => 'u:p@r/i'.$digest]], 'reviewJob', '[redacted]'];
         yield 'review job short digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
-        yield 'review job IPv6, tag' => [['review_job' => ['image' => '[::1]:5/i:t'.$digest]], 'reviewJob', '[::1]:5/i:t'.$digest];
+        yield 'review job IPv6, tag' => [['review_job' => ['image' => '[::1]:5/i:t'.$digest]], 'reviewJob', '[redacted]'];
+        yield 'review job bad IPv6' => [['review_job' => ['image' => '[a:deadbeef]/r'.$digest]], 'reviewJob', '[redacted]'];
         yield 'review job spaced sign-in' => [['review_job' => ['image' => 'u:123 v'.$digest]], 'reviewJob', '[redacted]'];
         yield 'review job bad port' => [['review_job' => ['image' => 'u:v/r'.$digest]], 'reviewJob', '[redacted]'];
         yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
@@ -310,11 +311,11 @@ final class InstallSettingsTest extends TestCase
         yield 'git as the host' => ['git@h:v@h:a', '[redacted]@h:a'];
         yield 'ssh' => ['ssh://u:v@h/a', 'ssh://[redacted]@h/a'];
         yield 'transport' => ['x::https://u:v@h/a', '[redacted]@h/a'];
-        yield 'encoded query' => ['https://h/a%3Fv', 'https://h/a%3F[redacted]'];
-        yield 'encoded address' => ['https%3A%2F%2Fu%3Av%2540h', '[redacted]%2540h'];
+        yield 'encoded query' => ['https://h/a%3Fv', '[redacted]'];
+        yield 'encoded address' => ['https%3A%2F%2Fu%3Av%2540h', '[redacted]'];
         yield 'scp form, another user' => ['u@h:a?v', '[redacted]@h:a?[redacted]'];
         yield 'scp form, no user' => ['h:a.git?v', 'h:a.git?[redacted]'];
-        yield 'encoded scp form' => ['u%40h%3Aa', '[redacted]%40h%3Aa'];
+        yield 'encoded scp form' => ['u%40h%3Aa', '[redacted]'];
         yield 'user and host only' => ['t@h.xy/a', '[redacted]@h.xy/a'];
         yield 'user and a .git path' => ['t@h/a.git', '[redacted]@h/a.git'];
         yield '.git path' => ['h/a.git?v', 'h/a.git?[redacted]'];
@@ -326,14 +327,16 @@ final class InstallSettingsTest extends TestCase
         yield 'space, query or password' => ['https://u:123 v?v@h/a', '[redacted]'];
         yield 'space, slash' => ['https://u:123 v/v@h/a', 'https://[redacted]@h/a'];
         yield 'space, two @' => ['https://u:123 v@v@h/a', 'https://[redacted]@h/a'];
-        yield 'space, encoded @' => ['https://u:123 v%40h/a', 'https://[redacted]%40h/a'];
-        yield 'no scheme, encoded space' => ['u:v%20@h', '[redacted]@h'];
-        yield 'encoded space and @' => ['u:v%20w%40h', '[redacted]%40h'];
-        yield 'encoded space and query' => ['h:a%20b%3Fv', 'h:a%20b%3F[redacted]'];
+        yield 'space, encoded @' => ['https://u:123 v%40h/a', '[redacted]'];
+        yield 'no scheme, encoded space' => ['u:v%20@h', '[redacted]'];
+        yield 'encoded space and @' => ['u:v%20w%40h', '[redacted]'];
+        yield 'encoded space and query' => ['h:a%20b%3Fv', '[redacted]'];
         yield 'no path' => ['t@h.xy/', '[redacted]@h.xy/'];
         yield 'no host' => ['u:v@', '[redacted]@'];
-        yield 'encoded tab' => ['u:v%09w%40h', '[redacted]%40h'];
-        yield 'encoded often' => ['u:v%25252525252540h', '[redacted]%25252525252540h'];
+        yield 'encoded tab' => ['u:v%09w%40h', '[redacted]'];
+        yield 'encoded often' => ['u:v%25252525252540h', '[redacted]'];
+        yield 'encoded @ digits' => ['https://u:v%25%34%30h/a', '[redacted]'];
+        yield 'encoded ? digits' => ['h/a%25%33%46v', '[redacted]'];
     }
 
     #[DataProvider('addresses')]
