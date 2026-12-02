@@ -35,7 +35,12 @@ final readonly class BootedConsole
 
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
-    private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
+    private const string NO_COMMAND_LIST = 'debug:container printed no command definitions with a class and tags each, so the commands cannot be read';
+
+    // Because Symfony's console heads a thrown error with the file and line it came from, a line of only that shape names where the boot failed and holds nothing the change's code wrote.
+    private const string ERROR_LOCATION = '/^In (?:[\w.-]+|n\/a) line (?:\d+|n\/a):$/';
+
+    private const array OPTIONS =['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
     {
@@ -68,11 +73,30 @@ final readonly class BootedConsole
     }
 
     /**
-     * @return array<mixed>|string
+     * @return array<array-key, array{class: string, tags: array<mixed>}>|string
      */
     public function commands(): array|string
     {
-        return $this->listing(['debug:container', '--tag=console.command'], 'command list', 'the commands');
+        $definitions = [];
+
+        // Because Symfony registers a command from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
+        foreach ([[], ['--show-hidden']] as $hidden) {
+            $listed = $this->listing(['debug:container', '--tag=console.command', ...$hidden], 'command list', 'the commands');
+
+            if (is_string($listed)) {
+                return $listed;
+            }
+
+            $read = $this->commandDefinitionsIn($listed);
+
+            if (null === $read) {
+                return self::NO_COMMAND_LIST;
+            }
+
+            $definitions += $read;
+        }
+
+        return $definitions;
     }
 
     /**
@@ -162,8 +186,42 @@ final readonly class BootedConsole
         }
 
         $failure = $arguments[0].' exited with '.$result->exitCode;
+        $line = $this->errorLineOf($result);
 
-        return ConsoleErrors::Repeated === $this->errors ? $failure.': '.$result->firstErrorLine() : $failure;
+        return ConsoleErrors::Repeated === $this->errors || '' !== $line ? $failure.': '.$line : $failure;
+    }
+
+    private function errorLineOf(ProcessResult $result): string
+    {
+        $line = $result->firstErrorLine();
+
+        return ConsoleErrors::Repeated === $this->errors || 1 === preg_match(self::ERROR_LOCATION, $line) ? $line : '';
+    }
+
+    /**
+     * @param array<mixed> $listed
+     *
+     * @return array<array-key, array{class: string, tags: array<mixed>}>|null
+     */
+    private function commandDefinitionsIn(array $listed): ?array
+    {
+        $definitions = $listed['definitions'] ?? null;
+
+        if (!is_array($definitions)) {
+            return null;
+        }
+
+        $read = [];
+
+        foreach ($definitions as $id => $definition) {
+            if (!is_array($definition) || !is_string($definition['class'] ?? null) || '' === $definition['class'] || !is_array($definition['tags'] ?? null)) {
+                return null;
+            }
+
+            $read[$id] = ['class' => $definition['class'], 'tags' => $definition['tags']];
+        }
+
+        return $read;
     }
 
     /**
@@ -186,7 +244,7 @@ final readonly class BootedConsole
 
     private function unreadable(string $failure, ProcessResult $result): string
     {
-        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
+        $line = $this->errorLineOf($result);
 
         // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
         return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;

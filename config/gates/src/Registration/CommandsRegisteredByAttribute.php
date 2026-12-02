@@ -9,7 +9,7 @@ use stdClass;
 
 final readonly class CommandsRegisteredByAttribute
 {
-    // Because the declared #[AsCommand] is only known to the code the booted console loads, each listed class is answered with the class it reflects to and the names of its attribute, the name and the aliases Symfony folds into one list split on a bar, without the empty mark of a hidden command, or none for a class without the attribute; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias.
+    // Because the attribute can only be read in the booted console, and every class is autoloaded before any is read, since loading a later class may declare an earlier one's alias.
     private const string READ_COMMAND_ATTRIBUTES = <<<'PHP'
         <?php
 

@@ -996,17 +996,63 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->passed('registration'), $run->output());
     }
 
+    public function testAHiddenApplicationCommandTaggedInConfigWithoutTheAttributeFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox("final class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => 'probe:run'])", '.probe.command');
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service ".probe.command" of Intakt\Core\Probe\ProbeCommand could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedCommandListings(): iterable
+    {
+        yield 'no definitions' => ['{"definitions":null}'];
+        yield 'a definition without a class' => ['{"definitions":{"probe.command":{"tags":[]}}}'];
+        yield 'a definition without tags' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand"}}}'];
+    }
+
+    #[DataProvider('malformedCommandListings')]
+    public function testACommandListingWithoutReadableDefinitionsFailsTheGate(string $listing): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', "if (in_array('--tag=console.command', \$argv, true)) {\n    echo ".var_export($listing, true).";\n    exit(0);\n}\n\$input = new ArgvInput();", $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:container printed no command definitions with a class and tags each, so the commands cannot be read', $run->findingsOf('registration'));
+    }
+
+    public function testACommandListingThatThrowsFailsTheGateWithWhereItFailedButNotItsMessage(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    new \\Symfony\\Component\\Console\\Application()->renderThrowable(new \\RuntimeException('configuration value: fixture-sensitive-value'), new \\Symfony\\Component\\Console\\Output\\ConsoleOutput()->getErrorOutput());\n    exit(1);\n}\n\$input = new ArgvInput();";
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertMatchesRegularExpression('/debug:container exited with 1: In console line \d+:/', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
+    }
+
     private function attributeCommand(): string
     {
         return "#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['probe'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}";
     }
 
-    private function commandSandbox(string $class, string $registration): Sandbox
+    private function commandSandbox(string $class, string $registration, string $id = 'probe.command'): Sandbox
     {
         $sandbox = $this->attributeSandbox();
         file_put_contents($sandbox->root.'/src/ProbeCommand.php', "<?php\n\nnamespace Intakt\\Core\\Probe;\n\n".$class."\n");
         $this->replaceIn($sandbox->root.'/src/Kernel.php', 'final class Kernel', "require_once __DIR__.'/ProbeCommand.php';\n\nfinal class Kernel");
-        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('probe.command', 'Intakt\\Core\\Probe\\ProbeCommand')".$registration.";\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set(".var_export($id, true).", 'Intakt\\Core\\Probe\\ProbeCommand')".$registration.";\n");
 
         return $sandbox;
     }
