@@ -95,6 +95,8 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 `intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
 
+One run builds one task. Run the command again for an issue whose pull request from Intakt is still open, and it stops at the task step: it prints that the issue already has an open pull request, names it and exits with an error. Once that pull request is closed or merged, the issue can be built again.
+
 The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
 It also fails on a tracked `.gitignore` you changed or deleted without staging: stage or revert that file. A file your checkout wrote differently from the commit is compared with what a clean checkout writes, so it usually passes ([exceptions](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).

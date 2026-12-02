@@ -1879,7 +1879,7 @@ A task split from a bigger change can build on an earlier piece of work with a l
 
 `php bin/console intakt:build:task <project> <issue number> --remote=<remote> --branch=<branch> --directory=<folder> --image=<image>` takes one open issue of a project from its text to a build, in this order:
 
-It reads the issue from GitHub (a pull request of that number is no task), updates the project's mirror from `<remote>` (as `intakt:mirror:update` does), makes the build clone in `<folder>` for `<branch>` (as `intakt:build:clone` does; the folder must not exist yet) and runs the build job in that clone in a container made from the project's job image `<image>` (as `intakt:build:run` does).
+It reads the issue from GitHub (a pull request of that number is no task) and refuses an issue that already has an open pull request an earlier run of this command opened (it prints `task failed: issue <n> of project "<project>" already has an open pull request of this install: <the pull request>` and exits with 1; once that pull request is closed or merged, a new run goes on), updates the project's mirror from `<remote>` (as `intakt:mirror:update` does), makes the build clone in `<folder>` for `<branch>` (as `intakt:build:clone` does; the folder must not exist yet) and runs the build job in that clone in a container made from the project's job image `<image>` (as `intakt:build:run` does).
 
 When the project has a `github` entry in its watch section, `<remote>` must be that repository's `https://github.com/<owner>/<name>` address (a `.git` suffix and the letter case of the host, owner and name do not matter, but `https` itself must be written in lower case; a user name or token in the address is allowed; an ssh address, another host or a local path do not count).
 
@@ -1951,7 +1951,7 @@ It prints each step that passed (`task passed`, `mirror passed`, `clone passed`,
 
 It stops at the first step that fails, prints that step and its reason, exits with 1 and runs no later step; nothing is retried. Each step is recorded in the ledger as a `build_step_ended` event with an id of the run (the same for every step of one run), the step and whether it passed or failed, or `asked` for the build job of a parked task.
 
-The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
+The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both). A passed `pull_request` event also holds `change`, the pull request it opened, which a later run of the task reads to find that pull request.
 
 An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
