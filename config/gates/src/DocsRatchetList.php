@@ -19,7 +19,6 @@ final readonly class DocsRatchetList
     private const int DEPTH = 4;
 
     // Because PHP turns a key of only digits into an integer, a listed paragraph key may come back as one.
-    // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
     /**
      * @param array<string, array<int|string, int>> $paragraphs
      * @param array<string, int>                    $pages
@@ -53,7 +52,8 @@ final readonly class DocsRatchetList
         $cleanup = $decoded['cleanup'];
         $paragraphs = self::paragraphsOf(self::fieldsOf($decoded['paragraphs']));
         $pages = self::countsOf(self::fieldsOf($decoded['pages']));
-        $summaries = $listsSummaries ? self::pathsOf($decoded[self::SUMMARIES]) : null;
+        // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
+        $summaries = $listsSummaries ?self::pathsOf($decoded[self::SUMMARIES]) : null;
 
         if (!is_string($cleanup) || 1 !== preg_match(self::CLEANUP_ISSUE, $cleanup) || null === $paragraphs || null === $pages || ($listsSummaries && null === $summaries)) {
             return null;
