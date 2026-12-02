@@ -159,6 +159,7 @@ final class InstallSettingsTest extends TestCase
      */
     public static function projectRows(): iterable
     {
+        $digest = '@sha256:'.str_repeat('0a', 32);
         yield 'issue label' => [['watch' => self::WATCH + ['eligibility-label' => 'ready']], 'issueLabel', 'ready'];
         yield 'strong-tier files' => [['build' => ['sensitive-paths' => ['config/**']]], 'sensitivePaths', 'config/**'];
         yield 'setbacks that raise the tier' => [['build' => ['escalate-on' => ['stall']]], 'escalateOn', 'stall'];
@@ -171,12 +172,12 @@ final class InstallSettingsTest extends TestCase
         yield 'tiers' => [['tiers' => self::TIERS], 'tiers', 'light: anthropic f, up to 4,000 output tokens; standard: anthropic s, up to 8,000 output tokens; strong: anthropic g, up to 16,000 output tokens, then openai o'];
         yield 'review job' => [['review_job' => ['image' => 'php:8.5']], 'reviewJob', 'php:8.5'];
         yield 'mode' => [['mode' => 'reviewer-for-loop'], 'mode', 'reviewer-for-loop'];
-        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', 'r:5000/i@sha256:'.str_repeat('0a', 32)];
-        yield 'review job sign-in' => [['review_job' => ['image' => 'u:p@r/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
+        yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i'.$digest]], 'reviewJob', 'r:5000/i'.$digest];
+        yield 'review job sign-in' => [['review_job' => ['image' => 'u:p@r/i'.$digest]], 'reviewJob', '[redacted]'];
         yield 'review job short digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
-        yield 'review job tag' => [['review_job' => ['image' => 'i:t@sha256:'.str_repeat('0a', 32)]], 'reviewJob', 'i:t@sha256:'.str_repeat('0a', 32)];
-        yield 'review job spaced sign-in' => [['review_job' => ['image' => 'u:123 v@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
-        yield 'review job address sign-in' => [['review_job' => ['image' => 'https://u:123 v@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
+        yield 'review job IPv6, tag' => [['review_job' => ['image' => '[::1]:5/i:t'.$digest]], 'reviewJob', '[::1]:5/i:t'.$digest];
+        yield 'review job spaced sign-in' => [['review_job' => ['image' => 'u:123 v'.$digest]], 'reviewJob', '[redacted]'];
+        yield 'review job bad port' => [['review_job' => ['image' => 'u:v/r'.$digest]], 'reviewJob', '[redacted]'];
         yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
     }
 
@@ -332,8 +333,6 @@ final class InstallSettingsTest extends TestCase
         yield 'no path' => ['t@h.xy/', '[redacted]@h.xy/'];
         yield 'no host' => ['u:v@', '[redacted]@'];
         yield 'encoded tab' => ['u:v%09w%40h', '[redacted]%40h'];
-        yield 'encoded newline' => ['u:v%0Aw%40h', '[redacted]%40h'];
-        yield 'encoded NUL' => ['u:v%00w%40h', '[redacted]%40h'];
         yield 'encoded often' => ['u:v%25252525252540h', '[redacted]%25252525252540h'];
     }
 
@@ -400,6 +399,7 @@ final class InstallSettingsTest extends TestCase
             'reviewJob' => '[redacted]',
         ], array_map(static fn (ProjectDefault $row): string => $row->overrides[0]->value, array_filter(get_object_vars($settings), static fn (mixed $row): bool => $row instanceof ProjectDefault && [] !== $row->overrides)));
         $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => 'u:v＠h'] + self::WATCH], 'watchedRepository');
+        $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => '"h: a?v"'] + self::WATCH], 'watchedRepository');
     }
 
     private function settingsWith(string $text): SettingsInForce

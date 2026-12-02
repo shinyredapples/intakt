@@ -345,12 +345,10 @@ final readonly class InstallSettings
         return implode('; ', $parts);
     }
 
-    // Without its digest after an image reference, since only there an @ belongs to the name.
+    // Shown, since an OCI reference has no room for a sign-in.
     private function image(string $image): string
     {
-        $named = preg_match('~\A(?!.*//)([\w.:/-]+)@sha256:[0-9a-f]{64}\z~', $image, $match);
-
-        return SignIn::mayBeIn(1 === $named ? $match[1] : $image) ? Redaction::MARKER : $this->redactor->redact($image);
+        return 1 !== preg_match('~\A(?:(?:[\w-]+(?:\.[\w-]+)*|\[[\dA-Fa-f:.]+\])(?::\d+)?/)?[a-z\d]+(?:[._-]+[a-z\d]+)*(?:/[a-z\d]+(?:[._-]+[a-z\d]+)*)*(?::\w[\w.-]{0,127})?@sha256:[\da-f]{64}\z~', $image) && SignIn::mayBeIn($image) ? Redaction::MARKER : $this->redactor->redact($image);
     }
 
     /**
