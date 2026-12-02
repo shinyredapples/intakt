@@ -288,7 +288,7 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         $accounts->method('coolDown')->willReturnCallback($hold);
         $accounts->method('coolDownUntilPlanResets')->willReturnCallback($hold);
         $accounts->method('freeAt')->willReturnCallback($freeAt);
-        $accounts->method('isCoolingDown')->willReturnCallback(static fn (Account $account): bool => null !== $freeAt($account));
+        $accounts->method('isCoolingDown')->willReturnCallback(static fn (Account $account): bool => $freeAt($account) instanceof DateTimeImmutable);
         $accounts->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => AccountWaits::secondsLeft($freeAt($account) ?? $clock->now(), $clock->now()));
         $answer = $this->platform([Account::DEFAULT => $this->limitedFor(60), 'team' => MockPlatformFactory::createPlatform('answer')])->invoke('model', 'Review.');
 
