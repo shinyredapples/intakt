@@ -73,7 +73,7 @@
         <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
         {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
     </div>
-    {{ _self.default('size-limit', 'Review size limit', settings.reviewSizeLimit, "A pull request with a larger diff is not reviewed. Set `review_size_limit` in a project's section.") }}
+    {{ _self.default('size-limit', 'Review size limit', settings.reviewSizeLimit, "Read and checked at start; reviews do not use it yet. Set `review_size_limit` in a project's section.") }}
     {{ _self.default('clean-branches', 'Clean up other branches', settings.cleanOtherBranches, "Whether branches without Intakt's prefix are deleted once merged. Set `clean_other_branches` in a project's section.") }}
     {{ _self.default('keep-branches', 'Branches always kept', settings.keepBranches, "Branches the cleanup never deletes. List them under `keep_branches` in a project's section.") }}
     {{ _self.default('watch', 'Repository watched', settings.watchedRepository, "The repository Intakt watches, its base branch, its GitHub name and the task each review is given. Set `watch.repository`, `watch.base`, `watch.task` and `watch.github` in a project's section.") }}
