@@ -1034,13 +1034,28 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $sandbox = $this->attributeSandbox();
         $console = (string) file_get_contents($sandbox->root.'/bin/console');
-        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    new \\Symfony\\Component\\Console\\Application()->renderThrowable(new \\RuntimeException('configuration value: fixture-sensitive-value'), new \\Symfony\\Component\\Console\\Output\\ConsoleOutput()->getErrorOutput());\n    exit(1);\n}\n\$input = new ArgvInput();";
+        $sandbox->write('src/ListingFailure.php', "<?php return new \\RuntimeException('configuration value: fixture-sensitive-value');\n");
+        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    new \\Symfony\\Component\\Console\\Application()->renderThrowable(require dirname(__DIR__).'/src/ListingFailure.php', new \\Symfony\\Component\\Console\\Output\\ConsoleOutput()->getErrorOutput());\n    exit(1);\n}\n\$input = new ArgvInput();";
         $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
 
         $run = $sandbox->check('--only=registration');
 
         self::assertTrue($run->failed('registration'), $run->output());
-        self::assertMatchesRegularExpression('/debug:container exited with 1: In console line \d+:/', $run->findingsOf('registration'));
+        self::assertStringContainsString('debug:container exited with 1: In ListingFailure.php line 1:', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
+    }
+
+    public function testAHeadingShapedErrorLineWhoseFileIsNoPhpFileIsNotRepeated(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $console = (string) file_get_contents($sandbox->root.'/bin/console');
+        $failure = "if (in_array('--tag=console.command', \$argv, true)) {\n    fwrite(STDERR, \"In fixture-sensitive-value line 1:\\n\");\n    exit(1);\n}\n\$input = new ArgvInput();";
+        $sandbox->write('bin/console', str_replace('$input = new ArgvInput();', $failure, $console));
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
     }
 
