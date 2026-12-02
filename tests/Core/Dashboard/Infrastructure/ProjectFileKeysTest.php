@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 #[CoversClass(ProjectFileKeys::class)]
 final class ProjectFileKeysTest extends TestCase
@@ -66,6 +67,23 @@ final class ProjectFileKeysTest extends TestCase
         self::assertContains(['projects', 'alpha', 'review_size_limit'], $keys);
         self::assertContains(['projects', '0', 'build', 'tier'], $keys);
         self::assertNotContains(['projects', 'alpha', 'build', 'tier'], $keys);
+    }
+
+    public function testAPercentKeyLeavesTheContainerAsWritten(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('k', ProjectFileKeys::escaped(['projects' => ['%a%' => ['name' => 'alpha', 'tiers' => []]]]));
+        $container->compile();
+
+        self::assertSame([['projects'], ['projects', '%a%'], ['projects', '%a%', 'name'], ['projects', 'alpha', 'tiers']], $container->getParameter('k'));
+    }
+
+    public function testABooleanOrDecimalNameIsKeyedAsTheTreeKeysIt(): void
+    {
+        $keys = ProjectFileKeys::of(['projects' => ['a' => ['name' => true, 'tiers' => []], 'b' => ['name' => 1.5, 'review_size_limit' => 5]]]);
+
+        self::assertContains(['projects', '1', 'tiers'], $keys);
+        self::assertContains(['projects', '1.5', 'review_size_limit'], $keys);
     }
 
     public function testARenameMovesOnlyTheKeysOfTreesThatReadTheName(): void
