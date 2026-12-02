@@ -10,7 +10,7 @@ Worth knowing:
 - The pull request text check records a first miss as sent back and stops the build before its push, and sends a second miss in a row on to the reviewers, counted apart from the hand-back round; `intakt:build:task` runs it after a passed check job, and the command runs it only when given a repository and a branch.
 - The job gets 4 GiB of memory, 2 CPUs and 1800 seconds, and no network beyond the gate's registry hosts.
 - A second check of the same head while one runs is refused as already running.
-- Each check job that ran stores its result for the head it checked, which `CheckResults` reads back for that exact head only ([The recorded result](#the-recorded-result)).
+- Each check job that ran stores its result for the head it checked, which `CheckResults` reads back for that exact head only, and which the push copies to the signed commit it pushes ([The recorded result](#the-recorded-result)).
 - The code under test runs in the same job and can rewrite its result file, and such a result is believed. A result it cannot rewrite is plan task T78.
 
 When a check reuses a dependency snapshot:
