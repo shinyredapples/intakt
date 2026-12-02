@@ -337,6 +337,26 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
     }
 
+    public function testACleanRoundUnderAnOldSpellingNeverReleasesAHandOverAndACleanCanonicalRoundOnANewerHeadDoes(): void
+    {
+        array_map($this->judgedOnPullRequest(...), ['a', 'b']);
+        $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('d', 40)), null);
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
+        $third = $this->judgedOnPullRequest('c');
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#old');
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($third));
+        $outcome = fn (): mixed => $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
+
+        try {
+            $outcome();
+            self::fail('A clean round under an old spelling released the hand-over.');
+        } catch (TaskHandedOverOnRecurringP1) {
+        }
+
+        $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('e', 40)), null);
+        self::assertNull($outcome());
+    }
+
     public function testAHandOverWhoseRoundsAllHaveUnreadableHeadsStandsWhileANewerRoundIsOnlyOpened(): void
     {
         $this->handedOverOnTheThirdHead();

@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
@@ -43,7 +44,9 @@ final readonly class StandingHandOvers
             throw EscalationStillPending::of($change);
         }
 
-        return null === $events || $this->standIn($heads, $events) ? TaskHandedOverOnRecurringP1::of($change) : null;
+        $old = array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change() !== ChangeAddress::canonical($round->change())], $newestFirst), 1, 0);
+
+        return null === $events || $this->standIn($heads, $events, $old) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
     // True when the round's head was handed over for any key, in any round of the change on that head, because the hand-over is written for the head's first flagging round, a queued escalation of the head must find it, and a head handed over for one P1 gets no escalation work for another.
@@ -140,8 +143,9 @@ final readonly class StandingHandOvers
     /**
      * @param array<string, ?string>                $heads
      * @param list<JudgeDone|RecurringP1HandedOver> $events
+     * @param array<string, bool>                   $old
      */
-    private function standIn(array $heads, array $events): bool
+    private function standIn(array $heads, array $events, array $old): bool
     {
         $handOvers = $this->handOversIn($events);
 
@@ -152,8 +156,8 @@ final readonly class StandingHandOvers
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
-        // Refused, because without a readable judged head nothing shows that the hand-over is released.
-        if (null === $newestReadable) {
+        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one under an old spelling, whose numbers are no timeline (every canonical round comes after it).
+        if (null === $newestReadable || $old[$newestReadable]) {
             return true;
         }
 
