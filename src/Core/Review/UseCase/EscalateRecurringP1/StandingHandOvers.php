@@ -16,7 +16,7 @@ use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
-// Decided on the newest readable head of the change that has a finished judging, because a round that is only opened on a newer head (a merge of main is enough) has judged nothing and must not lift the refusal: a head whose rounds are collecting, waiting, failed or parked is skipped. Only a judged round on a head first seen after the newest round that was handed over or flags a handed-over key releases a hand-over.
+// Decided on the newest readable head with a finished judging, because a round only opened on a newer head (a merge of main is enough) has judged nothing. Only a judged round on a head first seen after the newest round that was handed over or flags a handed-over key releases a hand-over.
 final readonly class StandingHandOvers
 {
     private const int READS = 3;
@@ -49,7 +49,7 @@ final readonly class StandingHandOvers
         return null === $events || $this->standIn($heads, $events, $old) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
-    // True when the round's head was handed over for any key, in any round of the change on that head, because the hand-over is written for the head's first flagging round, a queued escalation of the head must find it, and a head handed over for one P1 gets no escalation work for another.
+    // True when the round's head was handed over for any key in any round on it, because the hand-over is written for the head's first flagging round and a head handed over for one P1 gets no escalation work for another.
     /**
      * @param list<ReviewRound> $ofChange
      */
@@ -156,15 +156,15 @@ final readonly class StandingHandOvers
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
-        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one under an old spelling, whose numbers are no timeline (every canonical round comes after it).
-        if (null === $newestReadable || $old[$newestReadable]) {
+        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one with a round under an old spelling on its head, whose numbers are no timeline (every canonical round comes after it).
+        if (null === $newestReadable || array_any(array_keys($this->roundsOnTheHeadOf($newestReadable, $heads)), static fn (string $id): bool => $old[$id])) {
             return true;
         }
 
         $position = array_flip(array_keys($heads));
         $firstOnItsHead = max($position[$newestReadable], ...array_values(array_intersect_key($position, $this->roundsOnTheHeadOf($newestReadable, $heads))));
 
-        // A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (an earlier round can still wait for its judging) and whether its head can be read (it may be on any head); one whose head cannot be read and that flags none is skipped. A head that already had a round at or before such a round never releases it, clean or not, since returning to an earlier commit fixes nothing.
+        // A judged round that flags a handed-over key holds like a handed-over round, whether its hand-over is written yet and whether its head can be read; an unreadable one flagging none is skipped. A head with a round at or before such a round never releases it, since returning to an earlier commit fixes nothing.
         $holding = array_filter($flagged, fn (array $keys): bool => $this->handedOverIn($keys, $handOvers));
 
         return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round])

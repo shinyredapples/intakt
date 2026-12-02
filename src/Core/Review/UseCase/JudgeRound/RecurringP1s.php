@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\EarlierRound;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
@@ -29,7 +30,7 @@ final readonly class RecurringP1s
     ) {
     }
 
-    // Called under the change's lock after the round's judge_done is appended, so no other judging of the change commits in between; it covers every settled round, not only this one, because judging an earlier round can settle later rounds judged before it. The recurrences and the hand-overs come from one read of the change, because a round that is parked or fails between two reads would settle a third head for one decision and not the other, and queue its escalation without a hand-over.
+    // Under the change's lock after the round's judge_done is appended; over every settled round, because judging an earlier round can settle later ones. Recurrences and hand-overs come from one read, so a round parked between two reads cannot settle a third head for one and not the other.
     public function judgingOf(ReviewRound $round): RecurringP1Judging
     {
         $ofChange = $this->oldestFirst($round);
@@ -37,7 +38,9 @@ final readonly class RecurringP1s
         $flagged = $this->flagged($rounds);
         $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
 
-        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($rounds, $flagged, $settled));
+        $old = array_filter(array_column(array_map(static fn (ReviewRound $other): array => [$other->id()->toRfc4122(), $other->change() === ChangeAddress::canonical($other->change()) ? null : $other->change()], $ofChange), 1, 0));
+
+        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($rounds, $flagged, $settled, $old));
     }
 
     /**
@@ -163,13 +166,14 @@ final readonly class RecurringP1s
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
-    // Over the settled rounds of the whole change and not only this round's recurrences, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first round that flagged the key, and each head is handed over once, so a later round on it adds nothing. The covered rounds are decided by head over every key, the recorded hand-overs and the ones due now, because a head handed over for one P1 gets no reuse or escalation for another, as on the delivery paths.
+    // Over the whole change, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first flagging round, each handed over once. Covered rounds are decided by head over every key, recorded or due, because a head handed over for one P1 gets no reuse or escalation for another.
     /**
      * @param array<string, string>                $rounds
      * @param array<string, array<string, string>> $flagged
      * @param array<string, string>                $settled
+     * @param array<string, string>                $old
      */
-    private function handOversIn(array $rounds, array $flagged, array $settled): RecurringP1HandOvers
+    private function handOversIn(array $rounds, array $flagged, array $settled, array $old): RecurringP1HandOvers
     {
         $handedOver = $this->handedOver($rounds);
         $due = [];
@@ -178,9 +182,11 @@ final readonly class RecurringP1s
         foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
             $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
             $firsts = $this->firstRoundsOf($flagging);
-            $earlier = array_values(array_slice($firsts, 0, self::HEADS_BEFORE_HAND_OVER));
+            // Every head is covered when first rounds lie under two old spellings, whose numbers are no timeline, so the third head is unknown.
+            $from = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique(array_intersect_key($old, array_flip($firsts)))) > 1 ? 0 : self::HEADS_BEFORE_HAND_OVER;
+            $earlier = array_values(array_slice($firsts, 0, $from));
 
-            foreach (array_slice($firsts, self::HEADS_BEFORE_HAND_OVER, null, true) as $head => $first) {
+            foreach (array_slice($firsts, $from, null, true) as $head => $first) {
                 $coveredHeads[$head] = true;
 
                 if (!isset($handedOver[$key][$head])) {
