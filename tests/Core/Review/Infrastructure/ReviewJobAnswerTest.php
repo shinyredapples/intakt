@@ -12,6 +12,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
@@ -121,6 +122,25 @@ final class ReviewJobAnswerTest extends TestCase
         yield 'a later completed turn after the unfinished turn holding the last message' => [$started."\n".$message."\n".$started."\n".$completed."\n"];
     }
 
+    public function testAFailedAnswerKeepsTheRawOutputAndTheRedactorOutOfItsTrace(): void
+    {
+        $plant = 'PLANT-review-login';
+        $output = '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":15,"output_tokens":5}}}'."\n".'{"type":"result","is_error":true,"result":"'.$plant.'","\u0050LANT-review-login":1}'."\n".'{"type":';
+
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            ReviewJobAnswer::read(Provider::ClaudeCode, $output, static fn (string $text): string => str_replace($plant, '[redacted]', $text));
+        } catch (ReviewJobFailure $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertSame(15, $failure->usage[0]->getPromptTokens());
+        self::assertStringNotContainsString('LANT-review-login', print_r($failure->getTrace(), true));
+    }
+
     public function testCodexsAnswerOfACompletedTurnStandsWhenALaterTurnWithoutAMessageFails(): void
     {
         $answer = ReviewJobAnswer::read(Provider::Codex, implode("\n", [
@@ -226,6 +246,52 @@ final class ReviewJobAnswerTest extends TestCase
         self::assertSame([], ReviewJobAnswer::usageIn(Provider::ClaudeCode, '{"type":"assis'."\n".$message, strval(...)));
     }
 
+    #[TestWith([Provider::ClaudeCode, '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":100,"output_tokens":20}}}'])]
+    #[TestWith([Provider::Codex, '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testOnlyALineWithoutItsLineEndIsACutOne(Provider $provider, string $event): void
+    {
+        foreach (['', "\n", "\r\n", "\n".'{"type":', "\n".$event."\n".'{"type":'] as $end) {
+            self::assertNotSame([], ReviewJobAnswer::usageIn($provider, $event.$end, strval(...)), $end);
+        }
+        foreach (['{"type:'."\n", '{"type":'."\n", '{"type":'."\r\n", '{"type":'."\n\n", '{"type":'."\n  ", 'noise'."\n", '{"type":'."\n".'{"type":', '["list"]'."\n"] as $end) {
+            self::assertSame([], ReviewJobAnswer::usageIn($provider, $event."\n".$end, strval(...)), $end);
+        }
+    }
+
+    // Because PHP's trim() takes NUL and the vertical tab for blank too, and other readers the form feed, a byte order mark or a no-break space, but JSON allows none of them between values.
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    #[TestWith([Provider::Codex, '{"type":"item.completed","item":{"type":"agent_message","text":"fine"}}'."\n".'{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testOnlyTheWhitespaceOfJsonIsBlank(Provider $provider, string $events): void
+    {
+        foreach (["\0", "\v", "\f", "\u{FEFF}", "\u{A0}", "\xA0", "\u{2028}", "\u{85}", "\x1B", " \0\r"] as $bytes) {
+            foreach ([$events."\n".$bytes."\n", $bytes."\n".$events."\n", $events.$bytes."\n", $bytes.$events."\n", $events."\n".$bytes."\n\n", $events."\n".$bytes."\n{\"type\":"] as $output) {
+                self::assertSame([], ReviewJobAnswer::usageIn($provider, $output, strval(...)), rawurlencode($output));
+                self::assertTrue($this->refuses($provider, $output), rawurlencode($output));
+            }
+            self::assertCount(1, ReviewJobAnswer::usageIn($provider, $events."\n".$bytes, strval(...)), rawurlencode($bytes));
+            self::assertTrue($this->refuses($provider, $events."\n".$bytes), rawurlencode($bytes));
+        }
+        foreach (["\r", "\t", ' ', " \t\r"] as $blank) {
+            foreach ([$events."\n".$blank."\n", $blank."\n".$events, $events.$blank, $events."\n".$blank] as $output) {
+                self::assertCount(1, ReviewJobAnswer::read($provider, $output, strval(...))->usage, rawurlencode($output));
+            }
+        }
+        self::assertTrue($this->refuses($provider, $events."\r".$events."\n"));
+        self::assertSame([], ReviewJobAnswer::usageIn($provider, $events."\r".$events."\n", strval(...)));
+    }
+
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":false,"result":"fine","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    #[TestWith([Provider::Codex, '{"type":"item.completed","item":{"type":"agent_message","text":"fine"}}'."\n".'{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}'])]
+    public function testALineThatNamesNoEventTypeIsNoEvent(Provider $provider, string $events): void
+    {
+        foreach (['{"note":"diagnostics"}', '{"type":null}', '{"type":""}', '{"type":1}', '{"type":["result"]}', '{}'] as $line) {
+            foreach ([$events."\n".$line."\n", $line."\n".$events."\n"] as $output) {
+                self::assertSame([], ReviewJobAnswer::usageIn($provider, $output, strval(...)), $output);
+                self::assertTrue($this->refuses($provider, $output), $output);
+            }
+        }
+    }
+
     public function testACutOffLastLineStillRefusesTheAnswer(): void
     {
         $this->expectException(ReviewJobFailure::class);
@@ -259,6 +325,23 @@ final class ReviewJobAnswerTest extends TestCase
     public function testAUsageWithACountThatIsNoWholeNumberOfZeroOrMoreCountsAsNoUsageReported(Provider $provider, string $output): void
     {
         self::assertSame([], ReviewJobAnswer::read($provider, $output, strval(...))->usage);
+    }
+
+    #[TestWith([Provider::ClaudeCode, '{"type":"result","is_error":true,"usage":%s}'])]
+    #[TestWith([Provider::ClaudeCode, '{"type":"assistant","message":{"id":"m","usage":%s}}'])]
+    #[TestWith([Provider::Codex, '{"type":"turn.completed","usage":%s}'])]
+    public function testCountsThatAddUpToMoreThanAnIntegerHoldsCountAsNoUsageReported(Provider $provider, string $event): void
+    {
+        $counts = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'cached_input_tokens'];
+        $usageOf = static fn (array $usage): array => ReviewJobAnswer::usageIn($provider, sprintf($event, (string) json_encode($usage))."\n", strval(...));
+
+        self::assertSame([], $usageOf(array_fill_keys($counts, PHP_INT_MAX)));
+        foreach ($counts as $first) {
+            foreach (array_diff($counts, [$first]) as $second) {
+                self::assertSame([], $usageOf(['input_tokens' => 0, $first => PHP_INT_MAX, $second => 1]), $first.' and '.$second);
+                self::assertCount(1, $usageOf(['input_tokens' => 0, $first => PHP_INT_MAX - 1, $second => 1]), $first.' and '.$second);
+            }
+        }
     }
 
     public function testEveryCompletedCodexTurnHandsOnItsUsageAndNoRead(): void
@@ -302,5 +385,16 @@ final class ReviewJobAnswerTest extends TestCase
         $result = ['type' => 'result', 'is_error' => false, 'result' => 'looks fine'];
 
         return implode("\n", array_map(static fn (array $event): string => (string) json_encode($event), [...array_values($events), $result]))."\n";
+    }
+
+    private function refuses(Provider $provider, string $output): bool
+    {
+        try {
+            ReviewJobAnswer::read($provider, $output, strval(...));
+        } catch (ReviewJobFailure) {
+            return true;
+        }
+
+        return false;
     }
 }

@@ -34,7 +34,7 @@ final class StaticGatesListTest extends TestCase
     {
         $order = $this->namesIn($this->check('--static-gates'), 'order');
 
-        self::assertSame(['environment', 'cs', 'phpstan', 'rector', 'architecture', 'comments', 'audit', 'tests', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'container', 'ratchet', 'docs', 'workflows', 'left-undone', 'ignored', 'routes', 'ai-pins'], $order);
+        self::assertSame(['environment', 'cs', 'phpstan', 'rector', 'architecture', 'comments', 'audit', 'tests', 'secrets', 'secrets-history', 'commits', 'dashes', 'highlights', 'reproductions', 'container', 'ratchet', 'docs', 'workflows', 'left-undone', 'ignored', 'routes', 'registration', 'ai-pins'], $order);
     }
 
     public function testACodeGateSitsBetweenStaticGatesInTheOrder(): void

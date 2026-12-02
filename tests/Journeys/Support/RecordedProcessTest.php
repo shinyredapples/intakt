@@ -32,6 +32,25 @@ final class RecordedProcessTest extends TestCase
         self::assertFalse(new RecordedProcess($now->pid, $now->started - 1)->stillRuns());
     }
 
+    public function testOnlyTheRecordedProcessInStateTIsStopped(): void
+    {
+        $recorded = new RecordedProcess(200, 5);
+
+        self::assertTrue($recorded->isStoppedIn(new ProcessEntry(1, 5, 'T')));
+        self::assertFalse($recorded->isStoppedIn(new ProcessEntry(1, 5, 'Z')));
+        self::assertFalse($recorded->isStoppedIn(new ProcessEntry(1, 6, 'T')));
+        self::assertFalse($recorded->isStoppedIn(null));
+    }
+
+    public function testARecordedProcessNamesWhatItsEntryReadAs(): void
+    {
+        $recorded = new RecordedProcess(200, 5);
+
+        self::assertSame('PID 200 is gone', $recorded->readAs(null));
+        self::assertSame('PID 200 belongs to another process', $recorded->readAs(new ProcessEntry(1, 6, 'S')));
+        self::assertSame('PID 200 has the state S and the parent 1', $recorded->readAs(new ProcessEntry(1, 5, 'S')));
+    }
+
     public function testAProcessThatEndedNoLongerRuns(): void
     {
         $process = new Process(['sleep', '30']);

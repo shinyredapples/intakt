@@ -95,22 +95,22 @@ final class TestsGateParallelTest extends SandboxTestCase
         self::assertStringContainsString('Class MissingTest cannot be found in', $run->findingsOf('tests'));
     }
 
-    public function testATestFileThatHangsIsStoppedAtTheFileTimeoutAndFailsTheGateNamingItsLastOutput(): void
+    public function testATestFileThatHangsIsStoppedAtTheFileTimeoutAndFailsTheGate(): void
     {
         $sandbox = $this->sandboxWithPassingFiles(1);
-        $sandbox->write('tests/HangingTest.php', $this->testFile('HangingTest', 'fwrite(STDERR, "waiting for the server\n"); sleep(60);'));
+        $sandbox->write('tests/HangingTest.php', $this->testFile('HangingTest', 'sleep(60);'));
         $workers = getenv(TestWorkerCount::VARIABLE);
         putenv(TestWorkerCount::VARIABLE.'=2');
 
         try {
-            // Short enough to keep the test fast, since PHPUnit boots in about a tenth of it; a slower boot would fail the last-output assertion, not pass unnoticed.
+            // Short to keep the test fast; how far PHPUnit got by then depends on the machine, so ProcessQueueTest covers the last output.
             $result = new TestsGate(fileTimeoutSeconds: 0.5)->run(new Workspace($sandbox->root, dirname(__DIR__, 2), Mode::Full, null));
         } finally {
             putenv(false === $workers ? TestWorkerCount::VARIABLE : TestWorkerCount::VARIABLE.'='.$workers);
         }
 
         self::assertFalse($result->isPassing());
-        self::assertContains('sqlite tests/HangingTest.php: phpunit exited with code 124: timed out after 0.5 seconds, last output: waiting for the server', $result->findings);
+        self::assertStringContainsString('sqlite tests/HangingTest.php: phpunit exited with code 124: timed out after 0.5 seconds', implode("\n", $result->findings));
     }
 
     public function testTwoFilesRunAtTheSameTimeInWorkersOfTheirOwn(): void

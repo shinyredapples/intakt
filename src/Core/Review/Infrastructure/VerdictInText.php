@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use JsonException;
+use SensitiveParameter;
 use Symfony\AI\Platform\Exception\RuntimeException;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Encoder\JsonDecode;
@@ -35,12 +36,13 @@ final readonly class VerdictInText
     ) {
     }
 
+    // The text may hold a job's login in an escaped spelling until it is redacted, so no trace of a failure keeps it, nor the redactor, which holds the login's request.
     /**
      * @param (Closure(string): string)|null $redacted
      *
      * @throws RuntimeException
      */
-    public function verdictOf(string $content, ?Closure $redacted = null): ReviewerAnswer
+    public function verdictOf(#[SensitiveParameter] string $content, #[SensitiveParameter] ?Closure $redacted = null): ReviewerAnswer
     {
         try {
             $json = AnswerForm::ProseAroundBlock === $this->form ? $this->fencedBlockOf($content) : $content;
@@ -55,7 +57,7 @@ final readonly class VerdictInText
     }
 
     // The subscription CLIs cannot hold the answer to a schema, so the model writes prose and one fenced block. The rule is deliberately simpler than Markdown and fails closed: anything but one plain top-level block leaves the text as it is, which then fails as invalid, because refusing a verdict costs a review while reading the wrong one of two costs the change.
-    private function fencedBlockOf(string $content): string
+    private function fencedBlockOf(#[SensitiveParameter] string $content): string
     {
         // Counted anywhere, whatever comes before it on the line, so a second block in any Markdown form, or a mention in the prose, makes the answer ambiguous.
         if (1 !== preg_match_all('/(?:`{3,}|~{3,})[ \t]*json\b/i', $content)) {
@@ -70,12 +72,12 @@ final readonly class VerdictInText
     }
 
     // Refused because a block inside another fence is an example in the prose, not the answer; the odd count is the maintainer's rule, the open fence also catches a fence line with an info string, which never closes a block.
-    private function isNested(string $before): bool
+    private function isNested(#[SensitiveParameter] string $before): bool
     {
         return $this->aFenceIsLeftOpenIn($before) || 1 === (int) preg_match_all('/^.*(?:`{3}|~{3}).*$/m', $before) % 2;
     }
 
-    private function aFenceIsLeftOpenIn(string $text): bool
+    private function aFenceIsLeftOpenIn(#[SensitiveParameter] string $text): bool
     {
         preg_match_all('/^([ \t>*+\-\d.)]*)(`{3,}|~{3,})[ \t]*(.*?)[ \t]*\r?$/m', $text, $lines, PREG_SET_ORDER);
         $open = null;
@@ -92,7 +94,7 @@ final readonly class VerdictInText
     }
 
     // The same JSON without its optional escapes, so a redactor sees each key and value as it will be read; empty, which is no verdict, when it cannot be read or written again (a number like 1e999), because text kept with its escapes could hide what is redacted.
-    private function unescaped(string $json): string
+    private function unescaped(#[SensitiveParameter] string $json): string
     {
         try {
             return json_encode(json_decode($json, flags: JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS | JSON_PRESERVE_ZERO_FRACTION);

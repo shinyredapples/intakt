@@ -378,7 +378,8 @@ The week before the deadline:
   3-day release cooldown for `symfony/*` at 8.2.0-BETA2 ([#1842](https://github.com/shinyredapples/intakt/issues/1842),
   [#1900](https://github.com/shinyredapples/intakt/issues/1900)). The move itself was installed on 11-15, in
   [#1960](https://github.com/shinyredapples/intakt/issues/1960).
-  [#4248](https://github.com/shinyredapples/intakt/issues/4248) later moved the lock file to 8.2.0-RC1.
+  [#4248](https://github.com/shinyredapples/intakt/issues/4248) later moved the lock file to 8.2.0-RC1,
+  and the update to 8.2.0 followed once that release was past the cooldown.
 
   Three fixes Intakt sent upstream are in the beta, so Intakt has run them since 11-15
   (Config: a NaN value skips validation, [symfony/symfony#67911](https://github.com/symfony/symfony/pull/67911);

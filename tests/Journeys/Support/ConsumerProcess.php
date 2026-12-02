@@ -25,6 +25,10 @@ final class ConsumerProcess
 
     private ?float $signalledAt = null;
 
+    private string $killRefusal = '';
+
+    private string $lastCheck = '';
+
     /**
      * @param Closure(int): ?ProcessEntry $entryOf
      * @param Closure(int, int): bool     $send
@@ -86,10 +90,31 @@ final class ConsumerProcess
     // Stops the consumer, then the shells between it and the worker, then the worker, each only once the one above reads as stopped, and kills them, worker first, only once every one does. A stopped parent cannot reap its child (neither PHP nor sh ignores SIGCHLD), so a stopped chain holds its PIDs unless a level is killed from outside, which hands its child to a parent that can reap; each kill therefore reads its level and the level above again first. Returns false, and resumes only what it stopped itself, when a stop or kill cannot be sent, a process does not read as stopped within about a second, or a process no longer reads as the recorded, stopped child of the stopped one above: the PID may have gone to another process between isWorker() and that parent's stop, or after an outside kill of the parent.
     public function killWorker(int $pid, int $processStart): bool
     {
-        $chain = $this->chainOf($pid, $processStart);
+        $killed = $this->isKilled($pid, $processStart);
+        $this->killRefusal = $this->lastCheck;
+
+        return $killed;
+    }
+
+    // The step and the state that made the last killWorker() return false, so that a failed test names it; empty after a kill.
+    public function killRefusal(): string
+    {
+        return $this->killRefusal;
+    }
+
+    private function isKilled(int $pid, int $processStart): bool
+    {
         $consumer = $this->recordedConsumer();
 
-        if ([] === $chain || !$consumer instanceof RecordedProcess) {
+        if (!$consumer instanceof RecordedProcess) {
+            $this->lastCheck = 'the consumer has ended';
+
+            return false;
+        }
+
+        $chain = $this->chainOf($pid, $processStart);
+
+        if ([] === $chain) {
             return false;
         }
 
@@ -116,11 +141,14 @@ final class ConsumerProcess
         // One read for the start time and the parent, because a PID reused between two reads would pair the recorded worker's start with the parent of the process that took its PID.
         $worker = ($this->entryOf)($pid);
 
+        $recorded = new RecordedProcess($pid, $processStart);
+        $this->refusedAs('no worker of the consumer', $recorded, $worker);
+
         if (null === $consumer || !$this->process->isRunning() || null === $worker || $worker->start !== $processStart) {
             return [];
         }
 
-        $chain = [new RecordedProcess($pid, $worker->start)];
+        $chain = [$recorded];
         $parent = $worker->parent;
         $childStart = $worker->start;
 
@@ -142,6 +170,14 @@ final class ConsumerProcess
         }
 
         return [];
+    }
+
+    // Set before a check decides, so that it names the very entry the check read; always false, so that a refusal can return it.
+    private function refusedAs(string $refusal, RecordedProcess $process, ?ProcessEntry $entry): false
+    {
+        $this->lastCheck = $refusal.': '.$process->readAs($entry);
+
+        return false;
     }
 
     // Our own child, so its PID stays ours until this process reaps it and needs no parent check.
@@ -191,6 +227,8 @@ final class ConsumerProcess
      */
     private function isTheRecordedChildOfAStopped(?ProcessEntry $entry, RecordedProcess $level, ?RecordedProcess $above): bool
     {
+        $this->refusedAs('not the recorded child of a stopped parent', $level, $entry);
+
         return $entry instanceof ProcessEntry && $entry->start === $level->started
             && (!$above instanceof RecordedProcess || ($entry->parent === $above->pid && $this->stillReadsAsStopped($above)));
     }
@@ -207,7 +245,7 @@ final class ConsumerProcess
         }
 
         if (!($this->send)($level->pid, SIGSTOP)) {
-            return false;
+            return $this->refusedAs('SIGSTOP not sent', $level, $entry);
         }
 
         $stoppedHere[] = $level;
@@ -231,6 +269,9 @@ final class ConsumerProcess
             }
         }
 
+        // Cleared, because the checks above set it before they pass.
+        $this->lastCheck = '';
+
         return [];
     }
 
@@ -239,15 +280,22 @@ final class ConsumerProcess
     {
         $entry = ($this->entryOf)($level->pid);
 
-        return $this->isTheRecordedChildOfAStopped($entry, $level, $above) && 'T' === $entry->state;
+        if (!$this->isTheRecordedChildOfAStopped($entry, $level, $above)) {
+            return false;
+        }
+
+        $this->refusedAs('SIGKILL not sent', $level, $entry);
+
+        return 'T' === $entry->state;
     }
 
     // Its recorded start time and state T, so not a zombie left by an outside kill.
     private function stillReadsAsStopped(RecordedProcess $level): bool
     {
         $entry = ($this->entryOf)($level->pid);
+        $this->refusedAs('the parent is not stopped', $level, $entry);
 
-        return $entry instanceof ProcessEntry && $entry->start === $level->started && 'T' === $entry->state;
+        return $level->isStoppedIn($entry);
     }
 
     // Bottom first, so the consumer resumes last and finds its children running again; a level whose PID now reads with another start time is skipped, because that PID is another process's. The time between that read and the SIGCONT stays open as before a kill, so a replacement process that is itself stopped would be resumed by it.
@@ -267,22 +315,22 @@ final class ConsumerProcess
     {
         $until = $this->now() + self::STOP_WAIT_SECONDS;
 
-        do {
+        while (true) {
+            // Before the read, so that a process stopped while this one was not scheduled past the deadline is still read once more.
+            $late = $this->now() >= $until;
             $entry = ($this->entryOf)($level->pid);
 
-            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
-            if ($entry?->start !== $level->started) {
-                return false;
-            }
-
-            if ('T' === $entry->state) {
+            if ($level->isStoppedIn($entry)) {
                 return true;
             }
 
-            $this->clock->sleep(self::POLL_SECONDS);
-        } while ($this->now() < $until);
+            // Another start time shows that the PID went to another process before the stop arrived, because a process keeps its start time for life.
+            if ($late || $entry?->start !== $level->started) {
+                return $this->refusedAs('not stopped in time', $level, $entry);
+            }
 
-        return false;
+            $this->clock->sleep(self::POLL_SECONDS);
+        }
     }
 
     private function now(): float

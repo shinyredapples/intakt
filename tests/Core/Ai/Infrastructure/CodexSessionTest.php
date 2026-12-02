@@ -17,6 +17,7 @@ use Intakt\Core\Ai\Infrastructure\ConfinedCodexClient;
 use Intakt\Core\Ai\Infrastructure\IsolatedCodexCli;
 use Intakt\Core\Ai\Infrastructure\ResumedRun;
 use Intakt\Core\Ai\Infrastructure\ResumingCodexClient;
+use Intakt\Core\Ai\Infrastructure\StartedCodexThread;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +33,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(ResumingCodexClient::class)]
 #[CoversClass(ResumedRun::class)]
 #[CoversClass(CodexSessionIdUnreadable::class)]
+#[CoversClass(StartedCodexThread::class)]
 #[CoversClass(AgentSession::class)]
 #[CoversClass(AgentSessionNotFound::class)]
 #[UsesClass(CompletedCodexTurn::class)]

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Platform\Contract\HeldCredentialSpans;
 use Intakt\Core\Platform\Contract\RedactedSpans;
 use Intakt\Core\Platform\Contract\Redaction;
+use InvalidArgumentException;
+use SensitiveParameter;
 
 final readonly class ReviewJobRequest
 {
@@ -21,14 +24,19 @@ final readonly class ReviewJobRequest
         public string $reviewer,
         public ResolvedModel $model,
         // Passed to the CLI as it is, so untrusted text in it is fenced by whoever writes it.
+        #[SensitiveParameter]
         public string $prompt,
         // Null only for a run whose CLI needs none, because a job is given the login of the account it runs on and no other.
         public ?AccountLogin $login = null,
     ) {
+        // Refused here, because the job script hands a login to Claude Code alone, and a login of another provider would reach the wrong vendor or be ignored.
+        if ($login instanceof AccountLogin && (Provider::ClaudeCode !== $model->provider || $login->account->provider !== $model->provider)) {
+            throw new InvalidArgumentException(sprintf('A review job takes a login only for a claude_code reviewer on a claude_code account, not the %s account %s for a %s reviewer.', $login->account->provider->value, $login->account->name, $model->provider->value));
+        }
     }
 
     // Only the login's value, not the other shapes of a log line, because a cut header in the answer could take the verdict with it; they are redacted where the verdict is stored.
-    public function withoutLogin(string $text): string
+    public function withoutLogin(#[SensitiveParameter] string $text): string
     {
         if (!$this->login instanceof AccountLogin) {
             return $text;
