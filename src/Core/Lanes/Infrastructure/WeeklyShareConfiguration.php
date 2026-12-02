@@ -13,7 +13,7 @@ final class WeeklyShareConfiguration implements ConfigurationInterface
 {
     public const string KEY = 'weekly_share';
 
-    // The whole weight, so a project the owner set no share for is never held back behind one that has a share.
+    // The default weight, the largest there is, so a project the owner set no share for never weighs less than one that has a share; its recorded starts can still put it behind another project.
     private const int DEFAULT_SHARE = 100;
 
     public function getConfigTreeBuilder(): TreeBuilder
