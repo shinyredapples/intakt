@@ -65,13 +65,26 @@ final readonly class StoredCheckResults implements CheckResults
     /**
      * @throws Exception
      */
+    // A result the signed head already has stays, because a check that ran on that head itself says more than a copy from the commit before signing.
     private function carry(string $checked, string $signed): void
     {
+        if ($this->hasRow($signed)) {
+            return;
+        }
+
         $result = $this->stored($checked);
 
         if ($result instanceof HeadCheckResult) {
             $this->replace($signed, $result);
         }
+    }
+
+    /**
+     * @throws Exception
+     */
+    private function hasRow(string $head): bool
+    {
+        return false !== $this->connection->fetchOne('SELECT 1 FROM '.self::TABLE.' WHERE head = ?', [$head]);
     }
 
     private function replace(string $head, HeadCheckResult $result): void

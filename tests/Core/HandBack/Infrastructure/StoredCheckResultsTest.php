@@ -111,6 +111,18 @@ final class StoredCheckResultsTest extends KernelTestCase
         self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
     }
 
+    public function testACarryRetriedAfterACheckOfTheSignedHeadKeepsThatCheck(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 42, null, null));
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+        $direct = new HeadCheckResult(CheckVerdict::Failed, 99, new PassedGates('cs'), 2);
+        $this->results()->record(self::OTHER_HEAD, $direct);
+
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($direct, $this->results()->ofHead(self::OTHER_HEAD));
+    }
+
     public function testACarryTheDatabaseRefusesIsLoggedAndNotThrown(): void
     {
         $logger = $this->createMock(LoggerInterface::class);
