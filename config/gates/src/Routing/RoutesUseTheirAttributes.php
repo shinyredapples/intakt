@@ -29,7 +29,7 @@ final readonly class RoutesUseTheirAttributes
 
         // Because a class alias outside the Intakt\ namespace may name an application class, every controller goes to the booted console, which answers with the class each name reflects to; a name without a method goes there as spelled too, since it may name a function.
         foreach ($routes as $route) {
-            $spelled = $route->getDefault('_controller');
+            $spelled = $this->servedDefaultOf($route);
             $controller = $this->controllerIn($spelled);
 
             if (null !== $controller) {
@@ -49,7 +49,7 @@ final readonly class RoutesUseTheirAttributes
      */
     public function targetsIn(RouteCollection $routes): array
     {
-        $targets = array_map(fn (Route $route): ?string => $this->targetIn($route->getDefault('_controller'))[0] ?? null, array_values($routes->all()));
+        $targets = array_map(fn (Route $route): ?string => $this->targetIn($this->servedDefaultOf($route))[0] ?? null, array_values($routes->all()));
 
         // Because a service listed without a name is refused whatever it is, it is not looked up.
         return array_values(array_unique(array_filter($targets, fn (?string $target): bool => null !== $target && '' !== ($this->classOfService[$target] ?? $target))));
@@ -126,7 +126,7 @@ final readonly class RoutesUseTheirAttributes
 
         // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved; the console lists a closure or another object as an array, so whatever is set and is neither a string nor a list of two strings is refused too.
         return match (true) {
-            $this->takesTheControllerFromThePath($route) => $this->fromThePath($name),
+            $this->takesTheControllerFromTheRequest($route) => $this->fromTheRequest($name),
             null === $controller && $route->hasDefault('_controller') && !is_string($spelled) => $this->unnamed($name),
             null === $controller => $this->ambiguous($name, $route),
             '' === $controller[0] => $this->unnamed($name),
@@ -134,15 +134,21 @@ final readonly class RoutesUseTheirAttributes
         };
     }
 
-    // Because Symfony's Route keeps only {name} or {!name} of an inline requirement or default, and a path value replaces any default, a route whose path holds _controller serves whatever the request names.
-    private function takesTheControllerFromThePath(Route $route): bool
+    // Because Symfony's Route keeps only {name} or {!name} of an inline requirement or default, and the matcher merges the path's and the host's values over the defaults, a route whose path or host holds _controller serves whatever the request names.
+    private function takesTheControllerFromTheRequest(Route $route): bool
     {
-        return 1 === preg_match('/\{!?_controller\}/', $route->getPath());
+        return array_any([$route->getPath(), $route->getHost()], static fn (string $pattern): bool => 1 === preg_match('/\{!?_controller\}/', $pattern));
     }
 
-    private function fromThePath(string $name): string
+    // Because the request replaces the default of such a route, its default is never served, so it is neither looked up nor built.
+    private function servedDefaultOf(Route $route): mixed
     {
-        return sprintf('Route "%s" takes its controller from the path, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.', $name);
+        return $this->takesTheControllerFromTheRequest($route) ? null : $route->getDefault('_controller');
+    }
+
+    private function fromTheRequest(string $name): string
+    {
+        return sprintf('Route "%s" takes its controller from the path or host, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.', $name);
     }
 
     private function unnamed(string $name): string

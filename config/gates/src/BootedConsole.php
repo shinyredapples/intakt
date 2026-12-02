@@ -13,6 +13,7 @@ final readonly class BootedConsole
 {
     // Because the shipped routes and services are the ones a user reaches; the dev and test environments only add other vendors' tools.
     private const string ENVIRONMENT = 'prod';
+    private const string ANY_HOST = 'ANY';
 
     // Because Symfony serves a controller from the class PHP has loaded, which the kernel may load while it boots under any spelling, only the booted console knows the declared one; functions are read before any class is loaded, since loading one may declare a function that shadows a later route's service; classes are read only after every name was autoloaded, since loading a later route's class may declare an earlier route's under another spelling.
     private const string REFLECT_AT_SHUTDOWN = <<<'PHP'
@@ -193,11 +194,13 @@ final readonly class BootedConsole
 
         // Because JSON decoding turns a numeric route name such as "123" into an integer key, which still names a route.
         foreach ($listed as $name => $route) {
-            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null)) {
+            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null) || !is_string($route['host'] ?? self::ANY_HOST)) {
                 return null;
             }
 
-            $routes->add((string) $name, new Route($route['path'], $route['defaults']));
+            // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
+            $host = $route['host'] ?? self::ANY_HOST;
+            $routes->add((string) $name, new Route($route['path'], $route['defaults'], host: self::ANY_HOST === $host ? '' : $host));
         }
 
         return $routes;
