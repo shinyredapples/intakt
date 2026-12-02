@@ -177,7 +177,7 @@ A controller outside such a folder, also one in a `UseCase` folder nested deeper
 
 Only a name mismatch, and a class alias whose route has another name than its declared class's use case, also names the expected name. The fix is to rename the route, or to move the controller into the matching `UseCase/<Name>/` folder; a second action of a controller gets its own use case folder and invokable controller. A controller outside a use case folder gets the required folder instead.
 
-The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()`, and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet.
+The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the fast run too, implementing `RunsTheChangesCode`) reads the checked tree's console through `BootedConsole`: `routes()`, `containerListing()`, `reflectedNamesOf()` (the `registration` gate also uses `commandListings()`), and `parameters()`, which reads `bin/console debug:container --parameters` the same way and has no caller yet.
 
 It runs the checked tree's `bin/console debug:router --format=json --env=prod` with the running PHP and without the caller's `APP_DEBUG` and `SHELL_VERBOSITY`. `APP_CACHE_DIR` and `APP_BUILD_DIR` are set to a new temporary folder that is removed afterwards, because a warmed `prod` container is never compiled again, so the tree's own `var/cache/prod` could still hold renamed routes.
 
@@ -238,7 +238,7 @@ Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `te
 
 ### Routes use their attributes
 
-The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own. `BootedConsole::routes()` reads the routes and `containerListing()` the services. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
+The `registration` gate (`RegistrationGate`, after `routes` and before `ai-pins` in gate order, in the fast run too, implementing `RunsTheChangesCode`) boots the checked tree's console the way the `routes` gate does, in a temporary cache of its own. `BootedConsole::routes()` reads the routes, `containerListing()` the services and `commandListings()` the commands. Because Symfony itself resolves every import, environment and closure, the gate never reads YAML or PHP config files.
 
 The rule `Intakt\Gates\Routing\RoutesUseTheirAttributes` takes each route's `_controller`: `Class`, `Class::method`, `[Class, method]` or a service ID, where no method means `__invoke`. It normalizes the name the way the locked Symfony does: `ControllerResolver::getController()` and `createController()` first, then `ContainerControllerResolver::instantiateController()`.
 
