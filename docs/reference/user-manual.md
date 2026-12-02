@@ -539,7 +539,19 @@ The `tests` gate runs the test files in several workers at once: one for each pr
 
 ## Running the gates at the same time
 
-`bin/check` runs the selected gates at the same time, as many at once as there are processors it may use (capped by a CPU quota of its container, rounded up), but fewer when its container has a memory limit (its own control group, each group above it and the top group it can see are all read): each test worker and each gate gets 2 GiB of it, the test workers first, because a gate such as `phpstan` may use that much (at least one gate runs). The gates that run your change's code (`tests`, `container`, `journeys`, `routes`, and `phpstan`, which starts your change's kernel to dump the test container) start only after every other gate has finished, because a test could otherwise change the files or tools another gate is still checking. The other gates start first, in the usual gate order as earlier ones finish; then the `tests` gate starts first, so it never waits, and `phpstan`, `container` and `routes` follow, in that order. Because the test workers need processors too, the `tests` gate counts for as many gates as it runs workers, but always leaves room for one other gate beside it. When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container` and `routes` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority. Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once.
+`bin/check` runs the selected gates at the same time, as many at once as there are processors it may use (capped by a CPU quota of its container, rounded up), but fewer when its container has a memory limit (its own control group, each group above it and the top group it can see are all read).
+
+Each test worker and each gate gets 2 GiB of it, the test workers first, because a gate such as `phpstan` may use that much (at least one gate runs).
+
+The gates that run your change's code (`tests`, `container`, `journeys`, `routes`, `registration`, and `phpstan`, which starts your change's kernel to dump the test container) start only after every other gate has finished, because a test could otherwise change the files or tools another gate is still checking.
+
+The other gates start first, in the usual gate order as earlier ones finish; then the `tests` gate starts first, so it never waits, and `phpstan`, `container`, `routes` and `registration` follow, in that order.
+
+Because the test workers need processors too, the `tests` gate counts for as many gates as it runs workers, but always leaves room for one other gate beside it.
+
+When the `tests` gate runs and more than one gate runs at once, the `phpstan`, `container`, `routes` and `registration` gates beside it run at the lowest processor priority, so they only use processor time the test workers leave idle; every other gate (and every gate with `--only=phpstan`, or `INTAKT_GATE_SLOTS=1`) keeps its usual priority.
+
+Set `INTAKT_GATE_SLOTS` to choose how many gates run at once (from 1 to 999); `INTAKT_GATE_SLOTS=1` runs them one after another. Any other value stops `bin/check` with exit code 2 before any gate starts. The lines, the result line and the exit code are the same however many run at once.
 
 The `rector` gate starts at most 4 workers of its own, each allowed 300 s (`withParallel` in `config/gates/rector.php`), whatever the processor count. With Rector's defaults (a worker per core, 120 s), several `bin/check` runs at once on one machine starved each other's workers until they timed out, and the gate failed with `Child process timed out after 120 seconds` and no finding of its own.
 
@@ -596,13 +608,13 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 
 `bin/check --static-gates`, with no other argument, runs no gate. It prints one JSON line with two lists and exits with 0:
 
-- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container` and `routes`);
+- `static`: the gates that do not run your change's code, so they can check a copy of the change on their own (every gate except `phpstan`, `tests`, `container`, `routes` and `registration`);
 - `order`: every gate of a run without `--journeys`, in gate order (the order of the gate list in `bin/check`).
 
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
