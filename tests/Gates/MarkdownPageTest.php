@@ -10,7 +10,10 @@ use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
+use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSummaryReader;
+use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -20,6 +23,9 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownLineKinds::class)]
 #[CoversClass(MarkdownListIndents::class)]
 #[CoversClass(MarkdownDelimiterRow::class)]
+#[CoversClass(MarkdownComments::class)]
+#[CoversClass(MarkdownSummaryReader::class)]
+#[CoversClass(MarkdownWords::class)]
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownSummary::class)]
 final class MarkdownPageTest extends TestCase

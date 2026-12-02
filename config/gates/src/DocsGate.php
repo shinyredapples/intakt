@@ -86,20 +86,30 @@ final readonly class DocsGate implements Gate
         $findings = [];
 
         foreach ($pages as $path => $page) {
-            $allowed = [];
-
-            // A listed key allows only its first paragraph on the page, so copying an oversized paragraph cannot add violations.
-            foreach ($page->paragraphs() as $paragraph) {
-                $key = $paragraph->key();
-                $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list->paragraphCeiling($path, $key));
-                $allowed[$key] = true;
-            }
-
+            array_push($findings, ...$this->paragraphFindings($list, $path, $page));
             $findings[] = $this->limits->limitsPage($path) ? $this->pageFinding($path, $page->words(), $list->pageCeiling($path)) : '';
             $findings[] = $this->limits->asksForSummary($path, $page) && !$list->listsSummary($path) ? $this->summaryFinding($path, $page) : '';
         }
 
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function paragraphFindings(DocsRatchetList $list, string $path, MarkdownPage $page): array
+    {
+        $findings = [];
+        $allowed = [];
+
+        // A listed key allows only its first paragraph on the page, so copying an oversized paragraph cannot add violations.
+        foreach ($page->paragraphs() as $paragraph) {
+            $key = $paragraph->key();
+            $findings[] = $this->paragraphFinding($path, $paragraph, isset($allowed[$key]) ? null : $list->paragraphCeiling($path, $key));
+            $allowed[$key] = true;
+        }
+
+        return $findings;
     }
 
     /**

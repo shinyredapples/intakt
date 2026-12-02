@@ -162,7 +162,7 @@ final readonly class DocsRatchetList
 
         foreach ($section as $page) {
             // A page listed twice is a mistake the list would otherwise carry silently.
-            if (!is_string($page) || !self::isMarkdownPath($page) || in_array($page, $paths, true)) {
+            if (!self::isMarkdownPath($page) || in_array($page, $paths, true)) {
                 return null;
             }
 
@@ -175,7 +175,7 @@ final readonly class DocsRatchetList
     /**
      * @phpstan-assert-if-true string $page
      */
-    private static function isMarkdownPath(int|string $page): bool
+    private static function isMarkdownPath(mixed $page): bool
     {
         // Checked before the name becomes a key of this list, since a numeric name such as "1" arrives as an integer.
         return is_string($page) && str_ends_with($page, '.md');

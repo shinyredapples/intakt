@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
+use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownFencePosition;
 use Intakt\Gates\MarkdownLineKind;
@@ -15,7 +16,10 @@ use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownReadFailure;
+use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownTextLines;
+use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +37,10 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
+#[UsesClass(MarkdownComments::class)]
+#[UsesClass(MarkdownSummary::class)]
+#[UsesClass(MarkdownSummaryReader::class)]
+#[UsesClass(MarkdownWords::class)]
 final class MarkdownReaderTest extends TestCase
 {
     private string $root;

@@ -18,7 +18,10 @@ use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
+use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSummaryReader;
+use Intakt\Gates\MarkdownWords;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\UnneededDocsEntries;
 use Intakt\Gates\Workspace;
@@ -43,6 +46,9 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(MarkdownLineKinds::class)]
 #[UsesClass(MarkdownListIndents::class)]
 #[UsesClass(MarkdownDelimiterRow::class)]
+#[UsesClass(MarkdownComments::class)]
+#[UsesClass(MarkdownSummaryReader::class)]
+#[UsesClass(MarkdownWords::class)]
 #[UsesClass(Workspace::class)]
 final class DocsGateTest extends SandboxTestCase
 {

@@ -39,7 +39,12 @@ final readonly class MarkdownLineKinds
      */
     public function headingsInItems(array $depths, array $contents, array $tableRows): array
     {
-        return $this->read($depths, $contents, $tableRows)[1];
+        [$kinds, $openItems] = $this->read($depths, $contents, $tableRows);
+
+        // A heading that keeps an item open is indented to its content, so it belongs to the item, not to the page.
+        $inItems = array_filter($kinds, static fn (MarkdownLineKind $kind, int $index): bool => MarkdownLineKind::Heading === $kind && [] !== $openItems[$index], ARRAY_FILTER_USE_BOTH);
+
+        return array_fill_keys(array_keys($inItems), true);
     }
 
     /**
@@ -47,12 +52,12 @@ final readonly class MarkdownLineKinds
      * @param list<string>     $contents
      * @param array<int, true> $tableRows
      *
-     * @return array{list<MarkdownLineKind>, array<int, true>}
+     * @return array{list<MarkdownLineKind>, list<list<int>>}
      */
     private function read(array $depths, array $contents, array $tableRows): array
     {
         $kinds = [];
-        $inItems = [];
+        $openItems = [];
         $lists = [];
 
         foreach ($contents as $index => $content) {
@@ -60,14 +65,10 @@ final readonly class MarkdownLineKinds
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $lists);
             $lists = $this->continuesAParagraph($kind, $previous) ? $lists : $this->openLists($kind, $content, $lists);
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
-
-            // A heading that keeps an item open is indented to its content, so it belongs to the item, not to the page.
-            if (MarkdownLineKind::Heading === $kind && [] !== $lists) {
-                $inItems[$index] = true;
-            }
+            $openItems[] = $lists;
         }
 
-        return [$kinds, $inItems];
+        return [$kinds, $openItems];
     }
 
     /**
