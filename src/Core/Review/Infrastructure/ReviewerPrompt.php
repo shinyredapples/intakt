@@ -23,6 +23,7 @@ use Symfony\AI\Agent\Execution\ExecutionInterface;
 use Symfony\AI\Agent\Toolbox\ToolboxInterface;
 use Symfony\AI\Platform\Exception\UnexpectedResultTypeException;
 use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\AI\Platform\Result\MultiPartResult;
 use Symfony\AI\Platform\Result\ObjectResult;
 
@@ -124,10 +125,7 @@ final readonly class ReviewerPrompt
             $messages[] = $this->assembly->user(self::ESCALATIONS_INTRO, $this->fence->wrap(UntrustedSource::EscalationVerdicts, $this->escalationsOf($brief->escalations)));
         }
 
-        // Fenced, because the gate names come from the output of a check that ran model-written code.
-        if ($brief->check instanceof HeadCheckResult) {
-            $messages[] = $this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->checkOf($brief->check)));
-        }
+        array_push($messages, ...$this->checkResultOf($brief->check));
 
         // Last and unfenced, because it is Intakt's own text about the answer it refused, never input from the change.
         if ($conversation->askedToNameFindings) {
@@ -181,8 +179,17 @@ final readonly class ReviewerPrompt
         ));
     }
 
+    // Fenced, because the gate names come from the output of a check that ran model-written code; none for a head without a recorded check.
+    /**
+     * @return list<UserMessage>
+     */
+    private function checkResultOf(?HeadCheckResult $check): array
+    {
+        return $check instanceof HeadCheckResult ? [$this->assembly->user(self::CHECK_RESULT_INTRO, $this->fence->wrap(UntrustedSource::CheckResult, $this->linesOf($check)))] : [];
+    }
+
     // A line for each field the check left, because a result without a readable result line names no gates and no test count, and an empty line would read as none passed.
-    private function checkOf(HeadCheckResult $check): string
+    private function linesOf(HeadCheckResult $check): string
     {
         $lines = [
             sprintf('verdict: %s (%s)', $check->verdict->value, $check->verdict->reason()),
@@ -190,7 +197,8 @@ final readonly class ReviewerPrompt
         ];
 
         if ($check->passedGates instanceof PassedGates) {
-            $lines[] = 'passed gates: '.(implode(', ', iterator_to_array($check->passedGates, false)) ?: 'none');
+            $gates = iterator_to_array($check->passedGates, false);
+            $lines[] = 'passed gates: '.([] === $gates ? 'none' : implode(', ', $gates));
         }
 
         if (null !== $check->testCount) {

@@ -285,10 +285,7 @@ final readonly class RoundFixture
     // The application's store, so a test records a head's check result where the check job records it.
     public function checkResults(): StoredCheckResults
     {
-        $results = $this->container->get(StoredCheckResults::class);
-        assert($results instanceof StoredCheckResults);
-
-        return $results;
+        return $this->container->get(StoredCheckResults::class);
     }
 
     // The fixture's one lock store, because the workers of one install share theirs and a worker on its own store would never find the publication taken.
