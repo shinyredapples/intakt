@@ -124,61 +124,61 @@ return static function (ContainerConfigurator $container): void {
     $branchCleanups = [];
     if (is_array($contentProjects)) {
         foreach ($contentProjects as $name => $project) {
+            // Every section is filed under the key the projects tree gives the entry, because an entry of a list names itself in its name attribute and its position names no project.
+            $key = ReviewSizeLimitConfiguration::keyOf($name, is_array($project) ? $project['name'] ?? null : null);
             // Both spellings, because the design writes keep-branches and the cleanup tree normalizes either to the underscored key.
             foreach (['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches'] as $cleanupKey) {
                 if (is_array($project) && array_key_exists($cleanupKey, $project)) {
-                    $branchCleanups[$name][$cleanupKey] = $project[$cleanupKey];
+                    $branchCleanups[$key][$cleanupKey] = $project[$cleanupKey];
                     unset($project[$cleanupKey]);
                     $contentProjects[$name] = $project;
                 }
             }
 
             if (is_array($project) && array_key_exists('protected_paths', $project)) {
-                $protectedPaths[$name] = ['protected_paths' => $project['protected_paths']];
+                $protectedPaths[$key] = ['protected_paths' => $project['protected_paths']];
                 unset($project['protected_paths']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('review', $project)) {
-                $reviews[$name] = $project['review'];
+                $reviews[$key] = $project['review'];
                 unset($project['review']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists(ReviewSizeLimitConfiguration::KEY, $project)) {
-                // Filed under the key the projects tree gives the entry, or it would be lost and read as the default.
-                $sizeLimits[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[ReviewSizeLimitConfiguration::KEY];
+                $sizeLimits[$key] = $project[ReviewSizeLimitConfiguration::KEY];
                 unset($project[ReviewSizeLimitConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists(WeeklyShareConfiguration::KEY, $project)) {
-                // Filed under the key the projects tree gives the entry, as the size limit is, or it would be lost and read as the default.
-                $weeklyShares[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[WeeklyShareConfiguration::KEY];
+                $weeklyShares[$key] = $project[WeeklyShareConfiguration::KEY];
                 unset($project[WeeklyShareConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('review_job', $project)) {
-                $reviewJobs[$name] = $project['review_job'];
+                $reviewJobs[$key] = $project['review_job'];
                 unset($project['review_job']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('watch', $project)) {
-                $watches[$name] = $project['watch'];
+                $watches[$key] = $project['watch'];
                 unset($project['watch']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('build', $project)) {
-                $builds[$name] = ['build' => $project['build']];
+                $builds[$key] = ['build' => $project['build']];
                 unset($project['build']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('mode', $project)) {
-                $modes[$name] = ['mode' => $project['mode']];
+                $modes[$key] = ['mode' => $project['mode']];
                 unset($project['mode']);
                 $contentProjects[$name] = $project;
             }

@@ -24,6 +24,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ShareStanding;
 use Intakt\Core\Lanes\Domain\WeeklyStarts;
@@ -32,6 +33,7 @@ use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
+use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
@@ -225,6 +227,18 @@ final class ProjectTiersTest extends KernelTestCase
 
         self::assertSame([0 => 0], $container->getParameter(LanesServices::WEEKLY_SHARES));
         self::assertSame([0], array_keys($container->getParameter(BuildServices::ROUTING)));
+    }
+
+    public function testAProjectListedWithANameAttributeKeepsItsOwnSections(): void
+    {
+        file_put_contents($this->file, "projects:\n    - name: alpha\n      weekly_share: 0\n      mode: live\n      protected_paths: ['config/**']\n      tiers:\n          strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertSame(['alpha' => ['config/**']], $container->getParameter(GitServices::PROTECTED_PATHS));
+        self::assertSame(['alpha' => 'live'], $container->getParameter(ReviewerForLoopServices::MODES));
+        self::assertSame(['alpha' => 0], $container->getParameter(LanesServices::WEEKLY_SHARES));
+        self::assertSame(['alpha'], array_keys($container->getParameter(BuildServices::ROUTING)));
     }
 
     public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void
