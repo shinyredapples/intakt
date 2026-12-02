@@ -273,6 +273,29 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         self::assertSame($limited, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new ServerException(503)), 'team' => new FailingWhenRead($limited)])));
     }
 
+    // Issue #2860, forced order: the unpinned call's 60 second limit cools its account only until the plan's reset two seconds on, and that hold and the one of the account it never sent to both end while the hold is saved, so that account takes a retry in a second; the rule's wait for a pinned limit does not apply.
+    public function testAnUnpinnedCallWhoseHoldAndAnUntriedOneEndBeforeTheDecisionRetriesInASecond(): void
+    {
+        $clock = $this->clock;
+        /** @var ArrayObject<string, DateTimeImmutable> $ends */
+        $ends = new ArrayObject(['team' => $clock->now()->modify('+3 seconds')]);
+        $hold = static function (Account $account) use ($clock, $ends): void {
+            $ends[$account->name] = $clock->now()->modify('+2 seconds');
+            $clock->sleep(4);
+        };
+        $freeAt = static fn (Account $account): ?DateTimeImmutable => isset($ends[$account->name]) && $ends[$account->name] > $clock->now() ? $ends[$account->name] : null;
+        $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
+        $accounts->method('coolDown')->willReturnCallback($hold);
+        $accounts->method('coolDownUntilPlanResets')->willReturnCallback($hold);
+        $accounts->method('freeAt')->willReturnCallback($freeAt);
+        $accounts->method('isCoolingDown')->willReturnCallback(static fn (Account $account): bool => null !== $freeAt($account));
+        $accounts->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => AccountWaits::secondsLeft($freeAt($account) ?? $clock->now(), $clock->now()));
+        $answer = $this->platform([Account::DEFAULT => $this->limitedFor(60), 'team' => MockPlatformFactory::createPlatform('answer')])->invoke('model', 'Review.');
+
+        $this->assertWait(1, true, $this->failureOf($answer));
+        self::assertSame([null, null], [$freeAt(new Account(Provider::OpenAiCompatible, Account::DEFAULT)), $freeAt(new Account(Provider::OpenAiCompatible, 'team'))]);
+    }
+
     #[TestWith([1, 0, 119])]
     #[TestWith([2, 0, 119])]
     #[TestWith([2, 300, 1])]
