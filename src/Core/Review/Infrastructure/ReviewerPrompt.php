@@ -195,7 +195,7 @@ final readonly class ReviewerPrompt
     }
 
     // Cut at a fixed size, because the check's output can name any number of gates and an optional result must never crowd the diff out of the prompt.
-    private static function gatesLineOf(PassedGates $passed): string
+    private function gatesLineOf(PassedGates $passed): string
     {
         $gates = iterator_to_array($passed, false);
         $shown = [];
@@ -231,7 +231,7 @@ final readonly class ReviewerPrompt
         ];
 
         if ($check->passedGates instanceof PassedGates) {
-            $lines[] = self::gatesLineOf($check->passedGates);
+            $lines[] = $this->gatesLineOf($check->passedGates);
         }
 
         if (null !== $check->testCount) {
