@@ -1390,7 +1390,9 @@ projects:
         weekly_share: 40
 ```
 
-A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's. A share of 0 is meant to keep the project out of the build slots. Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.` The share is read and checked at start, but the build slots do not use it yet: they do not yet hand a free slot to the project furthest behind its share of the week's build starts. A project named with digits only (for example `0`) is read by that name, also when it is the only project.
+A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's. A share of 0 is meant to keep the project out of the build slots. Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.`
+
+The share is read and checked at start, but the build slots do not use it yet: they do not yet hand a free slot to the project furthest behind its share of the week's build starts. A project named with digits only (for example `0`) is read by that name, also when it is the only project.
 
 ### The check before a push
 
