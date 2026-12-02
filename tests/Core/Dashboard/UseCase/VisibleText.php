@@ -14,11 +14,8 @@ trait VisibleText
         return implode(' | ', self::visibleTextsOf($page));
     }
 
-    /**
-     * The page text first, then each label and tooltip on its own, so a test can check every part apart and a "(formerly" in one part cannot cover a name in the next.
-     *
-     * @return list<string>
-     */
+    // The page text first, then each label and tooltip on its own, so a test can check every part apart and a "(formerly" in one part cannot cover a name in the next.
+    /** @return list<string> */
     private static function visibleTextsOf(Crawler $page): array
     {
         // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
