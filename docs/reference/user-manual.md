@@ -857,7 +857,9 @@ A route that repeats an attribute route's name, path and method exactly passes. 
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
-Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags. A failure names the exit code and, when the console's first error line only says where an error was thrown (`In Kernel.php line 12:`), that line; no other text the console printed is repeated, since it may hold a configuration value. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
+Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags.
+
+A failure names the exit code and, when the console's first error line only says where an error was thrown (`In Kernel.php line 12:`), that line; no other text the console printed is repeated, since it may hold a configuration value. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
 
 ## When `bin/check` reports an event subscriber
 

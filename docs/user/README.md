@@ -75,7 +75,7 @@ A controller it cannot load gets a finding that asks you to name an existing ser
 
 A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, when the alias or its class is under `Intakt\`, gets a finding that asks you to name the declared class instead.
 
-Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one, also when a listing prints no JSON after a zero exit status ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
+Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
@@ -95,7 +95,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 `intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
 
-The `registration` check of `bin/check` refuses a route or a console command of Intakt's own code that is registered in YAML or PHP config. Declare it with `#[Route]` on the controller method or `#[AsCommand]` on the command class instead ([how](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+The `registration` check refuses config-registered Intakt routes and commands ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
