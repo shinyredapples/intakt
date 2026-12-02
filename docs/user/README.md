@@ -85,9 +85,9 @@ A reviewer's role prompt must come from the owner's panel configuration or the s
 
 Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
-Looking for a setting, a command option or an exact rule? The [complete reference](../reference/user-manual.md) keeps every detail.
+The [complete reference](../reference/user-manual.md) keeps every setting, option and rule.
 
-The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
+The `left-undone` check refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
 Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
 
@@ -95,7 +95,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 `intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
 
-The `registration` check refuses config-registered Intakt routes and commands; a command's config tag passes when it names the command's `#[AsCommand]` name or one of its aliases ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+The `registration` check refuses config-registered Intakt routes and commands; a command tag naming its `#[AsCommand]` name or alias passes ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
