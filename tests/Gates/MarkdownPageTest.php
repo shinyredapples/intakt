@@ -125,7 +125,7 @@ final class MarkdownPageTest extends TestCase
     {
         $summary = $this->page('# Title', '### In short', $this->words(130), '#### Detail', $this->words(10), '### Next', $this->words(5))->summary();
 
-        self::assertEquals(new MarkdownSummary(141, true), $summary);
+        self::assertEquals(new MarkdownSummary(140, true), $summary);
     }
 
     public function testAPageWithoutAnInShortSectionHasNoSummary(): void
@@ -133,18 +133,58 @@ final class MarkdownPageTest extends TestCase
         self::assertNull($this->page('# Title', 'Prose.')->summary());
     }
 
-    public function testAQuotedInShortSectionIsRead(): void
+    public function testAQuotedInShortHeadingIsNotThePagesSummary(): void
     {
-        $summary = $this->page('# Title', '', '> ### In short', '> One two three.', '', '## Next', 'More.')->summary();
-
-        self::assertEquals(new MarkdownSummary(3, true), $summary);
+        self::assertNull($this->page('# Title', '', '> ### In short', '> One two three.', '', '## Next', 'More.')->summary());
     }
 
     public function testAHeadingInsideAQuoteDoesNotEndTheInShortSection(): void
     {
         $summary = $this->page('## Title', '### In short', 'One two.', '', '> ### Aside', '> '.$this->words(130), '', '## Next', 'More.')->summary();
 
-        self::assertEquals(new MarkdownSummary(133, true), $summary);
+        self::assertEquals(new MarkdownSummary(132, true), $summary);
+    }
+
+    public function testAQuotedTitleDoesNotOpenThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, false), $this->page('> # Quote', '## In short', 'One two.')->summary());
+    }
+
+    public function testAnInShortHeadingInsideAListItemIsNotThePagesSummary(): void
+    {
+        self::assertNull($this->page('# Title', '', '- Item.', '', '  ## In short', '  One two.')->summary());
+    }
+
+    public function testAnInShortHeadingInsideAMultiLineCommentIsNotThePagesSummary(): void
+    {
+        self::assertNull($this->page('# Title', '<!--', '## In short', '-->', 'Prose.')->summary());
+    }
+
+    public function testAnInShortHeadingAfterACommentOnTheSameLineIsNoHeading(): void
+    {
+        self::assertNull($this->page('# Title', '<!-- note -->## In short', 'One two.')->summary());
+    }
+
+    public function testCommentsHoldNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '<!-- hidden words -->', '<!--', 'more hidden', '    indented hidden', '-->', 'Seen <!-- not --> text.', '- <!-- only a comment -->')->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
+    }
+
+    public function testACommentOnItsOwnLineAboveTheInShortHeadingLeavesItOpeningThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(1, true), $this->page('# Title', '', '<!-- note -->', '', '## In short', 'Text.')->summary());
+    }
+
+    public function testTextAfterTheEndOfACommentAboveTheInShortHeadingMeansTheSummaryDoesNotOpenThePage(): void
+    {
+        self::assertEquals(new MarkdownSummary(1, false), $this->page('# Title', '<!--', 'note', '--> Shown.', '', '## In short', 'Text.')->summary());
+    }
+
+    public function testASummaryWithOnlyAHeadingAndACommentHoldsNoWords(): void
+    {
+        self::assertFalse($this->page('# Title', '## In short', '<!-- soon -->', '### Detail')->summary()?->fits(120));
     }
 
     public function testProseThatStartsWithAPipeIsAParagraph(): void
@@ -266,11 +306,9 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(2, true), $summary);
     }
 
-    public function testAQuotedSummaryHeadingAfterATabIsRead(): void
+    public function testAQuotedSummaryHeadingAfterATabIsNotThePagesSummary(): void
     {
-        $summary = $this->page('# Title', ">\t## In short", '> One two.', '## Next')->summary();
-
-        self::assertEquals(new MarkdownSummary(2, true), $summary);
+        self::assertNull($this->page('# Title', ">\t## In short", '> One two.', '## Next')->summary());
     }
 
     public function testIndentedCodeInsideAListItemIsNotCounted(): void

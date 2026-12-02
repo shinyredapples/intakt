@@ -17,6 +17,13 @@ final readonly class MarkdownPage
 
     private const string WORD = '/[\p{L}\p{N}]/u';
 
+    // CommonMark: a line opening with "<!--" starts an HTML block that runs to the line holding "-->".
+    private const string COMMENT_BLOCK = '/^ {0,3}<!--/';
+
+    private const string CLOSED_COMMENT = '/<!--.*?-->/';
+
+    private const string COMMENT_END = '-->';
+
     /** @var list<int> */
     private array $depths;
 
@@ -25,6 +32,15 @@ final readonly class MarkdownPage
 
     /** @var array<int, MarkdownLineKind> */
     private array $kinds;
+
+    /** @var array<int, true> */
+    private array $headingsInItems;
+
+    /** @var array<int, string> */
+    private array $visible;
+
+    /** @var array<int, true> */
+    private array $commented;
 
     /**
      * @param list<string> $blankedLines
@@ -44,10 +60,14 @@ final readonly class MarkdownPage
 
         $this->depths = $depths;
         $this->contents = $contents;
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($depths, $contents, $this->tableRows());
+        $lineKinds = new MarkdownLineKinds(new MarkdownListIndents());
+        $tableRows = $this->tableRows();
+        $kinds = $lineKinds->of($depths, $contents, $tableRows);
 
         // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
         $this->kinds = array_replace($kinds, array_intersect_key(array_fill_keys($fencedLines, MarkdownLineKind::Code), $kinds));
+        $this->headingsInItems = $lineKinds->headingsInItems($depths, $contents, $tableRows);
+        [$this->visible, $this->commented] = $this->withoutComments();
     }
 
     /**
@@ -91,12 +111,55 @@ final readonly class MarkdownPage
     public function summary(): ?MarkdownSummary
     {
         foreach ($this->contents as $index => $content) {
-            if (MarkdownLineKind::Heading === $this->kinds[$index] && 1 === preg_match(self::SUMMARY_HEADING, $content)) {
+            if ($this->isOwnHeading($index) && 1 === preg_match(self::SUMMARY_HEADING, $content)) {
                 return new MarkdownSummary($this->sectionWords($index), $this->opensPageAt($index));
             }
         }
 
         return null;
+    }
+
+    // Only a heading of the page itself counts, not one a quote, a list item, a code block or a comment holds.
+    private function isOwnHeading(int $index): bool
+    {
+        return MarkdownLineKind::Heading === $this->kinds[$index]
+            && 0 === $this->depths[$index]
+            && !isset($this->headingsInItems[$index])
+            && !isset($this->commented[$index]);
+    }
+
+    /**
+     * @return array{array<int, string>, array<int, true>}
+     */
+    private function withoutComments(): array
+    {
+        $visible = [];
+        $commented = [];
+        $open = false;
+
+        foreach ($this->contents as $index => $text) {
+            if ($open) {
+                $commented[$index] = true;
+                $end = strpos($text, self::COMMENT_END);
+                $open = false === $end;
+                $text = $open ? '' : substr($text, $end + strlen(self::COMMENT_END));
+            } elseif (MarkdownLineKind::Code === $this->kinds[$index]) {
+                $visible[$index] = '';
+
+                continue;
+            }
+
+            $text = preg_replace(self::CLOSED_COMMENT, '', $text) ?? $text;
+
+            if (!$open && !isset($commented[$index]) && 1 === preg_match(self::COMMENT_BLOCK, $text)) {
+                $open = true;
+                $text = '';
+            }
+
+            $visible[$index] = $text;
+        }
+
+        return [$visible, $commented];
     }
 
     /**
@@ -175,26 +238,46 @@ final readonly class MarkdownPage
         $level = $this->headingLevel($heading);
         $words = 0;
 
-        foreach (array_slice($this->kinds, $heading + 1, preserve_keys: true) as $index => $kind) {
-            // Only a heading outside a quote ends the section, so an oversized summary cannot hide behind a quoted heading.
-            if (MarkdownLineKind::Heading === $kind && 0 === $this->depths[$index] && $this->headingLevel($index) <= $level) {
+        foreach (array_keys(array_slice($this->kinds, $heading + 1, preserve_keys: true)) as $index) {
+            // Only a heading of the page ends the section, so an oversized summary cannot hide behind a quoted heading.
+            if ($this->isOwnHeading($index) && $this->headingLevel($index) <= $level) {
                 break;
             }
 
-            $words += $this->wordsOfLine($index);
+            $words += $this->visibleWordsOfLine($index);
         }
 
         return $words;
     }
 
+    // Summary text is what a reader sees, so headings, code and comments hold none of its words.
+    private function visibleWordsOfLine(int $index): int
+    {
+        $kind = $this->kinds[$index];
+
+        if (!isset($this->commented[$index]) && in_array($kind, [MarkdownLineKind::Code, MarkdownLineKind::Heading], true)) {
+            return 0;
+        }
+
+        $text = $this->visible[$index];
+
+        return $this->wordsIn(MarkdownLineKind::ListItem === $kind ? (preg_replace(MarkdownLineKinds::LIST_ITEM, '', $text) ?? $text) : $text);
+    }
+
     private function opensPageAt(int $heading): bool
     {
         $before = array_values(array_filter(
-            array_slice($this->kinds, 0, $heading),
-            static fn (MarkdownLineKind $kind): bool => MarkdownLineKind::Blank !== $kind,
+            array_keys(array_slice($this->kinds, 0, $heading, preserve_keys: true)),
+            fn (int $index): bool => !$this->isUnseen($index),
         ));
 
-        return [] === $before || [MarkdownLineKind::Heading] === $before;
+        return [] === $before || (1 === count($before) && $this->isOwnHeading($before[0]));
+    }
+
+    // A blank line or one only a comment fills shows nothing, while a code line shows its code even when blanked.
+    private function isUnseen(int $index): bool
+    {
+        return (MarkdownLineKind::Code !== $this->kinds[$index] || isset($this->commented[$index])) && '' === trim($this->visible[$index]);
     }
 
     private function startsATable(int $header): bool

@@ -96,6 +96,7 @@ final readonly class DocsGate implements Gate
             }
 
             $findings[] = $this->limits->limitsPage($path) ? $this->pageFinding($path, $page->words(), $list->pageCeiling($path)) : '';
+            $findings[] = $this->limits->asksForSummary($path, $page) && !$list->listsSummary($path) ? $this->summaryFinding($path, $page) : '';
         }
 
         return array_values(array_filter($findings, static fn (string $finding): bool => '' !== $finding));
@@ -158,6 +159,24 @@ final readonly class DocsGate implements Gate
         return null === $ceiling
             ? $where.'the limit of '.DocsLimits::PAGE_WORDS.' words per page in '.$this->limits->limitedFolders().'; split it into pages or cut words'
             : $where.'its ceiling of '.$ceiling.' words in '.DocsRatchetList::PATH.' and the limit of '.DocsLimits::PAGE_WORDS.' words per page; cut it to at most '.$ceiling.' words';
+    }
+
+    private function summaryFinding(string $path, MarkdownPage $page): string
+    {
+        $summary = $page->summary();
+
+        if ($summary?->fits(DocsLimits::SUMMARY_WORDS) ?? false) {
+            return '';
+        }
+
+        $problem = match (true) {
+            !$summary instanceof MarkdownSummary => 'has no "In short" section',
+            !$summary->opensPage => 'does not open with its "In short" section',
+            0 === $summary->words => 'has an "In short" section without visible text',
+            default => 'has an "In short" section of '.$summary->words.' words, over the limit of '.DocsLimits::SUMMARY_WORDS,
+        };
+
+        return $path.': page of '.$page->words().' words '.$problem.'; a page in '.DocsLimits::SUMMARIZED_FOLDER.' over '.DocsLimits::PAGE_WORDS.' words opens with "## In short" right below its title, holding 1 to '.DocsLimits::SUMMARY_WORDS.' words of visible text, so add it there or cut it to '.DocsLimits::SUMMARY_WORDS.' words';
     }
 
     // Because a failed read must not pass as a missing list, the tree is listed first and only a list it lacks counts as absent.

@@ -14,4 +14,9 @@ final readonly class MarkdownSummary
         public bool $opensPage,
     ) {
     }
+
+    public function fits(int $limit): bool
+    {
+        return $this->opensPage && $this->words > 0 && $this->words <= $limit;
+    }
 }

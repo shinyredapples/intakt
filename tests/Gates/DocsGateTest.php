@@ -18,6 +18,7 @@ use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
+use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownTextLines;
 use Intakt\Gates\UnneededDocsEntries;
 use Intakt\Gates\Workspace;
@@ -30,6 +31,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(UnneededDocsEntries::class)]
 #[CoversClass(DocsLimits::class)]
 #[CoversClass(DocsListGrowth::class)]
+#[CoversClass(MarkdownSummary::class)]
 #[UsesClass(MarkdownReader::class)]
 #[UsesClass(MarkdownCodeBlocks::class)]
 #[UsesClass(MarkdownTextLines::class)]
@@ -147,9 +149,189 @@ final class DocsGateTest extends SandboxTestCase
     public function testAPageOutsideUserAndGuideHasNoPageLimit(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('docs/architecture/big.md', $this->page(2251));
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\nA summary.", 2251));
 
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAnArchitecturePageOverTheSizeWithoutAnInShortSectionFailsNamingFileAndLimit(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->page(1501));
+
+        self::assertSame(['docs/architecture/big.md: page of 1501 words has no "In short" section; a page in docs/architecture/ over 1500 words opens with "## In short" right below its title, holding 1 to 120 words of visible text, so add it there or cut it to 120 words'], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAnArchitecturePageOfExactlyTheSizeNeedsNoSummary(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->page(1500));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAPageOutsideTheArchitectureFolderNeedsNoSummary(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/reference/big.md', $this->page(2251));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAnInShortSectionOfExactlyTheLimitPasses(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\n".$this->words(60, 'brief')."\n\n".$this->words(60, 'brief')));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAnInShortSectionOverTheLimitFails(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\n".$this->words(60, 'brief')."\n\n".$this->words(61, 'brief')));
+
+        self::assertStringContainsString('has an "In short" section of 121 words, over the limit of 120;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    public function testAnInShortSectionBelowOtherTextFails(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("Intro first.\n\n## In short\n\nA summary."));
+
+        self::assertStringContainsString('does not open with its "In short" section;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    #[DataProvider('invisibleSummaries')]
+    public function testAnInShortSectionHoldingOnlyAnHtmlCommentFails(string $summary): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized($summary));
+
+        self::assertStringContainsString('has an "In short" section without visible text;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invisibleSummaries(): array
+    {
+        return [
+            'a comment on one line' => ["## In short\n\n<!-- a summary comes here -->"],
+            'a comment over several lines' => ["## In short\n\n<!--\na summary\ncomes here\n-->"],
+            'a comment and a subheading' => ["## In short\n\n<!-- soon -->\n\n### Details"],
+        ];
+    }
+
+    public function testAnInShortSectionWithACommentNextToRealTextPasses(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\n<!-- keep this short -->\nThe page in a few words."));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAQuotedInShortHeadingDoesNotSatisfyTheSummaryRule(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("> ## In short\n>\n> A summary."));
+
+        self::assertStringContainsString('has no "In short" section;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    public function testAQuotedTitleAboveTheInShortHeadingDoesNotOpenThePage(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', str_replace('# Page', '> # Quote', $this->summarized("## In short\n\nA summary.")));
+
+        self::assertStringContainsString('does not open with its "In short" section;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    public function testAnInShortHeadingRightAfterACommentOnTheSameLineDoesNotSatisfyTheSummaryRule(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("<!-- note -->## In short\n\nA summary."));
+
+        self::assertStringContainsString('has no "In short" section;', $sandbox->gateResult($this->gate())->findings[0] ?? '');
+    }
+
+    public function testACommentOnItsOwnLineBeforeTheInShortHeadingPasses(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("<!-- note -->\n## In short\n\nA summary."));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testAPageListedInSummariesPassesWithoutASummary(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->page(1501));
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/big.md']));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testASummaryEntryForAPageThatNowOpensWithASummaryFails(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\nA summary."));
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/big.md']));
+
+        self::assertSame(['ratchet/docs.json: summary entry docs/architecture/big.md: the page now opens with an "In short" section within 120 words; remove its entry'], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    public function testASummaryEntryForAMissingPageFails(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/gone.md']));
+
+        self::assertSame(['ratchet/docs.json: summary entry docs/architecture/gone.md: the page no longer exists; remove its entry'], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    #[DataProvider('pagesThatNeedNoSummary')]
+    public function testASummaryEntryForAPageThatNeedsNoSummaryFails(string $path, int $words): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write($path, $this->page($words));
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], [$path]));
+
+        self::assertSame(['ratchet/docs.json: summary entry '.$path.': only a page in docs/architecture/ over 1500 words needs a summary and this one has '.$words.'; remove its entry'], $sandbox->gateResult($this->gate())->findings);
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function pagesThatNeedNoSummary(): array
+    {
+        return [
+            'a page of exactly the size' => ['docs/architecture/big.md', 1500],
+            'a page outside the architecture folder' => ['docs/reference/big.md', 1501],
+        ];
+    }
+
+    public function testASummaryEntryNotOnTheTargetBranchsListFails(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], []));
+        $sandbox->commitAll('chore: list summaries');
+        $sandbox->git('switch', '--quiet', '-C', 'change');
+        $sandbox->write('docs/architecture/big.md', $this->page(1501));
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/big.md']));
+        $sandbox->commitAll('docs: add a page');
+
+        self::assertSame(['ratchet/docs.json: summary entry docs/architecture/big.md is not on the target branch\'s list; the list may only shrink, so open the page with "## In short" of at most 120 words instead'], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testATargetBranchListWithoutSummariesLetsTheSummariesArrive(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write('docs/architecture/big.md', $this->page(1501));
+        $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/big.md']));
+        $sandbox->commitAll('docs: list the summaries');
+
+        self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
     }
 
     public function testAListedPageWithinItsCeilingPasses(): void
@@ -298,7 +480,7 @@ final class DocsGateTest extends SandboxTestCase
         $findings = $sandbox->gateResult($this->gate())->findings;
 
         self::assertCount(1, $findings);
-        self::assertStringStartsWith('ratchet/docs.json: malformed, expected {"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}', $findings[0]);
+        self::assertStringStartsWith('ratchet/docs.json: malformed, expected {"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}, "summaries": ["<page>.md"]}', $findings[0]);
     }
 
     /**
@@ -307,12 +489,20 @@ final class DocsGateTest extends SandboxTestCase
     public static function malformedLists(): array
     {
         $paragraphs = '"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789abcdef": 90}}';
+        $empty = '"cleanup": "#1", "paragraphs": {}, "pages": {}';
 
         return [
             'not JSON' => ['{"paragraphs":'],
             'not an object' => ['[1, 2]'],
             'no pages' => ['{'.$paragraphs.'}'],
-            'an unknown key' => ['{'.$paragraphs.', "pages": {}, "summaries": {}}'],
+            'an unknown key' => ['{'.$paragraphs.', "pages": {}, "extras": {}}'],
+            'summaries that are an object' => ['{'.$empty.', "summaries": {"docs/architecture/a.md": 1}}'],
+            'summaries that are a number' => ['{'.$empty.', "summaries": 1}'],
+            'summaries that are null' => ['{'.$empty.', "summaries": null}'],
+            'a summary that is not Markdown' => ['{'.$empty.', "summaries": ["docs/architecture/a.txt"]}'],
+            'a summary that is a number' => ['{'.$empty.', "summaries": [7]}'],
+            'a summary that is a list' => ['{'.$empty.', "summaries": [["docs/architecture/a.md"]]}'],
+            'a summary listed twice' => ['{'.$empty.', "summaries": ["docs/architecture/a.md", "docs/architecture/a.md"]}'],
             'a numeric page key in paragraphs' => ['{"cleanup": "#1", "paragraphs": {"7": {"0123456789abcdef": 90}}, "pages": {}}'],
             'a page key that is not Markdown' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/a.txt": 1600}}'],
             'a key that is not 16 hex characters' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789ABCDEF": 90}}, "pages": {}}'],
@@ -423,7 +613,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testAPageEntryWithoutAPageLimitFails(): void
     {
         $sandbox = $this->listedTree(['docs/architecture/big.md' => 2251]);
-        $sandbox->write('docs/architecture/big.md', $this->page(2251));
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\nA summary.", 2251));
 
         self::assertSame(['ratchet/docs.json: page docs/architecture/big.md has no page limit (only pages under docs/user/ and docs/guide/ do); remove its entry'], $sandbox->gateResult($this->gate())->findings);
     }
@@ -562,10 +752,19 @@ final class DocsGateTest extends SandboxTestCase
     /**
      * @param array<string, array<string, int>> $paragraphs
      * @param array<string, int>                $pages
+     * @param ?list<string>                     $summaries
      */
-    private function listJson(array $paragraphs, array $pages = []): string
+    private function listJson(array $paragraphs, array $pages = [], ?array $summaries = null): string
     {
-        return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $list = ['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages];
+
+        return json_encode(null === $summaries ? $list : [...$list, 'summaries' => $summaries], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+
+    // Because only the summary is under test, the page under its "In short" section stays over the size that asks for one.
+    private function summarized(string $opening, int $words = 1600): string
+    {
+        return str_replace("# Page\n\n", "# Page\n\n".$opening."\n\n## Details\n\n", $this->page($words));
     }
 
     private function key(string $text): string

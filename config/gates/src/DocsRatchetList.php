@@ -10,22 +10,26 @@ use stdClass;
 final readonly class DocsRatchetList
 {
     public const string PATH = 'ratchet/docs.json';
-    public const string SHAPE = '{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}}';
+    public const string SHAPE = '{"cleanup": "#<issue>", "paragraphs": {"<page>.md": {"<16 hex key>": <words>}}, "pages": {"<page>.md": <words>}, "summaries": ["<page>.md"]}';
 
     private const string KEY = '/\A[0-9a-f]{16}\z/';
     private const string CLEANUP_ISSUE = '/\A#[1-9][0-9]*\z/';
     private const array SECTIONS = ['cleanup', 'pages', 'paragraphs'];
+    private const string SUMMARIES = 'summaries';
     private const int DEPTH = 4;
 
     // Because PHP turns a key of only digits into an integer, a listed paragraph key may come back as one.
+    // Summaries is null only for a list written before the summary rule, which a target branch may still hold.
     /**
      * @param array<string, array<int|string, int>> $paragraphs
      * @param array<string, int>                    $pages
+     * @param ?list<string>                         $summaries
      */
     private function __construct(
         public string $cleanup,
         public array $paragraphs,
         public array $pages,
+        public ?array $summaries,
     ) {
     }
 
@@ -39,7 +43,9 @@ final readonly class DocsRatchetList
             return null;
         }
 
-        if (null === $decoded || self::SECTIONS !== self::sortedKeys($decoded)) {
+        $listsSummaries = null !== $decoded && array_key_exists(self::SUMMARIES, $decoded);
+
+        if (null === $decoded || self::SECTIONS !== self::sortedKeys(array_diff_key($decoded, [self::SUMMARIES => true]))) {
             return null;
         }
 
@@ -47,17 +53,23 @@ final readonly class DocsRatchetList
         $cleanup = $decoded['cleanup'];
         $paragraphs = self::paragraphsOf(self::fieldsOf($decoded['paragraphs']));
         $pages = self::countsOf(self::fieldsOf($decoded['pages']));
+        $summaries = $listsSummaries ? self::pathsOf($decoded[self::SUMMARIES]) : null;
 
-        if (!is_string($cleanup) || 1 !== preg_match(self::CLEANUP_ISSUE, $cleanup) || null === $paragraphs || null === $pages) {
+        if (!is_string($cleanup) || 1 !== preg_match(self::CLEANUP_ISSUE, $cleanup) || null === $paragraphs || null === $pages || ($listsSummaries && null === $summaries)) {
             return null;
         }
 
-        return new self($cleanup, $paragraphs, $pages);
+        return new self($cleanup, $paragraphs, $pages, $summaries);
     }
 
     public function paragraphCeiling(string $page, string $key): ?int
     {
         return $this->paragraphs[$page][$key] ?? null;
+    }
+
+    public function listsSummary(string $page): bool
+    {
+        return in_array($page, $this->summaries ?? [], true);
     }
 
     public function pageCeiling(string $page): ?int
@@ -135,6 +147,29 @@ final readonly class DocsRatchetList
         }
 
         return $counts;
+    }
+
+    /**
+     * @return ?list<string>
+     */
+    private static function pathsOf(mixed $section): ?array
+    {
+        if (!is_array($section) || !array_is_list($section)) {
+            return null;
+        }
+
+        $paths = [];
+
+        foreach ($section as $page) {
+            // A page listed twice is a mistake the list would otherwise carry silently.
+            if (!is_string($page) || !self::isMarkdownPath($page) || in_array($page, $paths, true)) {
+                return null;
+            }
+
+            $paths[] = $page;
+        }
+
+        return $paths;
     }
 
     /**
