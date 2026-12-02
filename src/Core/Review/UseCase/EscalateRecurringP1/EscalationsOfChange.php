@@ -92,7 +92,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return null;
     }
 
-    // For the escalation's handlers, as a round can be handed over after its escalation was queued. By head, not key: a head handed over for one P1 records no outcome and starts no re-review for another. Over every spelling, as the judging counts heads.
+    // For the escalation's handlers, because a round can be handed over after its escalation was queued. By head, not key: a head handed over for one P1 records no outcome and starts no re-review for another. Over every spelling, as the judging counts heads.
     public function handedOver(ReviewRound $round): bool
     {
         return $this->handOvers->coverHeadOf($round, $this->rounds->ofEverySpelling($round->project(), $round->change()));

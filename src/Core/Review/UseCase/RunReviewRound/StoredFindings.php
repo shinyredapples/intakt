@@ -138,7 +138,7 @@ final readonly class StoredFindings
         return true;
     }
 
-    // Taken by a completing round after its own, so two judgings of one change read each other's judge_done in turn: the row of the address the round stored (its own where an old spelling collided), and for a round under an old spelling the canonical row too, as both sequences read each other's rounds. Each lock comes before any plain read, which under MySQL's REPEATABLE READ fixes the snapshot and would hide the other judge_done; so the canonical row is created only when its lock found none (a judging creating it meanwhile deadlocks with ours).
+    // Taken by a completing round after its own, so two judgings of one change read each other's judge_done in turn: the row of the address the round stored (its own where an old spelling collided), and for a round under an old spelling the canonical row too, as both sequences read each other's rounds. Each lock comes before any plain read, because under MySQL's REPEATABLE READ that fixes the snapshot and would hide the other judge_done; so the canonical row is created only when its lock found none.
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
