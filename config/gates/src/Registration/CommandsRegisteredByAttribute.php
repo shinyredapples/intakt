@@ -39,13 +39,19 @@ final readonly class CommandsRegisteredByAttribute
      */
     public function findings(): array|string
     {
-        $listing = $this->console->commands();
+        $listings = $this->console->commandListings();
 
-        if (is_string($listing)) {
-            return $listing;
+        if (is_string($listings)) {
+            return $listings;
         }
 
-        $rule = new CommandsUseTheirAttribute($listing);
+        $definitions = CommandDefinitions::mergedFrom($listings);
+
+        if (null === $definitions) {
+            return 'debug:container printed no command definitions with a class and tags each, so the commands cannot be read';
+        }
+
+        $rule = new CommandsUseTheirAttribute($definitions);
         $classes = $rule->classes();
 
         if ([] === $classes) {

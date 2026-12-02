@@ -35,8 +35,6 @@ final readonly class BootedConsole
 
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
-    private const string NO_COMMAND_LIST = 'debug:container printed no command definitions with a class and tags each, so the commands cannot be read';
-
     // Because Symfony's console heads a thrown error with the file and line it came from, a line of only that shape names where the boot failed and holds nothing the change's code wrote.
     private const string ERROR_LOCATION = '/^In (?:[\w.-]+|n\/a) line (?:\d+|n\/a):$/';
 
@@ -73,30 +71,11 @@ final readonly class BootedConsole
     }
 
     /**
-     * @return array<array-key, array{class: string, tags: array<mixed>}>|string
+     * @return list<array<mixed>>|string
      */
-    public function commands(): array|string
+    public function commandListings(): array|string
     {
-        $definitions = [];
-
-        // Because Symfony registers a command from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
-        foreach ([[], ['--show-hidden']] as $hidden) {
-            $listed = $this->listing(['debug:container', '--tag=console.command', ...$hidden], 'command list', 'the commands');
-
-            if (is_string($listed)) {
-                return $listed;
-            }
-
-            $read = $this->commandDefinitionsIn($listed);
-
-            if (null === $read) {
-                return self::NO_COMMAND_LIST;
-            }
-
-            $definitions += $read;
-        }
-
-        return $definitions;
+        return $this->withHidden(['debug:container', '--tag=console.command'], 'command list', 'the commands');
     }
 
     /**
@@ -104,20 +83,7 @@ final readonly class BootedConsole
      */
     public function containerListing(): array|string
     {
-        $listings = [];
-
-        // Because Symfony serves a route from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
-        foreach ([['debug:container'], ['debug:container', '--show-hidden']] as $arguments) {
-            $listed = $this->listing($arguments, 'service list', 'the services');
-
-            if (is_string($listed)) {
-                return $listed;
-            }
-
-            $listings[] = $listed;
-        }
-
-        return $listings;
+        return $this->withHidden(['debug:container'], 'service list', 'the services');
     }
 
     /**
@@ -199,29 +165,26 @@ final readonly class BootedConsole
     }
 
     /**
-     * @param array<mixed> $listed
+     * @param list<string> $arguments
      *
-     * @return array<array-key, array{class: string, tags: array<mixed>}>|null
+     * @return list<array<mixed>>|string
      */
-    private function commandDefinitionsIn(array $listed): ?array
+    private function withHidden(array $arguments, string $listed, string $subject): array|string
     {
-        $definitions = $listed['definitions'] ?? null;
+        $listings = [];
 
-        if (!is_array($definitions)) {
-            return null;
-        }
+        // Because Symfony serves a route and registers a command from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
+        foreach ([[], ['--show-hidden']] as $hidden) {
+            $listing = $this->listing([...$arguments, ...$hidden], $listed, $subject);
 
-        $read = [];
-
-        foreach ($definitions as $id => $definition) {
-            if (!is_array($definition) || !is_string($definition['class'] ?? null) || '' === $definition['class'] || !is_array($definition['tags'] ?? null)) {
-                return null;
+            if (is_string($listing)) {
+                return $listing;
             }
 
-            $read[$id] = ['class' => $definition['class'], 'tags' => $definition['tags']];
+            $listings[] = $listing;
         }
 
-        return $read;
+        return $listings;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\ConsoleErrors;
 use Intakt\Gates\Mode;
+use Intakt\Gates\Registration\CommandDefinitions;
 use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\RegistrationGate;
@@ -20,6 +21,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
 #[CoversClass(CommandsRegisteredByAttribute::class)]
+#[CoversClass(CommandDefinitions::class)]
 #[CoversClass(CommandsUseTheirAttribute::class)]
 #[UsesClass(BootedConsole::class)]
 #[UsesClass(ConsoleErrors::class)]
