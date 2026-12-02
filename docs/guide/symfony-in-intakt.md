@@ -135,7 +135,7 @@ As a second safety net, a worker (one loaded copy of Intakt) does not live forev
 - **Clock:** all time comes from one clock, so tests can freeze or fast-forward it; a check refuses code reading the system time. *(in use)*
 - **Validator and Serializer:** a reviewer's verdict is checked field by field; an unknown or missing field is refused, not guessed. *(in progress)*
 - **Quality gates:** `bin/check` runs every check alike locally and in CI; the walks through a fresh install ([the journeys](checking-the-whole-product.md)) run with `bin/check --journeys`. *(in use)*
-- **Routes and commands:** a page's address is a `#[Route]`, a command an `#[AsCommand]`; a check refuses Intakt ones set in config, unless the config entry matches the attribute. *(in use)*
+- **Routes and commands:** pages use `#[Route]`, commands `#[AsCommand]`; a check refuses Intakt config entries that differ from them. *(in use)*
 
 ## Waiting before taking a new release
 

@@ -324,7 +324,11 @@ Command service "x" of <Class> is tagged console.command with the command "n", w
 
 A console that does not boot, prints no JSON or answers no attribute names fails the gate, named as for routes: by the exit code and at most Symfony's `In <file>.php line <n>:` heading.
 
-Tests in `tests/Gates/RegistrationGateTest.php`: rejected, a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123`; failing, a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated; passing, commands registered by `#[AsCommand]` (also tagged with an alias) and a vendor command tagged in config.
+Tests in `tests/Gates/RegistrationGateTest.php`:
+
+- rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123`;
+- failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated;
+- passing: commands registered by `#[AsCommand]` (also tagged with an alias) and a vendor command tagged in config.
 
 ## The test time budget (planned)
 
