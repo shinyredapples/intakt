@@ -57,11 +57,34 @@ final class ReviewServerTest extends TestCase
 
         try {
             $this->expectException(ReviewServerExited::class);
-            $this->expectExceptionMessageMatches('/port '.$port.' exited before it answered: .*(another program listens on the port|Address already in use)/');
+            $this->expectExceptionMessageMatches('/port '.$port.' exited before it answered: .*Address already in use/');
 
             ReviewServer::startOn($port);
         } finally {
             fclose($taken);
+        }
+    }
+
+    public function testADashboardThatExitsRightAfterAnsweringWithTheBoardIsNotStarted(): void
+    {
+        // An ini file whose prepended script answers like the board and then kills the dashboard's own process, so the board's answer ends only once that process is gone.
+        $directory = new Filesystem()->tempnam(sys_get_temp_dir(), 'dashboard-exit-');
+        new Filesystem()->remove($directory);
+        new Filesystem()->dumpFile($directory.'/prepend.php', '<?php echo "<title>Board - Intakt</title>"; flush(); posix_kill(posix_getpid(), SIGKILL);');
+        new Filesystem()->dumpFile($directory.'/php.ini', "output_buffering=0\nauto_prepend_file=".$directory."/prepend.php\n");
+        // In $_ENV, because a child process takes only the variables PHP saw at its own start from the real environment, never one set by putenv().
+        $_ENV['PHPRC'] = $directory.'/php.ini';
+        [$socket, $port] = $this->listening();
+        fclose($socket);
+
+        try {
+            $this->expectException(ReviewServerExited::class);
+            $this->expectExceptionMessageMatches('/port '.$port.' exited before it answered/');
+
+            ReviewServer::startOn($port, 5.0);
+        } finally {
+            unset($_ENV['PHPRC']);
+            new Filesystem()->remove($directory);
         }
     }
 
@@ -75,15 +98,15 @@ final class ReviewServerTest extends TestCase
         $ini = new Filesystem()->tempnam(sys_get_temp_dir(), 'dashboard-ini-');
         new Filesystem()->remove($ini);
         self::assertTrue(posix_mkfifo($ini, 0o600));
-        putenv('PHPRC='.$ini);
+        $_ENV['PHPRC'] = $ini;
 
         try {
             $this->expectException(ReviewServerExited::class);
             $this->expectExceptionMessageMatches('/another program listens on the port/');
 
-            ReviewServer::startOn($port);
+            ReviewServer::startOn($port, 2.0);
         } finally {
-            putenv('PHPRC');
+            unset($_ENV['PHPRC']);
             new Filesystem()->remove($ini);
             $other->stop(0);
         }

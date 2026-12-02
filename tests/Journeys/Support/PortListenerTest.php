@@ -107,7 +107,7 @@ final class PortListenerTest extends TestCase
         }
     }
 
-    // An IPv4 row goes to net/tcp and an IPv6 one to net/tcp6, because the kernel splits them that way, so the tables need no real socket of either family.
+    // Every row in net/tcp, an IPv6 one in the IPv6 table's 32-digit address format, so a row of another address on the same port is one the parser itself has to reject, with no real socket of either family.
     /**
      * @param list<string> $addresses
      */
@@ -115,20 +115,17 @@ final class PortListenerTest extends TestCase
     {
         $this->scratch = $proc = sys_get_temp_dir().'/intakt-port-listener-'.bin2hex(random_bytes(6));
         $files = new Filesystem();
-        $header = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
-        $tables = ['tcp' => [$header], 'tcp6' => [$header]];
+        $lines = ['  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'];
         $files->mkdir([$proc.'/'.self::PID.'/fd', $proc.'/'.self::PARENT.'/fd']);
 
         foreach ($addresses as $slot => $address) {
             $inode = (string) (101297 + $slot);
             $wildcard = str_repeat('0', strlen($address));
-            $tables[8 === strlen($address) ? 'tcp' : 'tcp6'][] = sprintf('%4d: %s:%04X %s:0000 0A 00000000:00000000 00:00000000 00000000   999        0 %s 1 00000000fc023610 100 0 0 10 0', $slot, $address, $port, $wildcard, $inode);
+            $lines[] = sprintf('%4d: %s:%04X %s:0000 0A 00000000:00000000 00:00000000 00000000   999        0 %s 1 00000000fc023610 100 0 0 10 0', $slot, $address, $port, $wildcard, $inode);
             $files->symlink('socket:['.$inode.']', $proc.'/'.self::PID.'/fd/'.(3 + $slot));
         }
 
-        foreach ($tables as $name => $lines) {
-            $files->dumpFile($proc.'/net/'.$name, implode("\n", $lines)."\n");
-        }
+        $files->dumpFile($proc.'/net/tcp', implode("\n", $lines)."\n");
 
         return $proc;
     }

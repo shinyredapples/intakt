@@ -15,6 +15,7 @@ final readonly class ReviewServer
 {
     private const string ROOT = __DIR__.'/../../..';
     private const int BOOT_SECONDS = 20;
+    private const float SETTLE_SECONDS = 0.2;
     // The board's own page title (templates/dashboard/board.html.twig), because an open port alone may belong to another program.
     private const string BOARD_TITLE = '<title>Board - Intakt</title>';
 
@@ -32,7 +33,7 @@ final readonly class ReviewServer
         }
     }
 
-    // Started only once its own process still runs, bound the port's listening socket itself and the port answers with the board, so a port another program holds never counts, also not while the server is still starting; a port held by another program ends the start at once, because the server's own bind can only fail there.
+    // Started only once its own process bound the port's listening socket itself, the port answered with the board and the process still runs after that answer, so a port another program holds never counts, also not while the server is still starting, and neither does a server that exits right after it answered.
     /**
      * @throws ReviewServerExited
      * @throws ReviewServerDidNotAnswer
@@ -46,21 +47,19 @@ final readonly class ReviewServer
         $listener = new PortListener();
         $clock = new MonotonicClock();
         $until = $clock->now()->modify(sprintf('+%d milliseconds', (int) ($bootSeconds * 1000)));
+        $heldByAnother = false;
 
         while ($clock->now() < $until) {
-            if (!$process->isRunning()) {
-                throw new ReviewServerExited($port, $process->getErrorOutput().$process->getOutput());
-            }
-
+            $server->throwIfExited();
             $bound = $listener->boundBy($port, (int) $process->getPid(), posix_getpid());
-
-            if (false === $bound) {
-                $server->stop();
-
-                throw new ReviewServerExited($port, 'another program listens on the port. '.$process->getErrorOutput());
-            }
+            // Not stopped at once when another program holds the port, because the server's own bind fails there, and its "Address already in use" is the error output the failure has to carry.
+            $heldByAnother = false === $bound;
 
             if (true === $bound && $server->answersWithTheBoard()) {
+                // A moment before the last look, because a process that dies right after its answer closes the connection, which ends the answer, before the system reports it exited.
+                $clock->sleep(self::SETTLE_SECONDS);
+                $server->throwIfExited();
+
                 return $server;
             }
 
@@ -68,6 +67,10 @@ final readonly class ReviewServer
         }
 
         $server->stop();
+
+        if ($heldByAnother) {
+            throw new ReviewServerExited($port, 'another program listens on the port. '.$process->getErrorOutput());
+        }
 
         throw new ReviewServerDidNotAnswer($port, $bootSeconds, $process->getErrorOutput());
     }
@@ -95,6 +98,13 @@ final readonly class ReviewServer
         fclose($socket);
 
         return $port;
+    }
+
+    private function throwIfExited(): void
+    {
+        if (!$this->process->isRunning()) {
+            throw new ReviewServerExited($this->port, $this->process->getErrorOutput().$this->process->getOutput());
+        }
     }
 
     private function answersWithTheBoard(): bool
