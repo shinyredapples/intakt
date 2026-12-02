@@ -13,6 +13,7 @@ use Intakt\Gates\PhpStan\TestMethodSentenceRule;
 use Intakt\Gates\PhpStan\TestProviderCollector;
 use Intakt\Gates\PhpStan\TraitAliasCollector;
 use Intakt\Gates\PhpStan\TraitComposition;
+use Intakt\Gates\PhpStan\TraitCompositionRules;
 use Intakt\Gates\PhpStan\TraitMethodDeclaration;
 use Intakt\Gates\PhpStan\TraitMethodLineCollector;
 use Intakt\Gates\PhpStan\TraitWalk;
@@ -25,6 +26,7 @@ use PHPStan\Parser\Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use ReflectionMethod;
 
 /**
@@ -35,6 +37,7 @@ use ReflectionMethod;
 #[CoversClass(TraitMethodLineCollector::class)]
 #[CoversClass(TraitMethodDeclaration::class)]
 #[CoversClass(TraitComposition::class)]
+#[CoversClass(TraitCompositionRules::class)]
 #[CoversClass(ComposedTraitMethod::class)]
 #[CoversClass(TraitWalk::class)]
 #[CoversClass(TestMethodCollector::class)]
@@ -227,6 +230,36 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         PHP_WRAP);
 
         self::assertSame('tests/HiddenOriginalTest.php:9 intakt.testMethodSentence Test method Intakt\Sample\HiddenOriginalTest::testRunsAgain()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+    }
+
+    // The cases of ContractArrayTypeRuleTest's trait visibility, because both gates compose trait methods through TraitCompositionRules and PHP 8.5's reflection gives these answers; each finding is written as its line and trait.
+    /**
+     * @param list<string> $reported
+     */
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; }', ['5 ModifierChecks']], 'a modifier that is no visibility')]
+    #[TestWith(['use GuardedModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as public; testRuns as final; }', []], 'a modifier without a visibility after one, which PHP applies to the original')]
+    #[TestWith(['use GuardedModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; testRuns as public; }', ['6 GuardedModifierChecks']], 'the same two in the other order')]
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as protected; testRuns as final; }', ['5 ModifierChecks']], 'the same with a public original')]
+    #[TestWith(['use ModifierChecks { testRuns as public testTheAliasRunsToo; testRuns as final; testRuns as protected; }', []], 'the same with a public original in the other order')]
+    #[TestWith(['use WantedModifierChecks, ModifierChecks { ModifierChecks::testRuns as public testTheAliasRunsToo; }', ['5 ModifierChecks']], 'an abstract method another trait implements')]
+    #[TestWith(['use ModifierChecks, WantedModifierChecks { ModifierChecks::testRuns as public testTheAliasRunsToo; }', ['5 ModifierChecks']], 'the same traits in the other order')]
+    #[TestWith(['use WantedModifierChecks, ModifierChecks { WantedModifierChecks::testRuns as public testTheAliasRunsToo; } public function testTheAliasRunsToo(): void {}', ['5 ModifierChecks']], 'an alias of the abstract method, which the class implements')]
+    #[TestWith(['use ModifierChecks, WantedModifierChecks { WantedModifierChecks::testRuns as public testTheAliasRunsToo; } public function testTheAliasRunsToo(): void {}', ['5 ModifierChecks']], 'the same alias in the other order')]
+    public function testATraitTestMethodRunsUnderTheVisibilityPhpComposesForIt(string $use, array $reported): void
+    {
+        // because PHP keeps a class for the whole process, each case declares its classes in a namespace of its own
+        $namespace = 'Intakt\Sample\Case'.hash('crc32b', $use);
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('tests/ModifierChecks.php', "<?php\n\nnamespace {$namespace};\n\ntrait ModifierChecks { public function testRuns(): void {} }\ntrait GuardedModifierChecks { protected function testRuns(): void {} }\ntrait WantedModifierChecks { abstract public function testRuns(): void; }\n");
+        $sandbox->write('tests/ModifierTest.php', "<?php\n\nnamespace {$namespace};\n\nfinal class ModifierTest extends \\PHPUnit\\Framework\\TestCase { ".$use." }\n");
+
+        foreach (['ModifierChecks', 'ModifierTest'] as $file) {
+            require_once $sandbox->root.'/tests/'.$file.'.php';
+        }
+
+        $findings = array_values(array_filter(explode("\n", $this->ruleFindingsIn($sandbox)), static fn (string $finding): bool => '' !== $finding));
+        self::assertSame(array_map(static fn (string $finding): string => 'tests/ModifierChecks.php:'.strtok($finding, ' ').' intakt.testMethodSentence Test method '.$namespace.'\\'.substr($finding, 2).'::testRuns()'.self::FINDING, $reported), $findings);
+        self::assertSame(new ReflectionMethod($namespace.'\ModifierTest', 'testRuns')->isPublic(), [] !== $findings, 'PHP runs testRuns() as a test exactly when it is reported.');
     }
 
     public function testAShortAliasOfAWrapperTraitThatTheTestClassMakesPrivatePassesStaticAnalysis(): void
@@ -936,6 +969,20 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
         self::assertSame('tests/AliasCase.php:7 intakt.testMethodSentence Test method Intakt\Sample\AliasCase::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
     }
 
+    public function testOnlyTheClassesOwnMethodIsReportedBesideAnAliasOfTheAbstractOneInsteadofExcludesAndPhpKeeps(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('src/ExcludedSlots.php', "<?php\n\nnamespace Intakt\\Sample;\n\ntrait WantedSlot { abstract public function testRuns(): void; }\ntrait HeldSlot { abstract protected function testRuns(): void; }\ntrait ExcludedSlotWrapper { use WantedSlot, HeldSlot { WantedSlot::testRuns insteadof HeldSlot; HeldSlot::testRuns insteadof WantedSlot; } }\n");
+        $sandbox->write('tests/ExcludedSlotTest.php', "<?php\n\nnamespace Intakt\\Sample;\n\nabstract class ExcludedSlotTest extends \\PHPUnit\\Framework\\TestCase { use ExcludedSlotWrapper { testRuns as testGo; } public function testRuns(): void {} }\n");
+
+        foreach (['src/ExcludedSlots', 'tests/ExcludedSlotTest'] as $file) {
+            require_once $sandbox->root.'/'.$file.'.php';
+        }
+
+        self::assertSame('tests/ExcludedSlotTest.php:5 intakt.testMethodSentence Test method Intakt\Sample\ExcludedSlotTest::testRuns()'.self::FINDING, $this->ruleFindingsIn($sandbox));
+        self::assertTrue(new ReflectionMethod('Intakt\Sample\ExcludedSlotTest', 'testGo')->isAbstract(), 'PHP keeps the method, so the alias is abstract and no test.');
+    }
+
     public function testAConcreteMethodAnAnalyzedWrapperTakesBesideAProtectedAbstractOneIsReportedAtTheAlias(): void
     {
         $sandbox = $this->emptySandbox();
@@ -1401,6 +1448,9 @@ final class TestMethodTraitAliasTest extends PhpStanRuleTestCase
             'a hidden name on a line of its own the wrapper makes public' => ['', "trait PProvided {\n    private function\n        testGo(): void {}\n}\ntrait PWrapper { use PProvided { testGo as public; testGo as testTheCheckRuns; } }", 'PWrapper;', '', ['Wrapper.php:7 PProvided::testGo']],
             "a wrapper's own name on a line of its own" => ['', "trait PProvided { public function helper(): void {} }\ntrait PWrapper\n{\n    use PProvided { helper as protected help; }\n    public function\n        testGo(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; }', '', ['Wrapper.php:10 PWrapper::testGo']],
             'two names on one line of a trait without a wrapper' => ['', "trait PWrapper {\n    public function testGo(): void {} public function\n        testRuns(): void {}\n}", 'PWrapper { testGo as testTheCheckRuns; testRuns as testTheCheckEnds; }', '', ['Wrapper.php:6 PWrapper::testGo', 'Wrapper.php:7 PWrapper::testRuns']],
+            'a visibility another modifier takes back' => [$provided('public function verify(): void {}'), 'trait PWrapper { use PProvided { verify as private; verify as final; } }', 'PWrapper { verify as testGo; }', '', ['tests/ParityCase.php:7 P::testGo']],
+            'the same two modifiers in the other order' => [$provided('public function verify(): void {}'), 'trait PWrapper { use PProvided { verify as final; verify as private; } }', 'PWrapper { verify as testGo; }', '', []],
+            'a public visibility another modifier takes back' => [$provided('protected function verify(): void {}'), 'trait PWrapper { use PProvided { verify as public; verify as final; } }', 'PWrapper { verify as testGo; }', '', []],
             'a wrapper that shares its line with its sources' => ['', 'trait PRequired { abstract protected function testGo(): void; } trait PProvided { public function helper(): void {} } trait PWrapper { use PProvided, PRequired { PProvided::helper as public testGo; } }', $try, '', $aliased],
         ];
     }

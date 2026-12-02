@@ -68,15 +68,12 @@ final readonly class AgentSession
 
     // The account that holds a resumed session first, because only its CLI home has the session, and a ranking by room alone could send the resume elsewhere, where the review would start over.
     /**
-     * @param array<string, mixed> $options
-     * @param list<Account>        $accounts
+     * @param list<Account> $accounts
      *
      * @return list<Account>
      */
-    public static function holderFirst(array $options, array $accounts): array
+    public static function holderFirst(?self $session, array $accounts): array
     {
-        $session = $options[self::OPTION] ?? null;
-
         if (!$session instanceof self || !$session->resumes()) {
             return $accounts;
         }

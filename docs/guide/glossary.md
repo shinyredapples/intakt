@@ -19,7 +19,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Checks / gates** | machinery: the project's automatic tests and rules (`bin/check` in Intakt itself) | [journey](the-journey-of-a-task.md#3-checking) |
 | **CI** | the project's full check run again on the pushed version, on a machine the Developer does not control: today GitHub's machines; planned: a fresh container Intakt starts by default, or GitHub's machines where the project sets it | [engine room](the-engine-room.md#ci-the-second-opinion) |
 | **Code reviewers** | the AI agents that review a change, each with its own focus: the core panel plus specialists, with their verdict step at the end (formerly the review panel) | [how it works](how-intakt-works.md#which-reviewers-look-at-a-change) |
-| **Cooldown (for a release)** | the 3 days Intakt waits before it takes a new release of a PHP or dashboard JavaScript package | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
+| **Cooldown (for a release)** | the wait before Intakt takes a new release: 3 hours for PHP packages, 3 days for dashboard JavaScript | [Symfony in Intakt](symfony-in-intakt.md#waiting-before-taking-a-new-release) |
 | **Core panel** | the Code reviewers every change gets | [how it works](how-intakt-works.md#which-reviewers-look-at-a-change) |
 | **Cycle** | one round of build, check and review | [engine room](the-engine-room.md#cycles-and-generations-second-chances) |
 | **Dashboard** | machinery: the page where you see what Intakt does and act on it | [dashboard](a-tour-of-the-dashboard.md) |

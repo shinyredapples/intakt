@@ -134,14 +134,15 @@ As a second safety net, a worker (one loaded copy of Intakt) does not live forev
 
 - **Clock:** all time comes from one clock, so tests can freeze or fast-forward it; a check refuses code that reads the system time directly. *(in use)*
 - **Validator and Serializer:** a reviewer's verdict is checked field by field; an unknown field or a missing one is refused rather than guessed. *(in progress)*
-- **Quality gates:** `bin/check` runs every check (static analysis, code style, tests and Intakt's own rules) the same way on your machine and in CI. The walks through a freshly started install (the journeys, see [Checking the whole product](checking-the-whole-product.md)) run separately, with `bin/check --journeys`. *(in use)*
+- **Quality gates:** `bin/check` runs every check the same way locally and in CI; the walks through a fresh install ([the journeys](checking-the-whole-product.md)) run with `bin/check --journeys`. *(in use)*
+- **Routes:** a page's address is a `#[Route]`; a check refuses config routes of Intakt's controllers. *(in use)*
 
 ## Waiting before taking a new release
 
-A brand-new release of a package is the one most likely to be broken or, rarely, tampered with: such problems are usually spotted and the release pulled within a few days. So Intakt holds every fresh release back for 3 days, a **cooldown**. *(built)*
+A brand-new release is the one most likely to be broken or, rarely, tampered with. So Intakt holds every fresh release back, a **cooldown**: 3 hours for PHP, 3 days for JavaScript. A PHP release pulled or found tampered with after 3 hours is no longer caught by the wait. *(built)*
 
-- **PHP packages:** Composer leaves out any version published less than 3 days ago, and the checks fail when the lock file holds one. Only the owner can make an exception for one package version, written down in `composer.json` with the reason; none is in force now.
-- **The dashboard's JavaScript packages:** the import map (the list in `importmap.php` that tells the browser where each JavaScript module of the dashboard lives) follows the same rule: while the newest release is less than 3 days old, `bin/console importmap:update` holds it back and can move the pin to an older release that is old enough.
+- **PHP packages:** Composer leaves out versions published less than 3 hours ago, and the checks fail when the lock file holds one. Only the owner can make an exception, written in `composer.json` with the reason; none is in force.
+- **The dashboard's JavaScript packages:** the import map (the list in `importmap.php` that tells the browser where each JavaScript module of the dashboard lives) has its own rule: while the newest release is less than 3 days old, `bin/console importmap:update` holds it back and can move the pin to an older release that is old enough.
 - **A fingerprint on every module:** the import map the browser receives pins each module by its **integrity hash** (sha384), a fingerprint of the exact file Intakt serves. If the file's bytes change after the fingerprint was taken, the browser refuses to run it.
 
 Both are set in `config/packages/asset_mapper.yaml`; the exact rules are in [the user guide](../reference/user-manual.md#the-release-cooldown-for-dependencies).

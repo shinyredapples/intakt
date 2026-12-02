@@ -151,7 +151,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $round = $this->reviewedRound();
 
-        $verdicts = (new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer())))($round->id()->toRfc4122());
+        $verdicts = new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer()))($round->id()->toRfc4122());
 
         self::assertSame([Decision::Changes, Decision::Approve], array_map(static fn (GivenVerdict $verdict): Decision => $verdict->verdict->verdict, $verdicts->verdicts));
     }
@@ -341,7 +341,7 @@ final class ReadRoundToolsTest extends KernelTestCase
     {
         $this->expectException(ToolCallException::class);
 
-        (new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer())))('not-a-round');
+        new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer()))('not-a-round');
     }
 
     public function testTheFindingsResourceRefusesAnUnknownRoundAsAResourceNotFound(): void
@@ -371,7 +371,7 @@ final class ReadRoundToolsTest extends KernelTestCase
         $this->flag('alpha');
         $round = $this->reviewedRound();
 
-        $verdicts = (new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer())))($round->id()->toRfc4122());
+        $verdicts = new RoundVerdictsTool($this->readable(), new StoredVerdicts($this->serializer()))($round->id()->toRfc4122());
 
         self::assertSame(ReplayMark::Replay, $verdicts->mark);
     }

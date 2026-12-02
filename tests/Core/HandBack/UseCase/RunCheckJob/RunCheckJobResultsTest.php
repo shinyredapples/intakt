@@ -10,6 +10,7 @@ use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\HandBack\Domain\CheckResultLine;
 use Intakt\Core\HandBack\Domain\CheckResultRecord;
@@ -37,6 +38,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(CheckResultLine::class)]
 #[UsesClass(CheckResultRecord::class)]
 #[UsesClass(HeadCheckResult::class)]
+#[UsesClass(PassedGates::class)]
 final class RunCheckJobResultsTest extends KernelTestCase
 {
     private BuildHistory $history;
@@ -49,7 +51,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
 
         self::assertInstanceOf(CheckJobOutcome::class, $outcome);
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::Failed, ['cs'], null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+        self::assertSame([CheckVerdict::Failed, ['cs'], null], [$result?->verdict, $this->gates($result?->passedGates), $result?->testCount]);
         self::assertGreaterThanOrEqual(0, $result?->milliseconds);
     }
 
@@ -77,7 +79,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves(['check-result' => "passed\n", ...$this->steps("\$ make check\n", "all good\n")]);
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::Passed, null, null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+        self::assertSame([CheckVerdict::Passed, null, null], [$result?->verdict, $this->gates($result?->passedGates), $result?->testCount]);
     }
 
     public function testAResultLineOfAnEarlierStepIsNotRecordedForALastStepThatPrintedNone(): void
@@ -87,7 +89,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves(['check-result' => "failed 137\n", ...$this->steps("\$ composer install\n{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n\$ bin/check\n", "Killed\n")]);
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::Failed, null, null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+        self::assertSame([CheckVerdict::Failed, null, null], [$result?->verdict, $this->gates($result?->passedGates), $result?->testCount]);
     }
 
     public function testAShellTraceAfterTheResultLineOfTheLastStepKeepsItsGatesAndCount(): void
@@ -97,7 +99,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves(['check-result' => "passed\n", ...$this->steps("\$ configured check wrapper\n", "\$ printf '%s\\n' '{\"gate\":\"cs\",\"ok\":true}' '{\"result\":\"pass\",\"failed\":[],\"tests\":12}'\n{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n\$ printf '%s\\n' 'Check complete'\nCheck complete\n")]);
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([['cs'], 12], [$result?->passedGates, $result?->testCount]);
+        self::assertSame([['cs'], 12], [$this->gates($result?->passedGates), $result?->testCount]);
     }
 
     /**
@@ -124,7 +126,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves(['check-result' => "passed\n", ...$files]);
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::Passed, null], [$result?->verdict, $result?->passedGates]);
+        self::assertSame([CheckVerdict::Passed, null], [$result?->verdict, $this->gates($result?->passedGates)]);
     }
 
     public function testAStepStartRightAtTheEndOfTheLogRecordsVerdictAndDurationOnly(): void
@@ -133,7 +135,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
 
         $this->whenTheJobLeaves(['check-result' => "passed\n", ...$this->steps("{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n\$ true\n", '')]);
 
-        self::assertSame([CheckVerdict::Passed, null], [$this->results()->ofHead($head)?->verdict, $this->results()->ofHead($head)?->passedGates]);
+        self::assertSame([CheckVerdict::Passed, null], [$this->results()->ofHead($head)?->verdict, $this->gates($this->results()->ofHead($head)?->passedGates)]);
     }
 
     public function testAJobKilledAtItsMemoryLimitIsRecordedWithItsVerdict(): void
@@ -152,7 +154,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves($this->steps("\$ bin/check\n", "{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n"));
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::NoResult, null, null], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+        self::assertSame([CheckVerdict::NoResult, null, null], [$result?->verdict, $this->gates($result?->passedGates), $result?->testCount]);
     }
 
     public function testAJobKilledAfterItsLastStepPrintedAResultLineKeepsItsGatesAndCount(): void
@@ -162,7 +164,7 @@ final class RunCheckJobResultsTest extends KernelTestCase
         $this->whenTheJobLeaves($this->steps("\$ bin/check\n", "{\"gate\":\"cs\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[],\"tests\":12}\n"), new JobEnd(JobCause::TimedOut, 137));
 
         $result = $this->results()->ofHead($head);
-        self::assertSame([CheckVerdict::TimedOut, ['cs'], 12], [$result?->verdict, $result?->passedGates, $result?->testCount]);
+        self::assertSame([CheckVerdict::TimedOut, ['cs'], 12], [$result?->verdict, $this->gates($result?->passedGates), $result?->testCount]);
     }
 
     public function testARefusedHandBackRecordsNothing(): void
@@ -225,5 +227,13 @@ final class RunCheckJobResultsTest extends KernelTestCase
         self::assertInstanceOf(StoredCheckResults::class, $results);
 
         return $results;
+    }
+
+    /**
+     * @return ?list<string>
+     */
+    private function gates(?PassedGates $gates): ?array
+    {
+        return $gates instanceof PassedGates ? iterator_to_array($gates, false) : null;
     }
 }

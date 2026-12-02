@@ -8,7 +8,7 @@ framework:
         # So the browser refuses a module whose bytes differ from the ones the import map was computed from.
         importmap_integrity_algorithms:
             - sha384
-        # 3 days in seconds, because JavaScript packages follow the same rule as the Composer cooldown (config.policy.cooldown.period in composer.json).
+        # 3 days in seconds, because a bad JavaScript release is usually found within days; the Composer cooldown (config.policy.cooldown.period in composer.json) is set apart from it.
         minimum_release_age: 259200
 
 when@test:
