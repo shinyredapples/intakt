@@ -44,17 +44,11 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-## A reviewer waits for the network
+## The network is down
 
-- **What you see:** after a network drop, a reviewer shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **Why:** its AI stopped without an answer while offline: a wait, not a failure, not resumed yet.
-- **What to do:** click **Stop** (a round hides the start button), then start another round once online.
-
-## A review does not start while offline
-
-- **What you see:** starting a review on the dashboard or with `intakt:review` shows "Nothing new starts while the start gate answers "offline"; try again once it allows starts." The command exits with `1`.
-- **Why:** while the network is offline, Intakt starts nothing new. A reviewer already queued waits and tries again by itself every 60 seconds, and the watcher starts no round until the network is back. Reviewers already running go on.
-- **What to do:** start the review again once you are online. Nothing was stored, so nothing needs cleaning up; queued reviewers and the watcher need nothing from you.
+- **What you see:** a review you start is refused with the cause "offline", or a reviewer cut off by the drop shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **Why:** offline, Intakt starts nothing new; queued reviewers and the watcher go on by themselves once online.
+- **What to do:** once online, start the review again (click **Stop** first if a reviewer was cut off).
 
 ## The round ends with "no outcome in time"
 
@@ -117,7 +111,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## The dashboard says "Open the dashboard on localhost"
 
-You set Intakt up on a small server in the hall and type its address into the laptop on your sofa. Instead of the board, a page tells you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (7781 is the default; if you publish another port, use that port, the value of `DASHBOARD_PORT`) on the machine it runs on. Any other address could let a web page you visit act for you.
+You type the server's address into another device. Instead of the board, a page tells you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (7781 is the default; if you publish another port, use that port, the value of `DASHBOARD_PORT`) on the machine it runs on. Any other address could let a web page you visit act for you.
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
