@@ -339,12 +339,7 @@ final class StandingHandOversTest extends KernelTestCase
 
     public function testACleanRoundUnderAnOldSpellingNeverReleasesAHandOverAndACleanCanonicalRoundOnANewerHeadDoes(): void
     {
-        array_map($this->judgedOnPullRequest(...), ['a', 'b']);
-        $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('d', 40)), null);
-        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
-        $third = $this->judgedOnPullRequest('c');
-        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#old');
-        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($third));
+        $this->underTwoOldSpellings(['a' => self::KEY, 'b' => self::KEY, 'd' => null]);
         $outcome = fn (): mixed => $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
 
         try {
@@ -355,6 +350,35 @@ final class StandingHandOversTest extends KernelTestCase
 
         $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('e', 40)), null);
         self::assertNull($outcome());
+    }
+
+    public function testACanonicalReviewOfAnEarlierLegacyHeadCannotReleaseTheHold(): void
+    {
+        $this->underTwoOldSpellings(['a' => self::KEY, 'b' => self::KEY, 'd' => null]);
+        $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('d', 40)), null);
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
+    }
+
+    public function testTheThirdFlaggingHeadIsHandedOverAcrossLegacySpellings(): void
+    {
+        $third = $this->underTwoOldSpellings(['d' => null, 'e' => null, 'a' => self::KEY, 'b' => self::KEY]);
+
+        self::assertTrue($this->fixture->escalationsOfChange()->handedOver($this->fixture->round($third)));
+    }
+
+    public function testALaterRoundOnAnyHeadOfAKeyWhoseThirdHeadIsUnknownQueuesNoEscalation(): void
+    {
+        $this->underTwoOldSpellings(['d' => null, 'e' => null, 'a' => self::KEY, 'b' => self::KEY]);
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+
+        foreach (['a', 'b', 'c'] as $head) {
+            $record->of($this->fixture->round($this->judgedOnPullRequest($head)));
+        }
+
+        self::assertSame([], $this->fixture->escalations->messages);
     }
 
     public function testAHandOverWhoseRoundsAllHaveUnreadableHeadsStandsWhileANewerRoundIsOnlyOpened(): void
@@ -535,6 +559,24 @@ final class StandingHandOversTest extends KernelTestCase
         }
 
         $this->fixture->entities->clear();
+    }
+
+    // The judged rounds go under one old spelling and head c, which flags the key, under another; returns c's round.
+    /**
+     * @param array<string, ?string> $judged
+     */
+    private function underTwoOldSpellings(array $judged): string
+    {
+        foreach ($judged as $head => $key) {
+            $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat($head, 40)), $key);
+        }
+
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
+        $third = $this->judgedOnPullRequest('c');
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#old');
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($third));
+
+        return $third;
     }
 
     private function judgedOnPullRequest(string $head): string
