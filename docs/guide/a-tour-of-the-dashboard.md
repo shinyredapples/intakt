@@ -300,16 +300,16 @@ flowchart TD
   Above them, shown even before any review when the install's [bench page](../bench.md#review-bench) has its review bench table, is the bench result in words, such as "The Code reviewers found 24 of 30 planted defects", with the false alarms in all, "measured" and the date of that run. Each tile carries a small role character in its corner and a few words saying what it counts.
 
   - **Passes**: how many review rounds ran.
-  - **To fix**: how many P1 and P2 findings the Code reviewers' verdict step put on the act lists (the lists of things to fix; left out while no checked round has the severity of every entry on its act list written down).
-  - **One reviewer only**: the share of the findings kept to fix that only one reviewer of the round reported, over the rounds with a full record of who reported what. An entry counts with the findings the Code reviewers' verdict step joined into it. Rounds from before Intakt wrote down who reported what are left out, and so is the tile while no checked round has that record.
-  - **Time to verdict**: the middle time from a round's start to the verdict of the Code reviewers' verdict step.
+  - **To fix**: how many P1 and P2 findings the Code reviewers' verdict step (the verdict step below) put on the act lists (the lists of things to fix; left out while no checked round has the severity of every entry on its act list written down).
+  - **One reviewer only**: the share of the findings kept to fix that only one reviewer of the round reported, over rounds recording who reported what. An entry counts with the findings the verdict step joined into it. Older rounds without that record are left out, and so is the tile while no checked round has that record.
+  - **Time to verdict**: the middle time from a round's start to its verdict.
   - **Cost per pass**: the estimated cost of a round, marked "estimated" as on the review page.
 
   A tile with nothing to count yet is left out, never shown as 0. Below the tiles are up to three charts, each with a short title, a chip saying whether its figures are counted or estimated, and, for a screen reader only, a table with the same numbers and a sentence with the numbers.
 
-  **Catches by reviewer** has one small chart per reviewer (correctness, security, ...) with a bar for each severity, P1, P2 and P3; the solid part of a bar is what no other reviewer of that round reported, as a small legend says. **Checked findings** has one bar each for the findings the Code reviewers' verdict step kept on the act list, merged into another one as a duplicate, deferred to a follow-up issue and rejected.
+  **Catches by reviewer** has one small chart per reviewer (correctness, security, ...) with a bar for each severity, P1, P2 and P3; the solid part of a bar is what no other reviewer of that round reported, as a small legend says. **Checked findings** has one bar each for the findings the verdict step kept on the act list, merged into another one as a duplicate, deferred to a follow-up issue and rejected.
 
-  A chart with nothing to count, or only zeros, is left out; the recorded demo review fills both on its own, so you can see them after playing the demo run without a key. A round where the answer of the Code reviewers' verdict step could not be read is left out of the Checked findings chart, because Intakt, not the verdict step, then put every P1 and P2 on the act list.
+  A chart with nothing to count, or only zeros, is left out; the recorded demo review fills both on its own, so you can see them after playing the demo run without a key. A round whose verdict step answer could not be read is left out of that chart, because Intakt, not the verdict step, then put every P1 and P2 on the act list.
 
   **Passes and cost per day** shows two small charts side by side, passes per day and estimated cost per day, once reviews started on 3 or more days; until then it is left out. With no cost on any day it is titled **Passes per day** and has only the passes. A day with no priced round says "No data" for its cost, never 0.
 
@@ -317,9 +317,9 @@ flowchart TD
 
   When the recorded demo review was played back, a **Demo review** toggle next to the title is pressed, with a check mark, while the figures include it; press it to count without it, and again to count it back. Before any review it shows the waiting octopus and one button, **Start the first review**, the same as on the setup wizard's last step.
 
-  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without the call of the Code reviewers' verdict step. **In progress** is for a round whose reviewers have started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
+  At the bottom, **Up next** lists the review rounds going on now, the ones the board shows under In review, except a round that ended without a verdict. **In progress** is a round whose reviewers started (with which reviewers), **Waiting to start** for a round no reviewer has picked up yet, and after those a round the watcher queued for a pull request that has not started yet ("Pull request 7", "Queued, not started yet").
 
-  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the Code reviewers' verdict step decides, and all follow the demo's playback.
+  Each started round is a link to its review page; a queued round gets its link once it starts. When nothing is going on it says "Nothing running or queued.". The page keeps itself current: Up next moves when a round opens or a reviewer starts, passes count a round when it starts, findings once the verdict step decides, and all follow the demo's playback.
 
   The bench headline stays the published run, and a page without the demo keeps leaving it out. Without live updates, reload it to see newer rounds. Planned on the same page: tasks created versus finished per day (is the queue growing?), merges per day, review findings per merge, and how long tasks take from ready to merged, split into waiting, building, review and waiting on you.
 
