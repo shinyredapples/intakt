@@ -6,7 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Symfony\Component\DomCrawler\Crawler;
 
-// What a reader sees or hears of a page: its text outside scripts and styles, and the labels and tooltips a screen reader or a hover gives, never ids, classes or data hooks (#4304).
+// Only what a reader sees or hears, because ids, classes and data hooks keep the old names on purpose (#4304, #4018).
 trait VisibleText
 {
     private static function visibleTextOf(Crawler $page): string
