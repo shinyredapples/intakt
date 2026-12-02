@@ -36,39 +36,45 @@ final readonly class CommandsUseTheirAttribute
 
         foreach ($this->definitions() as $id => $definition) {
             $spelled = is_string($definition['class'] ?? null) ? $definition['class'] : '';
-            $class = $attributes[$spelled]['class'] ?? $spelled;
 
-            // Because a vendor command is never the application's to register, only the class the console reflects to is judged.
-            if (0 !== strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
-                continue;
-            }
-
-            $names = $attributes[$spelled]['names'] ?? null;
-
-            if (null === $names) {
-                $findings[] = sprintf('Command service "%s" of %s could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service %s, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.', $id, $class, self::TAG);
-
-                continue;
-            }
-
-            foreach ($this->commandsOf($definition) as $command) {
-                if (!in_array($command, $names, true)) {
-                    $findings[] = sprintf('Command service "%s" of %s is tagged %s with the command "%s", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.', $id, $class, self::TAG, $command);
-                }
-            }
+            array_push($findings, ...$this->findingsOf((string) $id, $definition, $attributes[$spelled] ?? ['class' => $spelled, 'names' => null]));
         }
 
         return $findings;
     }
 
     /**
-     * @return array<string, array<mixed>>
+     * @param array<mixed>                                   $definition
+     * @param array{class: string, names: list<string>|null} $attribute
+     *
+     * @return list<string>
+     */
+    private function findingsOf(string $id, array $definition, array $attribute): array
+    {
+        $class = $attribute['class'];
+
+        // Because a vendor command is never the application's to register, only the class the console reflects to is judged.
+        if (0 !== strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
+            return [];
+        }
+
+        if (null === $attribute['names']) {
+            return [sprintf('Command service "%s" of %s could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service %s, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.', $id, $class, self::TAG)];
+        }
+
+        $unknown = array_diff($this->commandsOf($definition), $attribute['names']);
+
+        return array_map(static fn (string $command): string => sprintf('Command service "%s" of %s is tagged %s with the command "%s", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.', $id, $class, self::TAG, $command), array_values($unknown));
+    }
+
+    /**
+     * @return array<array-key, array<mixed>>
      */
     private function definitions(): array
     {
         $definitions = $this->listing['definitions'] ?? [];
 
-        return is_array($definitions) ? array_map(static fn (array $definition): array => $definition, array_filter($definitions, is_array(...))) : [];
+        return is_array($definitions) ? array_filter($definitions, is_array(...)) : [];
     }
 
     /**
