@@ -98,7 +98,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
     {
         $this->pushed('alpha', 'feat/task-70');
         $this->pushed('alpha', 'feat/task-7');
-        // Without a branch, because a push row written before the row named its branch is tied to the branch_pushed row of its own push just before it.
+        // Without a branch, because a push row written before the row named its branch is tied to the branch_pushed rows since its run's previous step row.
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request"}'))->succeeded());
         $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/1');
 
@@ -109,9 +109,49 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
     }
 
+    // Each shape of the push row, because rows written before the row named its branch, or before it named its head, are still in the ledger when another task's push came between the push and its row.
+    #[TestWith(['{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request"}'])]
+    #[TestWith(['{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request","branch":"feat/task-7"}'])]
+    #[TestWith(['{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request","branch":"feat/task-7","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'])]
+    public function testARetryOnAnotherBranchFindsThePullRequestOfItsPushWhenAnotherTasksPushCameBeforeItsPushRow(string $pushRow): void
+    {
+        $this->pushed('alpha', 'feat/task-7');
+        $this->pushed('alpha', 'feat/task-8', str_repeat('b', 40));
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $pushRow))->succeeded());
+        $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/1');
+
+        self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
+    }
+
+    public function testARetryOnAFreshBranchIgnoresThePullRequestAnotherTaskLaterOpenedOnTheBranchTheTaskPushed(): void
+    {
+        $this->pushed('alpha', 'feat/shared');
+        $this->recorded('alpha', 7, EndedStep::ofPush('feat/shared', str_repeat('a', 40)));
+        $this->recorded('alpha', 7, EndedStep::of(BuildStep::PullRequest, 'the forge refused the pull request'));
+        $this->pushed('alpha', 'feat/shared', str_repeat('b', 40));
+        $this->recorded('alpha', 8, EndedStep::ofPush('feat/shared', str_repeat('b', 40)));
+        $this->opened('alpha', 'feat/shared', 'https://github.com/acme/alpha/pull/2', str_repeat('b', 40));
+        $this->recorded('alpha', 8, EndedStep::ofPullRequest(new ChangeId('https://github.com/acme/alpha/pull/2')));
+
+        self::assertNull($this->openOf($this->listing('https://github.com/acme/alpha/pull/2'), 'feat/retry-7'));
+    }
+
+    public function testAnOlderPushRowIsNotTiedToAPushBeforeThePreviousStepRowOfItsRun(): void
+    {
+        $this->pushed('alpha', 'feat/task-70');
+        $this->recorded('alpha', 7, EndedStep::of(BuildStep::PrePushCheck, null));
+        // Without a branch and with no push of its own recorded, so only the window since the run's previous row could tie it to a push.
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request"}'))->succeeded());
+        $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/1');
+        $forge = $this->createMock(OpenChanges::class);
+        $forge->expects(self::never())->method('listOpen');
+
+        self::assertNull($this->openOf($forge, 'feat/retry-7'));
+    }
+
     public function testARetryOnAnotherBranchFindsThePullRequestOfTheBranchThePushRowNamesEvenAfterAnotherPush(): void
     {
-        $this->recorded('alpha', 7, EndedStep::ofPush('feat/task-7'));
+        $this->recorded('alpha', 7, EndedStep::ofPush('feat/task-7', str_repeat('a', 40)));
         $this->pushed('alpha', 'feat/task-70');
         $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/2');
         $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/1');
@@ -122,8 +162,8 @@ final class OpenPullRequestOfTaskTest extends TestCase
     public function testTheBranchesOtherTasksOrProjectsPushedAskTheForgeNothing(): void
     {
         $this->pushed('alpha', 'feat/task-70');
-        $this->recorded('alpha', 70, EndedStep::ofPush('feat/task-70'));
-        $this->recorded('beta', 7, EndedStep::ofPush('feat/task-7'));
+        $this->recorded('alpha', 70, EndedStep::ofPush('feat/task-70', str_repeat('a', 40)));
+        $this->recorded('beta', 7, EndedStep::ofPush('feat/task-7', str_repeat('a', 40)));
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::Push, 'the remote refused the push'));
         $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/1');
         $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/2');
@@ -183,14 +223,14 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, new BuildRun($project, $task, 'run')->stepPayload($ended)))->succeeded());
     }
 
-    private function opened(string $project, string $branch, string $change): void
+    private function opened(string $project, string $branch, string $change, string $head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): void
     {
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $project, 'branch' => $branch, 'head' => str_repeat('a', 40), 'change' => $change, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $project, 'branch' => $branch, 'head' => $head, 'change' => $change, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    private function pushed(string $project, string $branch): void
+    private function pushed(string $project, string $branch, string $head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): void
     {
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode(['project' => $project, 'branch' => $branch, 'head' => str_repeat('a', 40)], JSON_THROW_ON_ERROR)))->succeeded());
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode(['project' => $project, 'branch' => $branch, 'head' => $head], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function listing(string ...$changes): OpenChanges

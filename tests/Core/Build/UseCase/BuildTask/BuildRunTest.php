@@ -58,11 +58,11 @@ final class BuildRunTest extends TestCase
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pull_request","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"change":"https:\/\/github.com\/acme\/alpha\/pull\/3"}', $payload);
     }
 
-    public function testAPassedPushStepRecordsTheBranchItPushed(): void
+    public function testAPassedPushStepRecordsTheBranchAndHeadItPushed(): void
     {
-        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPush('feat/task-7'));
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPush('feat/task-7', str_repeat('a', 40)));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"next":"pull_request","branch":"feat\/task-7"}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"next":"pull_request","branch":"feat\/task-7","head":"'.str_repeat('a', 40).'"}', $payload);
     }
 
     public function testAFailedPushStepRecordsNoBranch(): void

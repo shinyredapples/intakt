@@ -345,7 +345,7 @@ final readonly class BuildTask
     {
         return match (true) {
             $result instanceof EndedStep => $result,
-            $result instanceof PushedBranch => EndedStep::ofPush($request->branch),
+            $result instanceof PushedBranch => EndedStep::ofPush($request->branch, $result->head),
             $result instanceof BuildJobOutcome => EndedStep::ofBuildJob(null, $result),
             $result instanceof PrePushResult => EndedStep::ofPrePushCheck($result),
             default => EndedStep::of($step, is_string($result) ? $result : null),

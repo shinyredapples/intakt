@@ -44,6 +44,7 @@ final readonly class BuildRun
             ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome ? ['next' => BuildStep::PullRequest->value] : []),
             // Only on a passed push, because no other row ties the issue to the branch it pushed, and a later run on another branch must still find that branch's pull request.
             ...(null !== $ended->branch ? ['branch' => $ended->branch] : []),
+            ...(null !== $ended->head ? ['head' => $ended->head] : []),
             // Only on a passed pull request step, because change_opened names the branch and not the issue, so this row is what ties the issue to its pull request.
             ...($ended->change instanceof ChangeId ? ['change' => $ended->change->value] : []),
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
