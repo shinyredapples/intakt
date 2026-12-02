@@ -11,7 +11,6 @@ use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use RuntimeException;
-use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
@@ -33,11 +32,10 @@ final readonly class RoundStarts
             return;
         }
 
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
         try {
             $this->rounds->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queue($project, $decision->change));
-        } catch (HandlerFailedException $failed) {
-            $this->rethrowUnlessRefused($failed);
-
+        } catch (StartRefused) {
             return;
         }
 
@@ -58,13 +56,5 @@ final readonly class RoundStarts
         $queued = $this->commands->dispatch($project->startAt($green, $labels))->last(HandledStamp::class)?->getResult();
 
         return $queued instanceof QueuedRound ? $queued : throw new RuntimeException('The review start did not answer the queued round.');
-    }
-
-    // A refusal by the review start is a wait and no head failure, because the gate can turn between this tick's question and the round's own.
-    private function rethrowUnlessRefused(HandlerFailedException $failed): void
-    {
-        if (!StartRefused::foundIn($failed)) {
-            throw $failed;
-        }
     }
 }

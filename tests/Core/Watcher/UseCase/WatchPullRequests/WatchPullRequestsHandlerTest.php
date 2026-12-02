@@ -14,8 +14,6 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\InstallWideFailures;
 use Intakt\Core\Budget\Contract\SharedHold;
-use Intakt\Core\Budget\Contract\StartDecision;
-use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Budget\Domain\FullDisk;
 use Intakt\Core\Budget\Domain\ItemFailureRecord;
 use Intakt\Core\Budget\Domain\SharedHoldRecord;
@@ -106,7 +104,10 @@ use Intakt\Tests\Core\Watcher\UseCase\AdmitHeads\RecordedChecks;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Tests\Support\FlippableOutageStatus;
+use Intakt\Tests\Support\ScriptedConnectivity;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -827,8 +828,15 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
         $this->listing->opens('alpha', $green);
-        $this->commands->whileStarting = static fn (object $start) => throw new HandlerFailedException(new Envelope($start), [new HandlerFailedException(new Envelope($start), [new StartRefused(StartDecision::Offline)])]);
+        $container = self::getContainer();
+        $connectivity = $container->get(Connectivity::class);
+        self::assertInstanceOf(ScriptedConnectivity::class, $connectivity);
+        $this->commands->whileStarting = static function () use ($container, $connectivity): void {
+            $connectivity->answer = Reachability::Offline;
+            $container->get('command.bus')->dispatch(new RoundFixture($container)->commandFor('7', 1));
+        };
         $this->tick();
+        $connectivity->answer = Reachability::Online;
         $this->commands->whileStarting = null;
 
         $this->tick();
@@ -841,7 +849,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAStartThatFailsInsideTheReviewForAnotherReasonIsStillAHeadFailure(): void
     {
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
-        $this->commands->whileStarting = static fn (object $start) => throw new HandlerFailedException(new Envelope($start), [new RuntimeException('the review start failed')]);
+        $this->commands->whileStarting = static fn () => throw new RuntimeException('the review start failed');
 
         $this->tick();
 
