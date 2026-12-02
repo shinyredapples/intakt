@@ -181,11 +181,11 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1');
 
-        $heading = $crawler->filter('.state-block h3')->reduce(static fn (Crawler $h3): bool => "The judge's call" === $h3->text());
+        $heading = $crawler->filter('.state-block h3')->reduce(static fn (Crawler $h3): bool => "The call of the Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         $this->assertOneHeadPair($heading->ancestors()->first(), 'judge', 48);
         self::assertCount(0, $crawler->filter('#round-round-1-now-judge img'));
-        self::assertSame('The judge has not judged this round yet.', $crawler->filter('#round-round-1-now-judge')->text());
+        self::assertSame("The Code reviewers' verdict step has not checked this round yet.", $crawler->filter('#round-round-1-now-judge')->text());
     }
 
     public function testNoOtherCharacterAppearsInTheNowBlock(): void
@@ -228,11 +228,11 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the judge's call" === $h3->text());
+        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the call of the Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         $row = $heading->ancestors()->first();
         $this->assertOneHeadPair($row, 'judge', 24);
-        self::assertSame("Findings and the judge's call", $row->text());
+        self::assertSame("Findings and the call of the Code reviewers' verdict step", $row->text());
         self::assertCount(0, $crawler->filter('#round-round-1-judged img'));
     }
 
@@ -244,12 +244,12 @@ final class ReviewPageLayoutTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the judge's call" === $h3->text());
+        $heading = $crawler->filter('#round-round-1 h3')->reduce(static fn (Crawler $h3): bool => "Findings and the call of the Code reviewers' verdict step" === $h3->text());
         self::assertCount(1, $heading);
         self::assertCount(1, $heading->ancestors()->filter('details.ev'));
         $row = $heading->ancestors()->first();
         $this->assertOneHeadPair($row, 'judge', 24);
-        self::assertSame("Findings and the judge's call", $row->text());
+        self::assertSame("Findings and the call of the Code reviewers' verdict step", $row->text());
     }
 
     public function testTheNowBlockCountsOnlyReviewersThatNoLongerRunAsFinished(): void

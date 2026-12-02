@@ -218,7 +218,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         self::assertSame([['P2', 'F1', 'Call ghostName first <b>now</b>.', 'src/A.php:3', 'Quote not found in the code']], $this->cardsOf($crawler->filter('#round-round-1 [data-dropped]')));
-        self::assertSame('Dropped before the judge: none of its 1 quoted code fragments is in the change', $crawler->filter('#round-round-1 [data-dropped] .fc-reason')->text());
+        self::assertSame("Dropped before the Code reviewers' verdict step: none of its 1 quoted code fragments is in the change", $crawler->filter('#round-round-1 [data-dropped] .fc-reason')->text());
     }
 
     public function testTheQuotedCodeDisclosureOfADroppedFindingStartsClosed(): void
@@ -243,7 +243,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $disclosure = $crawler->filter('#round-round-1 [data-dropped] details.fc-quotes');
         self::assertCount(0, $disclosure->filter('img, b'));
         self::assertSame(['<img src=x onerror=ghost(1)>'], $this->quotesIn($disclosure));
-        self::assertSame('Dropped before the judge: <b onclick=alert(1)>none</b>', $disclosure->filter('.fc-reason')->text());
+        self::assertSame("Dropped before the Code reviewers' verdict step: <b onclick=alert(1)>none</b>", $disclosure->filter('.fc-reason')->text());
     }
 
     public function testADroppedFindingWithNoCheckedQuotesShowsOnlyTheReason(): void
@@ -254,7 +254,7 @@ final class JudgedRoundFindingsPageTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         $disclosure = $crawler->filter('#round-round-1 [data-dropped] details.fc-quotes');
-        self::assertSame('Quoted code Dropped before the judge: none of its 1 quoted code fragments is in the change', $disclosure->text());
+        self::assertSame("Quoted code Dropped before the Code reviewers' verdict step: none of its 1 quoted code fragments is in the change", $disclosure->text());
     }
 
     public function testADroppedFindingWithAStrayBacktickListsOnlyTheQuoteTheCheckCounted(): void

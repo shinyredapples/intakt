@@ -208,7 +208,7 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews');
 
-        self::assertSame('Judged', $crawler->filter('.review-facts .chip.state-judged')->text());
+        self::assertSame('Checked', $crawler->filter('.review-facts .chip.state-judged')->text());
     }
 
     public function testARoundWithoutAJudgeDecisionIsListedAsInProgress(): void
@@ -357,7 +357,7 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews');
 
         self::assertSame('alpha', $crawler->filter('.failing-heads .card .pname')->text());
-        self::assertSame('Pull request 7: handed over to the maintainer agent', $crawler->filter('.failing-heads .card .title')->text());
+        self::assertSame('Pull request 7: handed over to the Maintainer', $crawler->filter('.failing-heads .card .title')->text());
         self::assertSame('RuntimeException: commit <b> not fetched', $crawler->filter('.failing-heads .card .blocker.broken')->text());
         self::assertSame(['4 failures in a row', 'Next try 2026-10-28 12:08:00 UTC'], $crawler->filter('.failing-heads .card .meta > span')->each(static fn ($fact): string => $fact->text()));
     }

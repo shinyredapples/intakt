@@ -2,14 +2,14 @@
 {%- if outcome is defined and outcome is not null -%}
 {{ include('dashboard/components/outcome_chip.html.twig', {outcome: outcome, on_page: true, plain: plain|default(false)}, with_context = false) }}
 {%- elseif plain is defined and plain -%}
-{#- The review page says Checked for judged, and the state's own word stays in the tooltip (#3183). -#}
+{#- The review page says Checked for judged, and the stored word stays in the tooltip only as the former name (#3183, #4032). -#}
 {%- if state.name == 'Judged' -%}
-<span class="muted small state-judged" title="{{ state.value|capitalize }}">Checked</span>
+<span class="muted small state-judged" title="Checked (formerly judged)">Checked</span>
 {%- else -%}
 <span class="muted small state-running">{{ state.value|capitalize }}</span>
 {%- endif -%}
 {%- else -%}
 {{ include('dashboard/components/chip.html.twig', state.name == 'Judged'
-    ? {label: state.value|capitalize, on_page: true, extra: 'state-judged'}
+    ? {label: 'Checked', on_page: true, extra: 'state-judged'}
     : {dot: 'ok', label: state.value|capitalize, on_page: true, extra: 'state-running'}, with_context = false) }}
 {%- endif -%}

@@ -52,6 +52,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -99,6 +100,9 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(RememberedForgeVerdict::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+    use VisibleText;
+
     /**
      * @var list<OutageNotice>
      */
@@ -165,6 +169,21 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $this->ledger->startRoundOf('42', 'round-1', 1);
 
         self::assertCount(0, $this->browser->request('GET', '/')->filter('.firstday'));
+    }
+
+    public function testAFreshInstallsBoardNamesNoRemovedTeamNameExceptAsFormerly(): void
+    {
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/')));
+    }
+
+    public function testABoardWithAReviewInFlightACheckedOneAndAHandedOverHeadNamesNoRemovedTeamNameExceptAsFormerly(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->startRoundOf('43', 'round-2', 1);
+        $this->ledger->judgeRound('round-2');
+        $this->ledger->handOverHead('alpha', '7', 'c');
+
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/')));
     }
 
     public function testAFreshInstallsBoardShowsOneOctopusOnly(): void
@@ -1029,7 +1048,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
         $text = $this->browser->request('GET', '/')->filter('.banner p')->text();
 
-        self::assertSame('Pull request 7 of alpha failed. Handed over to the maintainer agent after 4 failures: RuntimeException: commit c not fetched', $text);
+        self::assertSame('Pull request 7 of alpha failed. Handed over to the Maintainer after 4 failures: RuntimeException: commit c not fetched', $text);
     }
 
     public function testABannerLinksToTheFailedPullRequestsOnTheReviewList(): void

@@ -1,13 +1,13 @@
 <div id="round-{{ reviewed.round }}-judged">
     {% if reviewed.state.name != 'Judged' %}
-    <p class="muted">The judge has not judged this round yet.</p>
+    <p class="muted">The Code reviewers' verdict step has not checked this round yet.</p>
     {% elseif reviewed.findings is empty and reviewed.dropped is empty and reviewed.findingTextRecorded %}
-    <p class="muted">The reviewers reported no findings, so the judge had nothing to mark.</p>
+    <p class="muted">The reviewers reported no findings, so the Code reviewers' verdict step had nothing to mark.</p>
     {% elseif reviewed.findings is empty and reviewed.dropped is empty %}
-    <p class="muted">This round's findings were not recorded, because it was judged before Intakt kept them, and the judge marked none to act on or follow up.</p>
+    <p class="muted">This round's findings were not recorded, because it was checked before Intakt kept them, and the Code reviewers' verdict step marked none to act on or follow up.</p>
     {% else %}
     {% if not reviewed.findingTextRecorded %}
-    <p class="muted">This round's findings were not recorded, because it was judged before Intakt kept them; only the ids the judge marked are shown.</p>
+    <p class="muted">This round's findings were not recorded, because it was checked before Intakt kept them; only the ids the Code reviewers' verdict step marked are shown.</p>
     {% endif %}
     {% if reviewed.findings is not empty %}
     <ul class="finding-cards" aria-label="Findings of round {{ reviewed.round }}">
@@ -27,7 +27,7 @@
     </ul>
     {% endif %}
     {% if reviewed.dropped is not empty %}
-    <ul class="finding-cards" aria-label="Findings of round {{ reviewed.round }} dropped before the judge">
+    <ul class="finding-cards" aria-label="Findings of round {{ reviewed.round }} dropped before the Code reviewers' verdict step">
         {% for finding in reviewed.dropped %}
         <li class="finding-card" id="round-{{ reviewed.round }}-dropped-{{ finding.id }}" data-finding="{{ finding.id }}" data-dropped="{{ finding.id }}">
             <span class="sev">{{ finding.severity ?? 'Severity not recorded' }}</span>
@@ -55,7 +55,7 @@
                     </ul>
                     <p class="fc-unchecked">File names, numbers and suggested-fix blocks are not checked.</p>
                     {% endif %}
-                    <p class="fc-reason">Dropped before the judge: {{ finding.droppedBecause }}</p>
+                    <p class="fc-reason">Dropped before the Code reviewers' verdict step: {{ finding.droppedBecause }}</p>
                 </details>
             </div>
         </li>

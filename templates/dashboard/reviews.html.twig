@@ -53,7 +53,7 @@
         {{ include('dashboard/components/card.html.twig', {
             number: head.change,
             project: head.project,
-            title: 'Pull request ' ~ head.change ~ ': ' ~ (head.handedOver ? 'handed over to the maintainer agent' : 'backing off'),
+            title: 'Pull request ' ~ head.change ~ ': ' ~ (head.handedOver ? 'handed over to the Maintainer' : 'backing off'),
             emphasis: {icon: 'broken', text: head.fault.cause, broken: true},
             meta: [
                 {icon: 'broken', text: head.fault.failures ~ (head.fault.failures == 1 ? ' failure' : ' failures') ~ ' in a row'},

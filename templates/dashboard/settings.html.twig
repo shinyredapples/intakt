@@ -78,11 +78,11 @@
     {{ _self.default('keep-branches', 'Branches always kept', settings.keepBranches, "Branches the cleanup never deletes. List them under `keep_branches` in a project's section.") }}
     {{ _self.default('watch', 'Repository watched', settings.watchedRepository, "The repository Intakt watches, its base branch, its GitHub name and the task each review is given. Set `watch.repository`, `watch.base`, `watch.task` and `watch.github` in a project's section.") }}
     {{ _self.default('tiers', 'Tier models', settings.tiers, "The provider and model of each tier, their output limit and the substitutes tried in order. Set `tiers` in a project's section.") }}
-    {{ _self.default('panel', 'Review panel', settings.reviewPanel, "Who reviews a pull request, with each reviewer's budget and prompt, and how many must approve. Set `review` in a project's section.") }}
+    {{ _self.default('panel', 'Code reviewers', settings.reviewPanel, "Who reviews a pull request, with each reviewer's budget and prompt, and how many must approve. Set `review` in a project's section.") }}
     {{ _self.default('review-job', 'Review job image', settings.reviewJob, "The container image a project's review checks run in. Set `review_job.image` in a project's section.") }}
     {{ _self.default('mode', 'Project mode', settings.mode, "`live` builds and reviews; `reviewer-for-loop` only reviews another loop's pull requests. Set `mode` in a project's section.") }}
     <div class="srow" id="s-share">
-        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with budget planning, so nothing sets them today.</p></div>
         {{ _self.value('None', 'Not built yet') }}
     </div>
 </section>

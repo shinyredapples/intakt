@@ -37,6 +37,7 @@ use Intakt\Core\Review\UseCase\ReviewChange\StoredRoundEndings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Support\FixedRoundEndings;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -73,6 +74,23 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 #[UsesClass(AiLab::class)]
 final class ShowReviewControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+    use VisibleText;
+
+    public function testTheReviewPageOfARoundInReviewNamesNoRemovedTeamNameExceptAsFormerly(): void
+    {
+        $this->givenACheckedRoundWithADroppedFindingAndOneInReview();
+
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/reviews/round-2')));
+    }
+
+    public function testTheFullRecordOfACheckedRoundWithADroppedFindingNamesNoRemovedTeamNameExceptAsFormerly(): void
+    {
+        $this->givenACheckedRoundWithADroppedFindingAndOneInReview();
+
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/reviews/round-2/record')));
+    }
+
     public function testTheReviewPageShowsEveryRoundOfTheChangeInOrder(): void
     {
         $this->givenACompletedTwoRoundReview();
@@ -388,7 +406,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
-        self::assertStringContainsString('the judge had nothing to mark', $crawler->filter('#round-round-2')->text());
+        self::assertStringContainsString("the Code reviewers' verdict step had nothing to mark", $crawler->filter('#round-round-2')->text());
     }
 
     public function testARoundJudgedBeforeTheFindingTextWasRecordedStillShowsTheMarkedIdsAndTheirCall(): void
@@ -422,7 +440,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
 
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
-        self::assertStringContainsString('The judge has not judged this round yet.', $crawler->filter('#round-round-1')->text());
+        self::assertStringContainsString("The Code reviewers' verdict step has not checked this round yet.", $crawler->filter('#round-round-1')->text());
         self::assertSelectorTextContains('#round-round-1-head-state .muted.state-running', 'In progress');
         self::assertCount(0, $crawler->filter('#round-round-1-head-state .chip'));
     }
@@ -511,7 +529,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-2/record');
 
         self::assertSame(['Checked', 'Checked'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => $state->text()));
-        self::assertSame(['Judged', 'Judged'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => (string) $state->attr('title')));
+        self::assertSame(['Checked (formerly judged)', 'Checked (formerly judged)'], $crawler->filter('section.round summary .muted.state-judged')->each(static fn (Crawler $state): string => (string) $state->attr('title')));
         self::assertCount(0, $crawler->filter('section.round summary .chip.state-judged'));
     }
 
@@ -805,7 +823,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         $crawler = $this->browser->request('GET', '/reviews/round-1/record');
 
         $summary = $crawler->filter('#round-round-1 details.ev > summary')->text();
-        self::assertStringContainsString('findings not recorded, 2 marked by the judge', $summary);
+        self::assertStringContainsString("findings not recorded, 2 marked by the Code reviewers' verdict step", $summary);
         self::assertStringNotContainsString('2 findings', $summary);
     }
 
@@ -901,7 +919,7 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         self::assertSelectorTextContains('.state-block h2 .term[data-term="pass"]', 'Review pass 2?');
         self::assertSelectorTextContains('.state-block h2', 'in review');
         self::assertSame(['correctness (standard tier, model not recorded): Approved', 'security (standard tier, model not recorded): running'], $crawler->filter('.state-block .sb-list li')->each(static fn (Crawler $item): string => $item->text()));
-        self::assertSelectorTextContains('.state-block', 'The judge has not judged this round yet.');
+        self::assertSelectorTextContains('.state-block', "The Code reviewers' verdict step has not checked this round yet.");
     }
 
     public function testTheCurrentStateBlockAndTheLiveLogNameEachReviewerByRoleAndModelLikeTheTable(): void
@@ -1053,6 +1071,14 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
     private function priceModelA(): void
     {
         self::getContainer()->set(Prices::class, new ConfiguredPrices(['model-a' => ['input' => 2.0, 'output' => 10.0, 'cache_read' => 0.2, 'cache_write' => 2.5]]));
+    }
+
+    private function givenACheckedRoundWithADroppedFindingAndOneInReview(): void
+    {
+        $this->ledger->startRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeWithOnlyADroppedFinding('round-1', 'Call `ghostName` first.', 'none of its 1 quoted code fragments is in the change');
+        $this->ledger->startRoundOf('feat/thing', 'round-2', 2);
+        $this->ledger->startReviewer('round-2', 'correctness');
     }
 
     private function givenACompletedTwoRoundReview(): void
