@@ -1070,7 +1070,10 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
         // Because the console's error lines are split on line breaks before they reach the pattern, only the pattern itself can show that a trailing newline is no heading.
-        self::assertSame(0, preg_match((string) new ReflectionClassConstant(BootedConsole::class, 'ERROR_LOCATION')->getValue(), "In ListingFailure.php line 1:\n"));
+        $heading = new ReflectionClassConstant(BootedConsole::class, 'ERROR_LOCATION')->getValue();
+        self::assertIsString($heading);
+        self::assertSame(0, preg_match($heading, "In ListingFailure.php line 1:\n"));
+        self::assertSame(1, preg_match($heading, 'In ListingFailure.php line 1:'));
     }
 
     private function attributeCommand(): string
