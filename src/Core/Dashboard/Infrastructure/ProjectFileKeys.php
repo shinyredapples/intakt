@@ -83,7 +83,7 @@ final readonly class ProjectFileKeys
                 $setting = self::normalized((string) $setting, $entry);
                 $project = match (true) {
                     in_array($setting, self::KEYED_BY_ENTRY_NAME, true) => $entryName,
-                    in_array($setting, self::KEYED_BY_SECTION_NAME, true) => self::nameOf($value) ?? (string) $key,
+                    in_array($setting, self::KEYED_BY_SECTION_NAME, true) => self::entryName($value, (string) $key),
                     default => (string) $key,
                 };
                 $paths = [...$paths, ...self::withChildren(['projects', $project, $setting], $value)];
@@ -125,20 +125,14 @@ final readonly class ProjectFileKeys
     }
 
     // As ReviewSizeLimitConfiguration::keyOf(), since this module may not call it.
-    /**
-     * @param array<array-key, mixed> $entry
-     */
-    private static function entryName(array $entry, string $key): string
-    {
-        $name = $entry['name'] ?? null;
-
-        return is_bool($name) || is_float($name) ? var_export(is_bool($name) ? (int) $name : $name, true) : self::nameOf($entry) ?? $key;
-    }
-
-    private static function nameOf(mixed $entry): ?string
+    private static function entryName(mixed $entry, string $key): string
     {
         $name = is_array($entry) ? $entry['name'] ?? null : null;
 
-        return is_string($name) || is_int($name) ? (string) $name : null;
+        return match (true) {
+            is_bool($name) || is_float($name) => var_export(is_bool($name) ? (int) $name : $name, true),
+            is_string($name) || is_int($name) => (string) $name,
+            default => $key,
+        };
     }
 }

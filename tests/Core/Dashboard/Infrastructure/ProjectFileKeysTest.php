@@ -80,10 +80,11 @@ final class ProjectFileKeysTest extends TestCase
 
     public function testABooleanOrDecimalNameIsKeyedAsTheTreeKeysIt(): void
     {
-        $keys = ProjectFileKeys::of(['projects' => ['a' => ['name' => true, 'tiers' => []], 'b' => ['name' => 1.5, 'review_size_limit' => 5]]]);
+        $keys = ProjectFileKeys::of(['projects' => ['a' => ['name' => true, 'tiers' => [], 'watch' => ['name' => 1.5]], 'b' => ['name' => 1.5, 'review_size_limit' => 5]]]);
 
         self::assertContains(['projects', '1', 'tiers'], $keys);
         self::assertContains(['projects', '1.5', 'review_size_limit'], $keys);
+        self::assertContains(['projects', '1.5', 'watch'], $keys);
     }
 
     public function testARenameMovesOnlyTheKeysOfTreesThatReadTheName(): void
