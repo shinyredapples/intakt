@@ -20,6 +20,13 @@ final class VisibleTextTest extends TestCase
         self::assertStringContainsString('Handed over to the maintainer agent.', self::visibleTextOf($page));
     }
 
+    public function testAPhraseDirectlyInTheBodyStaysTogetherAcrossInlineMarkup(): void
+    {
+        $page = new Crawler('<html><body>Handed over to the <strong>maintainer</strong> agent.</body></html>');
+
+        self::assertMatchesRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
+    }
+
     public function testTwoSpansWithoutSpaceBetweenThemStayApart(): void
     {
         $page = new Crawler('<html><body><a><span>round 1</span><span>alpha, judged</span><span>Round id</span></a></body></html>');
