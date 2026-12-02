@@ -282,12 +282,12 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
 
         // A wait of a second instead of the failover's error, because the vendor counts that error as a failure while an account that freed up during the call and was never sent to can take the retry (issue #2860); only an account the ranking still lets start counts, so one at its measured ceiling never asks for a retry it cannot take.
         $freed = $this->freedUntried($ranked, $failures);
-        if ($freed && !$starts->isALimitedOneStartable($ranked)) {
+        if ($freed && (null === $routerProvider || !$starts->isALimitedOneStartable($ranked))) {
             return $starts->coolingDown(1);
         }
 
-        // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the rule's wait, because a flat second would let the caller send every second. An unpinned call keeps the failover's error unless an untried account freed up, because that error counts as a failure. The shortest costs one 429, because no store tells the next call which account is limited longer.
-        $named = null === $routerProvider && !$freed ? null : $starts->secondsNamed();
+        // A limited account is startable without a window (its pin ended, or a store saved none, issue #3975): the rule's wait, because a flat second would let the caller send every second. An unpinned call keeps the failover's error. The shortest costs one 429, because no store tells the next call which account is limited longer.
+        $named = null === $routerProvider ? null : $starts->secondsNamed();
 
         return null === $named ? $everyAccountFailed : $starts->coolingDown($named);
     }
