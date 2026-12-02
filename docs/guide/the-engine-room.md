@@ -134,11 +134,11 @@ A routing policy there (`:fastest`, `:cheapest`) names none: the router picks th
 
 When a router provider you named says "too many calls" (a rate limit), Intakt pauses it on that account for as long as the answer asked, or one minute when it gave no time, at most a day and at least a second (also for a zero or past time).
 
-No worker on this computer calls it from that account. The account pauses only when that cannot be saved.
+Meanwhile, no worker on this computer calls it from that account. The account pauses too.
 
 What happens to the call then:
-- When another account of the same company is free, the call goes there at once, unless its answer has begun.
-- When no account is free and you named substitutes, the first that can answer reviews in its place. When none can answer, the review ends blocked.
+- When another account of the same company is free, the call goes there at once.
+- When no account is free and you named substitutes, the first substitute that can answer reviews in its place. When none of them can answer either, the review ends blocked, with the reason on it.
 - Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
 
 Planned: moving on to another router provider instead.
