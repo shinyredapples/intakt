@@ -11,9 +11,10 @@ trait VisibleText
 {
     private static function visibleTextOf(Crawler $page): string
     {
-        $parts = $page->filterXPath('//body//text()[not(ancestor::script) and not(ancestor::style)] | //body//@aria-label | //body//@title | //body//@alt | //body//@placeholder')
+        $parts = $page->filterXPath('//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)] | //body//@aria-label | //body//@title | //body//@alt | //body//@placeholder')
             ->each(static fn (Crawler $node): string => (string) $node->getNode(0)?->nodeValue);
 
-        return implode("\n", $parts);
+        // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
+        return (string) preg_replace('/\s+/u', ' ', implode(' ', $parts));
     }
 }
