@@ -111,7 +111,7 @@ final class AdmitHeadsTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        (new AdmitHeads($forge, new AdmissionDecision(), new MockClock(), $this->log))('demo', $this->change('1', 'a'));
+        new AdmitHeads($forge, new AdmissionDecision(), new MockClock(), $this->log)('demo', $this->change('1', 'a'));
     }
 
     protected function setUp(): void
