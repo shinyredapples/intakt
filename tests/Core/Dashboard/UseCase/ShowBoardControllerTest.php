@@ -173,7 +173,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
     public function testAFreshInstallsBoardNamesNoRemovedTeamNameExceptAsFormerly(): void
     {
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/')));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($this->browser->request('GET', '/')));
     }
 
     public function testABoardWithAReviewInFlightACheckedOneAndAHandedOverHeadNamesNoRemovedTeamNameExceptAsFormerly(): void
@@ -183,7 +183,7 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $this->ledger->judgeRound('round-2');
         $this->ledger->handOverHead('alpha', '7', 'c');
 
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/')));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($this->browser->request('GET', '/')));
     }
 
     public function testAFreshInstallsBoardShowsOneOctopusOnly(): void

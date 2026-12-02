@@ -11,15 +11,25 @@ trait VisibleText
 {
     private static function visibleTextOf(Crawler $page): string
     {
-        // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
-        $text = implode(' ', self::valuesOf($page, '//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)]'));
+        return implode(' | ', self::visibleTextsOf($page));
+    }
 
-        // Labels and tooltips follow the text behind a separator, because one read in place would split the phrase around its element, and two neighbours would form a phrase nobody sees.
+    /**
+     * The page text first, then each label and tooltip on its own, so a test can check every part apart and a "(formerly" in one part cannot cover a name in the next.
+     *
+     * @return list<string>
+     */
+    private static function visibleTextsOf(Crawler $page): array
+    {
+        // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
+        $texts = [implode(' ', self::valuesOf($page, '//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)]'))];
+
+        // Labels and tooltips are read apart from the text, because one read in place would split the phrase around its element, and two neighbours would form a phrase nobody sees.
         foreach (self::valuesOf($page, '//body//@aria-label | //body//@title | //body//@alt | //body//@placeholder') as $value) {
-            $text .= ' | '.$value;
+            $texts[] = $value;
         }
 
-        return (string) preg_replace('/\s+/u', ' ', $text);
+        return array_map(static fn (string $text): string => (string) preg_replace('/\s+/u', ' ', $text), $texts);
     }
 
     /** @return list<string> */

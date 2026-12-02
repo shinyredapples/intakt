@@ -20,7 +20,7 @@ final class ShowComponentsControllerTest extends DashboardPageTestCase
 
     public function testTheComponentsPageNamesNoRemovedTeamNameExceptAsFormerly(): void
     {
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/components')));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($this->browser->request('GET', '/components')));
     }
 
     /**

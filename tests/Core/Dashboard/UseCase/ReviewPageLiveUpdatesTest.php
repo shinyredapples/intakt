@@ -240,7 +240,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true)]));
 
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($updated));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($updated));
     }
 
     public function testAJudgedRoundPushedToThePageShowsTheRoundHeadAsJudged(): void

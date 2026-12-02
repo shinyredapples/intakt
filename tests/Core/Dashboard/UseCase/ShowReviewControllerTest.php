@@ -81,14 +81,14 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
     {
         $this->givenACheckedRoundWithADroppedFindingAndOneInReview();
 
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/reviews/round-2')));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($this->browser->request('GET', '/reviews/round-2')));
     }
 
     public function testTheFullRecordOfACheckedRoundWithADroppedFindingNamesNoRemovedTeamNameExceptAsFormerly(): void
     {
         $this->givenACheckedRoundWithADroppedFindingAndOneInReview();
 
-        self::assertNamesNoRemovedTeamName(self::visibleTextOf($this->browser->request('GET', '/reviews/round-2/record')));
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($this->browser->request('GET', '/reviews/round-2/record')));
     }
 
     public function testTheReviewPageShowsEveryRoundOfTheChangeInOrder(): void

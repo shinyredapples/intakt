@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DomCrawler\Crawler;
@@ -11,6 +13,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[CoversNothing]
 final class VisibleTextTest extends TestCase
 {
+    use RemovedTeamNames;
     use VisibleText;
 
     public function testAPhraseStaysTogetherAcrossInlineMarkup(): void
@@ -95,5 +98,22 @@ final class VisibleTextTest extends TestCase
         $page = new Crawler('<html><body><p>Ask the maintainer</p><span title="agent"></span></body></html>');
 
         self::assertDoesNotMatchRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
+    }
+
+    public function testAFormerlyInThePageTextDoesNotCoverARemovedNameInATooltip(): void
+    {
+        $page = new Crawler('<html><body><span title="Builder (available)">(formerly judge</span></body></html>');
+
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($page));
+    }
+
+    public function testAFormerlyNameInThePageTextAndAPlainTooltipPass(): void
+    {
+        $page = new Crawler('<html><body><span title="Checked">Checked (formerly judged)</span></body></html>');
+
+        self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($page));
+        self::assertSame(['Checked (formerly judged)', 'Checked'], self::visibleTextsOf($page));
     }
 }

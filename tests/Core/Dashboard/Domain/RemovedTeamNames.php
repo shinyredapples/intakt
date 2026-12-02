@@ -13,4 +13,12 @@ trait RemovedTeamNames
 
         self::assertDoesNotMatchRegularExpression('/\b(judges?|judged|judging|builders?|planners?|attackers?|gatekeepers?|sizers?|triage|panel|maintainer agent)\b/i', $withoutFormerly, $text);
     }
+
+    /** @param list<string> $texts the parts of a page, checked one by one so a "(formerly" in one part cannot cover a name in the next */
+    private static function assertNoPartNamesARemovedTeamName(array $texts): void
+    {
+        foreach ($texts as $text) {
+            self::assertNamesNoRemovedTeamName($text);
+        }
+    }
 }
