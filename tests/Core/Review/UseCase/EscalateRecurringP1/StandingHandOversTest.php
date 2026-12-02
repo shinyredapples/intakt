@@ -369,6 +369,22 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertTrue($this->fixture->escalationsOfChange()->handedOver($this->fixture->round($third)));
     }
 
+    public function testAReturnToAHeadCannotHideTheFirstFlagUnderAnotherSpelling(): void
+    {
+        $this->underTwoOldSpellings(['d' => null, 'a' => self::KEY], ['a', 'b', 'c']);
+
+        self::assertCount(3, $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+    }
+
+    public function testTheTrueThirdHeadIsCoveredWhenAHeadFlagsUnderTwoOldSpellings(): void
+    {
+        $this->underTwoOldSpellings(['d' => null, 'e' => null, 'f' => null, 'a' => self::KEY], ['b', 'c', 'a']);
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($this->judgedOnPullRequest('c')));
+
+        self::assertCount(3, $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        self::assertSame([], $this->fixture->escalations->messages);
+    }
+
     public function testALaterRoundOnAnyHeadOfAKeyWhoseThirdHeadIsUnknownQueuesNoEscalation(): void
     {
         $this->underTwoOldSpellings(['d' => null, 'e' => null, 'a' => self::KEY, 'b' => self::KEY]);
@@ -561,22 +577,24 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->entities->clear();
     }
 
-    // The given rounds go under one old spelling and head c's under another, so their numbers are no timeline; returns c's round.
+    // The given rounds go under one old spelling and the flagging rounds of the later heads under another, so their numbers are no timeline; returns the last one.
     /**
      * @param array<string, ?string> $judged
+     * @param non-empty-list<string> $later
      */
-    private function underTwoOldSpellings(array $judged): string
+    private function underTwoOldSpellings(array $judged, array $later = ['c']): string
     {
         foreach ($judged as $head => $key) {
             $this->judgedOn($this->fixture->startAtHead(self::PULL_REQUEST, str_repeat($head, 40)), $key);
         }
 
         $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
-        $third = $this->judgedOnPullRequest('c');
+        $rounds = array_map($this->judgedOnPullRequest(...), $later);
+        $last = end($rounds);
         $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::PULL_REQUEST.'#old');
-        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($third));
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($last));
 
-        return $third;
+        return $last;
     }
 
     private function judgedOnPullRequest(string $head): string

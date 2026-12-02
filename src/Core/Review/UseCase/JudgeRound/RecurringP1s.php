@@ -181,7 +181,7 @@ final readonly class RecurringP1s
         foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
             $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
             $firsts = $this->firstRoundsOf($flagging);
-            $from = $this->handedOverFrom($firsts, $old);
+            $from = $this->handedOverFrom($firsts, array_intersect_key($old, $flagging));
             $earlier = array_values(array_slice($firsts, 0, $from));
 
             foreach (array_slice($firsts, $from, null, true) as $head => $first) {
@@ -314,14 +314,14 @@ final readonly class RecurringP1s
         return $firsts;
     }
 
-    // From the first head when first rounds lie under two old spellings, because then the third head is unknown.
+    // From the first head when flagging rounds lie under two old spellings, because then the third head is unknown.
     /**
      * @param array<string, string> $firsts
      * @param array<string, string> $old
      */
     private function handedOverFrom(array $firsts, array $old): int
     {
-        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique(array_intersect_key($old, array_flip($firsts)))) > 1;
+        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique($old)) > 1;
 
         return $unknown ? 0 : self::HEADS_BEFORE_HAND_OVER;
     }
