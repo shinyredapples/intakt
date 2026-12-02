@@ -4,19 +4,23 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobOutput;
 use Intakt\Core\Job\Contract\JobOutputFile;
 use Intakt\Core\Job\Contract\JobOutputRefused;
+use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -36,10 +40,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use SensitiveParameter;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
@@ -57,6 +63,12 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobResult::class)]
 #[UsesClass(JobEnd::class)]
 #[UsesClass(JobOutput::class)]
+#[UsesClass(JobOutputFile::class)]
+#[UsesClass(DockerEngineFailed::class)]
+#[UsesClass(JobEventNotRecorded::class)]
+#[UsesClass(JobRefused::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(AccountLogin::class)]
 final class ReviewJobTest extends TestCase
 {
     private const string SCRIPT = __DIR__.'/../../../../docker/job/review.sh';
@@ -117,6 +129,27 @@ final class ReviewJobTest extends TestCase
         self::assertNotNull($this->ran);
         self::assertSame('PLANT-prompt', $this->promptSeen);
         self::assertFileDoesNotExist($this->ran->inputs[1]->hostPath);
+    }
+
+    public function testTheInputFilesAreReadableByTheirOwnerOnlyUnderAnOpenUmask(): void
+    {
+        $request = $this->requestWithLogin();
+        $runner = self::createStub(JobRunner::class);
+        $modes = [];
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$modes): JobResult {
+            $modes = array_map(static fn (string $path): int => fileperms($path) & 0o777, [$spec->inputs[1]->hostPath, $spec->inputs[2]->hostPath, $this->folder.'/prompts']);
+
+            return $this->answered(self::CLAUDE_ANSWER);
+        });
+
+        $umask = umask(0o022);
+        try {
+            (void) $this->useCase($runner)->run($request);
+        } finally {
+            umask($umask);
+        }
+
+        self::assertSame([0o600, 0o600, 0o700], $modes);
     }
 
     public function testThePromptFileIsRemovedWhenTheJobFails(): void
@@ -274,7 +307,7 @@ final class ReviewJobTest extends TestCase
     #[DataProvider('endsWithoutAnExitLine')]
     public function testAJobCutOffAfterItsCliRanKeepsTheUsageItReported(JobEnd $end): void
     {
-        $output = OutputFiles::of([ReviewJob::LOG => '', ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\n", ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
 
         try {
             (void) $this->reviews(new JobResult($end, $output))->run($this->request());
@@ -289,7 +322,7 @@ final class ReviewJobTest extends TestCase
     #[DataProvider('endsWithoutAnExitLine')]
     public function testAJobKilledBeforeItsResultKeepsTheUsageOfEachMessageOnce(JobEnd $end): void
     {
-        $output = OutputFiles::of([ReviewJob::LOG => '', ReviewJob::ANSWER => implode("\n", [
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\n", ReviewJob::ANSWER => implode("\n", [
             '{"type":"system","subtype":"init"}',
             '{"type":"assistant","message":{"id":"msg_1","content":[{"type":"text","text":"Reading"}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":40}}}',
             '{"type":"assistant","message":{"id":"msg_1","content":[{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"'.ReviewJob::CHECKOUT.'/src/Cart.php"}}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":40}}}',
@@ -304,6 +337,80 @@ final class ReviewJobTest extends TestCase
         } catch (ReviewJobFailure $failure) {
             self::assertSame([[100, 20, 40], [300, 7, null]], array_map(static fn (TokenUsageInterface $usage): array => [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getCachedTokens()], $failure->usage));
         }
+    }
+
+    // A signal from outside ends the job with a code the script never exits with, so the code alone does not tell a refusal from a CLI that ran.
+    public function testAJobThatEndedWithAnotherCodeAfterItsCliStartedIsNoRefusal(): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\nrefused: the CLI's own words\n", ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 137), $output))->run($this->request());
+            self::fail('A job that was cut off was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame('The review job ended with 137 and may have run the reviewer\'s CLI claude_code.', $failure->getMessage());
+            self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
+            self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{JobCause}>
+     */
+    public static function engineStops(): iterable
+    {
+        yield 'timed out' => [JobCause::TimedOut];
+        yield 'out of memory' => [JobCause::MemoryKilled];
+    }
+
+    #[DataProvider('engineStops')]
+    public function testAJobTheEngineStoppedBeforeTheScriptStartedTheCliIsBeforeTheCli(JobCause $cause): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "error: claude_code started\n"]);
+
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd($cause, 137), $output))->run($this->request());
+            self::fail('A stopped job was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame(ReviewJobStage::BeforeTheCli, $failure->stage);
+            self::assertSame([], $failure->usage);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{RuntimeException|InvalidArgumentException}>
+     */
+    public static function runnerFailures(): iterable
+    {
+        yield 'the engine fails' => [DockerEngineFailed::unexpected('wait')];
+        yield 'the job is refused' => [JobRefused::forLimits()];
+        yield 'an event is not recorded' => [JobEventNotRecorded::for('job_ended', 'the disk is full')];
+    }
+
+    // Not a ReviewJobFailure with a stage, because only the runner knows how far the job came.
+    #[DataProvider('runnerFailures')]
+    public function testAFailureOfTheRunnerReachesTheCallerAsItIs(RuntimeException|InvalidArgumentException $failure): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException($failure);
+
+        $this->expectExceptionObject($failure);
+
+        (void) $this->useCase($runner)->run($this->request());
+    }
+
+    public function testAPromptFolderThatCannotBeListedDoesNotFailTheReview(): void
+    {
+        new Filesystem()->mkdir($this->folder.'/prompts', 0o700);
+        chmod($this->folder.'/prompts', 0o300);
+
+        try {
+            $answer = $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());
+        } finally {
+            chmod($this->folder.'/prompts', 0o700);
+        }
+
+        self::assertSame('{"verdict":"approve"}', $answer->text);
     }
 
     public function testInputFilesAKilledWorkerLeftBehindAreRemovedAndFreshOnesStay(): void
@@ -350,6 +457,73 @@ final class ReviewJobTest extends TestCase
         $this->expectExceptionMessageIsOrContains('The review job left an output the runner refuses to read.');
 
         (void) $this->useCase($runner)->run($this->request());
+    }
+
+    public function testAnOutputTheRunnerRefusesCountsAsAfterTheCli(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(JobOutputRefused::tooLarge('answer', 16));
+
+        try {
+            (void) $this->useCase($runner)->run($this->request());
+            self::fail('A refused output was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
+        }
+    }
+
+    public function testAFailedAnswerKeepsTheLoginOutOfItsTrace(): void
+    {
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 0\n", ReviewJob::ANSWER => '{"type":"result","is_error":true,"result":"PLANT-login-token"}'."\n".'{"type":']);
+
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), $output))->run($this->requestWithLogin());
+        } catch (ReviewJobFailure $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(ReviewJobFailure::class, $failure);
+        self::assertStringNotContainsString('PLANT-login', print_r($failure->getTrace(), true));
+    }
+
+    public function testNoFailuresTraceHoldsThePrompt(): void
+    {
+        $wrongAccount = new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-login-token');
+        $model = new ResolvedModel(Provider::ClaudeCode, 'model');
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', str_repeat('0', 40), 'correctness', $model, 'PLANT-prompt');
+        $calls = [static fn (): ReviewJobRequest => new ReviewJobRequest('demo', '/checkout', str_repeat('0', 40), 'correctness', $model, 'PLANT-prompt', $wrongAccount)];
+        foreach ([new JobEnd(JobCause::Exited, 0), new JobEnd(JobCause::Exited, 1), new JobEnd(JobCause::TimedOut, 137)] as $end) {
+            $job = $this->reviews(new JobResult($end, OutputFiles::of([])));
+            $calls[] = static fn (): ReviewJobAnswer => $job->run($request);
+        }
+
+        foreach ($calls as $number => $call) {
+            $shown = $this->shownByAFailureOf($call);
+
+            self::assertStringStartsWith('told:', $shown, (string) $number);
+            self::assertStringNotContainsString('PLANT-', $shown, (string) $number);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{ResolvedModel, Provider}>
+     */
+    public static function loginsOfAnotherProvider(): iterable
+    {
+        yield 'a codex login for a claude_code reviewer' => [new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), Provider::Codex];
+        yield 'a codex login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::Codex];
+        yield 'a claude_code login for a codex reviewer' => [new ResolvedModel(Provider::Codex, 'gpt-5.5'), Provider::ClaudeCode];
+    }
+
+    #[DataProvider('loginsOfAnotherProvider')]
+    public function testARequestRefusesALoginTheReviewersCliDoesNotTake(ResolvedModel $model, Provider $account): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', $model, 'prompt', new AccountLogin(new Account($account, Account::DEFAULT), 'PLANT-login-token'));
     }
 
     public function testACliThatExitedWithAFailingStatusFailsWhateverItsAnswerSays(): void
@@ -519,5 +693,23 @@ final class ReviewJobTest extends TestCase
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
         return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), self::SCRIPT, $this->folder.'/prompts');
+    }
+
+    // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.
+    private function shownByAFailureOf(#[SensitiveParameter] Closure $call): string
+    {
+        $shown = '';
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $call();
+        } catch (ReviewJobFailure|InvalidArgumentException $failure) {
+            for ($cause = $failure; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+                $shown .= 'told:'.$cause->getMessage().print_r(array_filter($cause->getTrace(), static fn (array $frame): bool => !str_starts_with($frame['class'] ?? '', 'PHPUnit')), true);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        return $shown;
     }
 }

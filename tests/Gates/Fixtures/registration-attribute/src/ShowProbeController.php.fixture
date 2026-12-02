@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Probe\UseCase\ShowProbe;
+
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+
+final class ShowProbeController
+{
+    #[Route('/probe', name: 'probe_show_probe')]
+    public function __invoke(): Response
+    {
+        return new Response('probe');
+    }
+
+    #[Route('/probe/raw', name: 'probe_show_probe_raw')]
+    public function raw(): Response
+    {
+        return new Response('raw probe');
+    }
+}

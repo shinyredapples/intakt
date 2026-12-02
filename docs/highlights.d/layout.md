@@ -1,6 +1,6 @@
 # Highlights: Symfony and Symfony AI in Intakt
 
-Intakt runs on PHP 8.5, Symfony 8.2.0-RC1 (some components are still on an 8.2 beta), Symfony AI 1.0.0-BETA1 and the PHP MCP SDK. This page lists every Symfony, Symfony AI and FrankenPHP feature Intakt uses or plans to use, and what it found in the beta. A change that starts or stops using a feature adds a fragment for its row in the same change (see `AGENTS.md`).
+Intakt runs on PHP 8.5, Symfony 8.2.0, Symfony AI 1.0.0-BETA1 and the PHP MCP SDK. This page lists every Symfony, Symfony AI and FrankenPHP feature Intakt uses or plans to use, and what it found in the beta. A change that starts or stops using a feature adds a fragment for its row in the same change (see `AGENTS.md`).
 
 This page is assembled by `bin/highlights` from `docs/highlights.d/`: `layout.md` holds this text, the headings and the table headers, and each change adds one fragment named `<issue>-<slug>.md` with its rows under `## <section>` headings.
 

@@ -147,7 +147,7 @@ final readonly class ClaudeCodeJobEvents
         return is_array($content) ? array_values(array_filter($content, is_array(...))) : [];
     }
 
-    // Under the mount point with no step up, no "." segment and nothing of git's own folder, because the CLI resolves a dotted path itself and could leave the checkout, and .git holds no file of the change; whether the head holds the path as a regular file is checked against the head (HeadClones).
+    // Under the mount point with no step up, no "." segment and nothing of git's own folder, because the CLI resolves a dotted path itself and could leave the checkout, and .git holds no file of the change; whether the head holds the path as a regular file is for ReviewJob's caller, which counts the read.
     private function inTheCheckout(string $path): bool
     {
         $segments = explode('/', substr($path, strlen(ReviewJob::CHECKOUT.'/')));

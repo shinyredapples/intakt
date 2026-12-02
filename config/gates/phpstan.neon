@@ -199,6 +199,18 @@ services:
         tags:
             - phpstan.rules.rule
     -
+        class: Intakt\Gates\PhpStan\ContractArrayTypeRule
+        arguments:
+            root: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule
+    -
+        class: Intakt\Gates\PhpStan\ContractTraitArrayTypeRule
+        arguments:
+            root: %currentWorkingDirectory%
+        tags:
+            - phpstan.rules.rule
+    -
         class: Intakt\Gates\PhpStan\TraitDeclaredOnceRule
         arguments:
             root: %currentWorkingDirectory%

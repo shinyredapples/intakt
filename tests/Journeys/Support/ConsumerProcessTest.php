@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace Intakt\Tests\Journeys\Support;
 
 use Closure;
+use DateTimeZone;
 use Intakt\Tests\Journeys\Support\Fixtures\ProcessTable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\DatePoint;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\MonotonicClock;
+use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
 #[CoversClass(ConsumerProcess::class)]
@@ -301,19 +305,125 @@ final class ConsumerProcessTest extends TestCase
         self::assertSame([], $table->signals());
     }
 
+    // Read once more after the deadline, because this process can be descheduled for longer than the wait while the stop lands.
+    public function testAWorkerThatStoppedWhileThisProcessSleptPastTheDeadlineIsKilled(): void
+    {
+        $table = $this->table(stopsAfter: 0.3);
+        $oversleeping = new readonly class($table->clock) implements ClockInterface {
+            public function __construct(private MockClock $clock)
+            {
+            }
+
+            public function now(): DatePoint
+            {
+                return $this->clock->now();
+            }
+
+            public function sleep(float|int $seconds): void
+            {
+                $this->clock->sleep(5);
+            }
+
+            public function withTimeZone(DateTimeZone|string $timezone): static
+            {
+                return $this;
+            }
+        };
+        $consumer = new ConsumerProcess($this->runningUntil(new MockClock('@1000'), 2000.0), $oversleeping, $table->entryOf(...), $table->send(...));
+
+        self::assertTrue($consumer->killWorker(200, self::START), $consumer->killRefusal());
+    }
+
+    public function testAKillOfAWorkerThatIsGoneNamesThat(): void
+    {
+        self::assertSame('no worker of the consumer: PID 201 is gone', $this->refusalOf($this->table(), 201));
+    }
+
+    public function testAKillOfAWorkerWhosePidWasTakenNamesThat(): void
+    {
+        $table = $this->table();
+        $table->add(200, new ProcessEntry(150, self::START + 1, 'S'));
+
+        self::assertSame('no worker of the consumer: PID 200 belongs to another process', $this->refusalOf($table));
+    }
+
+    public function testAKillOfAWorkerReplacedWhileItsShellStoppedNamesThat(): void
+    {
+        $table = $this->table();
+        $table->reuseAfter(150, SIGSTOP, 200);
+
+        self::assertSame('not the recorded child of a stopped parent: PID 200 belongs to another process', $this->refusalOf($table));
+    }
+
+    public function testAKillOfAWorkerThatIsAZombieNamesThat(): void
+    {
+        $table = $this->table();
+        $table->add(200, new ProcessEntry(150, self::START, 'Z'));
+
+        self::assertSame('not stopped in time: PID 200 has the state Z and the parent 150', $this->refusalOf($table));
+    }
+
+    public function testAKillOfAProcessOutsideTheConsumersTreeNamesThat(): void
+    {
+        $table = $this->table();
+        $table->reparent(150, 1);
+
+        self::assertSame('no worker of the consumer: PID 200 has the state S and the parent 150', $this->refusalOf($table));
+    }
+
+    public function testAKillWhoseParentWasKilledFromOutsideNamesThat(): void
+    {
+        $table = $this->table();
+        $entryOf = $this->onceStopped($table, 200, static function (ProcessTable $table): void {
+            $table->add(150, new ProcessEntry(self::CONSUMER, self::START, 'Z'));
+        });
+
+        self::assertSame('the parent is not stopped: PID 150 has the state Z and the parent 100', $this->refusalOf($table, 200, $entryOf));
+    }
+
+    public function testAKillUnderAConsumerThatHasEndedNamesThat(): void
+    {
+        $consumer = new ConsumerProcess(self::createStub(Process::class), new MockClock(), $this->table()->entryOf(...));
+        $consumer->killWorker(200, self::START);
+
+        self::assertSame('the consumer has ended', $consumer->killRefusal());
+    }
+
+    public function testAKillWhoseSignalCannotBeSentNamesTheSignal(): void
+    {
+        self::assertSame('SIGSTOP not sent: PID 150 has the state S and the parent 100', $this->refusalOf($this->table(failsFor: [150 => SIGSTOP])));
+        self::assertSame('SIGKILL not sent: PID 200 has the state T and the parent 150', $this->refusalOf($this->table(failsFor: [200 => SIGKILL])));
+    }
+
+    public function testAWorkerCheckKeepsTheRefusalOfTheLastKill(): void
+    {
+        $consumer = $this->killing($this->table(failsFor: [200 => SIGKILL]));
+        $consumer->killWorker(200, self::START);
+
+        self::assertTrue($consumer->isWorker(200, self::START));
+        self::assertFalse($consumer->isWorker(201, self::START));
+        self::assertSame('SIGKILL not sent: PID 200 has the state T and the parent 150', $consumer->killRefusal());
+    }
+
+    public function testAKillThatSucceedsAfterARefusedOneNamesNoState(): void
+    {
+        $consumer = $this->killing($this->table());
+
+        self::assertFalse($consumer->killWorker(201, self::START));
+        self::assertTrue($consumer->killWorker(200, self::START));
+        self::assertSame('', $consumer->killRefusal());
+    }
+
     public function testAWorkerOfARealConsumerIsKilledThroughTheSystemsProcessTableAndTheConsumerGoesOn(): void
     {
-        // A shell as the consumer, because stopping this test's own process would stop the test.
-        $shell = new Process(['sh', '-c', 'sleep 30 & echo $!; wait $!; echo "worker ended $?"']);
-        $shell->start();
+        $shell = $this->startedShell();
 
         try {
-            $shell->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
             $proc = new ProcParents();
-            $worker = (int) $shell->getOutput();
+            $worker = $this->workerOf($shell);
             $consumer = new ConsumerProcess($shell, new MonotonicClock(), $proc->entryOf(...));
 
-            self::assertTrue($consumer->killWorker($worker, (int) $proc->startOf($worker)));
+            self::assertTrue($consumer->killWorker($worker, (int) $proc->startOf($worker)), $consumer->killRefusal());
 
             $shell->wait();
 
@@ -321,6 +431,42 @@ final class ConsumerProcessTest extends TestCase
         } finally {
             $shell->stop(0);
         }
+    }
+
+    // Read once before the wait, because Process::start() itself reads the pipes at its end, and what it reads there reaches no later waitUntil() callback.
+    public function testTheWorkerOfAShellIsKnownAlsoWhenItsOutputWasReadBeforeTheWait(): void
+    {
+        $shell = $this->startedShell();
+
+        try {
+            $first = $this->workerOf($shell);
+
+            self::assertSame($first, $this->workerOf($shell));
+            self::assertNotNull(new ProcParents()->startOf($first));
+        } finally {
+            $shell->stop(0);
+        }
+    }
+
+    public function testTheWorkerOfAShellEndsWithTheShell(): void
+    {
+        $shell = $this->startedShell();
+
+        try {
+            $worker = $this->workerOf($shell);
+        } finally {
+            $shell->stop(0);
+        }
+
+        $clock = new MonotonicClock();
+        $until = $clock->now()->modify('+10 seconds');
+
+        // A zombie has ended too, because a container may have no process that reaps it.
+        while (!in_array(new ProcParents()->entryOf($worker)?->state, [null, 'Z'], true) && $clock->now() < $until) {
+            $clock->sleep(0.01);
+        }
+
+        self::assertContains(new ProcParents()->entryOf($worker)?->state, [null, 'Z']);
     }
 
     private function running(Closure $entryOf): ConsumerProcess
@@ -392,6 +538,42 @@ final class ConsumerProcessTest extends TestCase
 
             return $entry;
         };
+    }
+
+    /**
+     * @param ?Closure(int): ?ProcessEntry $entryOf
+     */
+    private function refusalOf(ProcessTable $table, int $pid = 200, ?Closure $entryOf = null): string
+    {
+        $consumer = $this->killing($table, $entryOf);
+
+        self::assertFalse($consumer->killWorker($pid, self::START));
+
+        return $consumer->killRefusal();
+    }
+
+    // A shell as the consumer, because stopping this test's own process would stop the test. Its worker reads the input this test holds open, so that it ends with the shell's Process on every way out.
+    private function startedShell(): Process
+    {
+        $shell = new Process(['sh', '-c', 'exec 3<&0; cat <&3 & echo $!; wait $!; echo "worker ended $?"'], null, null, new InputStream());
+        $shell->start();
+
+        return $shell;
+    }
+
+    // Read from all the output so far, because waitUntil() passes its callback only what it reads itself: a line that start() had read already left it waiting until the worker ended.
+    private function workerOf(Process $shell): int
+    {
+        $clock = new MonotonicClock();
+        $until = $clock->now()->modify('+10 seconds');
+
+        while (!str_contains($shell->getOutput(), "\n") && $clock->now() < $until) {
+            $clock->sleep(0.01);
+        }
+
+        self::assertMatchesRegularExpression('/^[1-9]\d*\n$/', $shell->getOutput(), 'The shell printed no worker within 10 seconds.');
+
+        return (int) $shell->getOutput();
     }
 
     private function runningUntil(MockClock $clock, float $end): Process

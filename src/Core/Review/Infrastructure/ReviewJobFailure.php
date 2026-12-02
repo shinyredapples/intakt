@@ -42,22 +42,23 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
     /**
      * @param list<TokenUsageInterface> $usage
      */
-    public static function outOfMemory(array $usage): self
+    public static function outOfMemory(array $usage, ReviewJobStage $stage): self
     {
-        return new self('The review job ran out of memory.', $usage, ReviewJobStage::AfterTheCli);
+        return new self('The review job ran out of memory.', $usage, $stage);
     }
 
     /**
      * @param list<TokenUsageInterface> $usage
      */
-    public static function outOfTime(array $usage): self
+    public static function outOfTime(array $usage, ReviewJobStage $stage): self
     {
-        return new self('The review job ran out of time.', $usage, ReviewJobStage::AfterTheCli);
+        return new self('The review job ran out of time.', $usage, $stage);
     }
 
+    // After the CLI, because without the output nothing shows whether the CLI ran, and a call taken as free could have been paid.
     public static function withoutResult(): self
     {
-        return new self('The review job left an output the runner refuses to read.');
+        return new self('The review job left an output the runner refuses to read.', stage: ReviewJobStage::AfterTheCli);
     }
 
     /**
@@ -66,6 +67,14 @@ final class ReviewJobFailure extends RuntimeException implements ReportableFailu
     public static function withoutCliExit(Provider $provider, array $usage): self
     {
         return new self(sprintf('The review job did not report how the reviewer\'s CLI %s exited.', $provider->value), $usage, ReviewJobStage::AfterTheCli);
+    }
+
+    /**
+     * @param list<TokenUsageInterface> $usage
+     */
+    public static function ended(Provider $provider, int $exitCode, array $usage): self
+    {
+        return new self(sprintf('The review job ended with %d and may have run the reviewer\'s CLI %s.', $exitCode, $provider->value), $usage, ReviewJobStage::AfterTheCli);
     }
 
     /**

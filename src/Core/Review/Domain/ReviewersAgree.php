@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Domain;
 
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -58,20 +59,18 @@ final readonly class ReviewersAgree
     // Each later finding's id with the id of the nearest earlier one that has its severity, file and words, so plain code records one act entry for a defect the reviewers cite at neighboring lines, as a model's same_cause_as does; a distant first citation must not keep a nearby pair apart. CausesInOneHunk and OnePerPlace still bound every link.
     /**
      * @param list<Finding> $findings
-     *
-     * @return array<string, string>
      */
-    public function sameCauses(array $findings): array
+    public function sameCauses(array $findings): SameCause
     {
         $earlier = [];
-        $causes = [];
+        $causes = new SameCause();
 
         foreach ($findings as $finding) {
             $key = $this->keyOf($finding);
             $nearest = $this->nearest($finding, $earlier[$key] ?? []);
 
             if ($nearest instanceof Finding) {
-                $causes[$finding->id] = $nearest->id;
+                $causes = $causes->with($finding->id, $nearest->id);
             }
 
             $earlier[$key][] = $finding;

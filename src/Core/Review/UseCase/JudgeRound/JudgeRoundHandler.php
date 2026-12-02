@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\JudgedFindings;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\SameCause;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
 use Intakt\Core\Review\Domain\NearestChangedLines;
@@ -101,7 +102,7 @@ final readonly class JudgeRoundHandler
     {
         // Nothing to mark, so the model is not paid for an empty answer.
         if ([] === $findings) {
-            return Judgement::agreed([], []);
+            return Judgement::agreed([], new SameCause());
         }
 
         $verdicts = $this->everyVerdictOf($round);

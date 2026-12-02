@@ -14,6 +14,7 @@ use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Contract\RefusedHandBack;
 use Intakt\Core\HandBack\Domain\CheckResultLine;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
@@ -288,6 +289,6 @@ final readonly class RunCheckJob implements CheckJobs
     {
         $line = null === $lastStep || CheckVerdict::NoResult === $outcome->verdict ? null : CheckResultLine::in($lastStep);
 
-        return new HeadCheckResult($outcome->verdict, $milliseconds, $line?->passedGates, $line?->testCount);
+        return new HeadCheckResult($outcome->verdict, $milliseconds, $line instanceof CheckResultLine ? new PassedGates(...$line->passedGates) : null, $line?->testCount);
     }
 }

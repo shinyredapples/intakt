@@ -9,7 +9,7 @@
     },
     "config": {
         "policy": {
-            "cooldown": {"period": "3 days", "block": true, "audit": "fail", "ignore": {"intakt/fresh-package": {"constraint": "1.0.0", "reason": "test exception"}}}
+            "cooldown": {"period": "3 hours", "block": true, "audit": "fail", "ignore": {"intakt/fresh-package": {"constraint": "1.0.0", "reason": "test exception"}}}
         }
     }
 }

@@ -19,7 +19,7 @@ updates:
       prefix: build
       include: scope
     cooldown:
-      default-days: 3 # zizmor: ignore[dependabot-cooldown] matches the 3-day composer cooldown in docs/architecture/conventions.md
+      default-days: 3 # zizmor: ignore[dependabot-cooldown] docs/architecture/conventions.md sets 3 days for this entry
     groups:
       gitleaks:
         patterns: ['ghcr.io/gitleaks/gitleaks']
@@ -34,7 +34,7 @@ updates:
       prefix: build
       include: scope
     cooldown:
-      default-days: 3 # zizmor: ignore[dependabot-cooldown] matches the 3-day composer cooldown in docs/architecture/conventions.md
+      default-days: 3 # zizmor: ignore[dependabot-cooldown] docs/architecture/conventions.md sets 3 days for this entry
     groups:
       # one group, so one update round rebuilds the job image once
       job-image-cli:
@@ -48,7 +48,7 @@ updates:
       include: scope
     versioning-strategy: increase
     cooldown:
-      default-days: 3 # zizmor: ignore[dependabot-cooldown] matches the 3-day composer cooldown in docs/architecture/conventions.md
+      default-days: 3 # zizmor: ignore[dependabot-cooldown] docs/architecture/conventions.md sets 3 days for this entry
       semver-major-days: 7
     groups:
       symfony-ai:
