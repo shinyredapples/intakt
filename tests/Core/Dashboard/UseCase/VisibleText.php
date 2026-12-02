@@ -14,7 +14,7 @@ trait VisibleText
         // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
         $text = implode(' ', self::valuesOf($page, '//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)]'));
 
-        // A label or tooltip is read on its own, never as part of the sentence around its element: it follows the text, behind a separator no phrase can cross.
+        // Labels and tooltips follow the text behind a separator, because one read in place would split the phrase around its element, and two neighbours would form a phrase nobody sees.
         foreach (self::valuesOf($page, '//body//@aria-label | //body//@title | //body//@alt | //body//@placeholder') as $value) {
             $text .= ' | '.$value;
         }
@@ -25,6 +25,6 @@ trait VisibleText
     /** @return list<string> */
     private static function valuesOf(Crawler $page, string $xpath): array
     {
-        return array_values($page->filterXPath($xpath)->each(static fn (Crawler $node): string => (string) $node->getNode(0)?->nodeValue));
+        return $page->filterXPath($xpath)->each(static fn (Crawler $node): string => (string) $node->getNode(0)?->nodeValue);
     }
 }
