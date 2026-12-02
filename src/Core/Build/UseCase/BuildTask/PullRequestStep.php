@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 
@@ -22,15 +23,14 @@ final readonly class PullRequestStep
     ) {
     }
 
-    public function failureOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): ?string
+    // The opened pull request's id, because its step row is the only record that ties the pull request to the issue, which a later run of the task reads to find it.
+    public function outcomeOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): ChangeId|string
     {
         try {
-            $this->branches->openChange($this->pushOf($request, $change), $pushed);
+            return $this->branches->openChange($this->pushOf($request, $change), $pushed);
         } catch (BuildCheckoutFailed|BranchNotPushed|ChangeTextHoldsSecret|ForgeWriteFailed $failure) {
             return $failure->getMessage();
         }
-
-        return null;
     }
 
     // The same request as the push step's, because the pull request carries its text and the Git module checks its head under the same branch lock.

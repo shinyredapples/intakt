@@ -53,6 +53,7 @@ use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTaskNotCleared;
+use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
@@ -172,9 +173,13 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
 use Intakt\Plugin\Gate\Contract\DependencyStep;
@@ -220,6 +225,7 @@ use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
 #[CoversClass(TaskAdmission::class)]
+#[CoversClass(OpenPullRequestOfTask::class)]
 #[CoversClass(BuildTaskOutcome::class)]
 #[CoversClass(BuildTaskRequest::class)]
 #[CoversClass(BuildRun::class)]
@@ -273,6 +279,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RefusedPush::class)]
 #[UsesClass(ChangeText::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(OpenChange::class)]
+#[UsesClass(OpenChangeListing::class)]
 #[UsesClass(OpenedChange::class)]
 #[UsesClass(ProposedChange::class)]
 #[UsesClass(RunCheckJob::class)]
@@ -427,6 +436,9 @@ final class BuildTaskTest extends TestCase
 
     private UmbrellaTasks $umbrellas;
 
+    /** @var list<string> */
+    private array $openPullRequests = [];
+
     public function testARemoteNamingAnotherGitHubRepositoryThanTheConfiguredOneIsRefusedBeforeAnythingIsRecordedPushedOrAskedOfTheForge(): void
     {
         $this->configuredRepository = 'acme/alpha';
@@ -498,6 +510,8 @@ final class BuildTaskTest extends TestCase
         self::assertSame(array_fill(0, 8, 'passed'), array_column($this->stepsIn($ledger), 'outcome'));
         self::assertSame('7', $ledger->payloads()[0]['task']);
         self::assertNull($this->stepsIn($ledger)[7]['failure']);
+        self::assertSame(['https://github.com/acme/alpha/pull/1'], array_column($this->stepsIn($ledger), 'change'));
+        self::assertSame('pull_request', $this->stepsIn($ledger)[7]['step']);
         self::assertSame([LedgerEventKind::PullRequestTextPassed, LedgerEventKind::BuildStepEnded, LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed, LedgerEventKind::BuildStepEnded, LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeOpened, LedgerEventKind::BuildStepEnded], array_slice($ledger->kinds(), 5));
         self::assertFileExists($this->clone.'/a.txt');
         self::assertStringEqualsFile($this->clone.'/b.txt', 'two');
@@ -508,6 +522,38 @@ final class BuildTaskTest extends TestCase
         self::assertStringContainsString("\ngpgsig ", $this->git(['cat-file', 'commit', 'feat/task'], $this->remote->path));
         self::assertSame(1, $this->changes->opened);
         self::assertSame([], glob($this->mirrors.'-hand-backs/*'));
+    }
+
+    public function testASecondRunForAnIssueWhosePullRequestIsStillOpenIsRefusedAtTheTaskStepAndBuildsNothing(): void
+    {
+        $this->runner = $this->committingRunner();
+        $ledger = new InMemoryLedger();
+        $build = $this->taskOf($ledger, [Issues::task(7)]);
+        $first = $build->run($this->request(7, $this->remote->path));
+        $this->openPullRequests = ['https://github.com/ACME/alpha/pull/1'];
+        $tip = $this->remoteTip();
+
+        $second = $build->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::PullRequest, null], [$first->last, $first->failure]);
+        self::assertSame(BuildStep::Task, $second->last);
+        self::assertSame('issue 7 of project "alpha" already has an open pull request of this install: https://github.com/acme/alpha/pull/1', $second->failure);
+        self::assertSame([['task', 'failed', $second->failure]], array_map(static fn (array $step): array => [$step['step'], $step['outcome'], $step['failure']], array_slice($this->stepsIn($ledger), 8)));
+        self::assertSame(1, $this->changes->calls);
+        self::assertSame($tip, $this->remoteTip());
+    }
+
+    public function testASecondRunForAnIssueWhosePullRequestIsNoLongerOpenGoesOnPastTheTaskStep(): void
+    {
+        $this->runner = $this->committingRunner();
+        $ledger = new InMemoryLedger();
+        $build = $this->taskOf($ledger, [Issues::task(7)]);
+        (void) $build->run($this->request(7, $this->remote->path));
+        $this->openPullRequests = ['https://github.com/acme/alpha/pull/2'];
+
+        (void) $build->run($this->request(7, $this->remote->path));
+
+        self::assertSame([['task', 'passed'], ['mirror', 'passed']], array_map(static fn (array $step): array => [$step['step'], $step['outcome']], array_slice($this->stepsIn($ledger), 8, 2)));
     }
 
     public function testABuildJobThatBuiltClearsTheQuestionAnEarlierBuildParkedTheTaskWith(): void
@@ -1958,8 +2004,20 @@ final class BuildTaskTest extends TestCase
         $branches = $this->branchPush($ledger);
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturnCallback(fn (string $project): UmbrellaTasks => 'alpha' === $project ? $this->umbrellas : new UmbrellaTasks());
+        // Read back by the admission, because a later run finds the task's pull request in the step rows an earlier run recorded.
+        $steps = new ReadBackLedger($ledger);
+        $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask(new TaskAdmission($issues, $umbrellas), $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $ledger, new PushRemoteCheck($configured), $this->locks);
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks);
+    }
+
+    // Lists what the test leaves open at the moment of the read, so one run can open a pull request and the next find it open or closed.
+    private function openChanges(): OpenChanges
+    {
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01 10:00:00 UTC')), $this->openPullRequests), null));
+
+        return $forge;
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

@@ -12,6 +12,13 @@ services:
         autowire: true
     Intakt\Tests\Core\Build\LocalChangeOpening: ~
     Intakt\Plugin\Forge\Contract\ChangeOpening: '@Intakt\Tests\Core\Build\LocalChangeOpening'
+    Intakt\Tests\Core\Build\LocalOpenChanges:
+        autowire: true
+    # Only the build's admission, because the watcher's tests list the pull requests of their own recording.
+    Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask:
+        autowire: true
+        arguments:
+            $changes: '@Intakt\Tests\Core\Build\LocalOpenChanges'
     # Only the build and check jobs' runner, because the review jobs keep the container runner their own tests use; the check job reads check-result from the same folder.
     Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob:
         autowire: true

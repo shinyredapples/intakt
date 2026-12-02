@@ -32,6 +32,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use LogicException;
@@ -296,7 +297,7 @@ final readonly class BuildTask
     /**
      * @param array<string, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null> $results
      */
-    private function pullRequest(BuildTaskRequest $request, array $results): ?string
+    private function pullRequest(BuildTaskRequest $request, array $results): EndedStep|string
     {
         $change = $this->changeOf($results);
         $pushed = $results[BuildStep::Push->value] ?? null;
@@ -305,7 +306,9 @@ final readonly class BuildTask
         assert($pushed instanceof PushedBranch);
         assert($change instanceof AcceptedChange);
 
-        return $this->pullRequests->failureOf($request, $change, $pushed);
+        $opened = $this->pullRequests->outcomeOf($request, $change, $pushed);
+
+        return $opened instanceof ChangeId ? EndedStep::ofPullRequest($opened) : $opened;
     }
 
     /**
