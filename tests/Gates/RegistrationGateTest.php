@@ -968,7 +968,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
     public function testApplicationCommandsRegisteredWithTheAttributePassTheGate(): void
     {
-        $sandbox = $this->commandSandbox($this->attributeCommand(), "->autoconfigure()");
+        $sandbox = $this->commandSandbox($this->attributeCommand(), '->autoconfigure()');
 
         $run = $sandbox->check('--only=registration');
 
@@ -1003,7 +1003,7 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         $sandbox = $this->attributeSandbox();
         file_put_contents($sandbox->root.'/src/ProbeCommand.php', "<?php\n\nnamespace Intakt\\Core\\Probe;\n\n".$class."\n");
-        $this->replaceIn($sandbox->root.'/src/Kernel.php', "final class Kernel", "require_once __DIR__.'/ProbeCommand.php';\n\nfinal class Kernel");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'final class Kernel', "require_once __DIR__.'/ProbeCommand.php';\n\nfinal class Kernel");
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('probe.command', 'Intakt\\Core\\Probe\\ProbeCommand')".$registration.";\n");
 
         return $sandbox;

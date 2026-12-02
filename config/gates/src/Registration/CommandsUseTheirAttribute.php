@@ -11,7 +11,7 @@ final readonly class CommandsUseTheirAttribute
     private const string TAG = 'console.command';
 
     /**
-     * @param array<mixed> $listing the decoded `debug:container --tag=console.command` JSON
+     * @param array<mixed> $listing
      */
     public function __construct(private array $listing)
     {
@@ -26,7 +26,7 @@ final readonly class CommandsUseTheirAttribute
     }
 
     /**
-     * @param array<string, array{class: string, names: list<string>|null}> $attributes the declared class and the attribute's names of each listed class, by the class as listed
+     * @param array<string, array{class: string, names: list<string>|null}> $attributes
      *
      * @return list<string>
      */
