@@ -185,7 +185,7 @@ final class EarlierBuildJobsTest extends TestCase
         );
     }
 
-    // A row as builds wrote it before a step's payload named its run.
+    // Written by hand, because BuildRun now always names the run and only builds recorded before it did left rows without one.
     private function unnamed(string $payload): RecordedEvent
     {
         return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20T10:00:00Z'));

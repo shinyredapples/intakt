@@ -76,17 +76,6 @@ final readonly class EarlierBuildJobs
         return [$runs, $unnamed];
     }
 
-    // Held at PHP's largest integer, because a sum past it would turn into a float, and a configured total can be any whole number up to it.
-    private function sum(int $tokens, int $more): int
-    {
-        return $more > PHP_INT_MAX - $tokens ? PHP_INT_MAX : $tokens + $more;
-    }
-
-    private function passed(RecordedEvent $row): bool
-    {
-        return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
-    }
-
     // A full session when a time is missing or runs backwards, because a job whose length cannot be read must not let the task run longer; a run whose clone failed or was never recorded started no job.
     private function secondsOf(?RecordedEvent $clone, ?RecordedEvent $job): int
     {
@@ -113,6 +102,17 @@ final readonly class EarlierBuildJobs
         $counts = BuildUsage::fromCounts(array_combine(BuildUsage::COUNTS, array_map($usage->number(...), BuildUsage::COUNTS)));
 
         return $counts?->total() ?? 0;
+    }
+
+    // Held at PHP's largest integer, because a sum past it would turn into a float, and a configured total can be any whole number up to it.
+    private function sum(int $tokens, int $more): int
+    {
+        return $more > PHP_INT_MAX - $tokens ? PHP_INT_MAX : $tokens + $more;
+    }
+
+    private function passed(RecordedEvent $row): bool
+    {
+        return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
     }
 
     private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): int
