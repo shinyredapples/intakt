@@ -15,7 +15,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 
-// The task's pull requests come from its own passed pull_request rows, because change_opened names the branch and never the issue; whether one is still open is the forge's answer, because the ledger records no closed or merged pull request.
+// The task's pull requests come from its own passed pull_request rows and the change_opened rows of the requested branch, because change_opened names the branch and never the issue; whether one is still open is the forge's answer, because the ledger records no closed or merged pull request.
 final readonly class OpenPullRequestOfTask
 {
     public function __construct(
@@ -61,6 +61,26 @@ final readonly class OpenPullRequestOfTask
             $change = $payload->text('change');
 
             if (null !== $change && '' !== trim($change) && $request->project === $payload->text('project') && (string) $request->issue === $payload->text('task') && BuildStep::PullRequest->value === $payload->text('step') && BuildStepOutcome::Passed->value === $payload->text('outcome')) {
+                $opened[$this->addressOf($change)] = $change;
+            }
+        }
+
+        return $opened + $this->openedOnBranchOf($request);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    // Also the pull requests opened on the branch this run would push, because a run recorded before its step row named the pull request, or cut off after change_opened, left no other link to it, and a second run there would only rewrite that pull request.
+    private function openedOnBranchOf(BuildTaskRequest $request): array
+    {
+        $opened = [];
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions('"branch":'.json_encode($request->branch, JSON_THROW_ON_ERROR)), LedgerEventKind::ChangeOpened) as $recorded) {
+            $payload = PayloadFields::of($recorded);
+            $change = $payload->text('change');
+
+            if (null !== $change && '' !== trim($change) && $request->project === $payload->text('project') && $request->branch === $payload->text('branch')) {
                 $opened[$this->addressOf($change)] = $change;
             }
         }
