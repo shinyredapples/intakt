@@ -571,7 +571,7 @@ final class RunBuildJobTest extends TestCase
     {
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[1000, $this->committed('a', $this->usageOf(42))], [1999, $this->committed('b', $this->usageOf(42))], [1, $this->committed('c', $this->usageOf(42))]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[1000, $this->committed('a', $this->usageOf(42))], [2299, $this->committed('b', $this->usageOf(42))], [1,$this->committed('c', $this->usageOf(42))]]);
 
         self::assertSame([false, false, true], $looks);
         self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
@@ -584,7 +584,7 @@ final class RunBuildJobTest extends TestCase
         $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
         $usage = $removed ? [] : $this->usageOf(0);
 
-        [$outcome, $looks] = $this->whenTheWatchLooks([[2999, $this->committed('a', $usage)], [1, $this->committed('a', $usage)]]);
+        [$outcome, $looks] = $this->whenTheWatchLooks([[3299, $this->committed('a', $usage)], [1,$this->committed('a', $usage)]]);
 
         self::assertSame([false, true], $looks);
         self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
@@ -642,7 +642,7 @@ final class RunBuildJobTest extends TestCase
 
         [$outcome, $looks] = $this->whenTheWatchLooks([[3000, $this->committed('a', $this->usageOf(42))]], log: "claude cut after 3000 seconds, its commits are kept\n");
 
-        self::assertSame([true], $looks);
+        self::assertSame([false], $looks);
         self::assertSame([BuildVerdict::Built, 'BUNDLE', null], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
     }
 

@@ -29,22 +29,32 @@ final readonly class EarlierBuildJobs
     {
         $seconds = 0;
         $tokens = 0;
+        [$runs, $unnamed] = $this->stepsOfEarlierRuns($run);
 
-        foreach ($this->stepsOfEarlierRuns($run) as $steps) {
+        foreach ($runs as $steps) {
             $seconds += $this->secondsOf($steps[BuildStep::Clone->value] ?? null, $steps[BuildStep::BuildJob->value] ?? null);
-            // Capped far above any task's total, because a sum past PHP's integers would turn into a float.
-            $tokens = min($tokens + $this->tokensOf($steps[BuildStep::BuildJob->value] ?? null), BuildUsage::MOST);
+            $tokens = $this->sum($tokens, $this->tokensOf($steps[BuildStep::BuildJob->value] ?? null));
+        }
+
+        // Rows without a run cannot be paired, so each passed clone or build_job among them may be a job of its own: the larger count of the two counts as full sessions.
+        $jobs = $unnamed[BuildStep::BuildJob->value] ?? [];
+        $clones = array_filter($unnamed[BuildStep::Clone->value] ?? [], $this->passed(...));
+        $seconds += max(count($jobs), count($clones)) * BuildLimits::SESSION_SECONDS;
+
+        foreach ($jobs as $job) {
+            $tokens = $this->sum($tokens, $this->tokensOf($job));
         }
 
         return new TaskSoFar($seconds, $tokens);
     }
 
     /**
-     * @return array<string, array<string, RecordedEvent>>
+     * @return array{array<string, array<string, RecordedEvent>>, array<string, list<RecordedEvent>>}
      */
     private function stepsOfEarlierRuns(BuildRun $run): array
     {
         $runs = [];
+        $unnamed = [];
 
         // The task as the step payload spells it, so the ledger hands over only this task's rows of any project; the decoded fields decide, never the text match.
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $run->task)), LedgerEventKind::BuildStepEnded) as $recorded) {
@@ -52,18 +62,35 @@ final readonly class EarlierBuildJobs
             $id = $payload->text('run');
             $step = $payload->text('step');
 
-            if ($run->project === $payload->text('project') && (string) $run->task === $payload->text('task') && null !== $id && $id !== $run->id && null !== $step) {
+            if ($run->project !== $payload->text('project') || (string) $run->task !== $payload->text('task') || null === $step || $id === $run->id) {
+                continue;
+            }
+
+            if (null === $id) {
+                $unnamed[$step][] = $recorded;
+            } else {
                 $runs[$id][$step] ??= $recorded;
             }
         }
 
-        return $runs;
+        return [$runs, $unnamed];
+    }
+
+    // Held at PHP's largest integer, because a sum past it would turn into a float, and a configured total can be any whole number up to it.
+    private function sum(int $tokens, int $more): int
+    {
+        return $more > PHP_INT_MAX - $tokens ? PHP_INT_MAX : $tokens + $more;
+    }
+
+    private function passed(RecordedEvent $row): bool
+    {
+        return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
     }
 
     // A full session when a time is missing or runs backwards, because a job whose length cannot be read must not let the task run longer; a run whose clone failed or was never recorded started no job.
     private function secondsOf(?RecordedEvent $clone, ?RecordedEvent $job): int
     {
-        $cloned = $clone instanceof RecordedEvent && BuildStepOutcome::Passed->value === PayloadFields::of($clone)->text('outcome');
+        $cloned = $clone instanceof RecordedEvent && $this->passed($clone);
 
         if (!$cloned) {
             return $job instanceof RecordedEvent ? BuildLimits::SESSION_SECONDS : 0;

@@ -57,13 +57,13 @@ final class BuildObservationTest extends TestCase
         self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));
     }
 
-    public function testForgedProgressAndAForgedLowCountNeverKeepABuildPastTheSessionAllowance(): void
+    public function testForgedProgressAndAForgedLowCountNeverKeepABuildPastTheCeilingInSeconds(): void
     {
         $clock = new MockClock('2026-11-28 10:00:00 UTC');
         $rule = new BuildStopRule($clock);
         $watch = $rule->startWatching(new BuildLimits(10, 60, 100, 1000, 9_000), $this->observation($this->figures('a', [], false))->progress(0), new TaskSoFar(0, 0));
 
-        $clock->sleep(BuildLimits::SESSION_SECONDS);
+        $clock->sleep(BuildLimits::SESSION_SECONDS + BuildLimits::CEILING_MARGIN_SECONDS);
         $watch = $rule->observe($watch, $this->observation($this->figures('forged', ['testB' => 'x'], true))->progress(0));
 
         self::assertSame(BuildStopCause::RunawayCeiling, $rule->stopCause($watch));

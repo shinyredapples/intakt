@@ -94,6 +94,61 @@ final class EarlierBuildJobsTest extends TestCase
         self::assertEquals(new TaskSoFar(400, 0), new EarlierBuildJobs($ledger)->of($this->current()));
     }
 
+    public function testAnAskedBuildJobRowOfAParkedRunCountsItsTimeAndItsTokens(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->cloned(new BuildRun('sample', 42, 'run-1'), 0),
+            $this->row(new BuildRun('sample', 42, 'run-1'), new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Asked, null, null, $this->usage(70)), 900),
+        );
+
+        self::assertEquals(new TaskSoFar(900, 70), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testBuildJobRowsWithoutARunEachCountAsAFullSessionWithTheirTokens(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}'),
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"passed","usage":{"reading":"read","input_tokens":0,"output_tokens":8,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}'),
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"failed"}'),
+        );
+
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 8), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testPassedCloneRowsWithoutARunEachCountAsAFullSessionAndAFailedOneCountsNothing(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}'),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}'),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"failed"}'),
+        );
+
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testTokensOfEarlierJobsAddUpPastTheMostOneCountMayHold(): void
+    {
+        $most = SessionUsage::read(new BuildUsage(BuildUsage::MOST, 1, 0, 0));
+        $ledger = $this->ledgerOf(
+            $this->cloned(new BuildRun('sample', 42, 'run-1'), 0),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-1'), 10, $most),
+            $this->cloned(new BuildRun('sample', 42, 'run-2'), 20),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-2'), 30, $most),
+        );
+
+        self::assertEquals(new TaskSoFar(20, 2 * (BuildUsage::MOST + 1)), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testTheTokensOfEarlierJobsAreHeldAtTheLargestInteger(): void
+    {
+        $ledger = $this->ledgerOf(...array_map(
+            fn (int $run): RecordedEvent => $this->jobEnded(new BuildRun('sample', 42, 'run-'.$run), 0, SessionUsage::read(new BuildUsage(BuildUsage::MOST, BuildUsage::MOST, BuildUsage::MOST, BuildUsage::MOST))),
+            range(1, 2400),
+        ));
+
+        self::assertSame(PHP_INT_MAX, new EarlierBuildJobs($ledger)->of($this->current())->tokens);
+    }
+
     public function testTheRunningRunAndOtherTasksAndProjectsAreNotCounted(): void
     {
         $ledger = $this->ledgerOf(
@@ -128,6 +183,12 @@ final class EarlierBuildJobsTest extends TestCase
             new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload($ended)),
             new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)),
         );
+    }
+
+    // A row as builds wrote it before a step's payload named its run.
+    private function unnamed(string $payload): RecordedEvent
+    {
+        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20T10:00:00Z'));
     }
 
     // Filtered on the mentioned texts, because the ledger's query hands back only rows whose payload holds one.

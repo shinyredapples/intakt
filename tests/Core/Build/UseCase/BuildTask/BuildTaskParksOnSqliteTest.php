@@ -445,7 +445,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
             exec sleep 120
             SH);
 
-        self::assertSame([false, false, true], $looks);
+        self::assertSame([false, false, false, true], $looks);
         self::assertStringContainsString('"step":"build_job","outcome":"passed","failure":null,"stop_cause":"runaway_ceiling"', $payload);
     }
 
