@@ -309,7 +309,9 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 
 The command half of the `registration` gate runs after the route half in `RegistrationGate::outcomeIn()` and merges both finding lists. `BootedConsole::commands()` reads `debug:container --tag=console.command --format=json --env=prod`, whose definitions list each service's `class` and its `console.command` tags with their `command` parameter.
 
-`Intakt\Gates\Registration\CommandsRegisteredByAttribute` sends the listed classes to the booted console with its hook `READ_COMMAND_ATTRIBUTES`, which answers for each class the class it reflects to and the names of its `#[AsCommand]` (the name and aliases Symfony folds into one list split on `|`, without the empty mark of a hidden command), or none without the attribute. The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
+`Intakt\Gates\Registration\CommandsRegisteredByAttribute` sends the listed classes to the booted console with its hook `READ_COMMAND_ATTRIBUTES`, which answers for each class the class it reflects to and the names of its `#[AsCommand]` (the name and aliases Symfony folds into one list split on `|`, without the empty mark of a hidden command), or none without the attribute.
+
+The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
 An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
 
