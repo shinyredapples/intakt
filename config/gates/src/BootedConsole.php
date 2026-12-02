@@ -40,7 +40,7 @@ final readonly class BootedConsole
     // Because Symfony's console heads a thrown error with the file and line it came from, a line of only that shape names where the boot failed and holds nothing the change's code wrote.
     private const string ERROR_LOCATION = '/^In (?:[\w.-]+|n\/a) line (?:\d+|n\/a):$/';
 
-    private const array OPTIONS =['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
+    private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
     public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
     {
