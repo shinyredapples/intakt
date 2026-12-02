@@ -34,7 +34,7 @@ use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
 use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// From the compiled container, since its values are in force until the cache is cleared; every text is redacted, since a key may hold a credential by mistake.
+// From the compiled container, in force until the cache is cleared; every text is redacted, since a key may hold a credential.
 /**
  * @phpstan-type Rates array{input: float, output: float, cache_read: float, cache_write: float}
  * @phpstan-type Watch array{repository: string, base: string, task: string, github?: string, eligibility_label: string}
@@ -345,12 +345,12 @@ final readonly class InstallSettings
         return implode('; ', $parts);
     }
 
-    // Judged without its digest, because only there an @ is part of an image's name; hidden when the pattern fails.
+    // Without its digest after an image reference, since only there an @ belongs to the name.
     private function image(string $image): string
     {
-        $name = preg_replace('~@sha256:[0-9a-f]{64}\z~', '', $image);
+        $named = preg_match('~\A(?!.*//)([\w.:/-]+)@sha256:[0-9a-f]{64}\z~', $image, $match);
 
-        return null === $name || SignIn::mayBeIn($name) ? Redaction::MARKER : $this->redactor->redact($image);
+        return SignIn::mayBeIn(1 === $named ? $match[1] : $image) ? Redaction::MARKER : $this->redactor->redact($image);
     }
 
     /**
