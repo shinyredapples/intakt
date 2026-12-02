@@ -14,6 +14,7 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\HttpFoundation\Response;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
@@ -477,7 +478,7 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         yield 'a service ID' => ['probe.hidden'];
         yield 'the name of a PHP class' => ['ArrayObject'];
-        yield 'the name of a vendor class' => ['Symfony\Component\HttpFoundation\Response'];
+        yield 'the name of a vendor class' => [Response::class];
     }
 
     public function testAConfigRouteNamingAServiceTheListingHidesThatBuildsAVendorControllerPassesTheGate(): void
