@@ -50,6 +50,12 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** its AI stopped without an answer while offline: a wait, not a failure, not resumed yet.
 - **What to do:** click **Stop** (a round hides the start button), then start another round once online.
 
+## A review does not start while offline
+
+- **What you see:** starting a review on the dashboard or with `intakt:review` shows "Nothing new starts while the start gate answers "offline"; try again once it allows starts." The command exits with `1`.
+- **Why:** while the network is offline, Intakt starts nothing new. A reviewer already queued waits and tries again by itself every 60 seconds, and the watcher starts no round until the network is back. Reviewers already running go on.
+- **What to do:** start the review again once you are online. Nothing was stored, so nothing needs cleaning up; queued reviewers and the watcher need nothing from you.
+
 ## The round ends with "no outcome in time"
 
 - **What you see:** the review ends blocked with the reason "no outcome in time".

@@ -17,6 +17,7 @@ final readonly class ProbedOutageStatus implements OutageStatus
     ) {
     }
 
+    // Asked anew on every start, because a kept answer would refuse starts after the network is back; offline, each question waits until every probe has failed, which delays only starts that would wait anyway.
     #[Override]
     public function isOffline(): bool
     {
