@@ -37,7 +37,6 @@ use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\AI\Platform\Bridge\Anthropic\Claude;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -49,8 +48,6 @@ use Symfony\Contracts\Service\ServiceProviderInterface;
 
 // Covers nothing because the behavior is in config/packages/ai.php, which is not a class.
 #[CoversNothing]
-#[UsesClass(ShareStanding::class)]
-#[UsesClass(WeeklyStarts::class)]
 final class ProjectTiersTest extends KernelTestCase
 {
     // The compiled containers are keyed by these variables alone, so the container must not read at compile time any other variable that a test changes, or a reused container would carry a stale value.
@@ -227,7 +224,7 @@ final class ProjectTiersTest extends KernelTestCase
         $container = $this->bootedContainer();
 
         self::assertSame([0 => 0], $container->getParameter(LanesServices::WEEKLY_SHARES));
-        self::assertSame([0], array_keys((array) $container->getParameter(BuildServices::ROUTING)));
+        self::assertSame([0], array_keys($container->getParameter(BuildServices::ROUTING)));
     }
 
     public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void
