@@ -198,25 +198,18 @@ final readonly class AccountPlatform implements PlatformInterface
         return null === $seconds ? null : max(1, min(AccountCooldowns::LONGEST_SECONDS, $seconds));
     }
 
-    // A spent plan's limit comes without a reset (CodexAccountFailure), so only it waits for the plan's measured reset. A reset of zero or less waits the same second as a header of zero, because both stores save no window for it and the call could then report no wait at all. The account cools before the pin, and a failing write of either is logged and costs neither the other its window nor the caller the provider's 429.
+    // A pinned router provider's 429 cools only the pin, so a pinned fallback on the account stays free (issue #2861); the account cools when nothing is pinned or the pin could not be saved, so no 429 is followed by a call at once. A reset of zero or less waits a second, because the stores save no window for it.
     private function coolDownLimited(?int $reset): void
     {
         $retryAfter = null === $reset ? null : max(1, $reset);
         // Noted before either store is written, because a pinned call whose windows were not saved still has to wait what the limit named (AccountFailoverPlatform::typed()).
-        $this->failures->limitedUntil($this->account, $this->clock->now()->getTimestamp() + min(AccountCooldowns::LONGEST_SECONDS, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
+        $this->failures->limitedUntil($this->account, AccountWaits::limitEnd($this->clock->now(), $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
 
-        try {
-            if (null === $retryAfter && $this->account->provider->spendsAPlan()) {
-                $this->cooldowns->coolDownUntilPlanResets($this->account);
-            } else {
-                $this->cooldowns->coolDown($this->account, $retryAfter);
-            }
-            // Boundary: any failure of the account store is logged, because the provider's 429 must still reach the caller and the pin must still cool.
-        } catch (Throwable $notSaved) {
-            $this->logger->warning('The cooldown of account {account} could not be saved.', ['account' => $this->account->key(), 'exception' => $notSaved]);
+        if ($this->coolDownPinned($retryAfter)) {
+            return;
         }
 
-        $this->coolDownPinned($retryAfter);
+        $this->coolDownAccount($retryAfter);
     }
 
     // Judged by the digits that matter, because a delay too long for an integer is still a valid delay of at least a day.
@@ -244,16 +237,35 @@ final readonly class AccountPlatform implements PlatformInterface
     }
 
     // The pinned provider keeps its own window, which alone says how long the call waits for it (AccountFailoverPlatform); logged instead of thrown, because the provider's 429 must still reach the caller.
-    private function coolDownPinned(?int $retryAfter): void
+    private function coolDownPinned(?int $retryAfter): bool
     {
         if (!$this->pinned instanceof PinnedProvider) {
-            return;
+            return false;
         }
 
         try {
             $this->pinnedCooldowns->coolDown($this->pinned, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET);
         } catch (PinnedProviderCooldownNotSaved $notSaved) {
             $this->logger->warning('The cooldown of pinned provider {pinned} could not be saved.', ['pinned' => $this->pinned->key(), 'exception' => $notSaved]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    // A spent plan's limit comes without a reset (CodexAccountFailure), so only it waits for the plan's measured reset.
+    private function coolDownAccount(?int $retryAfter): void
+    {
+        try {
+            if (null === $retryAfter && $this->account->provider->spendsAPlan()) {
+                $this->cooldowns->coolDownUntilPlanResets($this->account);
+            } else {
+                $this->cooldowns->coolDown($this->account, $retryAfter);
+            }
+            // Boundary: any failure of the account store is logged, because the provider's 429 must still reach the caller.
+        } catch (Throwable $notSaved) {
+            $this->logger->warning('The cooldown of account {account} could not be saved.', ['account' => $this->account->key(), 'exception' => $notSaved]);
         }
     }
 }

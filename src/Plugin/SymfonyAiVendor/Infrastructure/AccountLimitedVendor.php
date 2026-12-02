@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
-use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
@@ -31,7 +31,7 @@ final readonly class AccountLimitedVendor implements Vendor
         #[Autowire(service: SymfonyAiVendor::class)]
         private Vendor $vendor,
         private TierResolver $resolver,
-        private AccountCooldowns $cooldowns,
+        private TierInvoker $tiers,
     ) {
     }
 
@@ -74,21 +74,24 @@ final readonly class AccountLimitedVendor implements Vendor
     // The account that failed is cooling down by now, so the wait is until any account of the vendor is free, not until that account's own reset; a transient failure waits too, because its account cools down like a limited one. A tier with substitutes starts again at once instead, in a new conversation on whichever provider is free then, or ends blocked when none is.
     private function nextAccountOrWait(string $project, Tier $tier, ProviderRateLimited|ProviderFailedTransiently $out): VendorAccountOut|ProviderRateLimited
     {
-        if ($this->resolver->hasSubstitutes($project, $tier)) {
+        $carried = $this->carriedWait($out);
+        // A wait no store holds is waited for with substitutes too, because the next selection reads the stores and would send to the limited model again at once.
+        if (($carried->isInAStore ?? true) && $this->resolver->hasSubstitutes($project, $tier)) {
             return new VendorAccountOut($out);
         }
 
-        $wait = $this->carriedWait($out) ?? $this->cooldowns->secondsUntilAnAccountIsFree($this->resolver->resolve($project, $tier)->provider);
+        // The model's own windows, because a limit read from a stream carries no wait.
+        $wait = $carried->secondsUntilAnAccountIsFree ?? $this->tiers->secondsUntilFree($this->resolver->resolve($project, $tier));
 
         return 0 === $wait ? new VendorAccountOut($out) : new ProviderRateLimited($wait, $out);
     }
 
     // The account failover read its wait from the account and the pinned provider windows in the same read that found no account free, so it is used as it is; the account cooldowns alone know nothing of a pinned provider and could read 0 while it still cools.
-    private function carriedWait(Throwable $out): ?int
+    private function carriedWait(Throwable $out): ?EveryAccountCoolingDown
     {
         for ($cause = $out->getPrevious(); $cause instanceof Throwable; $cause = $cause->getPrevious()) {
             if ($cause instanceof EveryAccountCoolingDown) {
-                return $cause->secondsUntilAnAccountIsFree;
+                return $cause;
             }
         }
 
