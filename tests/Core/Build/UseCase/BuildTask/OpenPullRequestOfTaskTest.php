@@ -67,7 +67,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
         $this->recorded('beta', 7, EndedStep::ofPullRequest(new ChangeId('https://github.com/acme/beta/pull/1')));
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::PullRequest, 'the forge refused the pull request'));
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::Push, null));
-        // A passed row written before the step recorded its pull request.
+        // Without a change, because a row written before the step recorded its pull request names none.
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"r","step":"pull_request","outcome":"passed","failure":null}'))->succeeded());
         $forge = $this->createMock(OpenChanges::class);
         $forge->expects(self::never())->method('listOpen');
@@ -99,7 +99,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
     private function listing(string ...$changes): OpenChanges
     {
         $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturn(OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01 10:00:00 UTC')), array_values($changes)), null));
+        $forge->method('listOpen')->willReturn(OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01T10:00:00Z')), array_values($changes)), null));
 
         return $forge;
     }

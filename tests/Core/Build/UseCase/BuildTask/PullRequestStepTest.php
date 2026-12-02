@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PullRequestStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
@@ -43,6 +46,7 @@ use Throwable;
 
 #[CoversClass(PullRequestStep::class)]
 #[UsesClass(AcceptedChange::class)]
+#[UsesClass(EndedStep::class)]
 #[UsesClass(BuildTaskRequest::class)]
 #[UsesClass(PushBranch::class)]
 #[UsesClass(PushRecords::class)]
@@ -78,10 +82,10 @@ final class PullRequestStepTest extends TestCase
         $pushed = $push->push($this->scenario->request());
         self::assertInstanceOf(PushedBranch::class, $pushed);
 
-        $opened = $this->stepOf($push)->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), $pushed);
+        $ended = $this->stepOf($push)->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), $pushed);
 
-        self::assertInstanceOf(ChangeId::class, $opened);
-        self::assertStringEndsWith('/pull/1', $opened->value);
+        self::assertSame([BuildStep::PullRequest, BuildStepOutcome::Passed, null], [$ended->step, $ended->outcome, $ended->failure]);
+        self::assertSame('https://github.com/acme/widgets/pull/1', $ended->change?->value);
         self::assertSame(1, $this->scenario->changes->opened);
         self::assertEquals($this->text(), $this->scenario->changes->text);
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed, LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeOpened], $this->scenario->ledger->kinds());
@@ -91,7 +95,7 @@ final class PullRequestStepTest extends TestCase
     {
         $failure = $this->stepOf($this->scenario->push())->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
-        self::assertSame('The branch was not pushed: this head of task is not pushed yet, so no pull request is opened', $failure);
+        self::assertSame([BuildStepOutcome::Failed, 'The branch was not pushed: this head of task is not pushed yet, so no pull request is opened', null], [$failure->outcome, $failure->failure, $failure->change]);
         self::assertSame(0, $this->scenario->changes->calls);
     }
 
@@ -99,14 +103,14 @@ final class PullRequestStepTest extends TestCase
     {
         $failure = $this->stepOf($this->openingThrowing(new ForgeWriteFailed('the forge refused the pull request')))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
-        self::assertSame('the forge refused the pull request', $failure);
+        self::assertSame('the forge refused the pull request', $failure->failure);
     }
 
     public function testAChangeTextHoldingASecretGivesTheRefusalAsTheFailure(): void
     {
         $failure = $this->stepOf($this->openingThrowing(ChangeTextHoldsSecret::inTheText()))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
-        self::assertSame('The pull request text trips the secret scan, so no pull request is opened or updated.', $failure);
+        self::assertSame('The pull request text trips the secret scan, so no pull request is opened or updated.', $failure->failure);
     }
 
     public function testAMirrorThatCannotBeNamedGivesItsMessageAndOpensNothing(): void
@@ -116,7 +120,7 @@ final class PullRequestStepTest extends TestCase
 
         $failure = new PullRequestStep($this->scenario->push(), $checkout)->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()), new PushedBranch(str_repeat('a', 40), 'refs/heads/main', changeRecords: 0));
 
-        self::assertSame('the project name is no folder name', $failure);
+        self::assertSame('the project name is no folder name', $failure->failure);
         self::assertSame(0, $this->scenario->changes->calls);
     }
 

@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\PushedBranch;
-use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 
@@ -23,13 +23,13 @@ final readonly class PullRequestStep
     ) {
     }
 
-    // The opened pull request's id, because its step row is the only record that ties the pull request to the issue, which a later run of the task reads to find it.
-    public function outcomeOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): ChangeId|string
+    // A passed step names the pull request it opened, because its step row is the only record that ties the pull request to the issue, which a later run of the task reads to find it.
+    public function outcomeOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): EndedStep
     {
         try {
-            return $this->branches->openChange($this->pushOf($request, $change), $pushed);
+            return EndedStep::ofPullRequest($this->branches->openChange($this->pushOf($request, $change), $pushed));
         } catch (BuildCheckoutFailed|BranchNotPushed|ChangeTextHoldsSecret|ForgeWriteFailed $failure) {
-            return $failure->getMessage();
+            return EndedStep::of(BuildStep::PullRequest, $failure->getMessage());
         }
     }
 

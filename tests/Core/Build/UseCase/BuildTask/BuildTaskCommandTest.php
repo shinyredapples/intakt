@@ -485,7 +485,7 @@ final class BuildTaskCommandTest extends TestCase
         // Read back by the admission, because a later run finds the task's pull request in the step rows an earlier run recorded.
         $steps = new ReadBackLedger($ledger);
         $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01 10:00:00 UTC')), $this->openPullRequests), null));
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01T10:00:00Z')), $this->openPullRequests), null));
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
         return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));

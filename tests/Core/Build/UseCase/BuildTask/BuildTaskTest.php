@@ -2011,15 +2011,6 @@ final class BuildTaskTest extends TestCase
         return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks);
     }
 
-    // Lists what the test leaves open at the moment of the read, so one run can open a pull request and the next find it open or closed.
-    private function openChanges(): OpenChanges
-    {
-        $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01 10:00:00 UTC')), $this->openPullRequests), null));
-
-        return $forge;
-    }
-
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.
     private function branchPush(Ledger $ledger): PushBranch
     {
@@ -2028,6 +2019,15 @@ final class BuildTaskTest extends TestCase
         $key = new SigningKey(is_file($file) ? $file : PushScenario::generateKey($file), new Filesystem(), new GuardedRun());
 
         return new PushBranch($branches, new SignedCommits($branches, $key), new PushRecords(new ReadBackLedger($ledger)), $this->changes, new LockFactory(new InMemoryStore()));
+    }
+
+    // Lists what the test leaves open at the moment of the read, so one run can open a pull request and the next find it open or closed.
+    private function openChanges(): OpenChanges
+    {
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01T10:00:00Z')), $this->openPullRequests), null));
+
+        return $forge;
     }
 
     private function checkoutIn(string $directory): GitBuildCheckout

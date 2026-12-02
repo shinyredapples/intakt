@@ -67,7 +67,7 @@ final class TaskAdmissionTest extends TestCase
     {
         $this->openedPullRequest();
         $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-02 10:00:00 UTC')));
+        $forge->method('listOpen')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-02T10:00:00Z')));
 
         $task = $this->admission($forge)->taskOf($this->request());
 
@@ -98,7 +98,7 @@ final class TaskAdmissionTest extends TestCase
     private function listing(string ...$changes): OpenChanges
     {
         $forge = self::createStub(OpenChanges::class);
-        $forge->method('listOpen')->willReturn(OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01 10:00:00 UTC')), array_values($changes)), null));
+        $forge->method('listOpen')->willReturn(OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01T10:00:00Z')), array_values($changes)), null));
 
         return $forge;
     }
