@@ -348,7 +348,7 @@ final class InstallSettingsTest extends TestCase
 
     public function testAnOrdinaryTaskIsShownAsItIs(): void
     {
-        foreach (['Note: Foo::bar() at 12:30!', 'Is it "done"? See a?b/*.php', 'Fix #123', 'Ask a@b.example, is it ready?', 'Note: is it #12?', 'Read https://h:80/a (and http://h/b)', '@team, 100% of 20%25'] as $task) {
+        foreach (['Note: Foo::bar() at 12:30!', 'Is it "done"?', 'Fix #123', 'Ask a@b.example, is it ready?', 'Note: is it #12?', 'Read https://h:80/a (and http://h/b)', '@team, 100% of 20%25'] as $task) {
             $this->assertOverride('/fixture, base main, task: '.$task, ['watch' => ['task' => $task] + self::WATCH], 'watchedRepository');
         }
     }
@@ -399,7 +399,9 @@ final class InstallSettingsTest extends TestCase
             'reviewJob' => '[redacted]',
         ], array_map(static fn (ProjectDefault $row): string => $row->overrides[0]->value, array_filter(get_object_vars($settings), static fn (mixed $row): bool => $row instanceof ProjectDefault && [] !== $row->overrides)));
         $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => 'u:v＠h'] + self::WATCH], 'watchedRepository');
-        $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => '"h: a?v"'] + self::WATCH], 'watchedRepository');
+        foreach (['"h: a?v"', 'See a?b/*.php'] as $task) {
+            $this->assertOverride('/fixture, base main, task: '.InstallSettings::HIDDEN_TASK, ['watch' => ['task' => $task] + self::WATCH], 'watchedRepository');
+        }
     }
 
     private function settingsWith(string $text): SettingsInForce
