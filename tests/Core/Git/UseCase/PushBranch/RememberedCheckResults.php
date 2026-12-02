@@ -28,7 +28,7 @@ final class RememberedCheckResults implements CheckResults
     #[Override]
     public function carryToSigned(string $checked, string $signed): void
     {
-        if (isset($this->byHead[$checked])) {
+        if (isset($this->byHead[$checked]) && !isset($this->byHead[$signed])) {
             $this->byHead[$signed] = $this->byHead[$checked];
         }
     }

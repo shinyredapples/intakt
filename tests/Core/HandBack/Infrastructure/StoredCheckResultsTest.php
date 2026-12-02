@@ -123,6 +123,21 @@ final class StoredCheckResultsTest extends KernelTestCase
         self::assertEquals($direct, $this->results()->ofHead(self::OTHER_HEAD));
     }
 
+    public function testACheckOfTheSignedHeadWrittenWhileTheCarryRunsIsKept(): void
+    {
+        $database = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true, 'wrapperClass' => WriteInterleavingConnection::class]);
+        $database->executeStatement('CREATE TABLE handback_check_result (head TEXT PRIMARY KEY, verdict TEXT, duration_ms INTEGER, passed_gates TEXT, test_count INTEGER)');
+        $results = new StoredCheckResults($database, self::createStub(LoggerInterface::class));
+        $results->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 42, null, null));
+        $direct = new HeadCheckResult(CheckVerdict::Failed, 99, null, 2);
+        self::assertInstanceOf(WriteInterleavingConnection::class, $database);
+        $database->beforeNextWrite = static fn () => $results->record(self::OTHER_HEAD, $direct);
+
+        $results->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($direct, $results->ofHead(self::OTHER_HEAD));
+    }
+
     public function testACarryTheDatabaseRefusesIsLoggedAndNotThrown(): void
     {
         $logger = $this->createMock(LoggerInterface::class);

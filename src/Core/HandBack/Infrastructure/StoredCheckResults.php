@@ -56,35 +56,24 @@ final readonly class StoredCheckResults implements CheckResults
         }
 
         try {
-            $this->connection->transactional(fn () => $this->carry($checked, $signed));
+            $this->carry($checked, $signed);
         } catch (Exception $notCarried) {
             $this->logger->warning('The check result of a head was not carried to its signed commit.', ['head' => $checked, 'signed' => $signed, 'exception' => $notCarried]);
         }
     }
 
+    // One statement and never a delete, because a check recorded for the signed head itself says more than a copy from the commit before signing, also when it commits while the carry runs: the copy then fails on the key and that check stays.
     /**
      * @throws Exception
      */
-    // A result the signed head already has stays, because a check that ran on that head itself says more than a copy from the commit before signing.
     private function carry(string $checked, string $signed): void
     {
-        if ($this->hasRow($signed)) {
-            return;
-        }
-
-        $result = $this->stored($checked);
-
-        if ($result instanceof HeadCheckResult) {
-            $this->replace($signed, $result);
-        }
-    }
-
-    /**
-     * @throws Exception
-     */
-    private function hasRow(string $head): bool
-    {
-        return false !== $this->connection->fetchOne('SELECT 1 FROM '.self::TABLE.' WHERE head = ?', [$head]);
+        $this->connection->executeStatement(
+            'INSERT INTO '.self::TABLE.' (head, verdict, duration_ms, passed_gates, test_count)'
+            .' SELECT ?, verdict, duration_ms, passed_gates, test_count FROM '.self::TABLE.' WHERE head = ?'
+            .' AND NOT EXISTS (SELECT 1 FROM '.self::TABLE.' WHERE head = ?)',
+            [$signed, $checked, $signed],
+        );
     }
 
     private function replace(string $head, HeadCheckResult $result): void
