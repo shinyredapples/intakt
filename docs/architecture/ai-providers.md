@@ -86,9 +86,9 @@ A call that fails when it is sent with such an exception (the CLI crashing, a no
 
 When `FailoverPlatform` fails with every account and all of them now cool down, the error becomes `EveryAccountCoolingDown`. When an account is free again and limits ended the call (`SendFailures::endedByLimits()`: each account it was sent to was limited, or for a pinned call at least one was and the others were rejected), the outcome depends on which account is free (`AccountFailoverPlatform::typed()`).
 
-When a free account is one the call never sent to (skipped by its pre-send read, or not free when the call began; `freedUntried()`) and no limited account is startable, the error becomes `EveryAccountCoolingDown` with a wait of one second, so the vendor's retry reaches that account.
+When a free account is one the call never sent to (skipped by its pre-send read, or not free when the call began; `freedUntried()`), the error becomes `EveryAccountCoolingDown` with a wait of one second, so the vendor's retry reaches that account: always for an unpinned call, whose limit cooled the account, and for a pinned call when no limited account is startable (`PinnedProviderWaitAtCompareTest` forces the unpinned order).
 
-Otherwise, as when no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975), a pinned call, or one with a freed untried account, becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; another unpinned call keeps the failover's error.
+Otherwise, as when no window stands for a limited account (a pin ended between its save and that read, or a store saved none; issue #3975), a pinned call becomes `EveryAccountCoolingDown` with the shortest wait its limited accounts named, never a flat second; an unpinned call keeps the failover's error.
 
 That wait is, per account, the latest of its limit's end (`SendFailures::limitedEnd()`), the end now stored for it and its left-out `resetsAt`, compared as ends and rounded only in the reported wait. Then it is the shortest over those and over the stored or left-out end still ahead of every other account whose key this call did not see rejected. So the wait does not depend on whether a limited account's window was saved.
 
@@ -184,7 +184,7 @@ Runs of spaces are read as one, because asctime pads a one-digit day with a spac
 
 Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date or `0` gives one second, like an exception's own reset of zero or less (Symfony AI's generic bridge drops the header when it builds its exception; symfony/ai#2913 is open for it, reproduced in `upstream/ai-failover-platform-deferred-rate-limit/GenericRetryAfterHeaderTest.php`). Without a header that parses, and for a 429 thrown while the call is sent without its own wait, the wait is 60 seconds (`AccountCooldowns::SECONDS_WITHOUT_RESET`).
 
-The wait cools only the pin (issue #2861): the account keeps no window, so its other models are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait.
+The wait cools only the pin (issue #2861): the account keeps no window, so its other models are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait while its stored cooldown or a ceiling still holds.
 
 If the account write fails, the 429 stays the result.
 

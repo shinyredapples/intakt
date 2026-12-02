@@ -1356,7 +1356,7 @@ Every such review is recorded in the ledger as `usage_recorded` events: one when
 
 A call the provider refuses because of a rate limit or quota fails with a clear error that carries the time to wait when the provider sent one; other temporary provider errors fail with their own error, so a later retry can tell them apart.
 
-Either one cools the account down, also when it arrives while the answer is being streamed (a router provider's limit pauses only that router provider), and the review moves to another account of the same provider when one is free (see [More than one account of a provider](#more-than-one-account-of-a-provider)).
+Either one cools the account down, also when it arrives while the answer is being streamed (a router provider's limit pauses only that router provider), and the review moves to another account of the same provider when one is free and no part of the answer has arrived yet (see [More than one account of a provider](#more-than-one-account-of-a-provider)).
 
 Run `php bin/console intakt:vendor:probe` after you set or change a provider key, to check the setup before a first review. It checks the real setup: it sends one tiny call to each enabled provider your projects use and prints a line with the model and the tokens used (prompt, completion, cached, total, remaining). It uses the keys from your environment, costs a few tokens per provider, and exits with 1 if any call fails. It checks only the providers your projects' tiers use, so a provider none of them uses is not called (the provider of an account the Waiting on you page names may be one of them), and it does not tell whether Intakt reads an account's usage again. A failed call shows only the kind of error, never the provider's message, so a key it echoes stays off your screen. A provider that is switched off (see the `Provider "..." is disabled` lines above) is not probed.
 
@@ -1678,7 +1678,7 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 
   Intakt sends it no call while the pause lasts, also from other workers on this computer, and calls it again once the pause has ended. When another account can take the call and the rate limit comes before any part of the answer has arrived, also while the answer is read, the same call goes there at once.
 
-  When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less.
+  When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less. When neither the router provider's pause nor the account's can be saved, the reviewer waits it out even with substitutes.
 
   The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. Moving on to another router provider instead of waiting comes in a later change.
 

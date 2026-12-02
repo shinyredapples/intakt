@@ -138,7 +138,7 @@ No worker on this computer calls it from that account. The account pauses only w
 
 What happens to the call then:
 - When another account of the same company is free, the call goes there at once, unless its answer has begun.
-- When no account is free and you named substitutes, the first that can answer reviews in its place. When none can answer, the review ends blocked.
+- When no account is free and you named substitutes, the first that can answer reviews in its place. When none can answer, the review ends blocked. When neither pause could be saved, the reviewer waits it out even with substitutes.
 - Without a named substitute, the reviewer waits until an account can take the call again, never before the pause on it ends.
 
 Planned: moving on to another router provider instead.
