@@ -1502,7 +1502,7 @@ The review runs once per round and finding: a message delivered again asks no mo
 
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
 
-When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (the round, the finding id, the key and the first round of each earlier head; `earlier_rounds` lists the first flagging rounds known when the hand-over was recorded, and a later judging leaves the recorded payload as it is), asks no escalation review and reuses no kept verdict.
+When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (the round, the finding id, the key and the first rounds of the earlier heads known then, kept as recorded), asks no escalation review and reuses no kept verdict.
 
 A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 

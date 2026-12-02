@@ -34,7 +34,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 
-// Heads B and C are judged while the round on head A still collects, so C's escalation review is queued as a second head's and A's later judging makes C the third head: the queued message is handled after the hand-over.
+// B and C are judged while A's round still collects, so C's escalation is queued as a second head's; A's later judging makes C the third head and the message is handled after the hand-over.
 #[Group('persistence')]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]
@@ -215,7 +215,7 @@ final class EscalationAfterHandOverTest extends KernelTestCase
         return [$b, $c, $queued];
     }
 
-    // Heads B and C flag both keys and A only the first, judged B, C, A, because then C is handed over for the first key while the second key's escalation of C is already queued.
+    // B and C flag both keys and A only the first, judged B, C, A, so C is handed over for the first key while the second key's escalation of C is queued.
     /**
      * @return array{string, string, EscalateRecurringP1}
      */

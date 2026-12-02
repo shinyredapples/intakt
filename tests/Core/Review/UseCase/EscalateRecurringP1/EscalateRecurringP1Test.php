@@ -1031,7 +1031,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         return $this->judged($this->completedAt(self::HEAD_B, $this->repeated($this->keyedP1())));
     }
 
-    // Heads B and C are judged while the round on head A still collects, so C's escalation is queued as a second head's; judging A later makes C the third head and hands it over.
+    // B and C are judged while A's round still collects, so C's escalation is queued as a second head's; judging A later makes C the third head.
     /**
      * @return array{string, EscalateRecurringP1}
      */

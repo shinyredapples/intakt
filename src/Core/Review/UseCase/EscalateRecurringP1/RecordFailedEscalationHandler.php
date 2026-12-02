@@ -13,7 +13,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
-// Under the key's lock the escalation takes, so a copy of the escalation still running records its own outcome first and this record then writes nothing; asked again under the round's and change's locks, as the escalation asks, so a redelivered record writes no second failure and a round handed over after its escalation was queued records no failure and logs no error, because it was never escalated.
+// Under the key's lock the escalation takes, so a running copy records its outcome first and this writes nothing; asked again under the round's and change's locks, so a redelivery writes no second failure and a round handed over after it was queued records none and logs no error.
 #[AsCommandHandler]
 final readonly class RecordFailedEscalationHandler
 {

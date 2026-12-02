@@ -244,7 +244,7 @@ final class RecurringP1sTest extends KernelTestCase
         self::assertEquals([new RecurringP1Found($second, 'F1', 'k', $first)], $this->fixture->recurringP1s($this->fixture->ledger(), $failed)->foundWith($this->fixture->round($second)));
     }
 
-    // The judging's one read of the change sees the earlier round still waiting, so neither the recurrences nor the hand-overs settle the later heads; with two reads, a round parked between them settled the third head for the escalation and not for its hand-over.
+    // One read sees the earlier round still waiting, so neither recurrences nor hand-overs settle the later heads; with two reads, a round parked between them settled the third head for the escalation only.
     public function testARoundParkedDuringTheJudgingQueuesNoEscalationForAHeadItLeavesWithoutAHandOver(): void
     {
         [$a, $waiting, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_D, self::HEAD_B, self::HEAD_C);

@@ -54,7 +54,7 @@ final readonly class EscalateRecurringP1Handler
     {
         $this->settleWhileTheKeyIsHeld($command);
 
-        // From the ledger and after the lock, so a redelivery whose first delivery stopped before the start still starts the re-review, and a round already started refuses a second one; never for a head handed over meanwhile, because its task waits for the Maintainer and gets no further review. Asked first without the round's locks, so a confirmation or a handed-over round takes none.
+        // From the ledger and after the lock, so a redelivery whose first delivery stopped before the start still starts the re-review and a started round refuses a second; never for a head handed over meanwhile. Asked first without the round's locks, so a confirmation or a handed-over round takes none.
         if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
             $this->startReReviewUnlessHandedOver($command);
         }
@@ -92,7 +92,7 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // Once per round and key: what the ledger holds for them stands, so a redelivery asks no model and records nothing twice, also after a failure. A head handed over after its escalation was queued (an earlier head judged late made it the third) is not escalated at all, as a recurrence found on a third head is not.
+    // Once per round and key: what the ledger holds stands, so a redelivery asks no model and records nothing twice, also after a failure. A head handed over after its escalation was queued is not escalated at all.
     private function settle(EscalateRecurringP1 $command): void
     {
         if (null !== $this->recorded->recordedFor($command->round, $command->key)) {
@@ -123,7 +123,7 @@ final readonly class EscalateRecurringP1Handler
         $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round, settledQueued: true));
     }
 
-    // Asked again under the round's lock, because the key's lock can expire during a long strong-tier call and a redelivery of the same message may then have settled the round and key already. Under the change's lock too, which the judging that writes a hand-over holds, so a hand-over committed during the call is seen and none commits between this check and the write.
+    // Asked again under the round's lock, because the key's lock can expire during a long call and a redelivery may have settled the round and key. Under the change's lock too, which the judging writing a hand-over holds, so a hand-over committed during the call is seen and none commits before the write.
     /**
      * @param Closure(): void $write
      */
@@ -136,7 +136,7 @@ final readonly class EscalateRecurringP1Handler
         });
     }
 
-    // Asked again and started under the round's and change's locks, as settleOnce() writes, because the judging that writes a hand-over holds the change's lock: a hand-over committed after the first check is seen here, and none commits between this check and the start.
+    // Asked again and started under the round's and change's locks, as settleOnce() writes, because the judging writing a hand-over holds the change's lock, so none commits between this check and the start.
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
         $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {

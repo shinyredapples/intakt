@@ -53,7 +53,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     {
         $ofChange = $this->rounds->ofEverySpelling($project, $change);
 
-        // Read the change's rounds again after both ledger reads, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, a head opened and handed over during the standing read is in neither read, and a change that keeps moving has no settled outcome yet.
+        // The rounds are read again after both ledger reads, because a round opened on a newer head meanwhile makes a late verdict no longer the latest head's, a head opened and handed over during the standing read is in neither read, and a moving change has no settled outcome.
         for ($read = 1; $read <= self::READS; ++$read) {
             $latest = array_first($ofChange);
 
@@ -63,7 +63,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 
             $atHead = $this->roundsAtTheHeadOf($latest, $ofChange);
             $events = $this->eventsOf($atHead);
-            // After the latest head's read, because a hand-over committed while it was read (with an unjudged round opened on a newer head) must still refuse, and the hand-over of the newest judged head stands while a newer head has only an opened round.
+            // After the latest head's read, so a hand-over committed during it still refuses, and the newest judged head's hand-over stands while a newer head has only an opened round.
             $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
             // Count the latest head's events again, because a judging that releases the hand-over during the standing read can also record a recurrence the first read missed; the ledger only appends, so the same count is the same events.
             $eventsNow = count($this->eventsOf($atHead));
@@ -92,7 +92,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return null;
     }
 
-    // Asked by the escalation's handlers, because a round can be handed over after its escalation review was queued. By head, not by key: once the head is handed over for one P1, no escalation of another key on it records an outcome or starts a re-review. Over every spelling of the change, as the judging counts its heads.
+    // For the escalation's handlers, as a round can be handed over after its escalation was queued. By head, not key: a head handed over for one P1 records no outcome and starts no re-review for another. Over every spelling, as the judging counts heads.
     public function handedOver(ReviewRound $round): bool
     {
         return $this->handOvers->coverHeadOf($round, $this->rounds->ofEverySpelling($round->project(), $round->change()));

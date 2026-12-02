@@ -138,7 +138,7 @@ final readonly class StoredFindings
         return true;
     }
 
-    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored (its own row where an old spelling collided, Version20261122100000), then for a round left under an old spelling the canonical row too, because judgings of both sequences read each other's rounds. Each lock comes before any plain read, because under MySQL's REPEATABLE READ the first plain read fixes the snapshot, and one taken before the wait would hide the other judging's judge_done; so the canonical row is created only when its lock found none (on MySQL a judging creating it meanwhile meets ours in a deadlock, so neither commits while the other waits).
+    // Taken by a completing round after its own, so two judgings of one change read each other's judge_done in turn: the row of the address the round stored (its own where an old spelling collided), and for a round under an old spelling the canonical row too, as both sequences read each other's rounds. Each lock comes before any plain read, which under MySQL's REPEATABLE READ fixes the snapshot and would hide the other judge_done; so the canonical row is created only when its lock found none (a judging creating it meanwhile deadlocks with ours).
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
@@ -221,7 +221,7 @@ final readonly class StoredFindings
             return;
         }
 
-        // In a savepoint, because PostgreSQL refuses every further statement of a transaction in which one failed; rolled back only for the lost race, because a deadlock ends the whole transaction and its savepoint with it, and a nested transactional() would then fail on the vanished savepoint, hide the retryable failure and leave the connection counted inside a transaction.
+        // In a savepoint, as PostgreSQL refuses every statement after a failed one; rolled back only for the lost race, because a deadlock ends the transaction and its savepoint, and a nested transactional() would then hide the retryable failure.
         $connection->createSavepoint(self::CREATION_SAVEPOINT);
 
         try {

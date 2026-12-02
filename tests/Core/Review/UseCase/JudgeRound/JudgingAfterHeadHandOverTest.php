@@ -16,7 +16,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
-// The reviewer's probe as it was written: rounds on heads A, B and C are all started before any is judged, so the judging order (B, C, A) differs from the round order.
+// The reviewer's probe: rounds on A, B and C all start before any is judged, so the judging order (B, C, A) differs from the round order.
 #[Group('persistence')]
 #[CoversClass(RecordRecurringP1s::class)]
 #[CoversClass(RecurringP1s::class)]
