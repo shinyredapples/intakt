@@ -298,18 +298,6 @@ final readonly class RecurringP1s
         return $handedOver;
     }
 
-    // From the first head when first rounds lie under two old spellings, because then the third head is unknown.
-    /**
-     * @param array<string, string> $firsts
-     * @param array<string, string> $old
-     */
-    private function handedOverFrom(array $firsts, array $old): int
-    {
-        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique(array_intersect_key($old, array_flip($firsts)))) > 1;
-
-        return $unknown ? 0 : self::HEADS_BEFORE_HAND_OVER;
-    }
-
     /**
      * @param array<string, string> $flagging
      *
@@ -324,5 +312,17 @@ final readonly class RecurringP1s
         }
 
         return $firsts;
+    }
+
+    // From the first head when first rounds lie under two old spellings, because then the third head is unknown.
+    /**
+     * @param array<string, string> $firsts
+     * @param array<string, string> $old
+     */
+    private function handedOverFrom(array $firsts, array $old): int
+    {
+        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique(array_intersect_key($old, array_flip($firsts)))) > 1;
+
+        return $unknown ? 0 : self::HEADS_BEFORE_HAND_OVER;
     }
 }
