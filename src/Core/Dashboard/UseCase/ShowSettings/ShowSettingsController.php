@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
-// Read-only, because the first delivery of the page stops at showing the values in force (#3746, decision D3); saving from it comes later.
+// Read-only, because the page's first delivery only shows the values in force (#3746, D3).
 final readonly class ShowSettingsController
 {
     public function __construct(

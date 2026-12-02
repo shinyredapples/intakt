@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-// Read when the container is built, because the compiled container holds the values until the cache is cleared, so the file as it is now could name a key the values in force never saw.
+// Read when the container is built, because the compiled container holds the values until the cache is cleared, so the file now could name a key those values never saw.
 final readonly class ProjectFileKeys
 {
     // Maps whose keys are values (window and model names): their trees keep these keys as written (normalizeKeys(false)).
@@ -51,7 +51,7 @@ final readonly class ProjectFileKeys
         return $underscored;
     }
 
-    // Under the key each tree files a project by, since config/packages/ai.php hands the build, mode, protected files and cleanup trees the entry's key (a list's index).
+    // Under the key each tree files a project by, since config/packages/ai.php hands the build, mode, protected files and cleanup trees the entry's key.
     /**
      * @param array<array-key, mixed> $projects
      *

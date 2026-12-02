@@ -109,7 +109,7 @@ final readonly class InstallSettings
         private array $branchCleanups,
         #[Autowire(param: AiServices::LISTED_ACCOUNTS)]
         private array $accounts,
-        // Bound in config/packages/ai.php, because an attribute cannot call Provider::parameter(), which holds the parameter's name.
+        // Bound in config/packages/ai.php, because an attribute cannot call Provider::parameter().
         private ?array $codex,
         #[Autowire(param: AiServices::PROJECTS)]
         private array $tierProjects,
@@ -230,7 +230,7 @@ final readonly class InstallSettings
         return number_format($bytes).' bytes';
     }
 
-    // The shortest form that reads back as the same number, its point moved by the exponent (and by two places for a share); abs(), because -0.0 reads -0.
+    // The shortest form that reads back as the same number, point moved by the exponent (two more places for a share); abs(), because -0.0 reads -0.
     private function exact(float $number, int $places = 0): string
     {
         [$mantissa, $exponent] = explode('E', var_export(abs($number), true)) + [1 => '0'];
@@ -295,7 +295,7 @@ final readonly class InstallSettings
         return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $this->shown($watch['base']), isset($watch['github']) ? ', GitHub '.$this->shown($watch['github']) : '', $this->shown($watch['task'], self::HIDDEN_TASK));
     }
 
-    // Hides a query or fragment, and all before the last @ but the scheme or a plain git@, percent-encoded too, since each may hold a credential; all of it when an @ follows the first ? or #, as both may be in a password.
+    // Hides a query or fragment and all before the last @ but the scheme or git@, encoded too, since each may hold a credential; all of it when an @ follows the first ? or #.
     private function address(string $address): string
     {
         if (0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {

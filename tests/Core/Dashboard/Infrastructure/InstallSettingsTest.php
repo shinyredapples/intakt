@@ -174,6 +174,7 @@ final class InstallSettingsTest extends TestCase
         yield 'review job digest' => [['review_job' => ['image' => 'r:5000/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', 'r:5000/i@sha256:'.str_repeat('0a', 32)];
         yield 'review job sign-in' => [['review_job' => ['image' => 'u:p@r/i@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
         yield 'review job short digest' => [['review_job' => ['image' => 'r:5000/i@sha256:d']], 'reviewJob', '[redacted]'];
+        yield 'review job tag' => [['review_job' => ['image' => 'i:t@sha256:'.str_repeat('0a', 32)]], 'reviewJob', 'i:t@sha256:'.str_repeat('0a', 32)];
         yield 'review job spaced sign-in' => [['review_job' => ['image' => 'u:123 v@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
         yield 'review job address sign-in' => [['review_job' => ['image' => 'https://u:123 v@sha256:'.str_repeat('0a', 32)]], 'reviewJob', '[redacted]'];
         yield 'watched repository' => [['watch' => self::WATCH + ['github' => 'acme/alpha']], 'watchedRepository', '/fixture, base main, GitHub acme/alpha, task: review'];
@@ -317,7 +318,8 @@ final class InstallSettingsTest extends TestCase
         yield 'user and a .git path' => ['t@h/a.git', '[redacted]@h/a.git'];
         yield '.git path' => ['h/a.git?v', 'h/a.git?[redacted]'];
         yield 'no scheme' => ['h.x/a?k=v', 'h.x/a?[redacted]'];
-        yield 'no scheme, bare query' => ['h.x/a?v', 'h.x/a?[redacted]'];
+        yield 'address, bare query' => ['1.2.3.4?v', '1.2.3.4?[redacted]'];
+        yield 'no dot, query' => ['h/a?v', 'h/a?[redacted]'];
         yield 'network path, fragment' => ['//h.x/a#v', '//h.x/a#[redacted]'];
         yield 'query or password' => ['https://u:v?v@h', '[redacted]'];
         yield 'space, query or password' => ['https://u:123 v?v@h/a', '[redacted]'];
@@ -389,7 +391,7 @@ final class InstallSettingsTest extends TestCase
         self::assertSame(['[redacted]', '[redacted], high effort', '[redacted]'], [$settings->projectFile->value, $settings->codex->value, $settings->modelPrices[0]->model]);
         self::assertEquals([
             'issueLabel' => '[redacted]',
-            'sensitivePaths' => '[redacted], src/a?c',
+            'sensitivePaths' => '[redacted], src/a*c',
             'protectedFiles' => '[redacted]',
             'keepBranches' => '[redacted]',
             'watchedRepository' => '[redacted]@, base [redacted], GitHub acme/[redacted], task: '.InstallSettings::HIDDEN_TASK,
@@ -413,7 +415,7 @@ final class InstallSettingsTest extends TestCase
             'composer_policy' => ['trusted_vendors' => [self::SECRET], 'package_types' => [self::SECRET]],
             'projects' => [$text => [
                 'watch' => ['repository' => $text, 'base' => $text, 'task' => $text, 'github' => 'acme/'.self::SECRET, 'eligibility_label' => $text],
-                'build' => ['sensitive_paths' => [$text, 'src/a?c']],
+                'build' => ['sensitive_paths' => [$text, 'src/a*c']],
                 'protected_paths' => [$text],
                 'keep_branches' => [$text],
                 'tiers' => array_fill_keys(['strong', 'standard', 'light'], $tier),
@@ -529,7 +531,7 @@ final class InstallSettingsTest extends TestCase
             foreach (array_intersect_key(['watch' => $name, 'review' => $name, 'review_job' => $name, ReviewSizeLimitConfiguration::KEY => $key], $project) as $section => $under) {
                 $sections[$section][$under] = $project[$section];
             }
-            // Under its own key, as these trees get it inside the project's map; tiers only when mapped, since the projects tree needs each one.
+            // Under its own key, as these trees get it inside the project's map; tiers only when mapped, since the projects tree needs all.
             foreach (array_intersect_key(['build' => $name, 'protected_paths' => $name, 'mode' => $name, 'tiers' => $key], $project) as $section => $under) {
                 $sections[$section][$under] = [$section => $project[$section]];
             }
