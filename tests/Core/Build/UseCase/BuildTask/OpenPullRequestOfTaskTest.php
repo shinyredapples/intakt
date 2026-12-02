@@ -130,7 +130,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::PullRequest, 'the forge refused the pull request'));
         $this->pushed('alpha', 'feat/shared', str_repeat('b', 40));
         $this->recorded('alpha', 8, EndedStep::ofPush('feat/shared', str_repeat('b', 40)));
-        $this->opened('alpha', 'feat/shared', 'https://github.com/acme/alpha/pull/2', str_repeat('b', 40));
+        $this->openedOnHead('feat/shared', str_repeat('b', 40), 'https://github.com/acme/alpha/pull/2');
         $this->recorded('alpha', 8, EndedStep::ofPullRequest(new ChangeId('https://github.com/acme/alpha/pull/2')));
 
         self::assertNull($this->openOf($this->listing('https://github.com/acme/alpha/pull/2'), 'feat/retry-7'));
@@ -223,9 +223,22 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, new BuildRun($project, $task, 'run')->stepPayload($ended)))->succeeded());
     }
 
-    private function opened(string $project, string $branch, string $change, string $head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): void
+    private function opened(string $project, string $branch, string $change): void
     {
-        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $project, 'branch' => $branch, 'head' => $head, 'change' => $change, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
+        $this->changeOpened(['project' => $project, 'branch' => $branch, 'head' => str_repeat('a', 40), 'change' => $change]);
+    }
+
+    private function openedOnHead(string $branch, string $head, string $change): void
+    {
+        $this->changeOpened(['project' => 'alpha', 'branch' => $branch, 'head' => $head, 'change' => $change]);
+    }
+
+    /**
+     * @param array<string, string> $payload
+     */
+    private function changeOpened(array $payload): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($payload + ['opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function pushed(string $project, string $branch, string $head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): void

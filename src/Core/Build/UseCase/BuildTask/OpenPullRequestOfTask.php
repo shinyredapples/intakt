@@ -66,18 +66,12 @@ final readonly class OpenPullRequestOfTask
 
             if (LedgerEventKind::BranchPushed === $recorded->event->kind) {
                 $projectPushes = [...$projectPushes, ...$this->pushIn($request->project, $payload)];
-
-                continue;
+            } elseif ($this->isStepOfTask($request, $payload)) {
+                $run = $payload->text('run') ?? '';
+                $changes[] = $this->changeOfStep($payload);
+                $taskPushes = [...$taskPushes, ...$this->pushesOfStep($payload, array_slice($projectPushes, $pushesAtLastRowOfRun[$run] ?? 0))];
+                $pushesAtLastRowOfRun[$run] = count($projectPushes);
             }
-
-            if (!$this->isStepOfTask($request, $payload)) {
-                continue;
-            }
-
-            $run = $payload->text('run') ?? '';
-            $changes[] = $this->isPassed($payload, BuildStep::PullRequest) ? $this->changeIn($payload) : null;
-            $taskPushes = [...$taskPushes, ...($this->isPassed($payload, BuildStep::Push) ? $this->pushesOfRow($payload, array_slice($projectPushes, $pushesAtLastRowOfRun[$run] ?? 0)) : [])];
-            $pushesAtLastRowOfRun[$run] = count($projectPushes);
         }
 
         return [...$this->withoutNull($changes), ...$this->openedOn($taskPushes, $request)];
@@ -94,27 +88,14 @@ final readonly class OpenPullRequestOfTask
         return $project === $payload->text('project') && null !== $branch && null !== $head ? [[$branch, $head]] : [];
     }
 
-    /**
-     * @param list<array{string, string}> $pushesSinceLastRowOfRun
-     *
-     * @return list<array{string, string}>
-     */
-    // A row that names its branch and head is its own push; an older row is tied to the project's pushes since its run's previous step row, filtered by its branch when it names one, because the run records the step as soon as the push returns, so its own push is among them, and the head keeps another task's later push on the same branch out.
-    private function pushesOfRow(PayloadFields $payload, array $pushesSinceLastRowOfRun): array
-    {
-        $branch = $payload->text('branch');
-        $head = $payload->text('head');
-
-        if (null !== $branch && null !== $head) {
-            return [[$branch, $head]];
-        }
-
-        return array_values(array_filter($pushesSinceLastRowOfRun, static fn (array $push): bool => null === $branch || $branch === $push[0]));
-    }
-
     private function isStepOfTask(BuildTaskRequest $request, PayloadFields $payload): bool
     {
         return $request->project === $payload->text('project') && (string) $request->issue === $payload->text('task');
+    }
+
+    private function changeOfStep(PayloadFields $payload): ?string
+    {
+        return $this->isPassed($payload, BuildStep::PullRequest) ? $this->changeIn($payload) : null;
     }
 
     private function isPassed(PayloadFields $payload, BuildStep $step): bool
@@ -127,6 +108,28 @@ final readonly class OpenPullRequestOfTask
         $change = $payload->text('change');
 
         return null !== $change && '' !== trim($change) ? $change : null;
+    }
+
+    /**
+     * @param list<array{string, string}> $pushesSinceLastRowOfRun
+     *
+     * @return list<array{string, string}>
+     */
+    // A row that names its branch and head is its own push; an older row is tied to the project's pushes since its run's previous step row, filtered by its branch when it names one, because the run records the step as soon as the push returns, so its own push is among them, and the head keeps another task's later push on the same branch out.
+    private function pushesOfStep(PayloadFields $payload, array $pushesSinceLastRowOfRun): array
+    {
+        $branch = $payload->text('branch');
+        $head = $payload->text('head');
+
+        if (!$this->isPassed($payload, BuildStep::Push)) {
+            return [];
+        }
+
+        if (null !== $branch && null !== $head) {
+            return [[$branch, $head]];
+        }
+
+        return array_values(array_filter($pushesSinceLastRowOfRun, static fn (array $push): bool => null === $branch || $branch === $push[0]));
     }
 
     /**
