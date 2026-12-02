@@ -11,10 +11,20 @@ trait VisibleText
 {
     private static function visibleTextOf(Crawler $page): string
     {
-        $parts = $page->filterXPath('//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)] | //body//@aria-label | //body//@title | //body//@alt | //body//@placeholder')
-            ->each(static fn (Crawler $node): string => (string) $node->getNode(0)?->nodeValue);
-
         // CSS can show two spans as separate lines, and inline markup can sit inside a phrase, so every node boundary counts as one space.
-        return (string) preg_replace('/\s+/u', ' ', implode(' ', $parts));
+        $text = implode(' ', self::valuesOf($page, '//body//text()[not(ancestor::script) and not(ancestor::style) and not(ancestor::template)]'));
+
+        // A label or tooltip is read on its own, never as part of the sentence around its element: it follows the text, behind a separator no phrase can cross.
+        foreach (self::valuesOf($page, '//body//@aria-label | //body//@title | //body//@alt | //body//@placeholder') as $value) {
+            $text .= ' | '.$value;
+        }
+
+        return (string) preg_replace('/\s+/u', ' ', $text);
+    }
+
+    /** @return list<string> */
+    private static function valuesOf(Crawler $page, string $xpath): array
+    {
+        return array_values($page->filterXPath($xpath)->each(static fn (Crawler $node): string => (string) $node->getNode(0)?->nodeValue));
     }
 }

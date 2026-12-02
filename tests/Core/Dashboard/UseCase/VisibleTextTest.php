@@ -52,6 +52,48 @@ final class VisibleTextTest extends TestCase
     {
         $page = new Crawler('<html><body><span aria-label="a" title="b"></span><img alt="c"><input placeholder="d"></body></html>');
 
-        self::assertSame('a b c d', trim(self::visibleTextOf($page)));
+        self::assertSame('| a | b | c | d', trim(self::visibleTextOf($page)));
+    }
+
+    public function testAPhraseAroundAnInlineTooltipStaysTogether(): void
+    {
+        $page = new Crawler('<html><body><p>Ask the maintainer <span title="Project upkeep">agent</span>.</p></body></html>');
+
+        self::assertMatchesRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
+    }
+
+    public function testAPhraseDirectlyInTheBodyStaysTogetherAroundAnInlineTooltip(): void
+    {
+        $page = new Crawler('<html><body>Ask the maintainer <span title="Project upkeep">agent</span>.</body></html>');
+
+        self::assertMatchesRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
+    }
+
+    public function testAPhraseAroundAnInlineLabelStaysTogether(): void
+    {
+        $page = new Crawler('<html><body><p>The review <button aria-label="What is a panel?">panel</button> found it.</p></body></html>');
+
+        self::assertMatchesRegularExpression('/\breview panel\b/i', self::visibleTextOf($page));
+    }
+
+    public function testTheTooltipOfAnInlineElementIsStillRead(): void
+    {
+        $page = new Crawler('<html><body><p>Ask the maintainer <span title="Project upkeep">agent</span>.</p></body></html>');
+
+        self::assertStringContainsString('Project upkeep', self::visibleTextOf($page));
+    }
+
+    public function testTwoNeighbouringTooltipsDoNotFormAPhrase(): void
+    {
+        $page = new Crawler('<html><body><span title="maintainer"></span><span title="agent"></span></body></html>');
+
+        self::assertDoesNotMatchRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
+    }
+
+    public function testATooltipDoesNotFormAPhraseWithTheTextBeforeIt(): void
+    {
+        $page = new Crawler('<html><body><p>Ask the maintainer</p><span title="agent"></span></body></html>');
+
+        self::assertDoesNotMatchRegularExpression('/\bmaintainer agent\b/i', self::visibleTextOf($page));
     }
 }
