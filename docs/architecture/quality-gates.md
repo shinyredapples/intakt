@@ -260,7 +260,9 @@ A generated lazy proxy answers for the object it wraps. A closure, an object of 
 
 So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
-Before anything is built, that run looks up every class or service ID a route without a function names, listed or not: an object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name.
+A route whose path holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because a path value replaces the default and the request then names what serves it. The finding names only the route.
+
+Before anything is built, that run looks up every class or service ID a route without a function names, listed or not. An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
 
 These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
@@ -294,16 +296,17 @@ These fail the gate:
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
-- rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), and one whose factory builds an application controller, directly or behind a lazy proxy of an interface;
+- rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
+- rejected: a route whose path holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default;
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
-- passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
+- passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
-- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws.
+- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws, also an unlisted one.
 
 ## The test time budget (planned)
 

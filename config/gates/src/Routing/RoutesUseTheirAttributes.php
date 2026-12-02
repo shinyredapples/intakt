@@ -126,11 +126,23 @@ final readonly class RoutesUseTheirAttributes
 
         // Because a closure, an anonymous class or an object set at run time tells no class and method to read attributes of, such a route is refused instead of resolved; the console lists a closure or another object as an array, so whatever is set and is neither a string nor a list of two strings is refused too.
         return match (true) {
+            $this->takesTheControllerFromThePath($route) => $this->fromThePath($name),
             null === $controller && $route->hasDefault('_controller') && !is_string($spelled) => $this->unnamed($name),
             null === $controller => $this->ambiguous($name, $route),
             '' === $controller[0] => $this->unnamed($name),
             default => $this->findingOn($name, $route, $controller),
         };
+    }
+
+    // Because Symfony's Route keeps only {name} or {!name} of an inline requirement or default, and a path value replaces any default, a route whose path holds _controller serves whatever the request names.
+    private function takesTheControllerFromThePath(Route $route): bool
+    {
+        return 1 === preg_match('/\{!?_controller\}/', $route->getPath());
+    }
+
+    private function fromThePath(string $name): string
+    {
+        return sprintf('Route "%s" takes its controller from the path, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.', $name);
     }
 
     private function unnamed(string $name): string

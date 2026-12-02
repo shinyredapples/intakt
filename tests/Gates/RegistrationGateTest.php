@@ -457,6 +457,74 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'the name of a function of the console' => ['console_only', "function console_only(): void\n{\n}\n", 'names a controller that is both a function and a service or class'];
     }
 
+    #[DataProvider('idsOfServicesTheListingHides')]
+    public function testAConfigRouteNamingAServiceTheListingHidesAndBootLeavesUnbuiltFailsTheGate(string $id): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', '$container->extension', "\$container->services()->set('".$id."', '".self::CONTROLLER."')->tag('container.excluded')->public();\n        \$container->extension");
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: '".$id."::raw'\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertCount(1, $result->findings, implode("\n", $result->findings));
+        self::assertStringStartsWith('Route "probe_hidden" of '.self::CONTROLLER.' could not be verified as an attribute route', $result->findings[0]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function idsOfServicesTheListingHides(): iterable
+    {
+        yield 'a service ID' => ['probe.hidden'];
+        yield 'the name of a PHP class' => ['ArrayObject'];
+        yield 'the name of a vendor class' => ['Symfony\Component\HttpFoundation\Response'];
+    }
+
+    public function testAConfigRouteNamingAServiceTheListingHidesThatBuildsAVendorControllerPassesTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.hidden', \\stdClass::class)->tag('container.excluded')->factory([self::class, 'makeController'])", 'return new \\ArrayObject();');
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: probe.hidden::count\n");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteNamingAServiceTheListingHidesWhoseFactoryThrowsFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->addService($sandbox, "set('probe.hidden', \\stdClass::class)->tag('container.excluded')->factory([self::class, 'makeController'])", "throw new \\RuntimeException('password=fixture-sensitive-value');");
+        $sandbox->write('config/routes/probe.yaml', "probe_hidden:\n    path: /hidden\n    controller: probe.hidden::raw\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->failed('registration'), $run->output());
+        self::assertStringContainsString('a controller service a route names cannot be built: RuntimeException', $run->findingsOf('registration'));
+        self::assertStringNotContainsString('fixture-sensitive-value', $run->output());
+    }
+
+    #[DataProvider('routesWhosePathHoldsTheController')]
+    public function testARouteWhosePathHoldsTheControllerVariableFailsTheGate(string $route): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $sandbox->write('config/routes/probe.yaml', "probe_by_path:\n".$route);
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Route "probe_by_path" takes its controller from the path, so what serves it cannot be told: put #[Route] on a named controller class and remove the route from config.'], $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function routesWhosePathHoldsTheController(): iterable
+    {
+        yield 'a requirement and no default' => ["    path: /{_controller}\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'an inline requirement' => ["    path: '/{_controller<probe\\.show::raw>}'\n"];
+        yield 'an important variable' => ["    path: /{!_controller}\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'a default of a vendor controller' => ["    path: /{_controller}\n    controller: ArrayObject\n    requirements: {_controller: 'probe\\.show::raw'}\n"];
+        yield 'a default of a function' => ["    path: /x/{_controller}\n    controller: strlen\n"];
+    }
+
     public function testAFactoryThatReplacesTheServiceOfAnotherRouteDoesNotHideIt(): void
     {
         $sandbox = $this->attributeSandbox();
