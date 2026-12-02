@@ -1378,6 +1378,20 @@ projects:
 
 A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project. A project named with digits only, such as `2024`, keeps its own limit like any other.
 
+### The weekly share
+
+Each project can set its share of the build lane's week as `weekly_share`, a whole number from 0 to 100, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
+
+```yaml
+projects:
+    alpha:
+        weekly_share: 60
+    beta:
+        weekly_share: 40
+```
+
+A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's. A share of 0 is meant to keep the project out of the build slots. Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.` The share is read and checked at start, but the build slots do not use it yet; a later part of the work makes them pick by it.
+
 ### The check before a push
 
 Intakt never trusts a Developer's own run of the checks. Before anything is pushed, it checks the bundle a build returned (as `intakt:hand-back:check` does, secret scan included, see [Hand-back checks](../architecture/hand-back.md); it takes no `--credential-env`, so it redacts no mounted credential, and no pull request text, so it neither scans one nor records a send-back or hand-over) and then runs the project's check on it in a job container:
