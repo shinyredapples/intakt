@@ -561,7 +561,7 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->entities->clear();
     }
 
-    // The judged rounds go under one old spelling and head c, which flags the key, under another; returns c's round.
+    // The given rounds go under one old spelling and head c's under another, so their numbers are no timeline; returns c's round.
     /**
      * @param array<string, ?string> $judged
      */
