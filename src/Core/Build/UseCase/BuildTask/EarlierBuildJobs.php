@@ -36,10 +36,8 @@ final readonly class EarlierBuildJobs
             $tokens = $this->sum($tokens, $this->tokensOf($steps[BuildStep::BuildJob->value] ?? null));
         }
 
-        // Rows without a run cannot be paired, so each passed clone or build_job among them may be a job of its own: the larger count of the two counts as full sessions.
         $jobs = $unnamed[BuildStep::BuildJob->value] ?? [];
-        $clones = array_filter($unnamed[BuildStep::Clone->value] ?? [], $this->passed(...));
-        $seconds += max(count($jobs), count($clones)) * BuildLimits::SESSION_SECONDS;
+        $seconds += $this->unpairedSessions(array_filter($unnamed[BuildStep::Clone->value] ?? [], $this->passed(...)), $jobs) * BuildLimits::SESSION_SECONDS;
 
         foreach ($jobs as $job) {
             $tokens = $this->sum($tokens, $this->tokensOf($job));
@@ -74,6 +72,27 @@ final readonly class EarlierBuildJobs
         }
 
         return [$runs, $unnamed];
+    }
+
+    // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded at or before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
+    /**
+     * @param array<RecordedEvent> $clones
+     * @param list<RecordedEvent>  $jobs
+     */
+    private function unpairedSessions(array $clones, array $jobs): int
+    {
+        $rows = [
+            ...array_map(static fn (RecordedEvent $clone): array => [$clone->recordedAt, 0], array_values($clones)),
+            ...array_map(static fn (RecordedEvent $job): array => [$job->recordedAt, 1], $jobs),
+        ];
+        usort($rows, static fn (array $a, array $b): int => $a <=> $b);
+        $open = 0;
+
+        foreach ($rows as [, $isJob]) {
+            $open = 0 === $isJob ? $open + 1 : max(0, $open - 1);
+        }
+
+        return count($jobs) + $open;
     }
 
     // A full session when a time is missing or runs backwards, because a job whose length cannot be read must not let the task run longer; a run whose clone failed or was never recorded started no job.

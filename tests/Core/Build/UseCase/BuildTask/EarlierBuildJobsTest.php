@@ -126,6 +126,26 @@ final class EarlierBuildJobsTest extends TestCase
         self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
     }
 
+    public function testAPassedCloneRowWithoutARunRecordedAfterEveryBuildJobRowEndedCountsAsAFullSessionOfItsOwn(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}', 600),
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"passed"}', 0),
+        );
+
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testABuildJobRowWithoutARunEndsThePassedCloneRowRecordedBeforeIt(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"passed"}', 600),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}', 0),
+        );
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
     public function testTokensOfEarlierJobsAddUpPastTheMostOneCountMayHold(): void
     {
         $most = SessionUsage::read(new BuildUsage(BuildUsage::MOST, 1, 0, 0));
@@ -186,9 +206,9 @@ final class EarlierBuildJobsTest extends TestCase
     }
 
     // Written by hand, because BuildRun now always names the run and only builds recorded before it did left rows without one.
-    private function unnamed(string $payload): RecordedEvent
+    private function unnamed(string $payload, int $second = 0): RecordedEvent
     {
-        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20T10:00:00Z'));
+        return new RecordedEvent(Uuid::v4(), new LedgerEvent(LedgerEventKind::BuildStepEnded, $payload), new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
     }
 
     // Filtered on the mentioned texts, because the ledger's query hands back only rows whose payload holds one.
