@@ -63,13 +63,13 @@ final readonly class EarlierBuildJobs
     // A full session when a time is missing or runs backwards, because a job whose length cannot be read must not let the task run longer; a run whose clone failed or was never recorded started no job.
     private function secondsOf(?RecordedEvent $clone, ?RecordedEvent $job): int
     {
-        $cloned = null !== $clone && BuildStepOutcome::Passed->value === PayloadFields::of($clone)->text('outcome');
+        $cloned = $clone instanceof RecordedEvent && BuildStepOutcome::Passed->value === PayloadFields::of($clone)->text('outcome');
 
         if (!$cloned) {
-            return null === $job ? 0 : BuildLimits::SESSION_SECONDS;
+            return $job instanceof RecordedEvent ? BuildLimits::SESSION_SECONDS : 0;
         }
 
-        $seconds = null === $job ? -1 : $this->secondsBetween($clone->recordedAt, $job->recordedAt);
+        $seconds = $job instanceof RecordedEvent ? $this->secondsBetween($clone->recordedAt, $job->recordedAt) : -1;
 
         return $seconds < 0 ? BuildLimits::SESSION_SECONDS : $seconds;
     }
@@ -77,9 +77,9 @@ final readonly class EarlierBuildJobs
     // None for a usage that was not read, because a token count only brings a stop forward and the time holds whatever it says.
     private function tokensOf(?RecordedEvent $job): int
     {
-        $usage = null === $job ? null : PayloadFields::of($job)->within('usage');
+        $usage = $job instanceof RecordedEvent ? PayloadFields::of($job)->within('usage') : null;
 
-        if (null === $usage || UsageReading::Read->value !== $usage->text('reading')) {
+        if (!$usage instanceof PayloadFields || UsageReading::Read->value !== $usage->text('reading')) {
             return 0;
         }
 

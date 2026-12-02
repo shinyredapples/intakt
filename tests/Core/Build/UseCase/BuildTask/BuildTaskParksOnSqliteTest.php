@@ -528,7 +528,10 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $checks->method('check')->willReturn(new RefusedHandBack(HandBackRefusal::Unreadable));
 
         try {
-            (void) $this->buildTask(runner: $runner, checks: $checks)->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+            (void) $this->buildTask(
+                runner: $runner,
+                checks: $checks,
+            )->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
 
             self::assertStringContainsString("claude stopped by the orchestrator, its commits are kept\n", (string) file_get_contents($history->folder.'/output/build.log'));
             $history->inMirror('fetch', '--quiet', $history->folder.'/output/'.RunBuildJob::BUNDLE, 'refs/heads/task:refs/heads/fetched');
@@ -543,7 +546,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         return [$runner->looks, $payload];
     }
 
-    private function buildTask(?ListedIssue $task = null,?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
+    private function buildTask(?ListedIssue $task = null, ?JobRunner $runner = null, ?HandBackChecks $checks = null): BuildTask
     {
         $reads = self::createStub(IssueReads::class);
         $reads->method('readOpen')->willReturn($task ?? Issues::task(7));

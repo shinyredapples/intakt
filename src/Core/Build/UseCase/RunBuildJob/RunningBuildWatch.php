@@ -44,7 +44,7 @@ final class RunningBuildWatch implements JobWatcher
         $this->watch = $this->rule->observe($this->watch, $this->progressIn($soFar));
         $this->cause ??= $this->rule->stopCause($this->watch);
 
-        return null !== $this->cause;
+        return $this->cause instanceof BuildStopCause;
     }
 
     // Only noted, because a job that ended by itself between the look and the signal was not stopped.
@@ -56,7 +56,7 @@ final class RunningBuildWatch implements JobWatcher
     // Recorded only when both hold, because neither the engine's answer nor the job's output alone proves that a session was stopped: the engine takes the signal during the hand-back too, and the builder can write the log line.
     public function recordTheStopShownIn(JobOutput $ended): void
     {
-        if ($this->signalled && null !== $this->cause && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
+        if ($this->signalled && $this->cause instanceof BuildStopCause && 1 === preg_match(self::SESSION_STOPPED, $ended->contents(RunBuildJob::LOG) ?? '')) {
             $this->stops->record($this->job, $this->cause);
         }
     }
