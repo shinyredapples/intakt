@@ -17,7 +17,7 @@ final readonly class MarkdownPage
 
     private const string WORD = '/[\p{L}\p{N}]/u';
 
-    // CommonMark: a line opening with "<!--" starts an HTML block that runs to the line holding "-->".
+    // Because in CommonMark a line opening with "<!--" starts an HTML block that runs to the line holding "-->", so the lines between are hidden.
     private const string COMMENT_BLOCK = '/^ {0,3}<!--/';
 
     private const string CLOSED_COMMENT = '/<!--.*?-->/';
@@ -119,7 +119,7 @@ final readonly class MarkdownPage
         return null;
     }
 
-    // Only a heading of the page itself counts, not one a quote, a list item, a code block or a comment holds.
+    // Because a reader sees a heading in a quote, list item, code block or comment as part of that block, only the page's own headings count.
     private function isOwnHeading(int $index): bool
     {
         return MarkdownLineKind::Heading === $this->kinds[$index]
@@ -274,7 +274,7 @@ final readonly class MarkdownPage
         return [] === $before || (1 === count($before) && $this->isOwnHeading($before[0]));
     }
 
-    // A blank line or one only a comment fills shows nothing, while a code line shows its code even when blanked.
+    // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.
     private function isUnseen(int $index): bool
     {
         return (MarkdownLineKind::Code !== $this->kinds[$index] || isset($this->commented[$index])) && '' === trim($this->visible[$index]);

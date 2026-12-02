@@ -19,7 +19,7 @@ final readonly class DocsRatchetList
     private const int DEPTH = 4;
 
     // Because PHP turns a key of only digits into an integer, a listed paragraph key may come back as one.
-    // Summaries is null only for a list written before the summary rule, which a target branch may still hold.
+    // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
     /**
      * @param array<string, array<int|string, int>> $paragraphs
      * @param array<string, int>                    $pages
