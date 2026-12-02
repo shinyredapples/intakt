@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\BootedConsole;
 use Intakt\Gates\ConsoleErrors;
 use Intakt\Gates\Mode;
+use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\RegistrationGate;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Intakt\Gates\ScratchDirectory;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
+#[CoversClass(CommandsUseTheirAttribute::class)]
 #[UsesClass(BootedConsole::class)]
 #[UsesClass(ConsoleErrors::class)]
 #[UsesClass(ScratchDirectory::class)]
@@ -944,6 +946,67 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('bin/console not found', $run->findingsOf('registration'));
+    }
+
+    public function testAnApplicationCommandTaggedInConfigWithoutTheAttributeFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox("final class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n    protected function configure(): void\n    {\n        \$this->setName('probe:run');\n    }\n}", "->tag('console.command', ['command' => 'probe:run'])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.'], $result->findings);
+    }
+
+    public function testAnApplicationCommandWhoseConfigTagNamesAnotherCommandFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 'probe:other'])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "probe:other", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
+    }
+
+    public function testApplicationCommandsRegisteredWithTheAttributePassTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->autoconfigure()");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testACommandTaggedInConfigWithAnAliasOfItsAttributePassesTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 'probe'])");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    public function testAVendorCommandTaggedInConfigIsNoFinding(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('vendor.command', \\Symfony\\Component\\Console\\Command\\HelpCommand::class)->tag('console.command', ['command' => 'vendor:help']);\n");
+
+        $run = $sandbox->check('--only=registration');
+
+        self::assertTrue($run->passed('registration'), $run->output());
+    }
+
+    private function attributeCommand(): string
+    {
+        return "#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['probe'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}";
+    }
+
+    private function commandSandbox(string $class, string $registration): Sandbox
+    {
+        $sandbox = $this->attributeSandbox();
+        file_put_contents($sandbox->root.'/src/ProbeCommand.php', "<?php\n\nnamespace Intakt\\Core\\Probe;\n\n".$class."\n");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "final class Kernel", "require_once __DIR__.'/ProbeCommand.php';\n\nfinal class Kernel");
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('probe.command', 'Intakt\\Core\\Probe\\ProbeCommand')".$registration.";\n");
+
+        return $sandbox;
     }
 
     private function attributeSandbox(): Sandbox

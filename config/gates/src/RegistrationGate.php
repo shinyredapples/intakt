@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Registration\CommandsUseTheirAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Symfony\Component\Routing\RouteCollection;
@@ -150,6 +151,27 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
+    // Because the declared #[AsCommand] is only known to the code the booted console loads, each listed class is answered with the class it reflects to and the names of its attribute, the name and the aliases Symfony folds into one list split on a bar, without the empty mark of a hidden command, or none for a class without the attribute; every name is autoloaded before one is read, since loading a later class may declare an earlier name's alias.
+    private const string READ_COMMAND_ATTRIBUTES = <<<'PHP'
+        <?php
+
+        use Symfony\Component\Console\Attribute\AsCommand;
+
+        register_shutdown_function(static function (): void {
+            $names = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
+            array_map(class_exists(...), $names);
+            $read = [];
+            foreach (array_filter($names, static fn (string $name): bool => class_exists($name, false)) as $spelled) {
+                $reflection = new ReflectionClass($spelled);
+                $attributes = $reflection->getAttributes(AsCommand::class);
+                $declared = [] === $attributes ? null : array_values(array_filter(explode('|', $attributes[0]->newInstance()->name), static fn (string $part): bool => '' !== $part));
+                $read[] = ['spelled' => $spelled, 'class' => $reflection->getName(), 'names' => $declared];
+            }
+            file_put_contents(%2$s, json_encode(['commands' => $read], JSON_THROW_ON_ERROR));
+        });
+
+        PHP;
+
     private const string UNREADABLE = 'the #[Route] attributes of the controllers could not be read in the booted console, so routes registered in config cannot be told from attribute routes: ';
 
     public function name(): string
@@ -182,6 +204,61 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @return list<string>|string
      */
     private function outcomeIn(BootedConsole $console): array|string
+    {
+        $routeFindings = $this->routeFindingsIn($console);
+
+        if (is_string($routeFindings)) {
+            return $routeFindings;
+        }
+
+        $commandFindings = $this->commandFindingsIn($console);
+
+        return is_string($commandFindings) ? $commandFindings : [...$routeFindings, ...$commandFindings];
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function commandFindingsIn(BootedConsole $console): array|string
+    {
+        $listing = $console->commands();
+
+        if (is_string($listing)) {
+            return $listing;
+        }
+
+        $rule = new CommandsUseTheirAttribute($listing);
+        $classes = $rule->classes();
+
+        if ([] === $classes) {
+            return [];
+        }
+
+        $answer = $this->answerTo(self::READ_COMMAND_ATTRIBUTES, $classes, $console);
+
+        if (is_string($answer)) {
+            return 'the #[AsCommand] attributes of the commands could not be read in the booted console, so commands registered in config cannot be told from attribute commands: '.$answer;
+        }
+
+        $attributes = [];
+
+        foreach (is_array($answer['commands'] ?? null) ? $answer['commands'] : [] as $read) {
+            $names = $read['names'] ?? null;
+
+            if (!is_array($read) || !is_string($read['spelled'] ?? null) || !is_string($read['class'] ?? null) || (null !== $names && null === $this->stringsIn($names))) {
+                return 'the answer holds no #[AsCommand] names for the commands';
+            }
+
+            $attributes[$read['spelled']] = ['class' => $read['class'], 'names' => $names];
+        }
+
+        return $rule->findingsIn($attributes);
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function routeFindingsIn(BootedConsole $console): array|string
     {
         $routes = $console->routes();
 

@@ -68,6 +68,14 @@ final readonly class BootedConsole
     }
 
     /**
+     * @return array<mixed>|string
+     */
+    public function commands(): array|string
+    {
+        return $this->listing(['debug:container', '--tag=console.command'], 'command list', 'the commands');
+    }
+
+    /**
      * @return list<array<mixed>>|string
      */
     public function containerListing(): array|string
