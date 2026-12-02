@@ -49,6 +49,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
@@ -224,6 +225,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(BuildTaskRequest::class)]
 #[CoversClass(BuildRun::class)]
 #[CoversClass(EndedStep::class)]
+#[UsesClass(EarlierBuildJobs::class)]
 #[UsesClass(AskedQuestion::class)]
 #[CoversClass(BuildStepNotRecorded::class)]
 #[CoversClass(GitBuildCheckout::class)]
@@ -1959,7 +1961,7 @@ final class BuildTaskTest extends TestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturnCallback(fn (string $project): UmbrellaTasks => 'alpha' === $project ? $this->umbrellas : new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($issues, $umbrellas), $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $ledger, new PushRemoteCheck($configured), $this->locks);
+        return new BuildTask(new TaskAdmission($issues, $umbrellas), $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $ledger, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($ledger));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

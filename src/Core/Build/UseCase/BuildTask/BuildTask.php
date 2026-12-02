@@ -62,6 +62,7 @@ final readonly class BuildTask
         private Ledger $ledger,
         private PushRemoteCheck $remoteCheck,
         private LockFactory $locks,
+        private EarlierBuildJobs $earlierJobs,
     ) {
     }
 
@@ -200,7 +201,7 @@ final readonly class BuildTask
         }
 
         try {
-            $outcome = $this->builds->run($this->jobOf($request, $task));
+            $outcome = $this->builds->run($this->jobOf($request, $run, $task));
         } catch (BuildRoutingNotConfigured|TierResolutionFailure|BuilderNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {
@@ -372,14 +373,15 @@ final readonly class BuildTask
         return [] === $missing ? null : BuildQuestion::forMissingBugParts($missing);
     }
 
-    private function jobOf(BuildTaskRequest $request, ListedIssue $task): BuildJob
+    // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then.
+    private function jobOf(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJob
     {
         // No paths and no setback, because a first build has no file forecast and no earlier round.
         $labels = new Labels(...$task->labels);
         $choice = $this->routing->tierFor($request->project, BuildFacts::fromLabels($labels, new Paths()));
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), null, TaskKind::fromLabels($labels));
 
-        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image);
+        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run));
     }
 
     // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.

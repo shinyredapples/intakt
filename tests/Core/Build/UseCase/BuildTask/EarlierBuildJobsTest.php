@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
+
+use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Domain\BuildLimits;
+use Intakt\Core\Build\Domain\BuildUsage;
+use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Build\Domain\TaskSoFar;
+use Intakt\Core\Build\Domain\UsageReading;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Uuid;
+
+#[CoversClass(EarlierBuildJobs::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(EndedStep::class)]
+#[UsesClass(BuildLimits::class)]
+#[UsesClass(BuildUsage::class)]
+#[UsesClass(SessionUsage::class)]
+#[UsesClass(TaskSoFar::class)]
+#[UsesClass(LedgerEvent::class)]
+#[UsesClass(Mentions::class)]
+#[UsesClass(PayloadFields::class)]
+#[UsesClass(RecordedEvent::class)]
+#[UsesClass(RecordedEvents::class)]
+final class EarlierBuildJobsTest extends TestCase
+{
+    public function testEarlierBuildJobsCountTheSecondsBetweenTheirCloneAndBuildJobRowsAndTheTokensOfTheirUsage(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->cloned(new BuildRun('sample', 42, 'run-1'), 0),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-1'), 700, $this->usage(100)),
+            $this->cloned(new BuildRun('sample', 42, 'run-2'), 1000),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-2'), 1250, $this->usage(30)),
+        );
+
+        self::assertEquals(new TaskSoFar(700 + 250, 100 + 30), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testAPassedCloneRowWithNoBuildJobRowCountsAsAFullSession(): void
+    {
+        $ledger = $this->ledgerOf($this->cloned(new BuildRun('sample', 42, 'run-1'), 0));
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testAFailedCloneRowStartedNoJobAndCountsNothing(): void
+    {
+        $ledger = $this->ledgerOf($this->row(new BuildRun('sample', 42, 'run-1'), EndedStep::of(BuildStep::Clone, 'the clone failed'), 0));
+
+        self::assertEquals(new TaskSoFar(0, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testABuildJobRowWithoutAPassedCloneRowHasNoTimeOfItsOwnAndCountsAsAFullSession(): void
+    {
+        $ledger = $this->ledgerOf($this->jobEnded(new BuildRun('sample', 42, 'run-1'), 60, $this->usage(5)));
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 5), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testABuildJobRowRecordedBeforeItsCloneRowCountsAsAFullSession(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->cloned(new BuildRun('sample', 42, 'run-1'), 100),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-1'), 99, null),
+        );
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testAnUnreadUsageAddsNoTokensButTheJobsTimeStillCounts(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->cloned(new BuildRun('sample', 42, 'run-1'), 0),
+            $this->jobEnded(new BuildRun('sample', 42, 'run-1'), 400, SessionUsage::withoutUsage(UsageReading::Malformed)),
+        );
+
+        self::assertEquals(new TaskSoFar(400, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testTheRunningRunAndOtherTasksAndProjectsAreNotCounted(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->cloned($this->current(), 0),
+            $this->cloned(new BuildRun('sample', 43, 'run-1'), 0),
+            $this->cloned(new BuildRun('other', 42, 'run-2'), 0),
+        );
+
+        self::assertEquals(new TaskSoFar(0, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    private function current(): BuildRun
+    {
+        return new BuildRun('sample', 42, 'run-now');
+    }
+
+    private function usage(int $outputTokens): SessionUsage
+    {
+        return SessionUsage::read(new BuildUsage(0, $outputTokens, 0, 0));
+    }
+
+    private function cloned(BuildRun $run, int $second): RecordedEvent
+    {
+        return $this->row($run, EndedStep::of(BuildStep::Clone, null), $second);
+    }
+
+    private function jobEnded(BuildRun $run, int $second, ?SessionUsage $usage): RecordedEvent
+    {
+        return $this->row($run, new EndedStep(BuildStep::BuildJob, BuildStepOutcome::Passed, null, null, $usage), $second);
+    }
+
+    // Written by BuildRun itself and stamped with the ledger's own time, so the reader meets the rows exactly as a build records them.
+    private function row(BuildRun $run, EndedStep $ended, int $second): RecordedEvent
+    {
+        return new RecordedEvent(
+            Uuid::v4(),
+            new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload($ended)),
+            new DateTimeImmutable('2026-11-20T10:00:00Z')->modify(sprintf('+%d seconds', $second)),
+        );
+    }
+
+    // Filtered on the mentioned texts, because the ledger's query hands back only rows whose payload holds one.
+    private function ledgerOf(RecordedEvent ...$rows): Ledger
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKindsMentioning')->willReturnCallback(static fn (Mentions $texts): RecordedEvents => new RecordedEvents(array_values(array_filter(
+            $rows,
+            static fn (RecordedEvent $row): bool => [] !== array_filter([...$texts], static fn (string $text): bool => str_contains($row->event->payload, $text)),
+        ))));
+
+        return $ledger;
+    }
+}
