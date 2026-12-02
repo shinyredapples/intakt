@@ -74,27 +74,6 @@ final readonly class EarlierBuildJobs
         return [$runs, $unnamed];
     }
 
-    // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded at or before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
-    /**
-     * @param array<RecordedEvent> $clones
-     * @param list<RecordedEvent>  $jobs
-     */
-    private function unpairedSessions(array $clones, array $jobs): int
-    {
-        $rows = [
-            ...array_map(static fn (RecordedEvent $clone): array => [$clone->recordedAt, 0], array_values($clones)),
-            ...array_map(static fn (RecordedEvent $job): array => [$job->recordedAt, 1], $jobs),
-        ];
-        usort($rows, static fn (array $a, array $b): int => $a <=> $b);
-        $open = 0;
-
-        foreach ($rows as [, $isJob]) {
-            $open = 0 === $isJob ? $open + 1 : max(0, $open - 1);
-        }
-
-        return count($jobs) + $open;
-    }
-
     // A full session when a time is missing or runs backwards, because a job whose length cannot be read must not let the task run longer; a run whose clone failed or was never recorded started no job.
     private function secondsOf(?RecordedEvent $clone, ?RecordedEvent $job): int
     {
@@ -132,6 +111,27 @@ final readonly class EarlierBuildJobs
     private function passed(RecordedEvent $row): bool
     {
         return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
+    }
+
+    // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded at or before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
+    /**
+     * @param array<RecordedEvent> $clones
+     * @param list<RecordedEvent>  $jobs
+     */
+    private function unpairedSessions(array $clones, array $jobs): int
+    {
+        $rows = [
+            ...array_map(static fn (RecordedEvent $clone): array => [$clone->recordedAt, 0], array_values($clones)),
+            ...array_map(static fn (RecordedEvent $job): array => [$job->recordedAt, 1], $jobs),
+        ];
+        usort($rows, static fn (array $a, array $b): int => $a <=> $b);
+        $open = 0;
+
+        foreach ($rows as [, $isJob]) {
+            $open = 0 === $isJob ? $open + 1 : max(0, $open - 1);
+        }
+
+        return count($jobs) + $open;
     }
 
     private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): int
