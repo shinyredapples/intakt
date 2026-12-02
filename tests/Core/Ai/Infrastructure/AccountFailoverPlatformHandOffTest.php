@@ -310,13 +310,18 @@ final class AccountFailoverPlatformHandOffTest extends TestCase
     // Free when the call ranks the team account and cooling down when it is read again right before it sends, because that is how another worker's call that cooled it in between looks to this one.
     private function cooledAfterTheFirstRead(bool $rejected): void
     {
-        $reads = 0;
+        $isCooled = false;
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$reads): int {
-            return 'team' === $account->name && ++$reads >= 2 ? 60 : 0;
+        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$isCooled): int {
+            $isCooled = $isCooled || 'team' === $account->name;
+
+            return 'team' === $account->name ? 60 : 0;
         });
-        $cooldowns->method('isRejected')->willReturnCallback(static function (Account $account) use (&$reads, $rejected): bool {
-            return $rejected && 'team' === $account->name && $reads >= 2;
+        $cooldowns->method('freeAt')->willReturnCallback(function (Account $account) use (&$isCooled): ?DateTimeImmutable {
+            return 'team' === $account->name && $isCooled ? $this->clock->now()->modify('+60 seconds') : null;
+        });
+        $cooldowns->method('isRejected')->willReturnCallback(static function (Account $account) use (&$isCooled, $rejected): bool {
+            return $rejected && 'team' === $account->name && $isCooled;
         });
         $this->cooldowns = $cooldowns;
     }

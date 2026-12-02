@@ -77,6 +77,13 @@ final readonly class PinnedProviderCooldownWindows implements PinnedProviderCool
         return 0 < $left ? intdiv($left + self::MICROSECONDS - 1, self::MICROSECONDS) : 0;
     }
 
+    public function freeAt(PinnedProvider $provider): ?DateTimeImmutable
+    {
+        $until = $this->endOf($this->keyOf($provider));
+
+        return $until instanceof DateTimeImmutable && $this->clock->now() < $until ? $until : null;
+    }
+
     private function endOf(string $key): ?DateTimeImmutable
     {
         $until = $this->pool->getItem($key)->get();
