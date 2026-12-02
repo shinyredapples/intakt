@@ -273,13 +273,16 @@ final class PinnedProviderWaitAtCompareTest extends TestCase
         self::assertSame($limited, $this->failureOf($this->platform([Account::DEFAULT => $this->failingWith(new ServerException(503)), 'team' => new FailingWhenRead($limited)])));
     }
 
-    // Issue #2860: the limited account holds until its plan resets, and both holds end as that is saved.
+    // Issue #2860: both holds end as the limited account's is saved, because then the untried account can take a retry.
     public function testAnUnpinnedCallWhoseHoldsEndBeforeTheDecisionRetriesInASecond(): void
     {
         $clock = $this->clock;
         $ends = new ArrayObject(['team' => $clock->now()->modify('+3 seconds')]);
         $accounts = $this->accounts = self::createStub(AccountCooldowns::class);
-        $accounts->method('coolDown')->willReturnCallback(static fn (Account $account) => [$ends[$account->name] = $clock->now()->modify('+2 seconds'), $clock->sleep(4)]);
+        $accounts->method('coolDown')->willReturnCallback(static function (Account $account) use ($clock, $ends): void {
+            $ends[$account->name] = $clock->now()->modify('+2 seconds');
+            $clock->sleep(4);
+        });
         $accounts->method('freeAt')->willReturnCallback(static fn (Account $account): ?DateTimeImmutable => ($ends[$account->name] ?? $clock->now()) > $clock->now() ? $ends[$account->name] : null);
 
         $this->assertWait(1, true, $this->failureOf($this->platform([Account::DEFAULT => $this->limitedFor(60), 'team' => MockPlatformFactory::createPlatform('answer')]), 'model'));
