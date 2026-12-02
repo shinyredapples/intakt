@@ -83,7 +83,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::Push, null));
         $this->opened('alpha', 'feat/task', 'https://github.com/acme/alpha/pull/1');
 
-        // A final row without a change, as builds recorded before the step named its pull request wrote it; a run cut off after change_opened has none at all.
+        // Both shapes, because a build recorded before the step named its pull request wrote a final row without a change, and a run cut off after change_opened wrote none.
         if ($finalStepRecorded) {
             self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"pull_request","outcome":"passed","failure":null}'))->succeeded());
         }
