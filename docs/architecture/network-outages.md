@@ -1,6 +1,20 @@
 # Network outages
 
+## In short
+
+While the network is offline, Intakt starts nothing new: the start gate answers `offline` to a new review round, a queued reviewer and a watcher round, and steps already running go on (#4360). A reviewer step that ends without a result while offline is interrupted, not failed (#2839). Either way an outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
+
 A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
+
+## Starts wait while offline
+
+`Budget/Contract/StartGuard::decideRound()` takes no account, because a round starts before any account is picked. `BudgetGuard` answers `StartDecision::Offline` while `Outage/Contract/OutageStatus::isOffline()` is true, else `Start`; holds and halts do not enter it ([Measured use](measured-use.md#cooldowns-shared-holds-and-outage-notices)). Three starts ask it:
+
+- **A review round:** `RunReviewRoundHandler` throws `Budget/Contract/StartRefused` (a `ReportableFailure` carrying the decision) before the round is stored, so nothing is opened or queued.
+- **A queued reviewer:** `ReviewWithReviewerHandler` asks before `ReviewerLeases::take()`, so a refused delivery touches no reviewer row. It queues the same `ReviewWithReviewer` again with a `DelayStamp` of `START_WAIT_SECONDS` (60) and returns. Nothing is thrown, so Messenger's retry, whose delay grows and whose last failure blocks the reviewer, never sees it.
+- **A watcher round:** `RoundStarts::startFor()` returns without dispatching, so nothing is stored and the head stays due for the next tick. The gate can turn between this question and the round's own: a `StartRefused` inside the `HandlerFailedException` of the start is a wait too, never a head failure.
+
+A reviewer already running is not asked again, so it runs to its verdict when the network drops (`OfflineStartOrderTest`). The answer is read anew on each question, so starts are allowed again as soon as the network is back, without any clock advance. `intakt:budget:replay` builds its guard with `OnlineThroughTheReplay`, because the network at replay time is not part of the replayed day.
 
 ## The classification
 

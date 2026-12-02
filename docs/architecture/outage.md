@@ -1,6 +1,6 @@
 # Connectivity check and outage state
 
-`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. The classification of an interrupted reviewer asks it ([Network outages](network-outages.md)).
+`Core/Outage` answers one question: can this machine reach the outside at all? It tells a lost network apart from one host's outage. The classification of an interrupted reviewer and the start gate ask it ([Network outages](network-outages.md)).
 
 ## The check
 
@@ -18,5 +18,7 @@ The hosts come from the existing configuration, not from a setting of their own:
 ## The outage state
 
 `OutageState` (in `Core/Outage/Domain/`) is a recorded online or offline `Reachability` with the time it began, kept in UTC. Plain code writes it and no model reads it. It has no table: an interrupted step writes the offline state into its `outage_began` ledger row (`OutageBegan::offline()`).
+
+`OutageStatus::isOffline()` (in `Core/Outage/Contract/`) is what the start gate reads. Its implementation, `ProbedOutageStatus`, is true exactly when `Connectivity::reachability()` answers `Offline`, asked anew on each call. It does not read the `outage_began` rows, because nothing writes `outage_ended` yet, so a status read from the ledger would stay offline for good after the first outage.
 
 `Core/Budget`'s `OutageWatch` is a different thing: it watches the age of usage readings, not the network.
