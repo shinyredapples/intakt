@@ -34,7 +34,7 @@ use Intakt\Plugin\GitHubWorkSource\Contract\WorkLabels;
 use Intakt\Plugin\PhpLanguage\Contract\PhpLanguageServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// From the compiled container, in force until the cache is cleared; every text is redacted, since a key may hold a credential.
+// From the compiled container; every text is redacted, since a key may hold a credential.
 /**
  * @phpstan-type Rates array{input: float, output: float, cache_read: float, cache_write: float}
  * @phpstan-type Watch array{repository: string, base: string, task: string, github?: string, eligibility_label: string}
@@ -109,7 +109,7 @@ final readonly class InstallSettings
         private array $branchCleanups,
         #[Autowire(param: AiServices::LISTED_ACCOUNTS)]
         private array $accounts,
-        // Bound in config/packages/ai.php, because an attribute cannot call Provider::parameter().
+        // Bound in ai.php, because an attribute cannot call Provider::parameter().
         private ?array $codex,
         #[Autowire(param: AiServices::PROJECTS)]
         private array $tierProjects,
@@ -162,7 +162,7 @@ final readonly class InstallSettings
         return new SettingInForce($value, $origin);
     }
 
-    // Whole or not at all, since no pattern can tell where a credential in free text ends.
+    // Whole or not at all, since no pattern finds where a credential ends.
     private function shown(string $text, string $hidden = Redaction::MARKER): string
     {
         return SignIn::mayBeIn($text) ? $hidden : $this->redactor->redact($text);
@@ -211,7 +211,7 @@ final readonly class InstallSettings
     {
         $prices = [];
         foreach ($this->prices as $model => $rates) {
-            // Cast, since PHP turns a numeric model name into an integer key.
+            // Cast, since PHP makes a numeric model name an integer key.
             $prices[] = new ModelPrice($this->shown((string) $model), sprintf('$%s input, $%s output, $%s cache read, $%s cache write per million tokens', $this->exact($rates['input']), $this->exact($rates['output']), $this->exact($rates['cache_read']), $this->exact($rates['cache_write'])));
         }
 
@@ -230,7 +230,7 @@ final readonly class InstallSettings
         return number_format($bytes).' bytes';
     }
 
-    // The shortest form that reads back as the same number, point moved by the exponent (two more places for a share); abs(), because -0.0 reads -0.
+    // The shortest form that reads back as the same number; abs(), because -0.0 reads -0.
     private function exact(float $number, int $places = 0): string
     {
         [$mantissa, $exponent] = explode('E', var_export(abs($number), true)) + [1 => '0'];
@@ -250,14 +250,14 @@ final readonly class InstallSettings
         return [] === $entries ? $none : implode(', ', array_map($this->shown(...), $entries));
     }
 
-    // Names and providers only, so no credential reaches the page, even masked.
+    // Names and providers only, so no credential reaches the page.
     private function accountList(): string
     {
         $listed = [];
         foreach ($this->accounts as $provider => $names) {
             $note = match (true) {
                 $this->fileSets('accounts', $provider) => '',
-                // No word on its login file, because listing the account does not check it.
+                // No word on its login file, because listing does not check it.
                 [] === [...Provider::from($provider)->variables()] => ' (default account)',
                 default => ' (default account, its key is set)',
             };
@@ -295,7 +295,7 @@ final readonly class InstallSettings
         return sprintf('%s, base %s%s, task: %s', $this->address($this->redactor->redact($watch['repository'])), $this->shown($watch['base']), isset($watch['github']) ? ', GitHub '.$this->shown($watch['github']) : '', $this->shown($watch['task'], self::HIDDEN_TASK));
     }
 
-    // Hides a query or fragment and all before the last @ but the scheme or git@, encoded too, since each may hold a credential; all of it when an @ follows the first ? or # or decoding shows a sign-in.
+    // Hides a query, a fragment and a sign-in, encoded too, since each may hold a credential.
     private function address(string $address): string
     {
         if (rawurldecode($address) !== $address && SignIn::mayBeIn($address) || 0 !== preg_match('~(?:[?#]|%(?:25)*(?:3f|23)).*(?:@|%(?:25)*40)~is', $address)) {

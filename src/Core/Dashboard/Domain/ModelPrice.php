@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
-// One model's rates in force, so a changed rate shows on the Settings page.
+// One model's rates, so a changed rate shows on the page.
 final readonly class ModelPrice
 {
     public function __construct(

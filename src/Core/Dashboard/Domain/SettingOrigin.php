@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
-// Where a value in force comes from, so the owner knows which file or variable to edit to change it.
+// Where a value comes from, so the owner knows what to edit.
 enum SettingOrigin: string
 {
     case Default = 'default';

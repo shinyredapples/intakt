@@ -8,7 +8,7 @@ use Intakt\Core\Ai\Contract\Tier;
 
 interface BuildRouting
 {
-    // Here, not only in the configuration tree, because the Settings page shows the default a project without its own tier builds on.
+    // Here too, because the Settings page shows the default tier.
     public const Tier DEFAULT_TIER = Tier::Standard;
 
     /**

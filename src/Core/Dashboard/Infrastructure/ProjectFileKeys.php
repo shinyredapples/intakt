@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-// Read when the container is built, because the compiled container holds the values until the cache is cleared, so the file now could name a key those values never saw.
+// At container build, because the file now could name a key the compiled values never saw.
 final readonly class ProjectFileKeys
 {
-    // Maps whose keys are values (window and model names): their trees keep these keys as written (normalizeKeys(false)).
+    // Maps whose keys are values, so their trees keep them as written (normalizeKeys(false)).
     private const array KEYS_AS_WRITTEN = [['budget', 'ceilings'], ['budget', 'prices']];
 
-    // Under the entry's name, since the projects tree and ReviewSizeLimitConfiguration::keyOf() key by it.
+    // Under the entry's name, since these trees key by it.
     private const array KEYED_BY_ENTRY_NAME = ['tiers', 'review_size_limit'];
 
-    // Sections handed to their tree on their own, so the tree keys them by the section's name attribute, not the entry's.
+    // Sections handed to their tree alone, so it keys them by the section's own name.
     private const array KEYED_BY_SECTION_NAME = ['watch', 'review', 'review_job'];
 
     /**
@@ -37,7 +37,18 @@ final readonly class ProjectFileKeys
         return $paths;
     }
 
-    // As Symfony's array nodes do: a dash becomes `_` unless the key holds one or its `_` spelling is set too.
+    // For the container, which reads `%a%` as a parameter.
+    /**
+     * @param array<array-key, mixed> $contents
+     *
+     * @return list<list<string>>
+     */
+    public static function escaped(array $contents): array
+    {
+        return array_map(static fn (array $path): array => array_map(static fn (string $key): string => str_replace('%', '%%', $key), $path), self::of($contents));
+    }
+
+    // As Symfony's array nodes do, so a dash becomes `_` where the trees make it one.
     /**
      * @param array<array-key, mixed> $siblings
      */
@@ -51,7 +62,7 @@ final readonly class ProjectFileKeys
         return $underscored;
     }
 
-    // Under the key each tree files a project by, since config/packages/ai.php hands the build, mode, protected files and cleanup trees the entry's key.
+    // Under each tree's key, since config/packages/ai.php hands some trees the entry's key.
     /**
      * @param array<array-key, mixed> $projects
      *
@@ -67,7 +78,9 @@ final readonly class ProjectFileKeys
                 continue;
             }
             $paths[] = ['projects', (string) $key];
-            $entryName = self::nameOf($entry) ?? (string) $key;
+            $name = $entry['name'] ?? null;
+            // As ReviewSizeLimitConfiguration::keyOf(), which is out of reach.
+            $entryName = is_bool($name) || is_float($name) ? var_export(is_bool($name) ? (int) $name : $name, true) : self::nameOf($entry) ?? (string) $key;
             foreach ($entry as $setting => $value) {
                 $setting = self::normalized((string) $setting, $entry);
                 $project = match (true) {

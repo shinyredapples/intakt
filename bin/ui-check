@@ -17,7 +17,7 @@ const SIZES = [
   { width: 390, height: 844 },
 ];
 const PHONE_WIDTH = 390;
-// The group index shows from 1100 wide, so its marking is walked at the first desktop size.
+// The index shows from 1100 wide, so it is walked at the first desktop size.
 const INDEX_WIDTH = 1440;
 const FLOORS = { text: 15, target: 44 };
 const IMPACTS = ['critical', 'serious', 'moderate', 'minor'];
@@ -152,7 +152,7 @@ async function openSearch(page, query, errors) {
   if (!(await page.evaluate(pagesRowShown, query))) errors.push(`the search for "${query}" answered without a shown link to /${query.toLowerCase()} in its Pages group`);
 }
 
-// The group index of /settings marks the group in view: after a jump with Enter, which also moves the keyboard into the group, and after a scroll with and without an input event. After the screenshot, so the shot shows the page as opened.
+// The /settings index marks the group in view after a jump or a scroll. After the screenshot, so the shot shows the page as opened.
 async function followIndex(page, errors) {
   const jump = async (group, wait) => {
     await page.focus(`.snav a[href="#${group}"]`);
@@ -174,7 +174,7 @@ async function followIndex(page, errors) {
   await wheel(-100000);
   await wheel(await page.evaluate(() => document.querySelector('#defaults').getBoundingClientRect().top - 40));
   await expectMark('#defaults', 'a scroll to Project defaults');
-  // A dragged scrollbar in a browser without scrollend, after the jump has ended and while it still runs.
+  // A dragged scrollbar without scrollend, after the jump and while it runs.
   await page.evaluate(() => window.addEventListener('scrollend', (event) => event.stopImmediatePropagation(), true));
   for (const [group, wait] of [['defaults', 300], ['general', 0]]) {
     await jump(group, wait);
@@ -184,7 +184,7 @@ async function followIndex(page, errors) {
   }
 }
 
-// The hash of the one index link marked current, or what is wrong instead.
+// The hash of the index link marked current, or what is wrong.
 function indexMarked(view = globalThis) {
   const marked = [...view.document.querySelectorAll('.snav a[aria-current="true"]')];
 

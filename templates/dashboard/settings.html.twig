@@ -2,7 +2,7 @@
 
 {% block title %}Settings - Intakt{% endblock %}
 
-{# A read-only row: its value, where the value comes from, and in its words how to change it today (decision D4 of #3746). #}
+{# A read-only row: value, origin and how to change it today, as D4 of #3746 asks. #}
 {% macro value(value, from) %}<div class="ctl"><span class="v">{{ value }}</span><span class="from">{{ from }}</span></div>{% endmacro %}
 
 {# Its words, with a key or command between backticks as code. #}
@@ -10,7 +10,7 @@
 
 {% macro row(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}</div>{{ _self.value(setting.value, setting.origin.words) }}</div>{% endmacro %}
 
-{# A project default, with the projects whose section sets their own value. #}
+{# A project default, with the projects that set their own. #}
 {% macro default(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}{{ _self.overrides(setting) }}</div>{{ _self.value(setting.default.value, setting.default.origin.words) }}</div>{% endmacro %}
 
 {% macro overrides(setting) %}{% for override in setting.overrides %}<p class="d">{{ override.project }} uses <code>{{ override.value }}</code> (project file).</p>{% endfor %}{% endmacro %}
@@ -32,7 +32,7 @@
     </div>
 </div>
 
-{# tabindex -1, so a jump from the index moves the keyboard into the group as well as the view. #}
+{# tabindex -1, so a jump moves the keyboard into the group too. #}
 <section class="sgroup" id="general" aria-labelledby="g-general" tabindex="-1">
     <h2 id="g-general">General</h2>
     <p>How you reach the dashboard, and the limits that hold for the whole install.</p>
@@ -111,13 +111,13 @@
 <p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
 </div>
 </div>
-{# Marks the group in view in the index. Turbo runs this again on each visit, so the listeners end when the page is left. #}
+{# Marks the group in view; Turbo reruns this on each visit, so the listeners end with the page. #}
 <script>(() => {
     const links = [...document.querySelectorAll('.snav a')];
     const groups = [...document.querySelectorAll('.sgroup')];
     const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
     const BAND = 120;
-    // Down to the window's bottom at the page's end, for the last groups.
+    // To the window's bottom at the page's end, for the last groups.
     const line = () => BAND + (window.innerHeight - BAND) * window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     // A jump's group, marked until the reader scrolls.
     let jumped = null;
@@ -136,13 +136,13 @@
         const passed = groups.filter((group) => group.getBoundingClientRect().top <= line());
         mark('#' + (passed.at(-1) ?? groups[0]).id);
     };
-    // Where a jump puts its group: at the two CSS scroll offsets, or the page's end.
+    // Where a jump puts its group: a CSS scroll offset or the page's end.
     const landed = (group) => {
         const off = group.getBoundingClientRect().top - parseFloat(getComputedStyle(group).scrollMarginTop) - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
 
         return Math.abs(off) < 2 || (off > 0 && window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 2);
     };
-    // Only a group no longer there was scrolled away by the reader, as one jump may fire scroll and scrollend twice.
+    // Only a moved group was scrolled by the reader, as a jump may fire scroll twice.
     const settle = () => {
         clearTimeout(quiet);
         settled = true;

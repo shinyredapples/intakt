@@ -38,7 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Processor;
 
-// Through the module trees as config/packages/ai.php sends it, so values match those in force.
+// Through the trees as ai.php sends it, so values match those in force.
 /**
  * @phpstan-import-type Cleanup from InstallSettings
  * @phpstan-import-type Panel from InstallSettings
@@ -279,7 +279,7 @@ final class InstallSettingsTest extends TestCase
         $this->keyedProviders = ['anthropic', 'codex'];
         $settings = $this->settingsOf(['accounts' => ['openai-compatible' => ['default']]]);
 
-        // Codex's note names no key, since listing an account checks no login file.
+        // Codex's note names no key, since listing checks no login file.
         self::assertEquals(new SettingInForce('openai_compatible: default; anthropic: default (default account, its key is set); codex: default (default account)', SettingOrigin::ProjectFile), $settings->accounts);
     }
 
@@ -373,7 +373,7 @@ final class InstallSettingsTest extends TestCase
         self::assertSame('Quorum majority; code (strong, anthropic, budget 10, "Review."); from 400 changed lines or on config/**: security (strong, anthropic, budget 10, "Review."); on docs/**: technical writer (strong, anthropic, budget 10, "Review.")', $settings->reviewPanel->overrides[0]->value);
     }
 
-    // Every text of a project file carries the marker, so a row that shows one unredacted fails.
+    // Every text carries the marker, so a row showing one unredacted fails.
     public function testNoTextOfTheProjectFileReachesThePageUnredacted(): void
     {
         $settings = $this->settingsWith(self::SECRET);
@@ -472,7 +472,7 @@ final class InstallSettingsTest extends TestCase
         /** @var array<string, Watch> $watched */
         $watched = $this->processedProjects(new WatchConfiguration(), $sections['watch']);
         /** @var array<string, array{build: Routing}> $routing */
-        // For every project, since config/packages/ai.php does so.
+        // For every project, since ai.php does so.
         $routing = $this->processedProjects(new BuildRoutingConfiguration(), array_replace($sections['names'], $sections['build']));
         /** @var array<string, array{protected_paths: list<string>}> $protected */
         $protected = $this->processedProjects(new ProtectedPathsConfiguration(), $sections['protected_paths']);
@@ -520,7 +520,7 @@ final class InstallSettingsTest extends TestCase
         )->inForce();
     }
 
-    // Split as config/packages/ai.php does, since each tree refuses the others' keys.
+    // Split as ai.php does, since each tree refuses the others' keys.
     /**
      * @param array<array-key, mixed> $projects
      *
@@ -536,7 +536,7 @@ final class InstallSettingsTest extends TestCase
             foreach (array_intersect_key(['watch' => $name, 'review' => $name, 'review_job' => $name, ReviewSizeLimitConfiguration::KEY => $key], $project) as $section => $under) {
                 $sections[$section][$under] = $project[$section];
             }
-            // Under its own key, as these trees get it inside the project's map; tiers only when mapped, since the projects tree needs all.
+            // Under its own key, as the trees get it; tiers only when mapped, since the tree needs all.
             foreach (array_intersect_key(['build' => $name, 'protected_paths' => $name, 'mode' => $name, 'tiers' => $key], $project) as $section => $under) {
                 $sections[$section][$under] = [$section => $project[$section]];
             }
@@ -574,7 +574,7 @@ final class InstallSettingsTest extends TestCase
         return $processed;
     }
 
-    // As config/packages/ai.php lists them, so a provider neither named nor keyed is left out.
+    // As ai.php lists them, so a provider neither named nor keyed is left out.
     /**
      * @param array<string, mixed>    $file
      * @param array<array-key, mixed> $tierProjects

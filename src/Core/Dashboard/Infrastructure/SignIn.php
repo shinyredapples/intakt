@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Infrastructure;
 
-// Whole-text tests in every percent-decoding: an @ beside a colon or slash, or a ? or # beside a colon no space follows, = or .git, or with no space on either side. Decoded, any colon counts, since its space may belong to a path.
+// In every percent-decoding, since a credential may hide behind any encoding.
 final readonly class SignIn
 {
     public static function mayBeIn(string $text): bool
