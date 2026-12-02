@@ -79,13 +79,13 @@ A head Intakt builds keeps its gating checks, as strict as before: the pre-push 
 
 The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
 
-`CheckResults::ofHead()` reads the result for that exact head only; a newer head has none. A failed or missing result blocks no review. The review brief does not use the recorded result yet (part 2 of #4280 adds it).
+`CheckResults::ofHead()` reads the result for that exact head only; a newer head has none. A failed or missing result blocks no review.
+
+`ReviewWithReviewerHandler` puts that result into `ReviewBrief::$check` (#4310), looked up by the round's head (`ReviewRound::identity()`); a round stored before identities were recorded gets none. `ReviewerPrompt` shows it fenced (see [Reviewer agent](reviewer-agent.md)). Tests: `tests/Core/Review/UseCase/RunReviewRound/CheckResultInBriefTest.php`.
 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 
 They also say to read the report file a check names, never to pipe a check through `tail`, `head` or `grep`, and never to run a check again only because of a commit.
-
-The reviewer's brief does not carry that check's result (its passed gates, test count and duration) yet: no record links a review round to the check of its head today.
 
 ## The review size limit
 
