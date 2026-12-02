@@ -83,7 +83,7 @@ final class OpenPullRequestOfTaskTest extends TestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('GitHub answered 502.'));
 
-        (void) $this->openOf($forge);
+        $this->openOf($forge);
     }
 
     protected function setUp(): void
