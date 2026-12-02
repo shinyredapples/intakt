@@ -88,6 +88,27 @@ final class ReviewServerTest extends TestCase
         }
     }
 
+    public function testADashboardWhoseBoardAnswersOnlyAfterTheBootTimeIsNotStarted(): void
+    {
+        // An ini file whose prepended script answers like the board only after the boot time, so a request started in time ends too late.
+        $directory = new Filesystem()->tempnam(sys_get_temp_dir(), 'dashboard-late-');
+        new Filesystem()->remove($directory);
+        new Filesystem()->dumpFile($directory.'/prepend.php', '<?php usleep(850000); echo "<title>Board - Intakt</title>"; exit;');
+        new Filesystem()->dumpFile($directory.'/php.ini', 'auto_prepend_file='.$directory."/prepend.php\n");
+        $_ENV['PHPRC'] = $directory.'/php.ini';
+        [$socket, $port] = $this->listening();
+        fclose($socket);
+
+        try {
+            $this->expectException(ReviewServerDidNotAnswer::class);
+
+            ReviewServer::startOn($port, 0.75)->stop();
+        } finally {
+            unset($_ENV['PHPRC']);
+            new Filesystem()->remove($directory);
+        }
+    }
+
     public function testAnotherProgramServingTheBoardWhileTheDashboardStillStartsIsNotTakenForIt(): void
     {
         // Another program that answers like the board, and a dashboard held at its start by an ini file nobody writes (a FIFO), so only the other program could answer.

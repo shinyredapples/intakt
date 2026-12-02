@@ -55,7 +55,8 @@ final readonly class ReviewServer
             // Not stopped at once when another program holds the port, because the server's own bind fails there, and its "Address already in use" is the error output the failure has to carry.
             $heldByAnother = false === $bound;
 
-            if (true === $bound && $server->answersWithTheBoard()) {
+            // The answer counts only when it came before the boot time ended, because a request started in time may end long after it.
+            if (true === $bound && $server->answersWithTheBoard() && $clock->now() < $until) {
                 // A moment before the last look, because a process that dies right after its answer closes the connection, which ends the answer, before the system reports it exited.
                 $clock->sleep(self::SETTLE_SECONDS);
                 $server->throwIfExited();
@@ -110,7 +111,8 @@ final readonly class ReviewServer
     private function answersWithTheBoard(): bool
     {
         try {
-            $response = HttpClient::create()->request('GET', $this->address().'/', ['timeout' => 1.0, 'max_duration' => 2.0]);
+            // No proxy, because an http_proxy from the environment would take the request away from the loopback the server listens on.
+            $response = HttpClient::create()->request('GET', $this->address().'/', ['timeout' => 1.0, 'max_duration' => 2.0, 'no_proxy' => '*']);
 
             return 200 === $response->getStatusCode() && str_contains($response->getContent(false), self::BOARD_TITLE);
         } catch (TransportExceptionInterface) {
