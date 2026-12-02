@@ -58,6 +58,20 @@ final class BuildRunTest extends TestCase
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pull_request","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"change":"https:\/\/github.com\/acme\/alpha\/pull\/3"}', $payload);
     }
 
+    public function testAPassedPushStepRecordsTheBranchItPushed(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPush('feat/task-7'));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"next":"pull_request","branch":"feat\/task-7"}', $payload);
+    }
+
+    public function testAFailedPushStepRecordsNoBranch(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Push, 'the remote refused the push'));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"failed","failure":"the remote refused the push","stop_cause":null,"usage":null}', $payload);
+    }
+
     public function testAFailedPullRequestStepRecordsNoPullRequest(): void
     {
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::PullRequest, 'the forge refused the pull request'));

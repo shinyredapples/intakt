@@ -22,7 +22,14 @@ final readonly class EndedStep
         public ?SessionUsage $usage = null,
         public ?int $checkSeconds = null,
         public ?ChangeId $change = null,
+        public ?string $branch = null,
     ) {
+    }
+
+    // The branch only for a passed push, because a later run of the task on another branch finds the pull request of this one through it.
+    public static function ofPush(string $branch): self
+    {
+        return new self(BuildStep::Push, BuildStepOutcome::Passed, null, null, branch: $branch);
     }
 
     // The pull request it opened only for a passed pull request step, because a later run of the task finds the issue's pull request by it.

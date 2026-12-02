@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
@@ -91,6 +92,65 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/Acme/Alpha/pull/1'))?->value);
     }
 
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testARetryOnAnotherBranchFindsThePullRequestOfTheBranchAnEarlierPushRowWithoutABranchPushed(bool $finalStepRecorded): void
+    {
+        $this->pushed('alpha', 'feat/task-70');
+        $this->pushed('alpha', 'feat/task-7');
+        // Without a branch, because a push row written before the row named its branch is tied to the branch_pushed row of its own push just before it.
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request"}'))->succeeded());
+        $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/1');
+
+        if ($finalStepRecorded) {
+            self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"pull_request","outcome":"passed","failure":null}'))->succeeded());
+        }
+
+        self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
+    }
+
+    public function testARetryOnAnotherBranchFindsThePullRequestOfTheBranchThePushRowNamesEvenAfterAnotherPush(): void
+    {
+        $this->recorded('alpha', 7, EndedStep::ofPush('feat/task-7'));
+        $this->pushed('alpha', 'feat/task-70');
+        $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/2');
+        $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/1');
+
+        self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/acme/alpha/pull/2', 'https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
+    }
+
+    public function testTheBranchesOtherTasksOrProjectsPushedAskTheForgeNothing(): void
+    {
+        $this->pushed('alpha', 'feat/task-70');
+        $this->recorded('alpha', 70, EndedStep::ofPush('feat/task-70'));
+        $this->recorded('beta', 7, EndedStep::ofPush('feat/task-7'));
+        $this->recorded('alpha', 7, EndedStep::of(BuildStep::Push, 'the remote refused the push'));
+        $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/1');
+        $this->opened('alpha', 'feat/task-7', 'https://github.com/acme/alpha/pull/2');
+        $forge = $this->createMock(OpenChanges::class);
+        $forge->expects(self::never())->method('listOpen');
+
+        self::assertNull($this->openOf($forge, 'feat/retry-7'));
+    }
+
+    public function testABranchArgumentThatIsNotUtf8StillFindsThePullRequestTheTaskRecorded(): void
+    {
+        $this->recorded('alpha', 7, EndedStep::ofPullRequest(new ChangeId('https://github.com/acme/alpha/pull/1')));
+
+        self::assertSame('https://github.com/acme/alpha/pull/1', $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), "feat/\xff")?->value);
+    }
+
+    public function testAForgeRateLimitOnAPullRequestOfTheBranchReachesTheCaller(): void
+    {
+        $this->opened('alpha', 'feat/task', 'https://github.com/acme/alpha/pull/1');
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willThrowException(new ForgeRateLimited(new DateTimeImmutable('2026-12-02T11:00:00Z')));
+
+        $this->expectException(ForgeRateLimited::class);
+
+        $this->openOf($forge);
+    }
+
     public function testAPullRequestOpenedOnAnotherBranchOrProjectAsksTheForgeNothing(): void
     {
         $this->opened('alpha', 'feat/task-70', 'https://github.com/acme/alpha/pull/1');
@@ -128,6 +188,11 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $project, 'branch' => $branch, 'head' => str_repeat('a', 40), 'change' => $change, 'opening' => 'created'], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
+    private function pushed(string $project, string $branch): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BranchPushed, json_encode(['project' => $project, 'branch' => $branch, 'head' => str_repeat('a', 40)], JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
     private function listing(string ...$changes): OpenChanges
     {
         $forge = self::createStub(OpenChanges::class);
@@ -136,8 +201,8 @@ final class OpenPullRequestOfTaskTest extends TestCase
         return $forge;
     }
 
-    private function openOf(OpenChanges $forge): ?ChangeId
+    private function openOf(OpenChanges $forge, string $branch = 'feat/task'): ?ChangeId
     {
-        return new OpenPullRequestOfTask($this->ledger, $forge)->of(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', 'clone', 'image'));
+        return new OpenPullRequestOfTask($this->ledger, $forge)->of(new BuildTaskRequest('alpha', 7, 'remote', $branch, 'clone', 'image'));
     }
 }

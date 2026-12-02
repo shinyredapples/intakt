@@ -543,6 +543,19 @@ final class BuildTaskTest extends TestCase
         self::assertSame($tip, $this->remoteTip());
     }
 
+    public function testASecondRunOnAnotherBranchForAnIssueWhosePullRequestIsStillOpenIsRefusedAtTheTaskStep(): void
+    {
+        $this->runner = $this->committingRunner();
+        $ledger = new InMemoryLedger();
+        $build = $this->taskOf($ledger, [Issues::task(7)]);
+        (void) $build->run($this->request(7, $this->remote->path));
+        $this->openPullRequests = ['https://github.com/acme/alpha/pull/1'];
+
+        $second = $build->run(new BuildTaskRequest('alpha', 7, $this->remote->path, 'feat/retry', $this->clone, self::IMAGE));
+
+        self::assertSame([BuildStep::Task, 'issue 7 of project "alpha" already has an open pull request of this install: https://github.com/acme/alpha/pull/1'], [$second->last, $second->failure]);
+    }
+
     public function testASecondRunForAnIssueWhosePullRequestIsNoLongerOpenGoesOnPastTheTaskStep(): void
     {
         $this->runner = $this->committingRunner();

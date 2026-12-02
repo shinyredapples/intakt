@@ -62,7 +62,7 @@ Every step writes one line to the **ledger**, Intakt's permanent record, with th
 php bin/console intakt:ledger:events
 ```
 
-Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, then `branch_pushed` or `push_refused`), and so does the pull request step (`change_intended`, then `change_opened`). The pull request step's own line, when it passed, also names the pull request, as `change`.
+Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, then `branch_pushed` or `push_refused`), and so does the pull request step (`change_intended`, then `change_opened`). The push step's own line, when it passed, also names the branch it pushed, as `branch`, and the pull request step's own line, when it passed, names the pull request, as `change`.
 
 To see how many full checks the step before the push ran for a task over all its runs, and how long they took together, run `php bin/console intakt:build:check-runs <project> <issue number>`. It prints `check runs <n>` and `check seconds <s>`.
 

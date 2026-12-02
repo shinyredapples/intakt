@@ -15,7 +15,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 
-// The task's pull requests come from its own passed pull_request rows and the change_opened rows of the requested branch, because change_opened names the branch and never the issue; whether one is still open is the forge's answer, because the ledger records no closed or merged pull request.
+// The task's pull requests come from its own passed pull_request rows and the change_opened rows of every branch the task pushed, because change_opened names the branch and never the issue; whether one is still open is the forge's answer, because the ledger records no closed or merged pull request.
 final readonly class OpenPullRequestOfTask
 {
     public function __construct(
@@ -54,38 +54,73 @@ final readonly class OpenPullRequestOfTask
     private function openedBy(BuildTaskRequest $request): array
     {
         $opened = [];
+        $branches = [$request->branch => true];
+        $lastPushed = null;
 
-        // The task as the step payload spells it, so the ledger hands over only this task's rows of any project; the decoded fields decide, never the text match.
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $request->issue)), LedgerEventKind::BuildStepEnded) as $recorded) {
+        // The task as the step payload spells it and every pushed branch in one read, so the ledger hands over this task's rows and the pushes in their order; the decoded fields decide, never the text match.
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $request->issue), '"head":'), LedgerEventKind::BuildStepEnded, LedgerEventKind::BranchPushed) as $recorded) {
             $payload = PayloadFields::of($recorded);
-            $change = $payload->text('change');
 
-            if (null !== $change && '' !== trim($change) && $request->project === $payload->text('project') && (string) $request->issue === $payload->text('task') && BuildStep::PullRequest->value === $payload->text('step') && BuildStepOutcome::Passed->value === $payload->text('outcome')) {
+            if ($request->project !== $payload->text('project')) {
+                continue;
+            }
+
+            if (LedgerEventKind::BranchPushed === $recorded->event->kind) {
+                $lastPushed = $payload->text('branch');
+
+                continue;
+            }
+
+            if ((string) $request->issue !== $payload->text('task') || BuildStepOutcome::Passed->value !== $payload->text('outcome')) {
+                continue;
+            }
+
+            $change = $this->changeIn($payload);
+
+            if (BuildStep::PullRequest->value === $payload->text('step') && null !== $change) {
                 $opened[$this->addressOf($change)] = $change;
+            }
+
+            // A push row written before the row named its branch is followed at once by the branch_pushed row of its own push, because the run records the step as soon as the push returns.
+            $pushed = BuildStep::Push->value === $payload->text('step') ? $payload->text('branch') ?? $lastPushed : null;
+
+            if (null !== $pushed) {
+                $branches[$pushed] = true;
             }
         }
 
-        return $opened + $this->openedOnBranchOf($request);
+        return $opened + $this->openedOn(array_map(strval(...), array_keys($branches)), $request);
     }
 
     /**
+     * @param list<string> $branches
+     *
      * @return array<string, string>
      */
-    // Also the pull requests opened on the branch this run would push, because a run recorded before its step row named the pull request, or cut off after change_opened, left no other link to it, and a second run there would only rewrite that pull request.
-    private function openedOnBranchOf(BuildTaskRequest $request): array
+    // The pull requests opened on every branch the task pushed and on the one this run would push, because a run recorded before its step row named the pull request, or cut off after change_opened, left no other link to it.
+    private function openedOn(array $branches, BuildTaskRequest $request): array
     {
         $opened = [];
+        // Invalid UTF-8 replaced, because a branch argument is operator input and the stored payloads were encoded the same way, so it only ever fails to match.
+        $mentions = new Mentions(...array_map(static fn (string $branch): string => '"branch":'.json_encode($branch, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), $branches));
 
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions('"branch":'.json_encode($request->branch, JSON_THROW_ON_ERROR)), LedgerEventKind::ChangeOpened) as $recorded) {
+        foreach ($this->ledger->readOfKindsMentioning($mentions, LedgerEventKind::ChangeOpened) as $recorded) {
             $payload = PayloadFields::of($recorded);
-            $change = $payload->text('change');
+            $change = $this->changeIn($payload);
 
-            if (null !== $change && '' !== trim($change) && $request->project === $payload->text('project') && $request->branch === $payload->text('branch')) {
+            if (null !== $change && $request->project === $payload->text('project') && in_array($payload->text('branch'), $branches, true)) {
                 $opened[$this->addressOf($change)] = $change;
             }
         }
 
         return $opened;
+    }
+
+    private function changeIn(PayloadFields $payload): ?string
+    {
+        $change = $payload->text('change');
+
+        return null !== $change && '' !== trim($change) ? $change : null;
     }
 
     // Without letter case, because GitHub answers a pull request's address with the owner and name as the repository spells them, which need not match how the opening recorded it.

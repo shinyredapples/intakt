@@ -156,7 +156,7 @@ final readonly class BuildTask
                 return $this->park($run, $task, $asked);
             }
 
-            $ended = $this->endOf($step, $result);
+            $ended = $this->endOf($request, $step, $result);
 
             $this->record($run, $ended);
 
@@ -341,10 +341,11 @@ final readonly class BuildTask
     }
 
     // A job that built and a hand-back the check accepted give their result instead of a failure, so their step passed; a job that built after a stop still names its cause, and its usage.
-    private function endOf(BuildStep $step, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null $result): EndedStep
+    private function endOf(BuildTaskRequest $request, BuildStep $step, BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null $result): EndedStep
     {
         return match (true) {
             $result instanceof EndedStep => $result,
+            $result instanceof PushedBranch => EndedStep::ofPush($request->branch),
             $result instanceof BuildJobOutcome => EndedStep::ofBuildJob(null, $result),
             $result instanceof PrePushResult => EndedStep::ofPrePushCheck($result),
             default => EndedStep::of($step, is_string($result) ? $result : null),
