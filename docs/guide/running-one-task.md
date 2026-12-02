@@ -33,7 +33,7 @@ flowchart LR
   t[Task] --> m[Mirror] --> c[Clone] --> b[Build job] --> h[Hand-back check] --> p[Pre-push check] --> u[Push] --> r[Pull request]
 ```
 
-1. **Task:** it reads the issue from GitHub. A pull request of that number is no task. An issue that still has an open pull request from an earlier run is not built again.
+1. **Task:** it reads the issue from GitHub. A pull request of that number is no task, and an issue with an open pull request from an earlier run is not built again.
 2. **Mirror:** it updates Intakt's own copy of the project's code.
 3. **Clone:** it makes a fresh copy for the work in `<folder>`.
 4. **Build job:** the Developer works on the issue in a container of its own and hands back its commits and the pull request text.
@@ -52,7 +52,7 @@ One check comes before every step: when the project has a `github` entry, `--rem
 - When the Developer ends with a question instead of a change, the task stops at the build job: Intakt stores the question, runs no later step and the command still ends without an error.
 - When the task is labeled `bug` and misses one of its four parts (When, Today, Expected, Must keep working), the task also stops at the build job, after the clone and before the Developer runs: Intakt stores a question naming the missing parts, runs no later step and the command ends without an error ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
 - When every step passes, the pull request is open and the command ends after the pull request step.
-- When you run the command again while that pull request is still open, it stops at the task step and names the open pull request: one run builds one task. Once the pull request is closed or merged, a new run goes on.
+- Run again while that pull request is open, also with another branch, it stops at the task step and names it. Once it is closed or merged, a new run goes on.
 
 ## Finding the steps in the ledger
 
@@ -62,7 +62,9 @@ Every step writes one line to the **ledger**, Intakt's permanent record, with th
 php bin/console intakt:ledger:events
 ```
 
-Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, then `branch_pushed` or `push_refused`), and so does the pull request step (`change_intended`, then `change_opened`). The push step's own line, when it passed, also names the branch it pushed, as `branch`, and the pull request step's own line, when it passed, names the pull request, as `change`.
+Each line shows when it was written, its id, its kind and its details; the step lines are the ones of kind `build_step_ended`. The push writes a few lines of its own just before its step line (`push_intended`, then `branch_pushed` or `push_refused`), and so does the pull request step (`change_intended`, then `change_opened`).
+
+A passed push line also names its branch, as `branch`, and a passed pull request line its pull request, as `change`.
 
 To see how many full checks the step before the push ran for a task over all its runs, and how long they took together, run `php bin/console intakt:build:check-runs <project> <issue number>`. It prints `check runs <n>` and `check seconds <s>`.
 
