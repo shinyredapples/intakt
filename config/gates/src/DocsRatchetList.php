@@ -53,7 +53,7 @@ final readonly class DocsRatchetList
         $paragraphs = self::paragraphsOf(self::fieldsOf($decoded['paragraphs']));
         $pages = self::countsOf(self::fieldsOf($decoded['pages']));
         // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
-        $summaries = $listsSummaries ?self::pathsOf($decoded[self::SUMMARIES]) : null;
+        $summaries = $listsSummaries ? self::pathsOf($decoded[self::SUMMARIES]) : null;
 
         if (!is_string($cleanup) || 1 !== preg_match(self::CLEANUP_ISSUE, $cleanup) || null === $paragraphs || null === $pages || ($listsSummaries && null === $summaries)) {
             return null;

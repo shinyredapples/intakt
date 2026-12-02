@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Gates;
 
+use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
 use Intakt\Gates\MarkdownListIndents;
 use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
-use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownWords;
