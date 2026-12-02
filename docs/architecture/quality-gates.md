@@ -285,7 +285,7 @@ These fail the gate:
 
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a console that does not boot, named by its exit code and, only when the first error line is exactly Symfony's `In <file>.php line <n>:` heading of a thrown error (a PHP file base name, or `n/a`, and a line number), that line (`BootedConsole::errorLineOf()`); a line of any other shape is not repeated, so a message or a configuration value in other error output is not;
-- output that is no JSON route or service list, named the same way (unlike `routes`, `registration` repeats no other error line of the change's console);
+- output that is no JSON route or service list, named the same way (unlike `routes`, `registration` repeats no error line of the change's console but that PHP location heading);
 - a service run that fails, such as a factory that throws, named by the error's class alone: never by a message, which may hold a password, and never by the service ID, which the console resolved from the route's controller, or answers no class for each service, or a service list without a `kernel` class while a route names a class or service;
 - an attribute run that fails, named by its exit code alone (nothing the console printed in that run is repeated, as the change's code may write a configuration value to the error output) or names no kernel class, or one that writes no `classes` list or no `routes` object;
 - a route name or controller that is no UTF-8, because the console prints no JSON then;
@@ -303,19 +303,19 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 - passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
-- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output, and a route service whose factory throws.
+- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output beyond the PHP location heading above, and a route service whose factory throws.
 
 ### Commands use their attribute
 
 The command half of the `registration` gate runs after the route half in `RegistrationGate::outcomeIn()` and merges both finding lists. `BootedConsole::commandListings()` reads `debug:container --tag=console.command --format=json --env=prod`, once plain and once with `--show-hidden` (Symfony registers a command from a hidden service too, and that listing shows only those), and `Registration/CommandDefinitions` merges the definitions, which list each service's `class` and its `console.command` tags with their `command` parameter.
 
-A listing without a `definitions` object, or with a definition lacking a non-empty `class` or a `tags` list, fails the gate (`debug:container printed no command definitions with a class and tags each, so the commands cannot be read`).
+A listing without a `definitions` object, with a definition lacking a non-empty `class` or a `tags` list, or with a `console.command` tag whose `command` is neither a string, a number nor absent, fails the gate (`debug:container printed no command definitions with a class and tags each, so the commands cannot be read`).
 
 `Intakt\Gates\Registration\CommandsRegisteredByAttribute` sends the listed classes to the booted console with its hook `READ_COMMAND_ATTRIBUTES`, which answers for each class the class it reflects to and the names of its `#[AsCommand]` (the name and aliases Symfony folds into one list split on `|`, without the empty mark of a hidden command), or none without the attribute.
 
 The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
-An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
+An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
 
 ```
 Command service "x" of <Class> could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: '<name>')] on the class; Symfony then tags it itself.
@@ -324,7 +324,7 @@ Command service "x" of <Class> is tagged console.command with the command "n", w
 
 A console that does not boot, prints no JSON or answers no attribute names fails the gate, named as for routes: by the exit code and at most Symfony's `In <file>.php line <n>:` heading.
 
-Tests in `tests/Gates/RegistrationGateTest.php`: rejected, a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute; failing, a command listing without readable definitions, and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name is not repeated; passing, commands registered by `#[AsCommand]` (also tagged with an alias) and a vendor command tagged in config.
+Tests in `tests/Gates/RegistrationGateTest.php`: rejected, a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123`; failing, a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated; passing, commands registered by `#[AsCommand]` (also tagged with an alias) and a vendor command tagged in config.
 
 ## The test time budget (planned)
 

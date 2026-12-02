@@ -80,8 +80,9 @@ final readonly class CommandsUseTheirAttribute
         foreach ($tags as $tag) {
             $command = is_array($tag) && is_array($tag['parameters'] ?? null) && self::TAG === ($tag['name'] ?? null) ? ($tag['parameters']['command'] ?? null) : null;
 
-            if (is_string($command)) {
-                array_push($commands, ...array_filter(explode('|', $command), static fn (string $part): bool => '' !== $part));
+            // Because Symfony registers a number under its string form, the gate compares that form.
+            if (is_string($command) || is_int($command) || is_float($command)) {
+                array_push($commands, ...array_filter(explode('|', (string) $command), static fn (string $part): bool => '' !== $part));
             }
         }
 

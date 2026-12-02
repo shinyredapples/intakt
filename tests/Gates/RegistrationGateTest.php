@@ -17,6 +17,7 @@ use Intakt\Gates\Workspace;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use ReflectionClassConstant;
 
 #[CoversClass(RegistrationGate::class)]
 #[CoversClass(RoutesUseTheirAttributes::class)]
@@ -970,6 +971,15 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "probe:other", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
     }
 
+    public function testAnApplicationCommandWhoseConfigTagNamesANumberItsAttributeDoesNotDeclareFailsTheGate(): void
+    {
+        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 123])");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "123", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
+    }
+
     public function testApplicationCommandsRegisteredWithTheAttributePassTheGate(): void
     {
         $sandbox = $this->commandSandbox($this->attributeCommand(), '->autoconfigure()');
@@ -1015,6 +1025,8 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'no definitions' => ['{"definitions":null}'];
         yield 'a definition without a class' => ['{"definitions":{"probe.command":{"tags":[]}}}'];
         yield 'a definition without tags' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand"}}}'];
+        yield 'a command tag holding a list' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand","tags":[{"name":"console.command","parameters":{"command":["probe:run"]}}]}}}'];
+        yield 'a command tag holding a bool' => ['{"definitions":{"probe.command":{"class":"Intakt\\\\Core\\\\Probe\\\\ProbeCommand","tags":[{"name":"console.command","parameters":{"command":true}}]}}}'];
     }
 
     #[DataProvider('malformedCommandListings')]
@@ -1057,6 +1069,8 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('debug:container exited with 1', $run->findingsOf('registration'));
         self::assertStringNotContainsString('fixture-sensitive-value', $run->findingsOf('registration'));
+        // Because the console's error lines are split on line breaks before they reach the pattern, only the pattern itself can show that a trailing newline is no heading.
+        self::assertSame(0, preg_match((string) new ReflectionClassConstant(BootedConsole::class, 'ERROR_LOCATION')->getValue(), "In ListingFailure.php line 1:\n"));
     }
 
     private function attributeCommand(): string

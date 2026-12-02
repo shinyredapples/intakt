@@ -36,7 +36,7 @@ final readonly class BootedConsole
     private const string NO_ROUTE_LIST = 'debug:router printed no route list in JSON, so the routes cannot be read';
 
     // Because Symfony's console heads a thrown error with the base name of the PHP file and the line it came from, only a line of exactly that shape is repeated, so a message or a configuration value in other error output is not.
-    private const string ERROR_LOCATION = '/^In (?:[\w.-]+\.php|n\/a) line (?:\d+|n\/a):$/';
+    private const string ERROR_LOCATION = '/^In (?:[\w.-]+\.php|n\/a) line (?:\d+|n\/a):\z/';
 
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
