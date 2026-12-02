@@ -105,19 +105,14 @@ final class EarlierBuildJobsTest extends TestCase
         self::assertEquals(new TaskSoFar(0, 0), new EarlierBuildJobs($ledger)->of($this->current()));
     }
 
-    private function current(): BuildRun
+    private function cloned(BuildRun $run, int $second): RecordedEvent
     {
-        return new BuildRun('sample', 42, 'run-now');
+        return $this->row($run, EndedStep::of(BuildStep::Clone, null), $second);
     }
 
     private function usage(int $outputTokens): SessionUsage
     {
         return SessionUsage::read(new BuildUsage(0, $outputTokens, 0, 0));
-    }
-
-    private function cloned(BuildRun $run, int $second): RecordedEvent
-    {
-        return $this->row($run, EndedStep::of(BuildStep::Clone, null), $second);
     }
 
     private function jobEnded(BuildRun $run, int $second, ?SessionUsage $usage): RecordedEvent
@@ -145,5 +140,10 @@ final class EarlierBuildJobsTest extends TestCase
         ))));
 
         return $ledger;
+    }
+
+    private function current(): BuildRun
+    {
+        return new BuildRun('sample', 42, 'run-now');
     }
 }
