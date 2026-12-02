@@ -51,7 +51,7 @@ final class WeeklyShareConfigurationTest extends TestCase
     public function testAShareThatIsNoWholeNumberFromZeroToHundredIsRefused(mixed $share): void
     {
         $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('weekly_share');
+        $this->expectExceptionMessageMatches('/must be a whole number from 0 to 100/');
 
         WeeklyShareConfiguration::sharesOf(['alpha'], ['alpha' => $share]);
     }

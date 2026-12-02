@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
+use Closure;
+
 final readonly class ShareStanding
 {
     /**
@@ -25,7 +27,7 @@ final readonly class ShareStanding
             array_unique($withWork),
             static fn (string $project): bool => ($shares[$project] ?? 0) > 0,
         ));
-        usort($ordered, static fn (string $first, string $second): int => self::compare($first, $second, $shares, $starts));
+        usort($ordered, self::byStanding($shares, $starts));
 
         return new self($ordered);
     }
@@ -49,19 +51,23 @@ final readonly class ShareStanding
     // Starts per share compared by cross multiplication, so no rounding decides; at equal standing the larger share goes first, then the name, so the order is stable.
     /**
      * @param array<int|string, int> $shares
+     *
+     * @return Closure(string, string): int
      */
-    private static function compare(string $first, string $second, array $shares, WeeklyStarts $starts): int
+    private static function byStanding(array $shares, WeeklyStarts $starts): Closure
     {
-        $firstShare = $shares[$first] ?? 0;
-        $secondShare = $shares[$second] ?? 0;
+        return static function (string $first, string $second) use ($shares, $starts): int {
+            $firstShare = $shares[$first] ?? 0;
+            $secondShare = $shares[$second] ?? 0;
 
-        $standing = ($starts->of($first) * $secondShare) <=> ($starts->of($second) * $firstShare);
-        if (0 !== $standing) {
-            return $standing;
-        }
+            $standing = ($starts->of($first) * $secondShare) <=> ($starts->of($second) * $firstShare);
+            if (0 !== $standing) {
+                return $standing;
+            }
 
-        $share = $secondShare <=> $firstShare;
+            $share = $secondShare <=> $firstShare;
 
-        return 0 !== $share ? $share : strcmp($first, $second);
+            return 0 !== $share ? $share : strcmp($first, $second);
+        };
     }
 }

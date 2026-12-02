@@ -28,7 +28,7 @@ final class BuildStartsTest extends KernelTestCase
 {
     public function testStartsAreCountedPerProjectWithinTheWeek(): void
     {
-        $at = new DateTimeImmutable('2026-12-02 10:00:00 UTC');
+        $at = $this->utc('2026-12-02 10:00:00');
         $this->starts()->record('alpha', $at);
         $this->starts()->record('alpha', $at->modify('+1 hour'));
         $this->starts()->record('beta', $at);
@@ -40,7 +40,7 @@ final class BuildStartsTest extends KernelTestCase
 
     public function testStartsAreCountedByTheExactName(): void
     {
-        $at = new DateTimeImmutable('2026-12-02 10:00:00 UTC');
+        $at = $this->utc('2026-12-02 10:00:00');
         $this->starts()->record('Alpha', $at);
         $this->starts()->record('alpha', $at);
         $this->starts()->record('alpha', $at);
@@ -52,7 +52,7 @@ final class BuildStartsTest extends KernelTestCase
 
     public function testAProjectNamedWithDigitsIsCountedByItsName(): void
     {
-        $at = new DateTimeImmutable('2026-12-02 10:00:00 UTC');
+        $at = $this->utc('2026-12-02 10:00:00');
         $this->starts()->record('7', $at);
 
         $week = $this->starts()->thisWeek($at);
@@ -62,26 +62,26 @@ final class BuildStartsTest extends KernelTestCase
 
     public function testAStartOfTheWeekBeforeIsNotCountedThisWeek(): void
     {
-        $this->starts()->record('alpha', new DateTimeImmutable('2026-11-29 23:59:59 UTC'));
-        $this->starts()->record('alpha', new DateTimeImmutable('2026-11-30 00:00:00 UTC'));
+        $this->starts()->record('alpha', $this->utc('2026-11-29 23:59:59'));
+        $this->starts()->record('alpha', $this->utc('2026-11-30 00:00:00'));
 
-        self::assertSame(1, $this->starts()->thisWeek(new DateTimeImmutable('2026-12-06 23:59:59 UTC'))->of('alpha'));
+        self::assertSame(1, $this->starts()->thisWeek($this->utc('2026-12-06 23:59:59'))->of('alpha'));
     }
 
     public function testAStartOfTheNextWeekIsNotCountedThisWeek(): void
     {
-        $this->starts()->record('alpha', new DateTimeImmutable('2026-12-07 00:00:00 UTC'));
+        $this->starts()->record('alpha', $this->utc('2026-12-07 00:00:00'));
 
-        self::assertSame(0, $this->starts()->thisWeek(new DateTimeImmutable('2026-12-06 23:59:59 UTC'))->of('alpha'));
+        self::assertSame(0, $this->starts()->thisWeek($this->utc('2026-12-06 23:59:59'))->of('alpha'));
     }
 
     public function testTheWeekIsBoundedInUtcWhateverTheZoneOfTheInstant(): void
     {
-        $this->starts()->record('alpha', new DateTimeImmutable('2026-11-30 00:30:00', new DateTimeZone('Europe/Berlin')));
+        $this->starts()->record('alpha', $this->utc('2026-11-29 23:30:00')->setTimezone(new DateTimeZone('Europe/Berlin')));
 
         self::assertSame([1, 0], [
-            $this->starts()->thisWeek(new DateTimeImmutable('2026-11-29 23:45:00 UTC'))->of('alpha'),
-            $this->starts()->thisWeek(new DateTimeImmutable('2026-11-30 00:15:00 UTC'))->of('alpha'),
+            $this->starts()->thisWeek($this->utc('2026-11-29 23:45:00'))->of('alpha'),
+            $this->starts()->thisWeek($this->utc('2026-11-30 00:15:00'))->of('alpha'),
         ]);
     }
 
@@ -102,7 +102,7 @@ final class BuildStartsTest extends KernelTestCase
 
     public function testEachRecordedStartHandsTheFirstPlaceToTheOtherProject(): void
     {
-        $at = new DateTimeImmutable('2026-12-02 10:00:00 UTC');
+        $at = $this->utc('2026-12-02 10:00:00');
         $shares = ['alpha' => 50, 'beta' => 50];
 
         $before = ShareStanding::of($shares, $this->starts()->thisWeek($at), ['alpha', 'beta'])->order();
@@ -118,6 +118,14 @@ final class BuildStartsTest extends KernelTestCase
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+    }
+
+    private function utc(string $moment): DateTimeImmutable
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $moment, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $parsed);
+
+        return $parsed;
     }
 
     private function starts(): BuildStarts

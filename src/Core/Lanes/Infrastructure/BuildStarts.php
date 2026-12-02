@@ -43,9 +43,8 @@ final readonly class BuildStarts
         );
 
         $counts = [];
-        foreach ($projects as $project) {
-            $name = (string) $project;
-            $counts[$name] = ($counts[$name] ?? 0) + 1;
+        foreach (array_filter($projects, is_string(...)) as $project) {
+            $counts[$project] = ($counts[$project] ?? 0) + 1;
         }
 
         return new WeeklyStarts($counts);
