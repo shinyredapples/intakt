@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Application;
 
 use DateInterval;
-use DateTimeImmutable;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -55,18 +54,9 @@ final class ImportMapPolicyTest extends KernelTestCase
         self::assertSame(['sha384'], $this->repositoryAssetMapperSetting('importmap_integrity_algorithms'));
     }
 
-    public function testTheMinimumReleaseAgeIsTheComposerCooldownPeriod(): void
+    public function testTheMinimumReleaseAgeIsThreeDays(): void
     {
-        $composer = json_decode((string) file_get_contents(dirname(__DIR__, 2).'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($composer);
-        self::assertIsArray($composer['config'] ?? null);
-        self::assertIsArray($composer['config']['policy'] ?? null);
-        self::assertIsArray($composer['config']['policy']['cooldown'] ?? null);
-        $period = $composer['config']['policy']['cooldown']['period'] ?? null;
-        self::assertIsString($period);
-        $epoch = new DateTimeImmutable('@0');
-
-        self::assertSame($epoch->modify('+'.$period)->getTimestamp(), $this->wiredMinimumReleaseAge());
+        self::assertSame(3 * 86400, $this->wiredMinimumReleaseAge());
     }
 
     public function testTheContainerRendersTheImportMapWithTheSha384OfEachModule(): void

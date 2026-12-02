@@ -37,7 +37,7 @@ final readonly class BootedConsole
 
     private const array OPTIONS = ['--format=json', '--env='.self::ENVIRONMENT, '--no-ansi', '--no-interaction'];
 
-    public function __construct(private Workspace $workspace, private ScratchDirectory $cache)
+    public function __construct(private Workspace $workspace, private ScratchDirectory $cache, private ConsoleErrors $errors = ConsoleErrors::Repeated)
     {
     }
 
@@ -99,29 +99,47 @@ final readonly class BootedConsole
             return ['classes' => [], 'functions' => []];
         }
 
+        $answer = $this->answerAtShutdown(self::REFLECT_AT_SHUTDOWN, $names);
+        $declared = is_string($answer) ? null : $answer;
+        $classes = $this->declaredClassesIn($declared);
+        $functions = $this->namesIn($declared, 'functions');
+
+        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
+    }
+
+    /**
+     * @param list<string> $names
+     * @param list<string> $arguments
+     */
+    public function answerAtShutdown(string $hook, array $names, array $arguments = []): stdClass|string
+    {
         $scratch = ScratchDirectory::create('intakt-route-classes');
 
         if (!$scratch instanceof ScratchDirectory) {
-            return null;
+            return 'no temporary directory could be created for the answer of the booted console';
         }
 
         try {
             // Because many class names exceed what one command line argument may hold, they go through a file, and the answer goes to a file so nothing the console prints can mix into it.
             $list = $scratch->path.'/classes.json';
             $answer = $scratch->path.'/declared.json';
-            $hook = $scratch->path.'/reflect.php';
+            $hookFile = $scratch->path.'/hook.php';
             file_put_contents($list, json_encode($names, JSON_THROW_ON_ERROR));
-            file_put_contents($hook, sprintf(self::REFLECT_AT_SHUTDOWN, var_export($list, true), var_export($answer, true)));
-            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hook, $this->workspace->root.'/bin/console', 'debug:router', ...self::OPTIONS], $this->environment());
-            $declared = $booted->succeeded() && is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
+            // Because a hook that builds what the kernel builds, such as attribute routes, must build it for the environment the console boots in, it gets that environment third.
+            file_put_contents($hookFile, sprintf($hook, var_export($list, true), var_export($answer, true), var_export(self::ENVIRONMENT, true)));
+            $booted = $this->workspace->command([PHP_BINARY, '-d', 'auto_prepend_file='.$hookFile, $this->workspace->root.'/bin/console', 'debug:router', ...$arguments, ...self::OPTIONS], $this->environment());
+
+            // Because the hook loads the change's code, which may write a configuration value to the error output, nothing the console prints in this run is repeated.
+            if (!$booted->succeeded()) {
+                return 'debug:router exited with '.$booted->exitCode;
+            }
+
+            $read = is_file($answer) ? $this->answerFrom((string) file_get_contents($answer)) : null;
+
+            return $read ?? 'the booted console wrote no answer in JSON';
         } finally {
             $scratch->discard();
         }
-
-        $classes = $this->declaredClassesIn($declared);
-        $functions = $this->namesIn($declared, 'functions');
-
-        return null === $classes || null === $functions ? null : ['classes' => $classes, 'functions' => $functions];
     }
 
     /**
@@ -131,7 +149,13 @@ final readonly class BootedConsole
     {
         $result = $this->workspace->command([PHP_BINARY, $this->workspace->root.'/bin/console', ...$arguments, ...self::OPTIONS], $this->environment());
 
-        return $result->succeeded() ? $result : $arguments[0].' exited with '.$result->exitCode.': '.$result->firstErrorLine();
+        if ($result->succeeded()) {
+            return $result;
+        }
+
+        $failure = $arguments[0].' exited with '.$result->exitCode;
+
+        return ConsoleErrors::Repeated === $this->errors ? $failure.': '.$result->firstErrorLine() : $failure;
     }
 
     /**
@@ -154,7 +178,7 @@ final readonly class BootedConsole
 
     private function unreadable(string $failure, ProcessResult $result): string
     {
-        $line = $result->firstErrorLine();
+        $line = ConsoleErrors::Repeated === $this->errors ? $result->firstErrorLine() : '';
 
         // Because the first error line falls back to the output, valid JSON in the wrong shape would be reported as its own error line.
         return '' === $line || json_validate($result->output) ? $failure : $failure.': '.$line;

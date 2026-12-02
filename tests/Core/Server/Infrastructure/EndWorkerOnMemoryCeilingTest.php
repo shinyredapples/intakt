@@ -59,13 +59,13 @@ final class EndWorkerOnMemoryCeilingTest extends TestCase
         $calls = 0;
         $request = new Request(server: $worker ? ['FRANKENPHP_WORKER' => '1'] : []);
 
-        (new EndWorkerOnMemoryCeiling(
+        new EndWorkerOnMemoryCeiling(
             self::CEILING_MEGABYTES,
             static fn (): int => $bytes,
             static function () use (&$calls): void {
                 ++$calls;
             },
-        ))(new TerminateEvent(self::createStub(HttpKernelInterface::class), $request, new Response()));
+        )(new TerminateEvent(self::createStub(HttpKernelInterface::class), $request, new Response()));
 
         self::assertSame($ended ? 1 : 0, $calls);
     }

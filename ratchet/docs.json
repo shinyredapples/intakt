@@ -722,12 +722,9 @@
       "1bd115b07630bc4a": 111,
       "33644cf6100d885f": 136,
       "7757dfb66d3d9717": 129,
-      "80332dcc64b9883c": 108,
       "8a57b68a528c5c68": 271,
-      "a90541a11c0e6d5f": 262,
       "b61f2c169de9ae45": 171,
       "bb0b693d54506b39": 183,
-      "d584f22ff6d6b3f2": 103,
       "d86e7721e0e40bed": 120
     },
     "docs/architecture/review-rounds.md": {
@@ -1602,7 +1599,6 @@
       "8efbb250c681d9c5": 87,
       "a9a367c507419ca0": 127,
       "af8321be90330d5d": 220,
-      "e459959848662e2f": 495,
       "e6b7bc0345f70ae2": 466,
       "f3ec14f0db2cfc26": 86,
       "fc6aa906f7c4731f": 178
@@ -1872,7 +1868,6 @@
       "2bd8e9527886d4c1": 236,
       "2bfa2ffc36e99a7d": 237,
       "2cb7b5619c47bd12": 86,
-      "2ebc51f8d7a37f15": 315,
       "2ee1b7d8838456db": 156,
       "2f876a890af38a25": 133,
       "310dbc8eacbaa295": 113,
@@ -1888,7 +1883,6 @@
       "3e30249350224ed5": 143,
       "3ef18d5cf29c5054": 305,
       "3f73bf908ae412fb": 403,
-      "414991b7601ca597": 131,
       "4191d7d1a6df5c33": 128,
       "4237f944478373b9": 244,
       "4254dbd53848b285": 159,
@@ -2019,17 +2013,14 @@
       "aa0d5aef63450d97": 157,
       "aa790a8f56dfad30": 169,
       "aad6ed72c74233d1": 676,
-      "ab89a2df7171fed5": 297,
       "ab9e4e811efe465a": 801,
       "adf2c6d173fe75f8": 86,
       "ae42fd8256d0d949": 276,
       "af88880f6a480b48": 199,
       "b2b28ad392a1b80c": 199,
-      "b730fb8010c6b10b": 225,
       "b75876b00ebe24f1": 244,
       "b7bc1f3c9321e296": 109,
       "b887f5f6940a751f": 312,
-      "b8dbc4259c1f3f4d": 140,
       "b9005911931a2595": 186,
       "bbea5e4e11b2b4f0": 93,
       "be2becb60931bc44": 428,
@@ -2146,7 +2137,6 @@
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
       "638637fbbd2174d0": 84,
-      "657f84f099fbb19e": 99,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
@@ -2165,9 +2155,9 @@
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
     "docs/guide/steering-intakt.md": 2395,
-    "docs/guide/symfony-in-intakt.md": 2649,
+    "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6199,
-    "docs/guide/the-journey-of-a-task.md": 5390,
+    "docs/guide/the-journey-of-a-task.md": 5365,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
     "docs/guide/writing-a-good-task.md": 2396,
@@ -2175,6 +2165,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2698,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2489
+    "docs/user/README.md": 2477
   }
 }
