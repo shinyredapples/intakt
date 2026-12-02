@@ -24,6 +24,9 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Domain\ShareStanding;
+use Intakt\Core\Lanes\Domain\WeeklyStarts;
 use Intakt\Core\Review\Contract\PanelNotConfigured;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
@@ -193,6 +196,35 @@ final class ProjectTiersTest extends KernelTestCase
             'alpha-one' => ['tier' => 'strong', 'sensitive_paths' => ['config/gates/**'], 'escalate_on' => $escalateOn],
             'beta' => ['tier' => 'standard', 'sensitive_paths' => [], 'escalate_on' => $escalateOn],
         ], $routing);
+    }
+
+    public function testEachProjectsWeeklyShareReachesTheLanesAndAProjectWithoutOneGetsTheWholeWeight(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        weekly_share: 40\n        tiers:\n            strong: { provider: openai, model: other }\n    gamma:\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        self::assertSame(['beta' => 40, 'gamma' => 100], $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES));
+    }
+
+    // A name of digits becomes an integer key in YAML and in the parameter, and a lone project named 0 would read as a list of entries.
+    public function testProjectsNamedWithDigitsBootAndKeepTheirWeeklyShares(): void
+    {
+        file_put_contents($this->file, "projects:\n    0:\n        weekly_share: 0\n        tiers:\n            strong: { provider: openai, model: other }\n    7:\n        weekly_share: 30\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        /** @var array<int|string, int> $shares */
+        $shares = $this->bootedContainer()->getParameter(LanesServices::WEEKLY_SHARES);
+
+        self::assertSame([0 => 0, 7 => 30], $shares);
+        self::assertSame(['7'], ShareStanding::of($shares, new WeeklyStarts([]), ['0', '7'])->order());
+    }
+
+    public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void
+    {
+        file_put_contents($this->file, "projects:\n    beta:\n        weekly_share: 101\n        tiers:\n            strong: { provider: openai, model: other }\n");
+
+        $this->expectException(LoaderLoadException::class);
+        $this->expectExceptionMessageMatches('/weekly_share/');
+
+        $this->bootedContainer();
     }
 
     public function testTheOwnersCeilingsAndPricesBesideTheProjectsReachTheBudget(): void

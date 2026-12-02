@@ -38,6 +38,8 @@ use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
+use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Infrastructure\WeeklyShareConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
@@ -110,6 +112,7 @@ return static function (ContainerConfigurator $container): void {
     $reviews = [];
     $reviewJobs = [];
     $sizeLimits = [];
+    $weeklyShares = [];
     $modes = [];
     $watches = [];
     $builds = [];
@@ -142,6 +145,13 @@ return static function (ContainerConfigurator $container): void {
                 // Filed under the key the projects tree gives the entry, or it would be lost and read as the default.
                 $sizeLimits[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[ReviewSizeLimitConfiguration::KEY];
                 unset($project[ReviewSizeLimitConfiguration::KEY]);
+                $contentProjects[$name] = $project;
+            }
+
+            if (is_array($project) && array_key_exists(WeeklyShareConfiguration::KEY, $project)) {
+                // Filed under the key the projects tree gives the entry, as the size limit is, or it would be lost and read as the default.
+                $weeklyShares[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[WeeklyShareConfiguration::KEY];
+                unset($project[WeeklyShareConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
@@ -215,6 +225,8 @@ return static function (ContainerConfigurator $container): void {
     $projectReviewJobs = new Processor()->processConfiguration(new ReviewJobConfiguration(), [['projects' => $reviewJobs]])['projects'];
     // A project without the setting reads the default, so every configured project has a limit.
     $projectSizeLimits = ReviewSizeLimitConfiguration::limitsOf(array_keys($projects), $sizeLimits);
+    // A project without the setting reads the default, so every configured project has a share.
+    $projectWeeklyShares = WeeklyShareConfiguration::sharesOf(array_keys($projects), $weeklyShares);
     /** @var array<string, array{mode: string}> $projectModes */
     $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $modes]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
@@ -403,6 +415,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(ReviewServices::SIZE_LIMITS, $projectSizeLimits);
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
+    $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));
