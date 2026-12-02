@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// The projects with work, ordered by builds started this week against their weekly share, the one furthest behind first (docs/design/05-architecture/06-budget-and-model-planner.md).
 final readonly class ShareStanding
 {
     /**

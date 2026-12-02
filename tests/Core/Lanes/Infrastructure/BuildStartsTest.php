@@ -85,7 +85,7 @@ final class BuildStartsTest extends KernelTestCase
         ]);
     }
 
-    // Forced order: the clock is read for the claim, crosses midnight into the next week, and only then is the start recorded with the first reading.
+    // The clock crosses midnight before the record, because that order is the one where a second reading would charge the next week.
     public function testAStartIsChargedToTheWeekOfTheInstantPassedInWhenTheClockCrossesMidnight(): void
     {
         $clock = new MockClock('2026-12-06 23:59:59 UTC');
@@ -100,7 +100,6 @@ final class BuildStartsTest extends KernelTestCase
         ]);
     }
 
-    // Forced order with the ledger: each recorded start moves the other project of an equal share to the front.
     public function testEachRecordedStartHandsTheFirstPlaceToTheOtherProject(): void
     {
         $at = new DateTimeImmutable('2026-12-02 10:00:00 UTC');

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// The builds started per project in one UTC week, looked up by the exact name.
 final readonly class WeeklyStarts
 {
     /**
