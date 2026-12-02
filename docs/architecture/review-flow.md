@@ -125,7 +125,7 @@ A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no 
 
 The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` asks `StandingHandOvers::refusalStandingIn()` and throws the `Contract\TaskHandedOverOnRecurringP1` it returns before any outcome or pending check, so `intakt:build:tier` and `intakt:build:model` choose no tier. `StandingHandOvers` decides on the newest readable head of the change that has a `judge_done`, not on the newest opened round: a head whose rounds are collecting, waiting, failed or parked is skipped, so a round only opened on a fourth head (a merge of main is enough) keeps the refusal.
 
-A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it.
+A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it. Only a canonical round releases it: rounds left under old spellings number themselves apart, so their order is no timeline.
 
 A judged round whose head cannot be read still names the keys it flags, so it holds the hand-over in the same way, also after an earlier release. When it flags none, it neither releases nor restores anything: it is skipped, and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
 
@@ -135,11 +135,7 @@ An escalation review can be queued for a round before its head becomes the third
 
 A handed-over round then asks no model, records nothing and starts no re-review. Both reads list the change's rounds in every spelling, as the judging does. A call that fails after the hand-over (`EscalationLimited`, `EscalationCallFailed`) is checked under the same locks and dropped: no retry, no `escalation_failed`.
 
-Tests: `RecurringP1sTest` (third head, fourth head, an earlier head judged last, another round on the handed-over head, another key judged on it with and without a kept verdict, also in `JudgingAfterHeadHandOverTest` with every round started before the first judging, two heads only, a return to an earlier head, no key), `StandingHandOversTest` (the handed-over head, rounds only opened on newer heads, a judged newer head with another key, no key or the same key, an earlier clean head again, another change).
-
-Also: `EscalationAfterHandOverTest` (a queued escalation of a handed-over round: no reuse, no model call, no re-review; a second head still reuses; another key on a head handed over for the first: no re-review, no outcome, no failure record; a round left under an old spelling whose head is handed over under the canonical one); `StandingHandOversTest` also counts two heads under an old spelling, and judges rounds without a readable head in every order.
-
-Also: `EscalateRecurringP1Test` (the lookup after a hand-over, a newer head without the P1, the three-round ledger trace with the escalation review, a failure record of a handed-over round, a hand-over committed right after the re-review's first check or during a call that fails or rejects), `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
+Tests: `RecurringP1sTest`, `JudgingAfterHeadHandOverTest`, `StandingHandOversTest` (also old spellings and unreadable heads), `EscalationAfterHandOverTest`, `EscalateRecurringP1Test`, `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
 
 ## The escalation prompt
 
