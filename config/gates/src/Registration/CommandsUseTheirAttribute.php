@@ -80,19 +80,27 @@ final readonly class CommandsUseTheirAttribute
         foreach ($tags as $tag) {
             $command = is_array($tag) && is_array($tag['parameters'] ?? null) && self::TAG === ($tag['name'] ?? null) ? ($tag['parameters']['command'] ?? null) : null;
 
-            // Because the JSON listing prints the float -0.0 as -0, which decodes as the integer 0, an integer 0 stands for either name and both must be declared.
-            if (0 === $command) {
-                array_push($commands, '0', '-0');
-
-                continue;
-            }
-
-            // Because Symfony registers a number under its string form, the gate compares that form.
-            if (is_string($command) || is_int($command) || is_float($command)) {
-                array_push($commands, ...array_filter(explode('|', (string) $command), static fn (string $part): bool => '' !== $part));
-            }
+            array_push($commands, ...$this->namesIn($command));
         }
 
         return $commands;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function namesIn(mixed $command): array
+    {
+        // Because the JSON listing prints the float -0.0 as -0, which decodes as the integer 0, an integer 0 stands for either name and both must be declared.
+        if (0 === $command) {
+            return ['0', '-0'];
+        }
+
+        // Because Symfony registers a number under its string form, the gate compares that form.
+        if (is_string($command) || is_int($command) || is_float($command)) {
+            return array_values(array_filter(explode('|', (string) $command), static fn (string $part): bool => '' !== $part));
+        }
+
+        return [];
     }
 }
