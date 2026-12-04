@@ -41,17 +41,17 @@ final class ShowErrorControllerTest extends DashboardPageTestCase
      */
     public static function missingAddresses(): iterable
     {
-        yield 'settings' => ['/settings'];
+        yield 'another' => ['/nowhere/at-all'];
         yield 'nothing' => ['/does-not-exist'];
     }
 
     public function testTheNotFoundPageKeepsTheThemeSwitchSoItWorksInDarkAndLight(): void
     {
-        $crawler = $this->browser->request('GET', '/settings');
+        $crawler = $this->browser->request('GET', '/does-not-exist');
 
         self::assertSame(1, $crawler->filter('[data-theme-toggle]')->count());
         self::assertStringContainsString("localStorage.getItem('intakt-theme')", $crawler->filter('head script')->first()->html());
-        self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "No route found for "GET http://localhost:7780/settings""', NotFoundHttpException::class));
+        self::assertLoggedError(LogLevel::WARNING, sprintf('Uncaught PHP Exception %s: "No route found for "GET http://localhost:7780/does-not-exist""', NotFoundHttpException::class));
     }
 
     public function testAMethodTheAddressDoesNotAllowShowsTheShellAndKeepsTheAllowHeader(): void

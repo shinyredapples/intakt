@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown } = createRequire(import.meta.url)('../../../../bin/ui-check');
+const { PAGES, jobsFor, measureFloors, report, failed, projectPageOf, openSearch, searchSettled, pagesRowShown, indexMarked } = createRequire(import.meta.url)('../../../../bin/ui-check');
 
 const floors = { text: 15, target: 44 };
 
@@ -87,6 +87,10 @@ test('the first-run page at /setup is checked', () => {
 test('every step of the setup wizard and of Add project is checked', () => {
     for (const step of [2, 3, 4, 5]) assert.ok(PAGES.some((page) => page.name === `setup-${step}` && page.path === `/setup?step=${step}`));
     for (const step of [1, 2, 3, 4, 5]) assert.ok(PAGES.some((page) => page.name === `add-project-${step}` && page.path === `/projects/new?step=${step}`));
+});
+
+test('the Settings page at /settings is checked', () => {
+    assert.ok(PAGES.some((page) => page.name === 'settings' && page.path === '/settings'));
 });
 
 test('the Status page at /lanes is checked', () => {
@@ -414,4 +418,19 @@ test('a clean run passes and the summary counts what was found', () => {
 
     assert.equal(failed(runs), false);
     assert.match(report(runs), /UI check: 2 runs, 0 serious or critical axe violations, 0 phone floor findings, 0 page errors\.$/);
+});
+
+const indexView = (marked) => ({ document: { querySelectorAll: () => marked.map((hash) => ({ hash })) } });
+
+test('the index marking names the one marked link', () => {
+    assert.equal(indexMarked(indexView(['#notifications'])), '#notifications');
+});
+
+test('the index marking says so when no link or two links are marked', () => {
+    assert.equal(indexMarked(indexView([])), '0 links');
+    assert.equal(indexMarked(indexView(['#general', '#defaults'])), '2 links');
+});
+
+test('only the settings page walks its group index', () => {
+    assert.deepEqual(PAGES.filter((page) => page.index).map((page) => page.path), ['/settings']);
 });

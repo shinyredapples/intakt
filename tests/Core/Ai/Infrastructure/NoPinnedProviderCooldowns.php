@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\PinnedProviderCooldowns;
 use Override;
@@ -26,5 +27,11 @@ final readonly class NoPinnedProviderCooldowns implements PinnedProviderCooldown
     public function secondsUntilFree(PinnedProvider $provider): int
     {
         return 0;
+    }
+
+    #[Override]
+    public function freeAt(PinnedProvider $provider): ?DateTimeImmutable
+    {
+        return null;
     }
 }

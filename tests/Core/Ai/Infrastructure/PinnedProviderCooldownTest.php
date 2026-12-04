@@ -80,7 +80,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(0, $this->pins->secondsUntilFree($this->deepinfra('team')));
     }
 
-    // Issue #2861: the account is not cooled, so another router provider on it is called at once, while the pin gets no request until its window ends.
+    // Issue #2861: the account is not cooled, so another router provider on it is called at once.
     public function testAPinned429EndsTheCallAfterOneRequestAndLeavesTheAccountFreeForAnotherRouterProvider(): void
     {
         $requests = [];
@@ -583,18 +583,10 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([1, 1, 0], [$requests, $out->secondsUntilAnAccountIsFree, $pins->secondsUntilFree($this->deepinfra(Account::DEFAULT))]);
     }
 
-    // Forced order: neither store saves a window, so the only account reads free again; the provider's 429 would send the reviewer straight back to the limited pin.
+    // Forced order: neither store saves a window, so the provider's 429 would send the reviewer straight back to the limited pin.
     public function testAPinnedLimitReadFromTheAnswerWhoseWindowsAreNotSavedGivesATypedWaitOfTheResetTheProviderNamed(): void
     {
-        $pool = new class extends ArrayAdapter {
-            #[Override]
-            public function save(CacheItemInterface $item): bool
-            {
-                return false;
-            }
-        };
-        $pins = new PinnedProviderCooldownWindows($pool, $this->clock, new LockFactory(new InMemoryStore()));
-        $platform = new AccountFailoverPlatform(Provider::OpenAiCompatible, [Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))], new NoCooldowns(), $this->clock, new NullLogger(), $pins, new OwnersOrderRanking(), new PicksInMemory());
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => new FailingWhenRead(new RateLimitExceededException(120))]);
         $answer = $platform->invoke(self::PINNED, 'Review.');
 
         $out = $this->failureOf(static fn (): string => $answer->asText());
@@ -603,7 +595,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame(120, $out->secondsUntilAnAccountIsFree);
     }
 
-    // Forced: a window runs before the 120 s limit is read, so it is kept, and the first pin lookup takes the second number of seconds, before a second account's window (the third); only a pinned call waits its own longer limit.
+    // Forced, at a whole second (the account store rounds its ends up to one): a window runs before the 120 s limit is read, so it is kept, and the first pin lookup takes the second number of seconds, before a second account's window (the third); only a pinned call waits its own longer limit.
     /**
      * @param non-empty-string $model
      * @param list<int>        $window
@@ -621,7 +613,7 @@ final class PinnedProviderCooldownTest extends TestCase
     #[TestWith([self::PINNED, [140, 112, 202], [28, true]])]
     public function testAnUnsavedPinnedLimitOutlastsAShorterAccountWindow(string $model, array $window, array $wait): void
     {
-        $this->clock = new MockClock();
+        $this->clock = new MockClock(sprintf('@%d', new MockClock()->now()->getTimestamp()));
         $names = isset($window[2]) ? [Account::DEFAULT, 'team'] : [Account::DEFAULT];
         $locks = new LockFactory(new InMemoryStore());
         $accounts = new AccountCooldownWindows(new ReadingsInMemory($this->clock), new ArrayAdapter(), $locks, $this->clock, new InMemoryLedger(), new NullLogger(), StoredSerializerFactory::create(), [Provider::OpenAiCompatible->value => $names]);
@@ -637,7 +629,7 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame($wait, [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    // Forced order: the one-second pin ends right after it was saved, before the waits are read again, because the provider's 429 would let the reviewer call the limited pin again at once.
+    // Forced order: the one-second pin ends right after it was saved, so the 429 would let the reviewer call it again at once.
     public function testAPinWhoseWindowEndsBetweenTheSaveAndTheReadOfTheAnswerStillGivesATypedWait(): void
     {
         $clock = $this->clock;
@@ -690,25 +682,18 @@ final class PinnedProviderCooldownTest extends TestCase
         self::assertSame([120, false], [$out->secondsUntilAnAccountIsFree, $out->isInAStore]);
     }
 
-    public function testALimitBesideARejectedKeyKeepsTheFailoversErrorForAnUnpinnedCall(): void
+    #[TestWith([new AuthenticationException('Rejected.')])]
+    #[TestWith([new ServerException(503)])]
+    public function testALimitBesideAnotherFailureKeepsTheFailoversErrorForAnUnpinnedCall(Throwable $failure): void
     {
         $limited = new RateLimitExceededException(120);
-        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->rejecting(), 'team' => new FailingWhenRead($limited)]);
+        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->answering(static fn () => throw $failure), 'team' => new FailingWhenRead($limited)]);
         $answer = $platform->invoke(self::UNPINNED, 'Review.');
 
         self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
     }
 
-    public function testAPinnedLimitBesideAServerErrorKeepsTheFailoversError(): void
-    {
-        $limited = new RateLimitExceededException(120);
-        $platform = $this->whoseSavesAreRefused([Account::DEFAULT => $this->answering(static fn () => throw new ServerException(503)), 'team' => new FailingWhenRead($limited)]);
-        $answer = $platform->invoke(self::PINNED, 'Review.');
-
-        self::assertSame($limited, $this->failureOf(static fn (): string => $answer->asText()));
-    }
-
-    // Forced order: the second account's pin runs out while the first is limited and not saved, so a one-second wait would rank the limited one first again.
+    // Forced order: the second account's pin runs out while the first is limited and not saved, so a one-second wait would reach the limited one.
     public function testAnAccountFreedDuringTheCallNeverMakesTheNextSelectionSendToALimitedAccountNoStoreHolds(): void
     {
         $pool = new RefusingPool();

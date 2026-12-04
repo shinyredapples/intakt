@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
+use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Domain\CheckResultRecord;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -20,6 +21,7 @@ use Psr\Log\LoggerInterface;
 #[Group('persistence')]
 #[CoversClass(StoredCheckResults::class)]
 #[CoversClass(HeadCheckResult::class)]
+#[CoversClass(PassedGates::class)]
 #[UsesClass(CheckResultRecord::class)]
 final class StoredCheckResultsTest extends KernelTestCase
 {
@@ -29,7 +31,7 @@ final class StoredCheckResultsTest extends KernelTestCase
 
     public function testARecordedResultIsReadBackForItsHead(): void
     {
-        $result = new HeadCheckResult(CheckVerdict::Failed, 81234, ['cs', 'phpstan'], 4211);
+        $result = new HeadCheckResult(CheckVerdict::Failed, 81234, new PassedGates('cs', 'phpstan'), 4211);
 
         $this->results()->record(self::HEAD, $result);
 
@@ -45,25 +47,25 @@ final class StoredCheckResultsTest extends KernelTestCase
 
     public function testAReadForAnotherHeadReturnsNone(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, ['cs'], null));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 5000, new PassedGates('cs'), null));
 
         self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
     }
 
     public function testASecondResultForTheSameHeadReplacesTheFirst(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, ['cs'], null));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, new PassedGates('cs'), null));
 
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 6000, ['cs', 'docs'], 12));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 6000, new PassedGates('cs', 'docs'), 12));
 
-        self::assertEquals(new HeadCheckResult(CheckVerdict::Passed, 6000, ['cs', 'docs'], 12), $this->results()->ofHead(self::HEAD));
+        self::assertEquals(new HeadCheckResult(CheckVerdict::Passed, 6000, new PassedGates('cs', 'docs'), 12), $this->results()->ofHead(self::HEAD));
     }
 
     public function testAnEmptyListOfPassedGatesStaysApartFromAnUnreadableLine(): void
     {
-        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, [], null));
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Failed, 5000, new PassedGates(), null));
 
-        self::assertSame([], $this->results()->ofHead(self::HEAD)?->passedGates);
+        self::assertSame([], $this->gates($this->results()->ofHead(self::HEAD)?->passedGates));
     }
 
     public function testARowWithAVerdictIntaktDoesNotKnowReadsAsNone(): void
@@ -108,5 +110,13 @@ final class StoredCheckResultsTest extends KernelTestCase
     private function withoutTable(LoggerInterface $logger): StoredCheckResults
     {
         return new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), $logger);
+    }
+
+    /**
+     * @return ?list<string>
+     */
+    private function gates(?PassedGates $gates): ?array
+    {
+        return $gates instanceof PassedGates ? iterator_to_array($gates, false) : null;
     }
 }

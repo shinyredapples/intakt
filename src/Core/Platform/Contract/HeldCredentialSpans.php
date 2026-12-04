@@ -10,7 +10,7 @@ final readonly class HeldCredentialSpans
 {
     private const array JSON_SHORT_ESCAPES = ["\x08" => 'b', "\f" => 'f', "\n" => 'n', "\r" => 'r', "\t" => 't'];
 
-    public function in(string $text, #[SensitiveParameter] string ...$credentials): ?RedactedSpans
+    public function in(#[SensitiveParameter] string $text, #[SensitiveParameter] string ...$credentials): ?RedactedSpans
     {
         $spans = new RedactedSpans();
         foreach ($this->withTrimmedForms(array_values($credentials)) as $credential) {
@@ -35,14 +35,14 @@ final readonly class HeldCredentialSpans
      *
      * @return list<string>
      */
-    private function withTrimmedForms(array $credentials): array
+    private function withTrimmedForms(#[SensitiveParameter] array $credentials): array
     {
         $forms = array_filter([...$credentials, ...array_map(trim(...), $credentials)], static fn (string $form): bool => '' !== $form);
 
         return array_values(array_unique($forms));
     }
 
-    private function pattern(string $credential): string
+    private function pattern(#[SensitiveParameter] string $credential): string
     {
         $chars = mb_str_split($credential, 1, 'UTF-8');
 

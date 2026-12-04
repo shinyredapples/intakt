@@ -198,12 +198,12 @@ final readonly class AccountPlatform implements PlatformInterface
         return null === $seconds ? null : max(1, min(AccountCooldowns::LONGEST_SECONDS, $seconds));
     }
 
-    // A pinned router provider's 429 cools only the pin, so a pinned fallback on the account stays free (issue #2861); the account cools when nothing is pinned or the pin could not be saved, so no 429 is followed by a call at once. A reset of zero or less waits the same second as a header of zero, because both stores save no window for it and the call could then report no wait at all.
+    // A pinned router provider's 429 cools only the pin, so a pinned fallback on the account stays free (issue #2861); the account cools when nothing is pinned or the pin could not be saved, so no 429 is followed by a call at once. A reset of zero or less waits a second, because the stores save no window for it.
     private function coolDownLimited(?int $reset): void
     {
         $retryAfter = null === $reset ? null : max(1, $reset);
         // Noted before either store is written, because a pinned call whose windows were not saved still has to wait what the limit named (AccountFailoverPlatform::typed()).
-        $this->failures->limitedUntil($this->account, $this->clock->now()->modify(sprintf('+%d seconds', min(AccountCooldowns::LONGEST_SECONDS, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET))));
+        $this->failures->limitedUntil($this->account, AccountWaits::limitEnd($this->clock->now(), $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
 
         if ($this->coolDownPinned($retryAfter)) {
             return;
@@ -244,7 +244,7 @@ final readonly class AccountPlatform implements PlatformInterface
         }
 
         try {
-            $this->pinnedCooldowns->coolDown($this->pinned, max(1, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET));
+            $this->pinnedCooldowns->coolDown($this->pinned, $retryAfter ?? AccountCooldowns::SECONDS_WITHOUT_RESET);
         } catch (PinnedProviderCooldownNotSaved $notSaved) {
             $this->logger->warning('The cooldown of pinned provider {pinned} could not be saved.', ['pinned' => $this->pinned->key(), 'exception' => $notSaved]);
 
