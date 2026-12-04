@@ -45,7 +45,7 @@ flowchart TD
 - **Moving up when it struggles:** if the same check keeps failing or a reviewer keeps finding the same problem, the next attempt gets a stronger model.
 - **Measured, not guessed:** whether a job may start depends on the account's measured use, not on Intakt's estimate. A running job is never stopped just because the window is nearly full or the estimate was too low.
 
-  Three things end it: once past its allowance it makes no progress for a set time (no new content and no command of its own running, such as a test run), it reaches a ceiling of a few times its allowance or of time, or the task reaches its total across all its attempts.
+  Three things end it: once past its allowance it makes no progress for a set time (no new content and no command of its own running, such as a test run), it reaches a ceiling of a few times its allowance or of time, or the task reaches its total across its attempts.
 
   The last two catch a runaway the progress check misses, on a subscription too. A stopped build keeps its commits, so the next attempt or the Maintainer starts from them.
 
