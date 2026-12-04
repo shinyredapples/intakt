@@ -247,6 +247,33 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame(30, $out->outages[0]->secondsUntilFree);
     }
 
+    public function testWhenTheOwnProvidersAccountIsLimitedThePinnedFallbackIsRefusedTooAndTheTierGoesToTheNextProvider(): void
+    {
+        $this->accounts->coolDown(new Account(self::ROUTER, Account::DEFAULT), 60);
+
+        $answering = $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::FALLBACK, self::SUBSTITUTE])->answering('demo', Tier::Strong);
+
+        self::assertSame([Provider::Anthropic, 'other'], [$answering->provider, $answering->model]);
+    }
+
+    // Forced order: the own model's pin is read cooling, then every key of the provider is rejected while its platform is built, so the fallback's read is the later one and no wait brings the provider back.
+    public function testKeysRejectedAfterThePinWasReadCoolingAreReportedInsteadOfThePinsWait(): void
+    {
+        $this->pins->coolDown($this->pin(), 120);
+        $router = $this->router(MockPlatformFactory::createPlatform('first'));
+        $accounts = $this->accounts;
+        $built = static function () use ($router, $accounts): PlatformInterface {
+            $accounts->coolDownRejected(new Account(self::ROUTER, Account::DEFAULT));
+
+            return $router;
+        };
+
+        $out = $this->failureOf(fn (): object => $this->tiers($router, [self::FALLBACK], $built)->answering('demo', Tier::Strong));
+
+        self::assertInstanceOf(EveryProviderOut::class, $out);
+        self::assertSame(['keys rejected', null], [$out->outages[0]->reason, $out->outages[0]->secondsUntilFree]);
+    }
+
     // The whole call, because selection alone does not show that the account still serves the fallback after the pinned 429 (issue #2825).
     public function testAPinned429IsFollowedByTheCallCompletingThroughThePinnedFallback(): void
     {

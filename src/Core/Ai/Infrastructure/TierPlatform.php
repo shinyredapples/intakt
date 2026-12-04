@@ -53,6 +53,7 @@ final readonly class TierPlatform implements TierInvoker
 
         foreach ($this->inOrderOfPreference($own, $this->resolver->substitutes($project, $tier)) as $model) {
             $key = $model->provider->value;
+            // A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
             if (array_key_exists($key, $outages) && $model->provider !== $own->provider) {
                 continue;
             }
@@ -137,7 +138,6 @@ final readonly class TierPlatform implements TierInvoker
         return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
     }
 
-    // A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
     private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
         return $model !== $own && $model->isTheSameModelAs($own);
@@ -197,11 +197,11 @@ final readonly class TierPlatform implements TierInvoker
         $this->logger->info('Provider {own} is out, so the review goes to the substitute {substitute}.', ['own' => $own->provider->value, 'substitute' => $answering->provider === $own->provider ? $answering->model : $answering->provider->value]);
     }
 
-    // The shortest wait, because the call may go on as soon as any one of the provider's pins frees.
+    // The shortest wait, because the call may go on as soon as any one of the provider's pins frees; an outage without a wait (keys rejected, disabled) holds for the whole provider, so the latest read wins over a wait read before it and is never hidden behind one.
     private function shorter(?ProviderOutage $kept, ProviderOutage $outage): ProviderOutage
     {
         if (!$kept instanceof ProviderOutage || null === $kept->secondsUntilFree || null === $outage->secondsUntilFree) {
-            return $kept ?? $outage;
+            return $outage;
         }
 
         return $outage->secondsUntilFree < $kept->secondsUntilFree ? $outage : $kept;

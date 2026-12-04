@@ -1365,7 +1365,6 @@ final class SymfonyAiVendorTest extends KernelTestCase
         return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), $resolver, $this->reviewer($updates), new JudgeAgent(new JudgePrompt(new Fence())), $usage, $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }
 
-    // The tier's own provider is the subscription CLI, which cannot read the checkout, and its one substitute reads it.
     /**
      * @param non-empty-string $model
      */
@@ -1380,6 +1379,7 @@ final class SymfonyAiVendorTest extends KernelTestCase
         return new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }
 
+    // The tier's own provider is the subscription CLI, which cannot read the checkout, and its one substitute reads it.
     private function substitutedVendor(Closure $own, Closure $substitute, AccountCooldowns $cooldowns): SymfonyAiVendor
     {
         $resolver = new ConfiguredTierResolver([

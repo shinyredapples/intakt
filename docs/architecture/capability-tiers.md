@@ -11,7 +11,7 @@ The service `Infrastructure\TierPlatform` implements the contract `Contract\Tier
 
 A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its own model through `resolve()`, so a disabled provider throws `TierProviderDisabled`; when every account of its provider cools down from a rejected key (`AccountCooldowns::isEveryAccountRejected()`) it throws `Contract\EveryKeyRejected`, an `AuthenticationException` naming only the provider, and when its provider is otherwise out it throws `EveryAccountCoolingDown`.
 
-A tier with substitutes configured (true even when every substitute is on a disabled provider) takes its own model from `configured()` and returns the first of it and `TierResolver::substitutes()` whose provider can answer: not disabled (`isDisabled()`), not every account rejected, and an account free for that model.
+A tier with substitutes configured (true even when every substitute is on a disabled provider) takes its own model from `configured()` and returns the first whose provider can answer, in this order: the own model, its pinned fallbacks (below), then the other entries of `TierResolver::substitutes()` as listed. A provider can answer when it is not disabled (`isDisabled()`), not every account of it is rejected, and an account is free for that model.
 
 For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which records a refused pick at most once per provider, see [AI providers](ai-providers.md)).
 
@@ -23,7 +23,7 @@ Only a fallback pinned to another router provider goes before an earlier substit
 
 Another model on the own provider is a substitute like any other. On every other provider only the first model listed is judged (its first substitute there); a later substitute on a provider already judged is skipped.
 
-`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
+`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
 
 The choice reads the configuration, the cooldowns and the accounts' measured room only, never a failed call, so a refused request cannot pick its reviewer. When none can answer it throws `Contract\EveryProviderOut` with a `Contract\ProviderOutage` per provider it tried, its own and the enabled substitutes, each with a fixed reason: `disabled`, `keys rejected`, or the wait (`for 60 s`); the message holds provider names and those reasons only.
 
