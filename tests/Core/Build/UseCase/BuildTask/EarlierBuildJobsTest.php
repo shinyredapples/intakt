@@ -146,6 +146,28 @@ final class EarlierBuildJobsTest extends TestCase
         self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
     }
 
+    public function testABuildJobRowWithoutARunFollowedByAPassedCloneRowInTheSameSecondCountsTwoSessions(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"passed"}', 0),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}', 0),
+        );
+
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
+    public function testACloneAJobAFailedCloneAndAPassedCloneWithoutARunAtDistinctTimesCountTwoSessions(): void
+    {
+        $ledger = $this->ledgerOf(
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}', 0),
+            $this->unnamed('{"project":"sample","task":"42","step":"build_job","outcome":"passed"}', 60),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"failed"}', 120),
+            $this->unnamed('{"project":"sample","task":"42","step":"clone","outcome":"passed"}', 180),
+        );
+
+        self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($ledger)->of($this->current()));
+    }
+
     public function testTokensOfEarlierJobsAddUpPastTheMostOneCountMayHold(): void
     {
         $most = SessionUsage::read(new BuildUsage(BuildUsage::MOST, 1, 0, 0));

@@ -36,18 +36,17 @@ final readonly class EarlierBuildJobs
             $tokens = $this->sum($tokens, $this->tokensOf($steps[BuildStep::BuildJob->value] ?? null));
         }
 
-        $jobs = $unnamed[BuildStep::BuildJob->value] ?? [];
-        $seconds += $this->unpairedSessions(array_filter($unnamed[BuildStep::Clone->value] ?? [], $this->passed(...)), $jobs) * BuildLimits::SESSION_SECONDS;
+        $seconds += $this->unpairedSessions($unnamed) * BuildLimits::SESSION_SECONDS;
 
-        foreach ($jobs as $job) {
-            $tokens = $this->sum($tokens, $this->tokensOf($job));
+        foreach ($unnamed as $row) {
+            $tokens = $this->sum($tokens, $this->isJob($row) ? $this->tokensOf($row) : 0);
         }
 
         return new TaskSoFar($seconds, $tokens);
     }
 
     /**
-     * @return array{array<string, array<string, RecordedEvent>>, array<string, list<RecordedEvent>>}
+     * @return array{array<string, array<string, RecordedEvent>>, list<RecordedEvent>}
      */
     private function stepsOfEarlierRuns(BuildRun $run): array
     {
@@ -65,7 +64,7 @@ final readonly class EarlierBuildJobs
             }
 
             if (null === $id) {
-                $unnamed[$step][] = $recorded;
+                $unnamed[] = $recorded;
             } else {
                 $runs[$id][$step] ??= $recorded;
             }
@@ -113,25 +112,32 @@ final readonly class EarlierBuildJobs
         return BuildStepOutcome::Passed->value === PayloadFields::of($row)->text('outcome');
     }
 
-    // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded at or before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
+    // Rows without a run cannot be paired by name, so each build_job is a job of its own that ends at most one passed clone recorded before it, and each clone left open is one more: a clone recorded after the jobs had ended belongs to a run that died before its build_job row.
     /**
-     * @param array<RecordedEvent> $clones
-     * @param list<RecordedEvent>  $jobs
+     * @param list<RecordedEvent> $rows
      */
-    private function unpairedSessions(array $clones, array $jobs): int
+    private function unpairedSessions(array $rows): int
     {
-        $rows = [
-            ...array_map(static fn (RecordedEvent $clone): array => [$clone->recordedAt, 0], array_values($clones)),
-            ...array_map(static fn (RecordedEvent $job): array => [$job->recordedAt, 1], $jobs),
-        ];
-        usort($rows, static fn (array $a, array $b): int => $a <=> $b);
+        // Sorted on the time alone, and usort is stable, so rows of the same second keep the ledger's append order: a tie broken on the kind would let a job end a clone appended after it.
+        usort($rows, static fn (RecordedEvent $a, RecordedEvent $b): int => $a->recordedAt <=> $b->recordedAt);
+        $jobs = 0;
         $open = 0;
 
-        foreach ($rows as [, $isJob]) {
-            $open = 0 === $isJob ? $open + 1 : max(0, $open - 1);
+        foreach ($rows as $row) {
+            if ($this->isJob($row)) {
+                ++$jobs;
+                $open = max(0, $open - 1);
+            } elseif (BuildStep::Clone->value === PayloadFields::of($row)->text('step') && $this->passed($row)) {
+                ++$open;
+            }
         }
 
-        return count($jobs) + $open;
+        return $jobs + $open;
+    }
+
+    private function isJob(RecordedEvent $row): bool
+    {
+        return BuildStep::BuildJob->value === PayloadFields::of($row)->text('step');
     }
 
     private function secondsBetween(DateTimeImmutable $then, DateTimeImmutable $now): int
