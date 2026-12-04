@@ -9,9 +9,10 @@ use Symfony\Component\DomCrawler\Crawler;
 // Only what a reader sees or hears, because ids, classes and data hooks keep the old names on purpose (#4304, #4018).
 trait VisibleText
 {
+    // Each part has its whitespace folded to single spaces, so a line break marks a part boundary nothing on the page can forge, and the "(formerly" exception stops at it.
     private static function visibleTextOf(Crawler $page): string
     {
-        return implode(' | ', self::visibleTextsOf($page));
+        return implode("\n", self::visibleTextsOf($page));
     }
 
     // The page text first, then each label and tooltip on its own, so a test can check every part apart and a "(formerly" in one part cannot cover a name in the next.

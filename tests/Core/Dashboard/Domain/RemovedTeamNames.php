@@ -9,7 +9,8 @@ trait RemovedTeamNames
 {
     private static function assertNamesNoRemovedTeamName(string $text): void
     {
-        $withoutFormerly = (string) preg_replace('/\(formerly [^)]*\)/i', '', $text);
+        // A "(formerly" never reaches past a line break, because the joined page text puts each part on its own line.
+        $withoutFormerly = (string) preg_replace('/\(formerly [^)\n]*\)/i', '', $text);
 
         self::assertDoesNotMatchRegularExpression('/\b(judges?|judged|judging|builders?|planners?|attackers?|gatekeepers?|sizers?|triage|panel|maintainer agent)\b/i', $withoutFormerly, $text);
     }

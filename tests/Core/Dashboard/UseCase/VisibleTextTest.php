@@ -55,7 +55,7 @@ final class VisibleTextTest extends TestCase
     {
         $page = new Crawler('<html><body><span aria-label="a" title="b"></span><img alt="c"><input placeholder="d"></body></html>');
 
-        self::assertSame('| a | b | c | d', trim(self::visibleTextOf($page)));
+        self::assertSame("a\nb\nc\nd", trim(self::visibleTextOf($page)));
     }
 
     public function testAPhraseAroundAnInlineTooltipStaysTogether(): void
@@ -107,6 +107,22 @@ final class VisibleTextTest extends TestCase
         $this->expectException(AssertionFailedError::class);
 
         self::assertNoPartNamesARemovedTeamName(self::visibleTextsOf($page));
+    }
+
+    public function testAFormerlyInThePageTextDoesNotCoverARemovedNameInATooltipOfTheJoinedText(): void
+    {
+        $page = new Crawler('<body><span title="Builder (available)">(formerly judge</span></body>');
+
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($page));
+    }
+
+    public function testARemovedNameInsideFormerlyOfTheJoinedTextPasses(): void
+    {
+        $page = new Crawler('<html><body><span title="Checked">Checked (formerly judged)</span></body></html>');
+
+        self::assertNamesNoRemovedTeamName(self::visibleTextOf($page));
     }
 
     public function testAFormerlyNameInThePageTextAndAPlainTooltipPass(): void
