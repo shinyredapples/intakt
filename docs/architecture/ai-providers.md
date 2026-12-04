@@ -184,7 +184,9 @@ Runs of spaces are read as one, because asctime pads a one-digit day with a spac
 
 Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date or `0` gives one second, like an exception's own reset of zero or less (Symfony AI's generic bridge drops the header when it builds its exception; symfony/ai#2913 is open for it, reproduced in `upstream/ai-failover-platform-deferred-rate-limit/GenericRetryAfterHeaderTest.php`). Without a header that parses, and for a 429 thrown while the call is sent without its own wait, the wait is 60 seconds (`AccountCooldowns::SECONDS_WITHOUT_RESET`).
 
-The wait cools only the pin (issue #2861): the account keeps no window, so its other models, a pinned fallback among them, are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait while its stored cooldown or a ceiling still holds.
+The wait cools only the pin (issue #2861): the account keeps no window, so its other models, a pinned fallback among them, are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries.
+
+A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait while its stored cooldown or a ceiling still holds.
 
 If the account write fails, the 429 stays the result.
 
