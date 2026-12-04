@@ -315,14 +315,14 @@ A listing without a `definitions` object, with a definition lacking a non-empty 
 
 The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
-An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
+An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. The JSON listing prints the float `-0.0` as `-0`, which decodes as the integer `0`, so a `command` of `0` must be declared both as `0` and as `-0`. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
 
 ```
 Command service "x" of <Class> could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: '<name>')] on the class; Symfony then tags it itself.
 Command service "x" of <Class> is tagged console.command with the command "n", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.
 ```
 
-A console that does not boot, prints no JSON or answers no attribute names fails the gate, named as for routes: by the exit code and at most Symfony's `In <file>.php line <n>:` heading.
+A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code and at most Symfony's `In <file>.php line <n>:` heading. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
 
 Tests in `tests/Gates/RegistrationGateTest.php`:
 
