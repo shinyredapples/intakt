@@ -226,7 +226,16 @@ final class DocsGateTest extends SandboxTestCase
             'a comment on one line' => ["## In short\n\n<!-- a summary comes here -->"],
             'a comment over several lines' => ["## In short\n\n<!--\na summary\ncomes here\n-->"],
             'a comment and a subheading' => ["## In short\n\n<!-- soon -->\n\n### Details"],
+            'a list item opening a comment over several lines' => ["## In short\n\n- <!--\n  a summary\n  comes here\n  -->"],
         ];
+    }
+
+    public function testACommentOpenedAfterTextOnALineHidesTheLinesUpToItsEnd(): void
+    {
+        $sandbox = $this->listedTree();
+        $sandbox->write('docs/architecture/big.md', $this->summarized("## In short\n\n".$this->words(60, 'brief')."\n\n".$this->words(60, 'brief')." <!--\nhidden words that a reader does not see\n-->"));
+
+        self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
 
     public function testAnInShortSectionWithACommentNextToRealTextPasses(): void
@@ -333,11 +342,36 @@ final class DocsGateTest extends SandboxTestCase
     public function testATargetBranchListWithoutSummariesLetsTheSummariesArrive(): void
     {
         $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->git('switch', '--quiet', 'main');
+        $sandbox->write('ratchet/docs.json', $this->listJsonBeforeTheSummaryRule());
+        $sandbox->commitAll('chore: list before the summary rule');
+        $sandbox->git('switch', '--quiet', '-C', 'change');
         $sandbox->write('docs/architecture/big.md', $this->page(1501));
         $sandbox->write('ratchet/docs.json', $this->listJson($this->listedParagraph(), [], ['docs/architecture/big.md']));
         $sandbox->commitAll('docs: list the summaries');
 
         self::assertSame([], $sandbox->gateResult($this->gate(), 'main')->findings);
+    }
+
+    public function testDeletingAnEmptySummariesKeyFailsAgainstATargetBranchThatListsSummaries(): void
+    {
+        $sandbox = $this->changeOnAMainWithTheGate();
+        $sandbox->write('ratchet/docs.json', $this->listJsonBeforeTheSummaryRule());
+        $sandbox->commitAll('chore: drop the summaries key');
+
+        $findings = $sandbox->gateResult($this->gate(), 'main')->findings;
+
+        self::assertCount(1, $findings);
+        self::assertStringStartsWith('ratchet/docs.json: malformed', $findings[0]);
+    }
+
+    public function testAListWithoutSummariesIsReadOnlyFromTheTargetBranch(): void
+    {
+        $json = $this->listJsonBeforeTheSummaryRule();
+
+        self::assertNull(DocsRatchetList::fromJson($json));
+        self::assertNull(DocsRatchetList::fromTargetJson($json)?->summaries);
+        self::assertSame('#1', DocsRatchetList::fromTargetJson($json)?->cleanup);
     }
 
     public function testAListedPageWithinItsCeilingPasses(): void
@@ -382,7 +416,7 @@ final class DocsGateTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('README.md', "Short documentation.\n");
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}, "summaries": []}');
 
         self::assertSame([], $sandbox->gateResult($this->gate())->findings);
     }
@@ -390,7 +424,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testAnEmptyListFailsOnAnOversizedParagraph(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {}, "summaries": []}');
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
@@ -502,6 +536,7 @@ final class DocsGateTest extends SandboxTestCase
             'not an object' => ['[1, 2]'],
             'no pages' => ['{'.$paragraphs.'}'],
             'an unknown key' => ['{'.$paragraphs.', "pages": {}, "extras": {}}'],
+            'no summaries' => ['{'.$empty.'}'],
             'summaries that are an object' => ['{'.$empty.', "summaries": {"docs/architecture/a.md": 1}}'],
             'summaries that are a number' => ['{'.$empty.', "summaries": 1}'],
             'summaries that are null' => ['{'.$empty.', "summaries": null}'],
@@ -558,7 +593,7 @@ final class DocsGateTest extends SandboxTestCase
 
     public function testAListedKeyOfOnlyDigitsIsRead(): void
     {
-        $list = DocsRatchetList::fromJson('{"cleanup": "#1", "paragraphs": {"docs/a.md": {"1234567890123456": 90}}, "pages": {}}');
+        $list = DocsRatchetList::fromJson('{"cleanup": "#1", "paragraphs": {"docs/a.md": {"1234567890123456": 90}}, "pages": {}, "summaries": []}');
 
         self::assertInstanceOf(DocsRatchetList::class, $list);
         self::assertSame(90, $list->paragraphCeiling('docs/a.md', '1234567890123456'));
@@ -758,13 +793,16 @@ final class DocsGateTest extends SandboxTestCase
     /**
      * @param array<string, array<string, int>> $paragraphs
      * @param array<string, int>                $pages
-     * @param ?list<string>                     $summaries
+     * @param list<string>                      $summaries
      */
-    private function listJson(array $paragraphs, array $pages = [], ?array $summaries = null): string
+    private function listJson(array $paragraphs, array $pages = [], array $summaries = []): string
     {
-        $list = ['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages];
+        return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $paragraphs, 'pages' => (object) $pages, 'summaries' => $summaries], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
 
-        return json_encode(null === $summaries ? $list : [...$list, 'summaries' => $summaries], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    private function listJsonBeforeTheSummaryRule(): string
+    {
+        return json_encode(['cleanup' => '#1', 'paragraphs' => (object) $this->listedParagraph(), 'pages' => (object) []], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }
 
     // Because only the summary is under test, the page under its "In short" section stays over the size that asks for one.

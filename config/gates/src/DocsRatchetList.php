@@ -32,8 +32,22 @@ final readonly class DocsRatchetList
     ) {
     }
 
-    // Because a malformed list must fail the gate with a finding, every shape it does not expect gives null instead of an error.
+    // Because a deleted key would read as a list from before the summary rule and let the next change add any entry, the checked tree must list summaries.
     public static function fromJson(string $json): ?self
+    {
+        $list = self::parsed($json);
+
+        return null === $list?->summaries ? null : $list;
+    }
+
+    // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
+    public static function fromTargetJson(string $json): ?self
+    {
+        return self::parsed($json);
+    }
+
+    // Because a malformed list must fail the gate with a finding, every shape it does not expect gives null instead of an error.
+    private static function parsed(string $json): ?self
     {
         try {
             // Decoded into objects, because associative arrays would let a JSON list stand in for an object.
@@ -52,7 +66,6 @@ final readonly class DocsRatchetList
         $cleanup = $decoded['cleanup'];
         $paragraphs = self::paragraphsOf(self::fieldsOf($decoded['paragraphs']));
         $pages = self::countsOf(self::fieldsOf($decoded['pages']));
-        // Because a target branch may still hold a list written before the summary rule, such a list reads with null summaries.
         $summaries = $listsSummaries ? self::pathsOf($decoded[self::SUMMARIES]) : null;
 
         if (!is_string($cleanup) || 1 !== preg_match(self::CLEANUP_ISSUE, $cleanup) || null === $paragraphs || null === $pages || ($listsSummaries && null === $summaries)) {

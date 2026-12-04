@@ -134,7 +134,7 @@ final readonly class DocsGate implements Gate
             return [];
         }
 
-        $base = DocsRatchetList::fromJson($baseList);
+        $base = DocsRatchetList::fromTargetJson($baseList);
 
         if (!$base instanceof DocsRatchetList) {
             return [DocsRatchetList::PATH.' on the target branch: malformed, so the change cannot be compared with it; fix the list on the target branch first'];

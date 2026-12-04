@@ -6,8 +6,8 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownComments
 {
-    // Because in CommonMark a line opening with "<!--" starts an HTML block that runs to the line holding "-->", the lines between are hidden.
-    private const string BLOCK_START = '/^ {0,3}<!--/';
+    // Because in CommonMark a "<!--" left open hides the lines up to the one holding "-->", whether it starts an HTML block or sits inline after prose or a list marker.
+    private const string START = '<!--';
 
     private const string CLOSED_COMMENT = '/<!--.*?-->/';
 
@@ -40,8 +40,9 @@ final readonly class MarkdownComments
             }
 
             $text = MarkdownLineKind::Code === $kinds[$index] ? '' : $this->withoutClosed($text);
-            $open = 1 === preg_match(self::BLOCK_START, $text);
-            $visible[$index] = $open ? '' : $text;
+            $start = strpos($text, self::START);
+            $open = false !== $start;
+            $visible[$index] = false === $start ? $text : substr($text, 0, $start);
         }
 
         $this->visible = $visible;
