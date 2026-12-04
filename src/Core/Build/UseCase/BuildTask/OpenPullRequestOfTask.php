@@ -82,7 +82,7 @@ final readonly class OpenPullRequestOfTask
         // A push another task's row names is that task's, whether its row came before or after the older row, so it never ties this task to that task's pull request.
         $taskPushes = [...$namedPushes, ...array_filter($windowPushes, static fn (array $push): bool => !in_array($push, $otherTasksPushes, true))];
 
-        return [...$this->withoutNull($changes), ...$this->openedOn(array_values($taskPushes), $request)];
+        return [...$this->withoutNull($changes), ...$this->openedOn($taskPushes, $request)];
     }
 
     /**

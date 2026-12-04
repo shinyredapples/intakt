@@ -150,11 +150,11 @@ final class OpenPullRequestOfTaskTest extends TestCase
     }
 
     // Both orders of the two push rows, and the task's own push in the same window, because the other task's row may be written before or after the older row and must take only its own push away.
-    #[TestWith(['feat/task-8', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', false, null])]
-    #[TestWith(['feat/task-8', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', true, null])]
-    #[TestWith(['feat/task-7', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', false, 'https://github.com/acme/alpha/pull/1'])]
-    #[TestWith(['feat/task-7', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true, 'https://github.com/acme/alpha/pull/1'])]
-    public function testAnOlderPushRowLeavesThePushAnotherTasksRowNamesToThatTask(string $openedBranch, string $openedHead, bool $otherRowFirst, ?string $expected): void
+    #[TestWith([false, false])]
+    #[TestWith([false, true])]
+    #[TestWith([true, false])]
+    #[TestWith([true, true])]
+    public function testAnOlderPushRowLeavesThePushAnotherTasksRowNamesToThatTask(bool $taskOpenedIt, bool $otherRowFirst): void
     {
         $this->recorded('alpha', 7, EndedStep::of(BuildStep::PrePushCheck, null));
         $this->pushed('alpha', 'feat/task-7');
@@ -170,9 +170,9 @@ final class OpenPullRequestOfTaskTest extends TestCase
             $this->recorded('alpha', 8, EndedStep::ofPush('feat/task-8', str_repeat('b', 40)));
         }
 
-        $this->openedOnHead($openedBranch, $openedHead, 'https://github.com/acme/alpha/pull/1');
+        $this->openedOnHead($taskOpenedIt ? 'feat/task-7' : 'feat/task-8', str_repeat($taskOpenedIt ? 'a' : 'b', 40), 'https://github.com/acme/alpha/pull/1');
 
-        self::assertSame($expected, $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
+        self::assertSame($taskOpenedIt ? 'https://github.com/acme/alpha/pull/1' : null, $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
     }
 
     public function testARetryOnAnotherBranchFindsThePullRequestOfTheBranchThePushRowNamesEvenAfterAnotherPush(): void
