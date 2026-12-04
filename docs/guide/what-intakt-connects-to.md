@@ -64,6 +64,6 @@ The fourth kind of plugin is your project's **check command**, the one that runs
 
 Sometimes the network drops while an AI reviewer is working, and its AI stops without an answer. Intakt then checks whether it can reach anything outside. If nothing answers, the reviewer is **Waiting for the network**: a wait, not a failure.
 
-Nothing needs doing. Nothing is counted against the review, nobody is asked, and Intakt keeps the reviewer's conversation and notes the outage in its log of events. Showing that line on the review card and carrying on by itself once the network is back are planned.
+Nothing is counted against the review, nobody is asked, and Intakt keeps the reviewer's conversation and notes the outage in its log of events. Such an interrupted reviewer does not carry on by itself yet: once the network is back, restart the review by hand. Showing that line on the review card and resuming on its own are planned.
 
-While the network is down, Intakt starts nothing new: no new review, no new reviewer and no review of a new pull request head. A reviewer that is already working carries on. Once the network answers again, waiting reviewers and pull request heads go ahead by themselves. A review you start by hand while offline is refused with the cause "offline"; start it again later.
+While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on. Queued reviewers and the watcher's starts resume on their own once the network answers again. A review you start by hand while offline is refused with the cause "offline"; start it again later.
