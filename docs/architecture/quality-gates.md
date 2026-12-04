@@ -315,7 +315,9 @@ A listing without a `definitions` object, with a definition lacking a non-empty 
 
 The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
-An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. The JSON listing prints the float `-0.0` as `-0`, which decodes as the integer `0`, so a `command` of `0` must be declared both as `0` and as `-0`. A tag without a `command` takes the attribute's name in Symfony, so it passes. The findings name the rule and how to comply:
+An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes.
+
+The JSON listing prints the float `-0.0` as `-0`, which decodes as the integer `0`, so a `command` of `0` must be declared both as `0` and as `-0`. The findings name the rule and how to comply:
 
 ```
 Command service "x" of <Class> could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: '<name>')] on the class; Symfony then tags it itself.
@@ -326,9 +328,9 @@ A console that does not boot or prints no JSON fails the gate, named as for rout
 
 Tests in `tests/Gates/RegistrationGateTest.php`:
 
-- rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123`;
+- rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123` and `-0.0` when the attribute declares only `0`;
 - failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated;
-- passing: commands registered by `#[AsCommand]` (also tagged with an alias) and a vendor command tagged in config.
+- passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with `-0.0` when the attribute declares `0` and `-0`) and a vendor command tagged in config.
 
 ## The test time budget (planned)
 
