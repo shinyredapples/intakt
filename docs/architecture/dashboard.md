@@ -110,7 +110,7 @@ Plan task T20, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   Every text goes through the `Redactor`. A watched repository's address also loses its query, its fragment and what stands before its last `@`, percent-encoded too, and is hidden whole when an `@` follows the first `?` or `#`. Any other text is shown whole or hidden whole: it is hidden when `SignIn::mayBeIn()` finds that it may hold an address with a sign-in.
 
-  A value's origin is `ProjectFile` when `DashboardServices::PROJECT_FILE_KEYS` lists its key path, even if it equals the default. `config/packages/ai.php` sets that parameter from `Infrastructure/ProjectFileKeys::of()`, which spells keys as Symfony's trees do and lists a project's keys under the name each tree reads.
+  A value's origin is `ProjectFile` when `DashboardServices::PROJECT_FILE_KEYS` lists its key path, even if it equals the default. `config/packages/ai.php` first keys each project by `ReviewSizeLimitConfiguration::keyOf()`, the key that files its sections (so a list entry `- name: alpha` is `alpha`, not its position), then sets that parameter from `Infrastructure/ProjectFileKeys::of()`, which spells keys as Symfony's trees do and lists a project's keys under the name each tree reads.
 
   The index `nav.snav` (from 1100 px) moves the focus into a group and marks the one whose top last passed a line: 120 px from the window's top, moving down to its bottom at the page's end.
 

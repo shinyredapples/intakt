@@ -103,8 +103,16 @@ return static function (ContainerConfigurator $container): void {
     $projectsFile = $environmentValue('INTAKT_CONFIG') ?? __DIR__.'/../intakt.yaml';
     /** @var array<string, mixed> $contents */
     $contents = is_file($projectsFile) ? Yaml::parseFile($projectsFile) ?? [] : [];
+    // Under the key that files each project's sections below, because a listed entry names itself in its name attribute and its position names no project.
+    $fileKeyed = $contents;
+    if (is_array($contents['projects'] ?? null)) {
+        $fileKeyed['projects'] = [];
+        foreach ($contents['projects'] as $name => $project) {
+            $fileKeyed['projects'][ReviewSizeLimitConfiguration::keyOf($name, is_array($project) ? $project['name'] ?? null : null)] ??= $project;
+        }
+    }
     // Before the trees take their parts, so the page tells set values from defaults.
-    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::escaped($contents));
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::escaped($fileKeyed));
     // Null for the built-in path, so the page can name the origin.
     $container->parameters()->set(DashboardServices::PROJECT_FILE_VARIABLE, $environmentValue('INTAKT_CONFIG'));
     $contentProjects = $contents['projects'] ?? [];

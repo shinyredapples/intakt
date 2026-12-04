@@ -43,7 +43,7 @@ Project names 0 to n-1 (a lone project named `0`, for example) make the projects
 
 Every per-project section (and the share) is filed under the key the projects tree gives the entry (`ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute when set, else its key), so a project written as a list entry (`- name: alpha`) keeps its protected paths, mode and other sections under `alpha`, never under its position. `ProjectTiersTest::testTheOnlyProjectCanBeNamedZero` and `testAProjectListedWithANameAttributeKeepsItsOwnSections` cover it.
 
-A name made of digits stays an integer key there; every reader looks a share up by the name as text. Any other value (below 0, above 100, a fraction, text, a boolean, null) stops the boot. Shares are weights: only their ratio matters, so 60 and 40 split the builds 3 to 2.
+PHP turns keys such as `0` or `7` into integers but keeps names with a leading zero, such as `01`, as strings. A name made of digits stays an integer key there; every reader looks a share up by the name as text. Any other value (below 0, above 100, a fraction, text, a boolean, null) stops the boot. Shares are weights: only their ratio matters, so 60 and 40 split the builds 3 to 2.
 
 **Ledger.** `Domain\BuildStart` is one row of `build_start` (migration `Version20261202100000`): a UUID, the project and `started_at` in UTC, indexed by `started_at`. `Infrastructure\BuildStarts::record(project, at)` inserts a row on the connection, so it joins the caller's transaction.
 

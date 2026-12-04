@@ -24,6 +24,9 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Contract\Setback;
+use Intakt\Core\Dashboard\Contract\DashboardServices;
+use Intakt\Core\Dashboard\Domain\ProjectOverride;
+use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Lanes\Contract\LanesServices;
 use Intakt\Core\Lanes\Domain\ShareStanding;
@@ -239,6 +242,16 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertSame(['alpha' => 'live'], $container->getParameter(ReviewerForLoopServices::MODES));
         self::assertSame(['alpha' => 0], $container->getParameter(LanesServices::WEEKLY_SHARES));
         self::assertSame(['alpha'], array_keys($container->getParameter(BuildServices::ROUTING)));
+    }
+
+    public function testTheConfiguredProtectedPathsOfAListedProjectAreReportedAsSetUnderItsName(): void
+    {
+        file_put_contents($this->file, "projects:\n    - name: alpha\n      protected_paths: ['config/**']\n      tiers:\n          strong: { provider: openai, model: other }\n");
+
+        $container = $this->bootedContainer();
+
+        self::assertContains(['projects', 'alpha', 'protected_paths'], $container->getParameter(DashboardServices::PROJECT_FILE_KEYS));
+        self::assertEquals([new ProjectOverride('alpha', 'config/**')], $container->get(InstallSettings::class)->inForce()->protectedFiles->overrides);
     }
 
     public function testAWeeklyShareAboveTheWholeWeekStopsTheBoot(): void
