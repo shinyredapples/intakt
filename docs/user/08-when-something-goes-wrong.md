@@ -46,9 +46,9 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## The network is down
 
-- **What you see:** a review you start is refused ("offline"), or a cut-off reviewer shows **Waiting for the network** with its interruptions.
-- **Why:** offline, Intakt holds new starts. Nothing resumes a cut-off reviewer yet, so its round ends with ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **What to do:** once online, start a refused review again, or a new review for a round with a cut-off reviewer. Queued reviewers and the watcher retry on their own.
+- **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
+- **Why:** offline, nothing new starts. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
 
 ## The round ends with "no outcome in time"
 
