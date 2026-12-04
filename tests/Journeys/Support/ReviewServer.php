@@ -114,8 +114,8 @@ final readonly class ReviewServer
     private function answersWithTheBoard(): bool
     {
         try {
-            // No proxy, because an http_proxy from the environment would take the request away from the loopback the server listens on.
-            $response = HttpClient::create()->request('GET', $this->address().'/', ['timeout' => 1.0, 'max_duration' => 2.0, 'no_proxy' => '*']);
+            // No proxy, because an http_proxy from the environment would take the request away from the loopback the server listens on; and no redirect, because the board's title must come from the dashboard's own answer, not from another program it points to.
+            $response = HttpClient::create()->request('GET', $this->address().'/', ['timeout' => 1.0, 'max_duration' => 2.0, 'no_proxy' => '*', 'max_redirects' => 0]);
 
             return 200 === $response->getStatusCode() && str_contains($response->getContent(false), self::BOARD_TITLE);
         } catch (TransportExceptionInterface) {

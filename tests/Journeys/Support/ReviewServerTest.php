@@ -155,6 +155,31 @@ final class ReviewServerTest extends TestCase
         }
     }
 
+    public function testADashboardThatRedirectsToAnotherProgramServingTheBoardIsNotStarted(): void
+    {
+        // Another program that answers like the board, and an ini file whose prepended script makes the dashboard redirect there, so the board's title comes only from the other program.
+        $other = new Process([PHP_BINARY, '-r', '$s = stream_socket_server("tcp://127.0.0.1:0"); echo stream_socket_get_name($s, false), "\n"; while ($c = @stream_socket_accept($s, 10)) { fwrite($c, "HTTP/1.1 200 OK\r\nContent-Length: 29\r\nConnection: close\r\n\r\n<title>Board - Intakt</title>"); fclose($c); }']);
+        $other->start();
+        $other->waitUntil(static fn (string $type, string $output): bool => str_contains($output, "\n"));
+        $directory = new Filesystem()->tempnam(sys_get_temp_dir(), 'dashboard-redirect-');
+        new Filesystem()->remove($directory);
+        new Filesystem()->dumpFile($directory.'/prepend.php', '<?php header('.var_export('Location: http://'.trim($other->getOutput()).'/', true).'); exit;');
+        new Filesystem()->dumpFile($directory.'/php.ini', 'auto_prepend_file='.$directory."/prepend.php\n");
+        $_ENV['PHPRC'] = $directory.'/php.ini';
+        [$socket, $port] = $this->listening();
+        fclose($socket);
+
+        try {
+            $this->expectException(ReviewServerDidNotAnswer::class);
+
+            ReviewServer::startOn($port, 2.0)->stop();
+        } finally {
+            unset($_ENV['PHPRC']);
+            new Filesystem()->remove($directory);
+            $other->stop(0);
+        }
+    }
+
     protected function tearDown(): void
     {
         if (null === $this->database) {
