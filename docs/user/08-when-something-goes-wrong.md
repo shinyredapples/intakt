@@ -46,9 +46,9 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## The network is down
 
-- **What you see:** a review you start is refused with the cause "offline", or a reviewer cut off by the drop shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **Why:** offline, Intakt refuses a review you start and holds queued reviewers and the watcher's starts. Queued reviewers and the watcher retry on their own once online.
-- **What to do:** only for a review you started that was refused, or a reviewer cut off by the drop: once online, start the review again (click **Stop** first if a reviewer was cut off).
+- **What you see:** a review you start is refused ("offline"), or a cut-off reviewer shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **Why:** offline, Intakt holds new starts; queued reviewers and the watcher retry on their own.
+- **What to do:** for a refused review or a cut-off reviewer only: once online, start it again (**Stop** a cut-off reviewer first).
 
 ## The round ends with "no outcome in time"
 
