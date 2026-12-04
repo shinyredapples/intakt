@@ -6,6 +6,7 @@ namespace Intakt\Core\HandBack\Infrastructure;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
@@ -28,7 +29,7 @@ final readonly class StoredCheckResults implements CheckResults
     public function record(string $head, HeadCheckResult $result): void
     {
         try {
-            $this->connection->transactional(fn () => $this->replace($head, $result));
+            $this->replace($head, $result);
         } catch (Exception $notRecorded) {
             $this->logger->warning('The check result of a head was not recorded.', ['head' => $head, 'exception' => $notRecorded]);
         }
@@ -76,20 +77,29 @@ final readonly class StoredCheckResults implements CheckResults
         );
     }
 
+    // Update, insert, and update again when the insert meets the key, each statement on its own and never a delete, because a carry that copies the commit before signing may claim the row between any two of them and the direct check must still be what stays. Plain statements, because MySQL and MariaDB refuse an upsert written as ON CONFLICT.
+    /**
+     * @throws Exception
+     */
     private function replace(string $head, HeadCheckResult $result): void
     {
-        $this->connection->delete(self::TABLE, ['head' => $head]);
-        $this->connection->insert(
-            self::TABLE,
-            [
-                'head' => $head,
-                'verdict' => $result->verdict->value,
-                'duration_ms' => $result->milliseconds,
-                'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
-                'test_count' => $result->testCount,
-            ],
-            ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER],
-        );
+        $values = [
+            'verdict' => $result->verdict->value,
+            'duration_ms' => $result->milliseconds,
+            'passed_gates' => $result->passedGates instanceof PassedGates ? iterator_to_array($result->passedGates, false) : null,
+            'test_count' => $result->testCount,
+        ];
+        $types = ['passed_gates' => Types::JSON, 'duration_ms' => Types::INTEGER, 'test_count' => Types::INTEGER];
+
+        if (0 < (int) $this->connection->update(self::TABLE, $values, ['head' => $head], $types)) {
+            return;
+        }
+
+        try {
+            $this->connection->insert(self::TABLE, ['head' => $head] + $values, $types);
+        } catch (UniqueConstraintViolationException) {
+            $this->connection->update(self::TABLE, $values, ['head' => $head], $types);
+        }
     }
 
     /**
