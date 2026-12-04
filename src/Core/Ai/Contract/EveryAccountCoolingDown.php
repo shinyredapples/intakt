@@ -12,7 +12,7 @@ final class EveryAccountCoolingDown extends RuntimeException
     public private(set) bool $isInAStore = true;
 
     public function __construct(
-        Provider $provider,
+        public readonly Provider $provider,
         public readonly int $secondsUntilAnAccountIsFree,
     ) {
         parent::__construct(sprintf('Every account of provider "%s" is cooling down.', $provider->value));
