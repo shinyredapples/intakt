@@ -72,7 +72,9 @@ One run builds one task, so a run for an issue that already has an open pull req
 
 `OpenPullRequestOfTask` reads, in one `Ledger::readOfKindsMentioning()` in ledger order, the task's `build_step_ended` events (the task as the payload spells it) and the `branch_pushed` events (`"head":`); the decoded `project`, `task`, `step` and `outcome` decide. It takes the `change` of every passed `pull_request` event of the task, of any earlier run.
 
-It also takes the pushes of every passed `push` event of the task: its `branch` and `head`. A row recorded before the push row named both is tied to the project's `branch_pushed` events since the previous step row of its run, only those of its `branch` when it names one. Its own push is among them, because the run records the step as soon as the push returns; another task's push in that window can be taken too.
+It also takes the pushes of every passed `push` event of the task: its `branch` and `head`. A row recorded before the push row named both is tied to the project's `branch_pushed` events since the previous step row of its run, only those of its `branch` when it names one. Its own push is among them, because the run records the step as soon as the push returns.
+
+A push in that window that another task's passed `push` event names by `branch` and `head` is left to that task, whether that event comes before or after the older row. Another task's push in that window whose row names no head (also an older row) can still be taken, so such a retry can be refused with that task's pull request.
 
 It then takes the `change` of every `change_opened` event of the project on one of those pushes (the same branch and head) or on the requested `<branch>`. So a pull request another task later opened on a branch the task pushed is not the task's.
 
@@ -171,7 +173,7 @@ Tests:
 - `BuildTaskTest`, a second run: a second run for an issue whose pull request is still open refused at the `task` step with nothing else built, pushed or opened, also on another branch; one whose pull request is no longer open going on past the `task` step.
 - `OpenPullRequestOfTaskTest`: a recorded pull request the forge still lists found in any letter case, one it no longer lists not, an earlier run's pull request counting, no forge read without a passed `pull_request` row of the task or a matching `change_opened` event (another task or project, a failed row, a row without `change`), a failing listing reaching the caller.
 - `OpenPullRequestOfTaskTest`, the branches: a pull request of the requested branch, of the branch a push row names, or of the push before a push row without a branch found on a retry on another branch, also with another task's push in between; other tasks' and projects' branches asking nothing; a branch argument that is not UTF-8.
-- `OpenPullRequestOfTaskTest`, the heads: another task's later pull request on a branch the task pushed not taken; an older push row tied to no push before its run's previous step row.
+- `OpenPullRequestOfTaskTest`, the heads: another task's later pull request on a branch the task pushed not taken; an older push row tied to no push before its run's previous step row, nor to a push another task's push row names.
 - `TaskAdmissionTest`: the refusal's words, an issue whose pull request closed admitted, a listing that fails giving its message, an umbrella refused before the forge is asked.
 - `BuildTaskTest`, a stopped build job: a build job stopped for each `BuildStopCause` while it ran still passing the hand-back check, the pre-push check and the push, its cause named in the `build_job` row and in no other, also in the failed row of a stopped job without a commit, with a parked row the database does not remove, or whose end failed (`JobEventNotRecorded` or `DockerEngineFailed`, its failure text unchanged).
 - `BuildTaskTest`, `stop_cause`: null in every row of a run without a stop and in the failed row of an unstopped job-end failure.

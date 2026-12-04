@@ -149,6 +149,32 @@ final class OpenPullRequestOfTaskTest extends TestCase
         self::assertNull($this->openOf($forge, 'feat/retry-7'));
     }
 
+    // Both orders of the two push rows, and the task's own push in the same window, because the other task's row may be written before or after the older row and must take only its own push away.
+    #[TestWith(['feat/task-8', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', false, null])]
+    #[TestWith(['feat/task-8', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', true, null])]
+    #[TestWith(['feat/task-7', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', false, 'https://github.com/acme/alpha/pull/1'])]
+    #[TestWith(['feat/task-7', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', true, 'https://github.com/acme/alpha/pull/1'])]
+    public function testAnOlderPushRowLeavesThePushAnotherTasksRowNamesToThatTask(string $openedBranch, string $openedHead, bool $otherRowFirst, ?string $expected): void
+    {
+        $this->recorded('alpha', 7, EndedStep::of(BuildStep::PrePushCheck, null));
+        $this->pushed('alpha', 'feat/task-7');
+        $this->pushed('alpha', 'feat/task-8', str_repeat('b', 40));
+
+        if ($otherRowFirst) {
+            $this->recorded('alpha', 8, EndedStep::ofPush('feat/task-8', str_repeat('b', 40)));
+        }
+
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, '{"project":"alpha","task":"7","run":"run","step":"push","outcome":"passed","failure":null,"next":"pull_request"}'))->succeeded());
+
+        if (!$otherRowFirst) {
+            $this->recorded('alpha', 8, EndedStep::ofPush('feat/task-8', str_repeat('b', 40)));
+        }
+
+        $this->openedOnHead($openedBranch, $openedHead, 'https://github.com/acme/alpha/pull/1');
+
+        self::assertSame($expected, $this->openOf($this->listing('https://github.com/acme/alpha/pull/1'), 'feat/retry-7')?->value);
+    }
+
     public function testARetryOnAnotherBranchFindsThePullRequestOfTheBranchThePushRowNamesEvenAfterAnotherPush(): void
     {
         $this->recorded('alpha', 7, EndedStep::ofPush('feat/task-7', str_repeat('a', 40)));

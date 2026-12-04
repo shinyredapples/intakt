@@ -57,10 +57,12 @@ final readonly class OpenPullRequestOfTask
     {
         $changes = [];
         $projectPushes = [];
-        $taskPushes = [];
+        $namedPushes = [];
+        $windowPushes = [];
+        $otherTasksPushes = [];
         $pushesAtLastRowOfRun = [];
 
-        // The task as the step payload spells it and every pushed branch in one read, so the ledger hands over this task's rows and the pushes in their order; the decoded fields decide, never the text match.
+        // The task as the step payload spells it and every row naming a head in one read, so the ledger hands over this task's rows, the pushes and other tasks' push rows in their order; the decoded fields decide, never the text match.
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $request->issue), '"head":'), LedgerEventKind::BuildStepEnded, LedgerEventKind::BranchPushed) as $recorded) {
             $payload = PayloadFields::of($recorded);
 
@@ -69,12 +71,18 @@ final readonly class OpenPullRequestOfTask
             } elseif ($this->isStepOfTask($request, $payload)) {
                 $run = $payload->text('run') ?? '';
                 $changes[] = $this->changeOfStep($payload);
-                $taskPushes = [...$taskPushes, ...$this->pushesOfStep($payload, array_slice($projectPushes, $pushesAtLastRowOfRun[$run] ?? 0))];
+                $namedPushes = [...$namedPushes, ...$this->namedPushOfStep($payload)];
+                $windowPushes = [...$windowPushes, ...$this->windowOfOlderPushStep($payload, array_slice($projectPushes, $pushesAtLastRowOfRun[$run] ?? 0))];
                 $pushesAtLastRowOfRun[$run] = count($projectPushes);
+            } elseif ($request->project === $payload->text('project')) {
+                $otherTasksPushes = [...$otherTasksPushes, ...$this->namedPushOfStep($payload)];
             }
         }
 
-        return [...$this->withoutNull($changes), ...$this->openedOn($taskPushes, $request)];
+        // A push another task's row names is that task's, whether its row came before or after the older row, so it never ties this task to that task's pull request.
+        $taskPushes = [...$namedPushes, ...array_filter($windowPushes, static fn (array $push): bool => !in_array($push, $otherTasksPushes, true))];
+
+        return [...$this->withoutNull($changes), ...$this->openedOn(array_values($taskPushes), $request)];
     }
 
     /**
@@ -111,22 +119,29 @@ final readonly class OpenPullRequestOfTask
     }
 
     /**
-     * @param list<array{string, string}> $pushesSinceLastRowOfRun
-     *
      * @return list<array{string, string}>
      */
-    // A row that names its branch and head is its own push; an older row is tied to the project's pushes since its run's previous step row, filtered by its branch when it names one, because the run records the step as soon as the push returns, so its own push is among them, and the head keeps another task's later push on the same branch out.
-    private function pushesOfStep(PayloadFields $payload, array $pushesSinceLastRowOfRun): array
+    // A row that names its branch and head is its own push, and the head keeps another task's later push on the same branch out.
+    private function namedPushOfStep(PayloadFields $payload): array
     {
         $branch = $payload->text('branch');
         $head = $payload->text('head');
 
-        if (!$this->isPassed($payload, BuildStep::Push)) {
-            return [];
-        }
+        return $this->isPassed($payload, BuildStep::Push) && null !== $branch && null !== $head ? [[$branch, $head]] : [];
+    }
 
-        if (null !== $branch && null !== $head) {
-            return [[$branch, $head]];
+    /**
+     * @param list<array{string, string}> $pushesSinceLastRowOfRun
+     *
+     * @return list<array{string, string}>
+     */
+    // An older row is tied to the project's pushes since its run's previous step row, filtered by its branch when it names one, because the run records the step as soon as the push returns, so its own push is among them.
+    private function windowOfOlderPushStep(PayloadFields $payload, array $pushesSinceLastRowOfRun): array
+    {
+        $branch = $payload->text('branch');
+
+        if (!$this->isPassed($payload, BuildStep::Push) || [] !== $this->namedPushOfStep($payload)) {
+            return [];
         }
 
         return array_values(array_filter($pushesSinceLastRowOfRun, static fn (array $push): bool => null === $branch || $branch === $push[0]));
