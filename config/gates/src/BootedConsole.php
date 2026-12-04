@@ -194,12 +194,18 @@ final readonly class BootedConsole
 
         // Because JSON decoding turns a numeric route name such as "123" into an integer key, which still names a route.
         foreach ($listed as $name => $route) {
-            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null) || !is_string($route['host'] ?? self::ANY_HOST)) {
+            if (!is_array($route) || !is_string($route['path'] ?? null) || !is_array($route['defaults'] ?? null)) {
+                return null;
+            }
+
+            // Because the descriptor never prints a null host, a present key that holds no string fails closed instead of reading as absent.
+            $host = array_key_exists('host', $route) ? $route['host'] : self::ANY_HOST;
+
+            if (!is_string($host)) {
                 return null;
             }
 
             // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
-            $host = $route['host'] ?? self::ANY_HOST;
             $routes->add((string) $name, new Route($route['path'], $route['defaults'], host: self::ANY_HOST === $host ? '' : $host));
         }
 

@@ -204,7 +204,7 @@ These fail the gate:
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a failing command, named by its exit code and first error line;
 - a listing that exits 0 but prints no JSON, named with the console's first error line when it printed one (valid JSON that is not an array gets the plain message);
-- route output that is not a JSON object or list of routes, each with a `path` string, a `defaults` object and, when it has one, a `host` string. A list, which Symfony prints for a router whose names are `0`, `1`, ..., is read like an object keyed by its offsets, so its routes get the numeric-name finding; `[]` is read as no routes;
+- route output that is not a JSON object or list of routes, each with a `path` string, a `defaults` object and, when the `host` key is present, a `host` string (`null` is refused). A list, which Symfony prints for a router whose names are `0`, `1`, ..., is read like an object keyed by its offsets, so its routes get the numeric-name finding; `[]` is read as no routes;
 - service output without a `definitions` object;
 - a reflection run that fails or writes no JSON object with both lists;
 - a `classes` entry that is not a JSON array of exactly two strings. The answer is decoded with its objects kept, so an object with the keys `0` and `1` is no pair.
@@ -260,9 +260,11 @@ A generated lazy proxy answers for the object it wraps. A closure, an object of 
 
 So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
-A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults and the request then names what serves it. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
+A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
 
-Before anything is built, that run looks up every class or service ID a route without a function names, listed or not. An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
+Before anything is built, that run looks up every class or service ID a route without a function names, listed or not.
+
+An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
 
 These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
