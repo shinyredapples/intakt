@@ -61,6 +61,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Handler\HandlersLocator;
 use Symfony\Component\Messenger\MessageBus;
@@ -391,6 +392,34 @@ final class ReviewChangeTest extends KernelTestCase
         self::assertSame([true, true], $this->findingsToJudgeOnceComplete($this->finding('A', Severity::P2)));
     }
 
+    // The quoted code lives only in a touched file, which goes after the first poll that saw the round complete, so a second quote check would drop the finding and report no judge.
+    public function testTheQuoteCheckRunsOncePerRoundAndNotOnEveryPoll(): void
+    {
+        $checkout = sys_get_temp_dir().'/intakt-quote-once-'.bin2hex(random_bytes(6));
+        $files = new Filesystem();
+        $files->dumpFile($checkout.'/src/Thing.php', "<?php\n\nmissingProbeSymbol();\n");
+        $progress = new RecordingProgress();
+        $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$this->quotingMissingCode(Severity::P2)], [], [])]);
+        $sleeps = 0;
+        $work = function () use ($vendor, $checkout, $files, &$sleeps): void {
+            foreach ($this->fixture->bus->messages as $message) {
+                $this->fixture->deliver($message, $vendor);
+            }
+
+            if (2 === ++$sleeps) {
+                $files->remove($checkout.'/src/Thing.php');
+            }
+        };
+
+        try {
+            $this->reviewChange($work, sleepsFor: self::A_REVIEW_CEILING)->review($this->request(checkout: $checkout), $progress);
+        } finally {
+            $files->remove($checkout);
+        }
+
+        self::assertSame([true, true, true, true], array_map(static fn (RoundProgress $reported): bool => $reported->findingsToJudge, $progress->reported));
+    }
+
     public function testEveryProgressAChangeReviewReportsHasNoMoreFinishedThanStartedReviewers(): void
     {
         $progress = new RecordingProgress();
@@ -593,11 +622,11 @@ final class ReviewChangeTest extends KernelTestCase
         return $transport;
     }
 
-    private function request(?int $round = null): ChangeReviewRequest
+    private function request(?int $round = null, string $checkout = __DIR__): ChangeReviewRequest
     {
         $panel = $this->panel();
 
-        return new ChangeReviewRequest('alpha', __DIR__, RoundFixture::TASK, RoundFixture::DIFF, new RequestedRound(RoundFixture::CHANGE, $round), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
+        return new ChangeReviewRequest('alpha', $checkout, RoundFixture::TASK, RoundFixture::DIFF, new RequestedRound(RoundFixture::CHANGE, $round), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
     }
 
     // The roles and prompts RoundFixture's workers answer by, so a scripted verdict reaches the reviewer it names.
