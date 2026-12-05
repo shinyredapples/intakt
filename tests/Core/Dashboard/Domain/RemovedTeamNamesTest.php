@@ -103,4 +103,35 @@ final class RemovedTeamNamesTest extends TestCase
 
         self::assertPageNamesNoRemovedTeamName($page);
     }
+
+    #[TestWith(['<p>Developer (formerly builder) <span title="the judge decides">x</span></p>'])]
+    #[TestWith(['<li>Maintainer (formerly maintainer agent) <a aria-label="Builder slot" href="#">1</a></li>'])]
+    #[TestWith(['<p>Developer (formerly <span title="Builder">builder</span>)</p>'])]
+    #[TestWith(['<p>Developer (formerly builder)<span aria-label="Judge">Ready</span></p>'])]
+    public function testAFormerlyInTheTextDoesNotHideARemovedNameInADescendantsAttribute(string $html): void
+    {
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName(new Crawler($html));
+    }
+
+    #[TestWith(['<p>Build<span>e</span><strong>r</strong></p>'])]
+    #[TestWith(['<p><span>judge</span><span>1</span></p>'])]
+    public function testARemovedNameAcrossOrNextToInlineMarkupFails(string $html): void
+    {
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName(new Crawler($html));
+    }
+
+    #[TestWith(['<p>Build</p><p>er</p>'])]
+    #[TestWith(['<p>Developer (<em>formerly</em> builder)</p>'])]
+    #[TestWith(['<p>Developer (FORMERLY builder)</p>'])]
+    #[TestWith(['<p>Developer (formerly <em>builder</em>)</p>'])]
+    #[TestWith(['<p>Developer (formerly <em>builder</em>) and <strong>Maintainer</strong></p>'])]
+    public function testTextAPageShowsWithoutARemovedNamePasses(string $html): void
+    {
+        self::assertPageNamesNoRemovedTeamName(new Crawler($html));
+        $this->addToAssertionCount(1);
+    }
 }
