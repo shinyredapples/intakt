@@ -869,15 +869,13 @@ Listeners are declared with Symfony's attributes, so the `architecture` gate ref
 
 ## When `bin/check` reports a machine address
 
-The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files; for a symlink it reads the link's target text and does not follow the link. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and reading a symlink's target, not following it. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
 
 Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
 
-A path starts anywhere except right after a letter, a digit, `_`, `.`, `-`, `~` or `/`, which could belong to a longer path or URL; the bare directories count too. So a URL's user, such as `root` in `mysql://root@db/app`, is no path, but the path of a `file://` or `file://localhost` URL (any letter case) is.
+A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file is a quoted string after PHP's `.` operator no path.
 
-In a `.php` file only, a quoted string right after PHP's `.` operator (with whitespace on both sides or on neither) is a suffix of a longer path, not a path. In any other file a period is never an operator, so a quoted path after it is reported.
-
-The gate allows only the exact container paths of the project's own CI image, compared as a whole shell word: the path, or its closing quote, must be followed by the end of the line, whitespace, `:` or one of `,;)]}>`. Its own two test files are exempt.
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, `:` or one of `,;)]}>`), and exempts its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 

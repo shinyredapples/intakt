@@ -8,27 +8,27 @@ final readonly class MachineAddressLines
 {
     private const string IPV4 = '~(?<![\w.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\w|\.\d)~';
 
-    // Written without the leading slash so the gate's own code is no match: the home, service, add-on software and root-user directories of a Linux host.
+    // Without the leading slash, so this file is no match.
     private const array REFUSED_PATH_ROOTS = ['home', 'srv', 'opt', 'root'];
 
-    // Because only real container paths may pass, each entry is an exact path of the project's own CI image (its WORKDIR, the CI user's home), never a whole home or service prefix.
+    // Because only real container paths may pass: exact paths of the CI image, never a prefix.
     private const array CONTAINER_PATHS = ['home/ci'];
 
-    // Because the check fails closed, a root starts a path unless the character before it can belong to a longer path or URL.
+    // Because the check fails closed, only a character that could join a longer path stops a start.
     private const string PATH_CONTINUES = '#[\w.\-~/]$#';
 
     private const string QUOTES = "\"'`";
 
-    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it; a comma, which a name may hold, does not.
+    // Because a name may hold a comma, a comma does not end a path.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because shell joins a quoted part and the text right after it into one word, the container path passes only where its word ends; `:` ends a mount path.
+    // Because shell joins a quote and the text after it into one word; `:` ends a mount.
     private const string WORD_ENDS = '~^(?:$|[\s,;:)\]}>])~';
 
-    // Because a sentence ends in the same characters as a PHP operand, the spacing decides: a concatenating period has whitespace on both sides or on neither.
+    // Because a sentence ends like a PHP operand, spacing decides: both sides or neither.
     private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])(?:\.|\s+\.\s+)$~';
 
-    // Because a URL authority such as scheme://root@host is no path, only an empty authority or a file URL's localhost precedes one.
+    // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
 
     public function __construct(private string $text, private string $path)
@@ -77,18 +77,14 @@ final readonly class MachineAddressLines
      */
     private function machinePathsIn(string $line): array
     {
-        preg_match_all($this->pathPattern(), $line, $matches, PREG_OFFSET_CAPTURE);
+        preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?![\w-]|\.\w)~', $line, $matches, PREG_OFFSET_CAPTURE);
 
         $paths = [];
 
         foreach ($matches[0] as [, $offset]) {
-            if (!$this->startsAPath($line, $offset)) {
-                continue;
-            }
+            [$path, $after] = $this->wholePathAt($line, $offset);
 
-            [$path, $rest] = $this->wholePathAt($line, $offset);
-
-            if (!$this->isContainerPath($path, $rest)) {
+            if ($this->startsAPath($line, $offset) && !$this->isContainerPath($path, $after)) {
                 $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
@@ -96,11 +92,17 @@ final readonly class MachineAddressLines
         return $paths;
     }
 
-    private function pathPattern(): string
+    // Because a quoted path may hold any character up to its closing quote.
+    /**
+     * @return array{string, string}
+     */
+    private function wholePathAt(string $line, int $offset): array
     {
-        $roots = array_map(static fn (string $root): string => preg_quote($root, '~'), self::REFUSED_PATH_ROOTS);
+        $quote = $offset > 0 && str_contains(self::QUOTES, $line[$offset - 1]) ? $line[$offset - 1] : null;
+        $rest = substr($line, $offset);
+        $length = null === $quote ? strcspn($rest, self::UNQUOTED_PATH_ENDS) : strcspn($rest, $quote);
 
-        return '~/(?:'.implode('|', $roots).')(?![\w-]|\.\w)~';
+        return [substr($rest, 0, $length), substr($rest, $length + (null === $quote ? 0 : 1))];
     }
 
     private function startsAPath(string $line, int $offset): bool
@@ -118,26 +120,12 @@ final readonly class MachineAddressLines
         return !$this->isPhpSuffix($before);
     }
 
-    // Because a quote after PHP's concatenation operator opens a suffix of a longer path, such as $root.'/x', it starts no absolute path; elsewhere a period is never an operator.
+    // Because $root.'/x' is a suffix; outside PHP a period is no operator.
     private function isPhpSuffix(string $before): bool
     {
         return str_ends_with($this->path, '.php')
             && str_contains(self::QUOTES, $before[-1])
             && 1 === preg_match(self::CONCATENATION, substr($before, 0, -1));
-    }
-
-    // Because a quoted path may hold any character up to its closing quote, it is compared whole with the text after its closing quote, so only the exact container path passes.
-    /**
-     * @return array{string, string}
-     */
-    private function wholePathAt(string $line, int $offset): array
-    {
-        $quote = $offset > 0 && str_contains(self::QUOTES, $line[$offset - 1]) ? $line[$offset - 1] : null;
-        $rest = substr($line, $offset);
-        $length = null === $quote ? strcspn($rest, self::UNQUOTED_PATH_ENDS) : strcspn($rest, $quote);
-        $after = substr($rest, $length + (null === $quote ? 0 : 1));
-
-        return [substr($rest, 0, $length), $after];
     }
 
     private function isContainerPath(string $path, string $after): bool

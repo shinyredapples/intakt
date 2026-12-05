@@ -64,7 +64,7 @@ final readonly class MachineAddressesGate implements Gate
         return str_contains(substr($contents, 0, self::BINARY_PROBE_LENGTH), "\0") ? '' : $contents;
     }
 
-    // Because git stores a symlink as its target text, that text is what the repository holds; the link is never followed.
+    // Because git stores a symlink as its target text; never follow it.
     private function linkTargetOf(string $file): string
     {
         $target = readlink($file);
