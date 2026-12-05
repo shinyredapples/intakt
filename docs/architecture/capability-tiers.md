@@ -23,7 +23,9 @@ Only a fallback pinned to another router provider goes before an earlier substit
 
 Another model on the own provider is a substitute like any other. On every other provider only the first model listed is judged (its first substitute there); a later substitute on a provider already judged is skipped.
 
-`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those. A switch to another provider is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`); a switch to another model on the own provider names both models instead, because the provider still answers.
+`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those.
+
+A switch to another provider is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`); a switch to another model on the own provider names both models instead, because the provider still answers.
 
 A rejection lasts as long as the window that ran when it came; after that a later cooldown replaces it and is reported as a wait.
 
