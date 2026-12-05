@@ -18,8 +18,8 @@ final readonly class MarkdownLineKinds
     private const string COMMENT_START = '/^ {0,3}<!--/';
 
     /**
-     * @param list<int>       $quoteIndents
-     * @param array<int, int> $fenceIndents
+     * @param list<int>          $quoteIndents
+     * @param array<int, int>    $fenceIndents
      * @param array<int, string> $fencedItems
      */
     public function __construct(
