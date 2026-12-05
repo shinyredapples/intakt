@@ -135,7 +135,7 @@ final class PushToTheLocalGitForgeTest extends TestCase
     {
         $this->scenario->checkOutTheBranchIn($this->forge);
         $refused = $this->scenario->push()->push($this->request());
-        $this->scenario->checkOutMainIn($this->forge);
+        $this->scenario->leaveTheBranchIn($this->forge);
 
         $push = $this->scenario->push();
         $pushed = $push->push($this->request());

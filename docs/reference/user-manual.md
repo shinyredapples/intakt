@@ -1991,9 +1991,11 @@ An issue number that is not a whole number, a missing option, or a ledger that c
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text and a recognized `opening` (no events then). The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then).
 
-The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`).
+The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+
+The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`, or `the remote's default branch is not the main of the repository ...` when the remote changed its default branch).
 
 Running the command again for the same issue is refused while a pull request an earlier run opened is still open, as described above. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
@@ -2102,6 +2104,10 @@ The push signs every new commit with Intakt's own SSH key (the file `/app/var/da
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
 
+The push and the pull request go only against the remote's current default branch: when the remote names another default branch than the mirror's main (or none), nothing is pushed and the push fails with `the remote's default branch is not the main of the repository ...`. Run `intakt:mirror:update`, or the build again, which updates the mirror first.
+
+With a local git forge, the branch checked out in its work tree counts as the default branch, so a person working on another branch there makes every push fail until they switch back.
+
 Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the step that took the lock, the push or the pull request step, as failed with `the lock store failed:` and the store's message.
 
 That can also happen after that step's work was done (the branch pushed, or the pull request written), when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
@@ -2124,7 +2130,7 @@ A rework that corrects only the title or the text and keeps the commits updates 
 
 Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
-When the remote refuses the push (for example a local git forge repository that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
+When the remote refuses the push (for example a local git forge repository with a second work tree that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
 
 A `git` call of the push may run for 10 minutes and an `ssh-keygen` call for one; a call that runs longer is stopped, and a call that is stopped, killed or cannot start ends the push with a reason that names the program and never the remote's address or the key's file (`The branch was not pushed: git push timed out after 600 seconds`).
 

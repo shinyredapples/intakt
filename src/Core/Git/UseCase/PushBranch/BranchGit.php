@@ -166,6 +166,19 @@ final readonly class BranchGit
         return null;
     }
 
+    // The full ref the remote's HEAD names, or null for a detached or empty remote, because git advertises a symbolic HEAD only as a line "ref: <ref>\tHEAD".
+    /**
+     * @throws BranchNotPushed
+     *
+     * @phpstan-impure
+     */
+    public function remoteDefault(string $repository, #[SensitiveParameter] string $remote): ?string
+    {
+        $listed = $this->outputFromRemote($repository, ['ls-remote', '--symref', '--', $remote, 'HEAD']);
+
+        return 1 === preg_match('/^ref: (refs\/heads\/[^\t\n]+)\tHEAD$/m', $listed, $match) ? $match[1] : null;
+    }
+
     // Null when the two merge cleanly, else the paths that conflict, because the caller needs both; the merge writes objects only, never a ref or a work tree.
     /**
      * @return list<string>|null

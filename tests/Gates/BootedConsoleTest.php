@@ -67,6 +67,21 @@ final class BootedConsoleTest extends SandboxTestCase
         self::assertSame([], $routes->all());
     }
 
+    public function testARouteWhoseHostIsNullIsNoRouteList(): void
+    {
+        $routes = $this->routesOf("<?php\necho '{\"probe\":{\"path\":\"/h\",\"host\":null,\"defaults\":{}}}';\n");
+
+        self::assertSame('debug:router printed no route list in JSON, so the routes cannot be read', $routes);
+    }
+
+    public function testARouteWhoseHostIsAStringKeepsItsHost(): void
+    {
+        $routes = $this->routesOf("<?php\necho '{\"probe\":{\"path\":\"/h\",\"host\":\"{_controller}\",\"defaults\":{}}}';\n");
+
+        self::assertInstanceOf(RouteCollection::class, $routes);
+        self::assertSame('{_controller}', $routes->get('probe')?->getHost());
+    }
+
     /**
      * @return array<mixed>|string
      */
