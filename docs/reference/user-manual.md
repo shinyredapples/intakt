@@ -873,9 +873,9 @@ The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked fil
 
 Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
 
-A path counts only where it starts: at the start of a line, or after whitespace, a quote, `=`, `:`, `,`, `(` (a Markdown link target), `[`, `{`, `<`, `>`, `|`, or the `file://` or `file://localhost` of a local file URL; the bare directories count too.
+A path counts only where it starts: at the start of a line, or after whitespace, a quote, `=`, `:`, `,`, `(`, `[`, `{`, `<`, `>`, `|`, or the `file://` or `file://localhost` of a local file URL; the bare directories count too.
 
-A URL's user, such as `root` in `mysql://root@db/app`, and a PHP string after the `.` operator, such as `$root.'/home/x'` or `$root . '/home/x'`, are no paths. The `.` is an operator only with whitespace on both sides or on neither, so a quoted path after a sentence's period, or in `$a. '/home/x'`, is reported. The gate allows only the exact container paths of the project's own CI image (a quoted path is compared up to its closing quote, an unquoted one also across a comma), and its own two test files.
+A URL's user, such as `root` in `mysql://root@db/app`, and a PHP string after the `.` operator, such as `$root.'/home/x'` or `$root . '/home/x'`, are no paths. The `.` is an operator only with whitespace on both sides or on neither, so a quoted path after a sentence's period, or in `$a. '/home/x'`, is reported. The gate allows only the exact container paths of the project's own CI image (a quoted path is compared up to its closing quote), and its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 

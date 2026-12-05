@@ -24,7 +24,7 @@ final readonly class MachineAddressLines
     // Because a sentence ends in the same characters as a PHP operand, the spacing decides: a concatenating period has whitespace on both sides or on neither.
     private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])(?:\.|\s+\.\s+)$~';
 
-    // Because a URL authority such as scheme://root@host is no path, a path follows a URL scheme only after an empty authority or the localhost of a file URL.
+    // Because a URL authority such as scheme://root@host is no path, only an empty authority or a file URL's localhost precedes one.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~';
 
     public function __construct(private string $text)

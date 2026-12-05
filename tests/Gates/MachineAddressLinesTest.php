@@ -58,9 +58,9 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a quote after a quoted word' => ['It is called "base". "/opt/sample/bin" holds it.', 'machine path /opt/sample/bin'];
         yield 'a quote after a variable' => ['Set $HOME. "/root/work" holds it.', 'machine path /root/work'];
         yield 'a comma inside a directory name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
-        yield 'an escaped space after the container home' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
-        yield 'a path after an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];
-        yield 'a path after an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
+        yield 'an escaped space' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
+        yield 'an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];
+        yield 'an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
         yield 'a file URL naming localhost' => ['file://localhost/opt/sample/input', 'machine path /opt/sample/input'];
     }
 
@@ -91,7 +91,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a path inside a relative path' => ['tests/home/fixture and var/srv/x'];
         yield 'a suffix after PHP concatenation' => ["\$this->root.'/home/review-server-*' and \$tree . '/root'"];
         yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
-        yield 'a suffix after an index and a spaced operator' => ["\$list[0] . '/home'"];
+        yield 'a suffix after an index' => ["\$list[0] . '/home'"];
         yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
         yield 'the container home before a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
