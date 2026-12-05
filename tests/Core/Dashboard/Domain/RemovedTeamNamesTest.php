@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DomCrawler\Crawler;
 
@@ -16,11 +17,48 @@ final class RemovedTeamNamesTest extends TestCase
 
     public function testAFormerlyInTheBodyTextDoesNotHideAJudgeInTheTitleAttribute(): void
     {
-        $page = new Crawler('<div><span title="Builder (available)">(formerly judge</span>)</div>');
+        $page = new Crawler('<span title="Builder (available)">(formerly judge</span>');
 
         $this->expectException(AssertionFailedError::class);
 
         self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    #[TestWith(['<p>Build<strong>er</strong></p>'])]
+    #[TestWith(['<p><em>J</em>udge</p>'])]
+    #[TestWith(['<p>the judge<span>s</span> decide</p>'])]
+    public function testARemovedNameSplitByInlineMarkupInsideOneWordFails(string $html): void
+    {
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName(new Crawler($html));
+    }
+
+    public function testARemovedNameGluedToANeighbouringElementFails(): void
+    {
+        $page = new Crawler('<dl><dt>judge</dt><dd>1</dd></dl>');
+
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    public function testAFormerlyOpenedInOneParagraphDoesNotHideAJudgeInTheNext(): void
+    {
+        $page = new Crawler('<html><body><p>Developer (formerly builder</p><p>the judge)</p></body></html>');
+
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName($page);
+    }
+
+    public function testThePageIsLeftAsItWasRead(): void
+    {
+        $page = new Crawler('<p>Developer (formerly <em>builder</em>)</p>');
+
+        self::assertPageNamesNoRemovedTeamName($page);
+
+        self::assertSame('Developer (formerly builder)', $page->filter('p')->text());
     }
 
     public function testARemovedNameInsideFormerlyInATooltipPasses(): void
