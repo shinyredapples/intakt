@@ -31,6 +31,7 @@ use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerBlocked;
 use Intakt\Core\Review\Contract\ReviewerFailed;
@@ -181,6 +182,11 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::RecurringP1Found, $found);
     }
 
+    public function recurringP1HandedOver(RecurringP1HandedOver $handedOver): void
+    {
+        $this->append(LedgerEventKind::RecurringP1HandedOver, $handedOver);
+    }
+
     public function escalationVerdictReused(EscalationVerdictReused $reused): void
     {
         $this->append(LedgerEventKind::EscalationVerdictReused, $reused);
@@ -299,7 +305,7 @@ final readonly class RoundLedger
         }
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|JudgeDone|JudgingFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

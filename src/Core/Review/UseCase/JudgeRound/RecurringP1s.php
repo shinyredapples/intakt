@@ -7,16 +7,20 @@ namespace Intakt\Core\Review\UseCase\JudgeRound;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Review\Contract\EarlierRound;
 use Intakt\Core\Review\Contract\JudgeDone;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 
-// A round's events are decided only once no earlier round of the change waits for its judging, because an event is never taken back and an earlier round judged later could be the first to flag the place; only a waiting round delays settlement, because a round with no end state that releases it (collecting, failed, parked) would otherwise hold the change forever.
+// A round's events are decided only once no earlier round of its spelling waits for its judging, because an event is never taken back and an earlier round judged later could flag the place first; only waiting delays it, as a collecting, failed or parked round would hold the change forever.
 final readonly class RecurringP1s
 {
+    private const int HEADS_BEFORE_HAND_OVER = 2;
+
     public function __construct(
         private ReviewRounds $rounds,
         private Ledger $ledger,
@@ -25,32 +29,35 @@ final readonly class RecurringP1s
     ) {
     }
 
-    // Called under the change's lock after the round's judge_done is appended, so no other judging of the change commits in between; it covers every settled round, not only this one, because judging an earlier round can settle later rounds judged before it.
+    // Under the change's lock, over every settled round; one read for recurrences and hand-overs, so both see the same rounds.
+    public function judgingOf(ReviewRound $round): RecurringP1Judging
+    {
+        $ofChange = $this->oldestFirst($round);
+        $rounds = $this->headsOf($ofChange);
+        $flagged = $this->flagged($rounds);
+        $settled = $this->settled($ofChange, $flagged, $this->waiting($ofChange));
+
+        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($ofChange, $flagged, $settled));
+    }
+
     /**
      * @return list<RecurringP1Found>
      */
     public function foundWith(ReviewRound $round): array
     {
-        $ofChange = $this->rounds->ofChange($round);
-        $rounds = $this->headsOf($ofChange);
-        $flagged = $this->flagged($rounds);
-        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
-        $recorded = $this->recorded($rounds);
-        $keys = [];
-        $found = [];
-
-        foreach (array_intersect_key($flagged, $settled) as $places) {
-            $keys += $places;
-        }
-
-        foreach (array_keys($keys) as $key) {
-            array_push($found, ...$this->recurrencesOf($key, $settled, $flagged));
-        }
-
-        return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
+        return $this->judgingOf($round)->found;
     }
 
-    // Each round's head by its id, in round-number order; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
+    // Over every spelling of the change, because an old spelling holds earlier heads; the order holds only within one spelling.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function oldestFirst(ReviewRound $round): array
+    {
+        return array_reverse($this->rounds->ofEverySpelling($round->project(), $round->change()));
+    }
+
+    // Each round's head by its id, in order; a round stored before identities were recorded names no head, so it is left out.
     /**
      * @param list<ReviewRound> $rounds
      *
@@ -114,27 +121,84 @@ final readonly class RecurringP1s
         return $waiting;
     }
 
-    // Only the rounds up to the first one still waiting for its judging, because only for these the first round that flagged a place is final; any other round without a judge_done flags nothing and holds up no later round.
+    // Per spelling, the rounds up to the first still waiting for its judging, because only the order within one spelling is known; another round without a judge_done flags nothing.
     /**
-     * @param array<string, string>                $rounds
+     * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
      * @param array<string, true>                  $waiting
      *
      * @return array<string, string>
      */
-    private function settled(array $rounds, array $flagged, array $waiting): array
+    private function settled(array $ofChange, array $flagged, array $waiting): array
     {
+        $spellings = $this->spellingsOf($ofChange);
+        $open = array_flip($spellings);
         $settled = [];
 
-        foreach ($rounds as $id => $head) {
-            if (isset($flagged[$id])) {
+        foreach ($this->headsOf($ofChange) as $id => $head) {
+            if (isset($flagged[$id], $open[$spellings[$id]])) {
                 $settled[$id] = $head;
             } elseif (isset($waiting[$id])) {
-                break;
+                unset($open[$spellings[$id]]);
             }
         }
 
         return $settled;
+    }
+
+    /**
+     * @param array<string, string>                $rounds
+     * @param array<string, array<string, string>> $flagged
+     * @param array<string, string>                $settled
+     *
+     * @return list<RecurringP1Found>
+     */
+    private function foundIn(array $rounds, array $flagged, array $settled): array
+    {
+        $recorded = $this->recorded($rounds);
+        $found = [];
+
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
+            array_push($found, ...$this->recurrencesOf($key, $settled, $flagged));
+        }
+
+        return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
+    }
+
+    // Over the whole change, because an earlier head judged late makes a head judged before it the third; covered by head over every key.
+    /**
+     * @param list<ReviewRound>                    $ofChange
+     * @param array<string, array<string, string>> $flagged
+     * @param array<string, string>                $settled
+     */
+    private function handOversIn(array $ofChange, array $flagged, array $settled): RecurringP1HandOvers
+    {
+        $rounds = $this->headsOf($ofChange);
+        $spellings = $this->spellingsOf($ofChange);
+        $handedOver = $this->handedOver($rounds);
+        $due = [];
+        $coveredHeads = array_replace([], ...array_values($handedOver));
+
+        foreach ($this->keysIn(array_intersect_key($flagged, $settled)) as $key) {
+            $flagging = array_filter($settled, static fn (string $id): bool => isset($flagged[$id][$key]), ARRAY_FILTER_USE_KEY);
+            $firsts = $this->firstRoundsOf($flagging);
+            $from = $this->handedOverFrom($firsts, array_intersect_key($spellings, $flagging));
+            $earlier = array_values(array_slice($firsts, 0, $from));
+
+            foreach (array_slice($firsts, $from, null, true) as $head => $first) {
+                $coveredHeads[$head] = true;
+
+                if (!isset($handedOver[$key][$head])) {
+                    $due[] = new RecurringP1HandedOver($first, $flagged[$first][$key], $key, array_map(static fn (string $round): EarlierRound => new EarlierRound($round), $earlier));
+                }
+
+                $earlier[] = $first;
+            }
+        }
+
+        $covered = array_filter($rounds, static fn (string $head): bool => isset($coveredHeads[$head]));
+
+        return new RecurringP1HandOvers($due, array_fill_keys(array_map(strval(...), array_keys($covered)), true));
     }
 
     // Only act entries with a key, because a P1 that names no regular file gets none and is judged again; a row written before keys were recorded holds none.
@@ -176,6 +240,22 @@ final readonly class RecurringP1s
         return $recorded;
     }
 
+    /**
+     * @param array<string, array<string, string>> $flagged
+     *
+     * @return list<string>
+     */
+    private function keysIn(array $flagged): array
+    {
+        $keys = [];
+
+        foreach ($flagged as $places) {
+            $keys += $places;
+        }
+
+        return array_map(strval(...), array_keys($keys));
+    }
+
     // Every round on another head than the first one that flagged the key, because a round on the first head flags it again on code that may not have moved; the caller leaves out the ones recorded already.
     /**
      * @param array<string, string>                $rounds
@@ -196,5 +276,64 @@ final readonly class RecurringP1s
         }
 
         return $found;
+    }
+
+    // The heads already handed over, by key, so none is handed over twice.
+    /**
+     * @param array<string, string> $rounds
+     *
+     * @return array<string, array<string, true>>
+     */
+    private function handedOver(array $rounds): array
+    {
+        $handedOver = [];
+
+        foreach ($this->ledger->readOfKind(LedgerEventKind::RecurringP1HandedOver) as $row) {
+            $event = $this->payloads->of($row, RecurringP1HandedOver::class);
+
+            if ($event instanceof RecurringP1HandedOver && isset($rounds[$event->round])) {
+                $handedOver[$event->key][$rounds[$event->round]] = true;
+            }
+        }
+
+        return $handedOver;
+    }
+
+    /**
+     * @param list<ReviewRound> $ofChange
+     *
+     * @return array<string, string>
+     */
+    private function spellingsOf(array $ofChange): array
+    {
+        return array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
+    }
+
+    /**
+     * @param array<string, string> $flagging
+     *
+     * @return array<string, string>
+     */
+    private function firstRoundsOf(array $flagging): array
+    {
+        $firsts = [];
+
+        foreach ($flagging as $id => $head) {
+            $firsts[$head] ??= $id;
+        }
+
+        return $firsts;
+    }
+
+    // From the first head when flagging rounds lie under two stored spellings, canonical included, because then the third head is unknown.
+    /**
+     * @param array<string, string> $firsts
+     * @param array<string, string> $spellings
+     */
+    private function handedOverFrom(array $firsts, array $spellings): int
+    {
+        $unknown = count($firsts) > self::HEADS_BEFORE_HAND_OVER && count(array_unique($spellings)) > 1;
+
+        return $unknown ? 0 : self::HEADS_BEFORE_HAND_OVER;
     }
 }

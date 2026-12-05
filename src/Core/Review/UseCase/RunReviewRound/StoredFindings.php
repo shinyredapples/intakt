@@ -31,6 +31,8 @@ use Symfony\Component\Workflow\WorkflowInterface;
 // Writes run inside the caller's transaction on the change's locked row, because two rounds of one change must not interleave their updates of its ledger.
 final readonly class StoredFindings
 {
+    private const string CREATION_SAVEPOINT = 'change_findings_creation';
+
     public function __construct(
         private EntityManagerInterface $entities,
         #[Target('stored')]
@@ -136,10 +138,15 @@ final readonly class StoredFindings
         return true;
     }
 
-    // The lock a completing round takes after its own, so two judgings of one change read each other's judge_done in turn; under the address the round stored, which is canonical unless an old spelling collided with another (Version20261122100000) and then names its own row; without the plain existence read, because under MySQL's REPEATABLE READ that read would fix the snapshot before the wait and hide the other judging's judge_done (a judged round completed through this row, so it exists).
+    // After the round's own, so two judgings of a change read each other's judge_done in turn: the stored address's row, for an old spelling the canonical one too; before any plain read, which fixes MySQL's REPEATABLE READ snapshot.
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
+        $canonical = ChangeAddress::canonical($round->change());
+
+        if ($canonical !== $round->change() && !$this->lockedRow($round->project(), $canonical) instanceof ChangeFindings) {
+            $this->locked($round->project(), $canonical);
+        }
     }
 
     // Every verdict of the round at once, when it completes, so a round reaches the ledger as one step that the recorded round number orders against the other rounds of the change.
@@ -197,12 +204,31 @@ final readonly class StoredFindings
             return;
         }
 
-        try {
-            // In a savepoint, because PostgreSQL refuses every further statement of a transaction in which one failed.
-            $connection->transactional(static fn (Connection $inner): int|string => $inner->insert('change_findings', ['project' => $project, 'change_ref' => $change, 'rounds' => ChangeFindings::NO_ROUNDS, 'findings' => ChangeFindings::NO_FINDINGS, 'recorded_round' => ChangeFindings::NO_ROUNDS]));
-        } catch (UniqueConstraintViolationException) {
-            // Ignored, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+        $insert = static fn (Connection $inner): int|string => $inner->insert('change_findings', ['project' => $project, 'change_ref' => $change, 'rounds' => ChangeFindings::NO_ROUNDS, 'findings' => ChangeFindings::NO_FINDINGS, 'recorded_round' => ChangeFindings::NO_ROUNDS]);
+
+        if (!$connection->isTransactionActive()) {
+            try {
+                $connection->transactional($insert);
+            } catch (UniqueConstraintViolationException) {
+                // Ignored, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+            }
+
+            return;
         }
+
+        // In a savepoint, as PostgreSQL refuses every statement after a failed one; rolled back only for the lost race, because a deadlock ends the transaction and a nested transactional() would hide it.
+        $connection->createSavepoint(self::CREATION_SAVEPOINT);
+
+        try {
+            $insert($connection);
+        } catch (UniqueConstraintViolationException) {
+            // Undone, because then another round of the change created the row meanwhile, and the lock that follows waits for that round.
+            $connection->rollbackSavepoint(self::CREATION_SAVEPOINT);
+
+            return;
+        }
+
+        $connection->releaseSavepoint(self::CREATION_SAVEPOINT);
     }
 
     /**

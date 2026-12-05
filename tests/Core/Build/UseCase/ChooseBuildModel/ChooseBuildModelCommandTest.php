@@ -25,6 +25,7 @@ use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\PathGlob;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -43,6 +44,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(BuilderNotOnClaudeCode::class)]
 #[UsesClass(ConfiguredBuildRouting::class)]
 #[UsesClass(EscalationStillPending::class)]
+#[UsesClass(TaskHandedOverOnRecurringP1::class)]
 #[UsesClass(BuildRoutingNotConfigured::class)]
 #[UsesClass(ModelRouting::class)]
 #[UsesClass(RoutingRules::class)]
@@ -142,6 +144,16 @@ final class ChooseBuildModelCommandTest extends TestCase
         self::assertStringContainsString('is still pending', $tester->getDisplay());
     }
 
+    public function testItChoosesAndRecordsNoModelForAChangeHandedOverOnARecurringP1(): void
+    {
+        $ledger = new InMemoryLedger();
+
+        $tester = $this->execute($ledger, ['project' => 'alpha', 'task' => 'T61', 'attempt' => '4', '--change' => 'feat/handed-over']);
+
+        self::assertSame([Command::FAILURE, 0], [$tester->getStatusCode(), $ledger->count()]);
+        self::assertStringContainsString('handed over to the Maintainer', $tester->getDisplay());
+    }
+
     public function testItReportsATierOnAProviderABuildCannotRunOnWithoutRecording(): void
     {
         $ledger = new InMemoryLedger();
@@ -163,7 +175,11 @@ final class ChooseBuildModelCommandTest extends TestCase
         $tiers->method('resolve')->willReturnCallback(static fn (string $project, Tier $tier): ResolvedModel => new ResolvedModel($provider, $tier->value.'-model'));
         $application = new Application();
         $escalations = self::createStub(ChangeEscalations::class);
-        $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => 'feat/pending' === $change ? throw EscalationStillPending::of($change) : EscalationOutcome::tryFrom(substr($change, strlen('feat/'))));
+        $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => match ($change) {
+            'feat/pending' => throw EscalationStillPending::of($change),
+            'feat/handed-over' => throw TaskHandedOverOnRecurringP1::of($change),
+            default => EscalationOutcome::tryFrom(substr($change, strlen('feat/'))),
+        });
         $application->addCommand(new ChooseBuildModelCommand(new ChooseBuildModel($routing, $tiers, $ledger), $escalations));
         $tester = new CommandTester($application->find('intakt:build:model'));
         $tester->execute($input);
