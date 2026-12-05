@@ -66,6 +66,7 @@ use RuntimeException;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
@@ -241,6 +242,22 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame([100, 20], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
         $this->expectException(VerdictUnreadable::class);
         $answer->verdict();
+    }
+
+    public function testAFailedCloneRemovalKeepsTheUsageTheJobReported(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
+            ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"unreadable","usage":{"input_tokens":100,"output_tokens":20}}'."\n",
+            ReviewJob::LOG => "claude_code started\nclaude_code exited with 0\n",
+        ])));
+        $files = self::createStub(Filesystem::class);
+        $files->method('mkdir')->willReturnCallback(new Filesystem()->mkdir(...));
+        $files->method('remove')->willThrowException(new IOException('Clone removal failed.'));
+
+        $answer = $this->reviewer($runner, $files)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
+
+        self::assertSame([100, 20], [$answer->usage[0]->getPromptTokens(), $answer->usage[0]->getCompletionTokens()]);
     }
 
     public function testThePromptEndsWithTheSchemaItsAnswerIsReadBy(): void
@@ -539,12 +556,12 @@ final class ReviewerInJobTest extends TestCase
         return $this->reviewer($runner)->review($request ?? $this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), $role, self::createStub(JobReviewer::class)), new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
     }
 
-    private function reviewer(JobRunner $runner): ReviewerInJob
+    private function reviewer(JobRunner $runner, Filesystem $clones = new Filesystem()): ReviewerInJob
     {
         return new ReviewerInJob(
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
-            new HeadClones(new Filesystem(), $this->folder.'/clones'),
+            new HeadClones($clones, $this->folder.'/clones'),
             new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), self::SCRIPT, $this->folder.'/prompts'),
             $this->loggedIn(),
             new VerdictParser(),

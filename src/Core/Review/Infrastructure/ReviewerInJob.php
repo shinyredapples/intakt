@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\AI\Platform\Exception\ValidationException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -65,10 +66,19 @@ final readonly class ReviewerInJob implements JobReviewer
             // Kept instead of thrown once the CLI ran, because what it reported, also when that is nothing, decides how the call is recorded.
             return ReviewJobStage::BeforeTheCli === $failure->stage ? throw $failure : new JobVerdict($failure, false, $failure->usage, $login?->account);
         } finally {
-            $this->clones->remove($clone);
+            $this->removeKeepingTheResult($clone);
         }
 
         return new JobVerdict($this->verdictOrRefusal($request, $run, $answer), $read, $answer->usage, $login?->account);
+    }
+
+    // Caught, because an exception thrown in finally would replace the job's result and the usage its CLI reported would never settle the call; a clone left behind goes with the sweep of old head-* clones.
+    private function removeKeepingTheResult(string $clone): void
+    {
+        try {
+            $this->clones->remove($clone);
+        } catch (IOException) {
+        }
     }
 
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.
