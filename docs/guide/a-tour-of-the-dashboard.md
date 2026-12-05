@@ -317,7 +317,7 @@ flowchart TD
 
   **Catches by reviewer** has one small chart per reviewer (correctness, security, ...) with a bar for each severity, P1, P2 and P3; the solid part of a bar is what no other reviewer of that round reported, as a small legend says. **Checked findings** has a bar for the findings the verdict step kept on the act list, merged into another one as a duplicate, deferred to a follow-up issue and rejected.
 
-  A chart with nothing to count, or only zeros, is left out; the recorded demo review fills both on its own, so you can see them after playing the demo run without a key. A round where the judge's answer could not be read is left out of the judge chart, because Intakt, not the judge, then put every P1 and P2 on the act list.
+  A chart with nothing to count, or only zeros, is left out; the recorded demo review fills both on its own, so you can see them after playing the demo run without a key. A round whose verdict could not be read is left out of Checked findings, because Intakt, not the verdict step, then put every P1 and P2 on the act list.
 
   **Passes and cost per day** shows two small charts side by side, passes per day and estimated cost per day, once reviews started on 3 or more days; until then it is left out. With no cost on any day it is titled **Passes per day** and has only the passes. A day with no priced round says "No data" for its cost, never 0.
 
