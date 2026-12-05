@@ -95,7 +95,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 `intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
 
-The `registration` check refuses config-registered Intakt routes and commands. A config route matching its attribute's name, path and controller method passes, as does a command tag naming its `#[AsCommand]` name or alias as a string ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+The `registration` check refuses Intakt config routes unlike their `#[Route]` (name, path, method) and command tags unlike `#[AsCommand]` names ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
