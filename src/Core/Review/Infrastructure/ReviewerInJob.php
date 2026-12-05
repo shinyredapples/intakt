@@ -20,8 +20,8 @@ use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\OwnerProposals;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Override;
-use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\AI\Platform\Exception\ValidationException;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -72,15 +72,6 @@ final readonly class ReviewerInJob implements JobReviewer
         return new JobVerdict($this->verdictOrRefusal($request, $run, $answer), $read, $answer->usage, $login?->account);
     }
 
-    // Caught, because an exception thrown in finally would replace the job's result and the usage its CLI reported would never settle the call; a clone left behind goes with the sweep of old head-* clones.
-    private function removeKeepingTheResult(string $clone): void
-    {
-        try {
-            $this->clones->remove($clone);
-        } catch (IOException) {
-        }
-    }
-
     // Caught here, because a check that fails confirms no read and the job's usage still has to settle the call.
     private function confirmedRead(string $clone, JobReview $job, ReviewJobAnswer $answer): bool
     {
@@ -88,6 +79,15 @@ final readonly class ReviewerInJob implements JobReviewer
             return $this->clones->holdsARegularFileOf($clone, $job->head, $answer->readFiles);
         } catch (ExceptionInterface|RepositoryAttributesRefused) {
             return false;
+        }
+    }
+
+    // Caught, because an exception thrown in finally would replace the job's result and the usage its CLI reported would never settle the call; a clone left behind waits for the planned sweep of old head-* clones.
+    private function removeKeepingTheResult(string $clone): void
+    {
+        try {
+            $this->clones->remove($clone);
+        } catch (IOException) {
         }
     }
 
