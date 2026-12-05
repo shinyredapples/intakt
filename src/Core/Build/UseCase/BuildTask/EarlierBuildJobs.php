@@ -82,7 +82,7 @@ final readonly class EarlierBuildJobs
             return $job instanceof RecordedEvent ? BuildLimits::SESSION_SECONDS : 0;
         }
 
-        // Compared before the fractions are dropped, because a job stamped 0.1 s after a clone stamped 0.9 s ran backwards although the whole seconds match.
+        // Compared before the fractions are dropped, because a job stamped at .100 of a second and a clone stamped at .900 of the same second put the job before its clone, although the whole seconds match.
         if (!$job instanceof RecordedEvent || $job->recordedAt < $clone->recordedAt) {
             return BuildLimits::SESSION_SECONDS;
         }
