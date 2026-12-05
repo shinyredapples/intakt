@@ -8,6 +8,7 @@ use Intakt\Core\Platform\Contract\ReportableFailure;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 #[AsCommand(name: 'intakt:branches:restore', description: 'Restore a deleted branch on its forge from the newest archive of that branch')]
@@ -33,7 +34,7 @@ final readonly class RestoreBranchCommand
             return Command::FAILURE;
         }
 
-        $io->writeln(sprintf('restored %s at %s from %s', $branch, $restored->head->commit, $restored->ref));
+        $io->writeln(OutputFormatter::escape(sprintf('restored %s at %s from %s', $branch, $restored->head->commit, $restored->ref)));
 
         return Command::SUCCESS;
     }

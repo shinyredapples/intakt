@@ -234,7 +234,7 @@ final readonly class MirrorBranchArchive implements BranchArchive
     {
         $parsed = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $moment, new DateTimeZone('UTC'));
 
-        if (false === $parsed) {
+        if (false === $parsed || $parsed->format('Ymd\THis\Z') !== $moment) {
             throw BranchNotArchived::because(sprintf('the archive moment %s cannot be read', $moment));
         }
 
