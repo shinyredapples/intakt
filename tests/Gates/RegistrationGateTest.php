@@ -60,7 +60,7 @@ final class RegistrationGateTest extends SandboxTestCase
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertSame(['Route "probe_by_yaml" of '.self::CONTROLLER.' could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: \'probe_by_yaml\')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].'], $result->findings);
+        self::assertSame(['Route "probe_by_yaml" of '.self::CONTROLLER.' could not be verified as an attribute route: no route that a #[Route] of a class an attribute import loaded declares has its name, path and method, or config replaces that route. If config registers or replaces the route, remove it there and declare #[Route(name: \'probe_by_yaml\')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].'], $result->findings);
     }
 
     public function testARouteOfAnApplicationClassRegisteredInPhpConfigFailsTheGate(): void
@@ -83,6 +83,57 @@ final class RegistrationGateTest extends SandboxTestCase
 
         self::assertTrue($run->failed('registration'), $run->output());
         self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', $run->findingsOf('registration'));
+    }
+
+    #[DataProvider('configRoutesThatReplaceAnImportedAttributeRoute')]
+    public function testAConfigRouteThatReplacesAnImportedAttributeRouteFailsTheGate(string $import, string $file, string $routes): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, $import);
+        $sandbox->write($file, $routes);
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertContains('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route: no route that a #[Route] of a class an attribute import loaded declares has its name, path and method, or config replaces that route. If config registers or replaces the route, remove it there and declare #[Route(name: \'probe_show_probe\')] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].', $result->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function configRoutesThatReplaceAnImportedAttributeRoute(): iterable
+    {
+        $import = "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');";
+        $yaml = "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n";
+
+        yield 'a YAML route with another default' => [$import, 'config/routes/probe.yaml', $yaml."    defaults:\n        source: config\n"];
+        yield 'a PHP route with another default' => [$import, 'config/routes/probe.php', "<?php\nreturn static function (\\Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator \$routes): void {\n    \$routes->add('probe_show_probe', '/probe')->controller('".self::CONTROLLER."')->defaults(['source' => 'config']);\n};\n"];
+        yield 'a YAML route with another requirement' => [$import, 'config/routes/probe.yaml', $yaml."    requirements:\n        source: config\n"];
+        yield 'a YAML route with another host' => [$import, 'config/routes/probe.yaml', $yaml."    host: config.localhost\n"];
+        yield 'a YAML route with another condition' => [$import, 'config/routes/probe.yaml', $yaml."    condition: 'false'\n"];
+        yield 'a YAML route with HTTP methods' => [$import, 'config/routes/probe.yaml', $yaml."    methods: [POST]\n"];
+        yield 'a YAML route that repeats it exactly' => [$import, 'config/routes/probe.yaml', $yaml];
+        yield 'a YAML route under the bare path of a prefixed import' => ["\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->prefix('/api');", 'config/routes/probe.yaml', $yaml];
+        yield 'a YAML route under the bare name of a name-prefixed import' => ["\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')->namePrefix('api_');", 'config/routes/probe.yaml', $yaml];
+    }
+
+    #[DataProvider('settingsAnImportAddsToItsAttributeRoutes')]
+    public function testAnAttributeImportThatAddsAHostConditionMethodOrDefaultPassesTheGate(string $setting): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->importControllerWith($sandbox, "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute')".$setting.';');
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function settingsAnImportAddsToItsAttributeRoutes(): iterable
+    {
+        yield 'a host' => ["->host('api.localhost')"];
+        yield 'a condition' => ["->condition('true')"];
+        yield 'HTTP methods' => ["->methods(['GET'])"];
+        yield 'a default' => ["->defaults(['source' => 'import'])"];
     }
 
     #[DataProvider('copiesOfAnAttributeNobodyImports')]

@@ -15,8 +15,9 @@ final readonly class RoutesUseTheirAttributes
      * @param array<int|string, string> $classOfService
      * @param array<mixed>              $attributeRoutes
      * @param list<string>              $functions
+     * @param list<string>              $configured
      */
-    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions)
+    public function __construct(private array $classOfService, private array $attributeRoutes, private array $functions, private array $configured = [])
     {
     }
 
@@ -182,8 +183,8 @@ final readonly class RoutesUseTheirAttributes
             return null === $read && !$this->isOwn($target) ? null : $this->unloadable($name);
         }
 
-        // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides.
-        return $this->isOwn($class) && !$this->isDeclaredIn($read, $name, $route) ? $this->unverified($name, $class) : null;
+        // Because a class alias outside the Intakt\ namespace may stand for an application class, the class it reflects to decides; because a config route that replaces an attribute route may repeat its name, path and method and change anything else, only a route an attribute class loader made passes.
+        return $this->isOwn($class) && (in_array($name, $this->configured, true) || !$this->isDeclaredIn($read, $name, $route)) ? $this->unverified($name, $class) : null;
     }
 
     private function classIn(mixed $read): ?string
@@ -213,7 +214,7 @@ final readonly class RoutesUseTheirAttributes
     // Because the console lists a path and a controller with their container parameters resolved, which may come from a secret, a finding names the route and its loaded class and repeats neither the path nor the method.
     private function unverified(string $name, string $class): string
     {
-        return sprintf('Route "%s" of %s could not be verified as an attribute route: no #[Route] of a class an attribute import loaded declares its name, path and method. If config registers the route, remove it there and declare #[Route(name: %s)] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].', $name, $class, var_export($name, true));
+        return sprintf('Route "%s" of %s could not be verified as an attribute route: no route that a #[Route] of a class an attribute import loaded declares has its name, path and method, or config replaces that route. If config registers or replaces the route, remove it there and declare #[Route(name: %s)] on the controller method; if a factory returns this class, register the class itself as a controller with #[Route].', $name, $class, var_export($name, true));
     }
 
     private function declares(mixed $attribute, string $name, string $path): bool
