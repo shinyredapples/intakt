@@ -25,6 +25,8 @@ Another model on the own provider is a substitute like any other. On every other
 
 `EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
 
+A rejection lasts as long as the window that ran when it came; after that a later cooldown replaces it and is reported as a wait.
+
 The choice reads the configuration, the cooldowns and the accounts' measured room only, never a failed call, so a refused request cannot pick its reviewer. When none can answer it throws `Contract\EveryProviderOut` with a `Contract\ProviderOutage` per provider it tried, its own and the enabled substitutes, each with a fixed reason: `disabled`, `keys rejected`, or the wait (`for 60 s`); the message holds provider names and those reasons only.
 
 `TierRequest` keeps the input and the Platform options to itself and sends them with `invokeOn()`; `of()` takes a text or object input, `ofParts(TierPart ...$parts)` builds an array input from all its parts at once, each `Contract\TierPart` holding a key and a value, so its keys and order stay as given, and `withDefaults()` adds options, where one already set wins.

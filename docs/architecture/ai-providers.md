@@ -122,7 +122,9 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 `answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
 
-So a call writes one row per provider it reaches: when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute. A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
+So a call writes one row per provider it reaches, and two for the own provider when its own model's pin is refused and a pinned fallback there starts (the refused pick, then the pick): when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute.
+
+A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
 
 The row is the ranking at the start of the call, not the account that answered: the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer (see "Limit read from the answer" below) can still move the call to another account, and a move after a limit on the picked account is recorded as a hand-off.
 
