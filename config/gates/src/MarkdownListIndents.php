@@ -43,9 +43,38 @@ final readonly class MarkdownListIndents
         return strlen($parts[1] ?? '') + strlen($parts[2] ?? '') + (0 === $gap || $gap > 4 ? 1 : $gap);
     }
 
+    // Because "- - text" opens an item inside an item, the line opens one item per leading marker.
+    /**
+     * @return non-empty-list<int>
+     */
+    public function contentIndents(string $listItem): array
+    {
+        $content = $this->contentIndent($listItem);
+        $rest = $this->afterMarker($listItem);
+
+        return $this->startsANestedItem($rest)
+            ? [$content, ...array_map(static fn (int $inner): int => $content + $inner, $this->contentIndents($rest))]
+            : [$content];
+    }
+
     public function afterMarker(string $listItem): string
     {
         return substr($this->expanded($listItem), $this->contentIndent($listItem));
+    }
+
+    public function afterMarkers(string $listItem): string
+    {
+        $rest = $this->afterMarker($listItem);
+
+        return $this->startsANestedItem($rest) ? $this->afterMarkers($rest) : $rest;
+    }
+
+    public function startsANestedItem(string $content): bool
+    {
+        // A gap of five or more columns after a marker starts indented code, so only a marker right at the content starts an item.
+        return 0 === $this->indent($content)
+            && 1 === preg_match(MarkdownLineKinds::LIST_ITEM, $content)
+            && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $content);
     }
 
     public function marker(string $listItem): string

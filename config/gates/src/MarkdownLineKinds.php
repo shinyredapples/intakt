@@ -181,7 +181,7 @@ final readonly class MarkdownLineKinds
     private function openLists(MarkdownLineKind $kind, string $content, array $lists): array
     {
         return match (true) {
-            in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) => [...$this->indents->within($lists, $this->indents->indent($content)), $this->indents->contentIndent($content)],
+            in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) => [...$this->indents->within($lists, $this->indents->indent($content)), ...$this->indents->contentIndents($content)],
             // A heading, break or table indented to an item's content sits inside that item, so it keeps the item open.
             in_array($kind, [MarkdownLineKind::Heading, MarkdownLineKind::Break, MarkdownLineKind::Table, MarkdownLineKind::Prose], true) => $this->indents->within($lists, $this->indents->indent($content)),
             default => $lists,

@@ -114,10 +114,10 @@ final readonly class MarkdownComments
         return false === $start ? $text : substr($text, 0, $start);
     }
 
-    // Because a "<!--" right after a list marker starts an HTML block in the item, the marker is no text before it.
+    // Because a "<!--" right after list markers starts an HTML block in the innermost item, the markers are no text before it.
     private function withoutMarker(string $before, MarkdownLineKind $kind): string
     {
-        return MarkdownLineKind::ListItem === $kind ? (preg_replace(MarkdownLineKinds::LIST_ITEM, '', $before) ?? $before) : $before;
+        return MarkdownLineKind::ListItem === $kind ? new MarkdownListIndents()->afterMarkers($before) : $before;
     }
 
     // Because an inline comment cannot cross a paragraph break, a "<!--" after text with a blank line before any "-->" is plain text and hides nothing.

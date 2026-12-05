@@ -93,7 +93,7 @@ final readonly class MarkdownCodeBlocks
         $lists = [...$open, $this->indents->contentIndent($line)];
 
         // Because "- - <!--" opens an item inside an item, the comment or fence opens in the innermost one.
-        if ($this->startsANestedItem($content)) {
+        if ($this->indents->startsANestedItem($content)) {
             return $this->item(str_repeat(' ', array_last($lists)).$content, $lists);
         }
 
@@ -128,13 +128,5 @@ final readonly class MarkdownCodeBlocks
         $continues = $before->kind->isText() && $kind->isText() && 0 === preg_match(MarkdownPage::QUOTE_MARKER, $content);
 
         return new MarkdownFencePosition($continues ? $before->lists : $open, null, $kind);
-    }
-
-    private function startsANestedItem(string $content): bool
-    {
-        // A gap of five or more columns after a marker starts indented code, so only a marker right at the content starts an item.
-        return 0 === $this->indents->indent($content)
-            && 1 === preg_match(MarkdownLineKinds::LIST_ITEM, $content)
-            && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $content);
     }
 }
