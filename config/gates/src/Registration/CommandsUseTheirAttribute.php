@@ -28,10 +28,11 @@ final readonly class CommandsUseTheirAttribute
     /**
      * @param array<string, array{class: string, names: list<string>|null}> $attributes
      *
-     * @return list<string>|null null when an application command's tag holds a command that can be neither compared nor named
+     * @return list<string>|null
      */
     public function findingsIn(array $attributes): ?array
     {
+        // Because an application command's tag may hold a command that can be neither compared nor named, null tells the caller the listing is unreadable.
         $findings = [];
 
         foreach ($this->definitions as $id => $definition) {
