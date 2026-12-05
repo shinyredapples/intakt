@@ -37,7 +37,7 @@ final readonly class MachineAddressesGate implements Gate
         $findings = [];
 
         foreach (array_diff($workspace->repositoryFiles(), self::OWN_FIXTURES) as $path) {
-            foreach (new MachineAddressLines($this->textOf($workspace->root.'/'.$path))->addressesByLineNumber() as $line => $addresses) {
+            foreach (new MachineAddressLines($this->textOf($workspace->root.'/'.$path), $path)->addressesByLineNumber() as $line => $addresses) {
                 $findings[] = $path.':'.$line.': '.implode(', ', $addresses).'; '.self::HOW_TO_COMPLY;
             }
         }
@@ -47,7 +47,11 @@ final readonly class MachineAddressesGate implements Gate
 
     private function textOf(string $file): string
     {
-        if (!is_file($file) || is_link($file)) {
+        if (is_link($file)) {
+            return $this->linkTargetOf($file);
+        }
+
+        if (!is_file($file)) {
             return '';
         }
 
@@ -58,5 +62,17 @@ final readonly class MachineAddressesGate implements Gate
         }
 
         return str_contains(substr($contents, 0, self::BINARY_PROBE_LENGTH), "\0") ? '' : $contents;
+    }
+
+    // Because git stores a symlink as its target text, that text is what the repository holds; the link is never followed.
+    private function linkTargetOf(string $file): string
+    {
+        $target = readlink($file);
+
+        if (false === $target) {
+            throw new ScopeFailure('cannot read the link '.$file);
+        }
+
+        return $target;
     }
 }

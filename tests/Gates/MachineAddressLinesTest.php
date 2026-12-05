@@ -15,7 +15,7 @@ final class MachineAddressLinesTest extends TestCase
     #[DataProvider('refusedLines')]
     public function testARefusedAddressOrPathIsNamedWithItsLine(string $line, string $named): void
     {
-        $found = new MachineAddressLines("first line\n".$line."\n")->addressesByLineNumber();
+        $found = new MachineAddressLines("first line\n".$line."\n", 'docs/notes.md')->addressesByLineNumber();
 
         self::assertSame([2 => [$named]], $found);
     }
@@ -62,12 +62,41 @@ final class MachineAddressLinesTest extends TestCase
         yield 'an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];
         yield 'an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
         yield 'a file URL naming localhost' => ['file://localhost/opt/sample/input', 'machine path /opt/sample/input'];
+        yield 'a file URL naming localhost in upper case' => ['FILE://LOCALHOST/srv/sample/input', 'machine path /srv/sample/input'];
+        yield 'a quote after a quoted command' => ['Run "make". "/home/bob/x" is the folder.', 'machine path /home/bob/x'];
+        yield 'a container home with a plus sign unquoted' => ['mkdir /home/ci+backup', 'machine path /home/ci+backup'];
+        yield 'a path in bold' => ['**/srv/data** holds it', 'machine path /srv/data**'];
+        yield 'a path after a semicolon' => ['ls;/root/x', 'machine path /root/x'];
+        yield 'a path after a shell and' => ['cd x&&/opt/tool', 'machine path /opt/tool'];
+        yield 'text after the quoted container home' => ['cd "/home/ci"/backup', 'machine path /home/ci'];
+        yield 'a quote after the unquoted container home' => ["cat /home/ci'/backup'", 'machine path /home/ci'];
+        yield 'a shell period before a quote' => ['sh -c \'cd "$1"\' . "/srv/x"', 'machine path /srv/x'];
+        yield 'a Markdown period between quotes' => ['It is "a"."/srv/x"', 'machine path /srv/x'];
+        yield 'PHP concatenation outside a PHP file' => ["\$root.'/home/x'", 'machine path /home/x'];
+    }
+
+    #[DataProvider('refusedPhpLines')]
+    public function testARefusedPathInAPhpFileIsNamed(string $line, string $named): void
+    {
+        $found = new MachineAddressLines($line, 'src/Sample.php')->addressesByLineNumber();
+
+        self::assertSame([1 => [$named]], $found);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedPhpLines(): iterable
+    {
+        yield 'a quote after a parenthesis and a period' => ['// See (above). "/root/work" holds it.', 'machine path /root/work'];
+        yield 'a quote after a quoted word and a period' => ['// Run "make". "/home/bob/x" is the folder.', 'machine path /home/bob/x'];
+        yield 'a quoted path' => ["\$mirror = '/srv/mirror/sample.git';", 'machine path /srv/mirror/sample.git'];
     }
 
     #[DataProvider('allowedLines')]
     public function testAnAllowedAddressOrPathIsNotNamed(string $line): void
     {
-        self::assertSame([], new MachineAddressLines($line)->addressesByLineNumber());
+        self::assertSame([], new MachineAddressLines($line, 'docs/notes.md')->addressesByLineNumber());
     }
 
     /**
@@ -89,25 +118,41 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a path inside a URL' => ['https://example.com/home/page and https://example.com/root and http://localhost/opt/x'];
         yield 'a longer directory name' => ['/rootfs and /root-ca and /homes/x'];
         yield 'a path inside a relative path' => ['tests/home/fixture and var/srv/x'];
+        yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
+        yield 'the container home as a command argument' => ['mkdir /home/ci'];
+        yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
+        yield 'the container home as a mount' => ['--tmpfs /home/ci'];
+        yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
+        yield 'the quoted container home before a space' => ['cd "/home/ci" && ls'];
+    }
+
+    #[DataProvider('allowedPhpLines')]
+    public function testAPhpSuffixAfterConcatenationIsNotNamedInAPhpFile(string $line): void
+    {
+        self::assertSame([], new MachineAddressLines($line, 'src/Sample.php')->addressesByLineNumber());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function allowedPhpLines(): iterable
+    {
+        yield 'a suffix after a variable' => ["\$root.'/home/x'"];
         yield 'a suffix after PHP concatenation' => ["\$this->root.'/home/review-server-*' and \$tree . '/root'"];
         yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
         yield 'a suffix after an index' => ["\$list[0] . '/home'"];
-        yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
-        yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
-        yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
-        yield 'the container home in backticks ending a sentence' => ['the working copy is in `/home/ci`.'];
     }
 
     public function testASiblingOfTheContainerHomeIsRefused(): void
     {
-        $found = new MachineAddressLines("--tmpfs /home/ci:rw\n--tmpfs /home/someone:rw\n")->addressesByLineNumber();
+        $found = new MachineAddressLines("--tmpfs /home/ci:rw\n--tmpfs /home/someone:rw\n", 'run.sh')->addressesByLineNumber();
 
         self::assertSame([2 => ['machine path /home/someone']], $found);
     }
 
     public function testEveryRefusedAddressOnALineIsNamed(): void
     {
-        $found = new MachineAddressLines("10.0.0.1 and [/srv/a, /srv/b] and 192.168.0.1\r\n")->addressesByLineNumber();
+        $found = new MachineAddressLines("10.0.0.1 and [/srv/a, /srv/b] and 192.168.0.1\r\n", 'notes.txt')->addressesByLineNumber();
 
         self::assertSame([1 => ['private network address 10.0.0.1', 'private network address 192.168.0.1', 'machine path /srv/a', 'machine path /srv/b']], $found);
     }

@@ -57,6 +57,30 @@ final class MachineAddressesGateTest extends SandboxTestCase
         self::assertStringNotContainsString('tests/Gates/Machine', $run->findingsOf('addresses'));
     }
 
+    public function testASymlinkToAHostPathFailsWithoutBeingFollowed(): void
+    {
+        $sandbox = $this->sandboxWithFile('README.md', "Read me.\n");
+        $sandbox->symlink('data', '/srv/sample/data');
+        $sandbox->commitAll('feat: link the data');
+
+        $run = $sandbox->runGate(new MachineAddressesGate());
+
+        self::assertTrue($run->failed('addresses'), $run->output());
+        self::assertStringContainsString('data:1: machine path /srv/sample/data', $run->findingsOf('addresses'));
+    }
+
+    public function testAPhpConcatenationPassesInAPhpFileButNotInAShellScript(): void
+    {
+        $sandbox = $this->sandboxWithFile('src/Paths.php', "<?php\n\n\$path = \$root.'/home/x';\n");
+        $sandbox->write('bin/paths.sh', "sh -c 'cd \"\$1\"' . \"/home/x\"\n");
+        $sandbox->commitAll('feat: add paths');
+
+        $run = $sandbox->runGate(new MachineAddressesGate());
+
+        self::assertStringContainsString('bin/paths.sh:1: machine path /home/x', $run->findingsOf('addresses'));
+        self::assertStringNotContainsString('src/Paths.php', $run->findingsOf('addresses'));
+    }
+
     public function testABinaryFileIsNotRead(): void
     {
         $sandbox = $this->sandboxWithFile('public/logo.png', "\x89PNG\0\0 10.0.0.1 \0");

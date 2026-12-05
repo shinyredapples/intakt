@@ -731,7 +731,7 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins","addresses"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins","addresses"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -869,13 +869,15 @@ Listeners are declared with Symfony's attributes, so the `architecture` gate ref
 
 ## When `bin/check` reports a machine address
 
-The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and symlinks. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files; for a symlink it reads the link's target text and does not follow the link. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
 
 Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
 
-A path counts only where it starts: at the start of a line, or after whitespace, a quote, `=`, `:`, `,`, `(`, `[`, `{`, `<`, `>`, `|`, or the `file://` or `file://localhost` of a local file URL; the bare directories count too.
+A path starts anywhere except right after a letter, a digit, `_`, `.`, `-`, `~` or `/`, which could belong to a longer path or URL; the bare directories count too. So a URL's user, such as `root` in `mysql://root@db/app`, is no path, but the path of a `file://` or `file://localhost` URL (any letter case) is.
 
-A URL's user, such as `root` in `mysql://root@db/app`, and a PHP string after the `.` operator, such as `$root.'/home/x'` or `$root . '/home/x'`, are no paths. The `.` is an operator only with whitespace on both sides or on neither, so a quoted path after a sentence's period is reported. The gate allows only the exact container paths of the project's own CI image (a quoted path is compared up to its closing quote), and its own two test files.
+In a `.php` file only, a quoted string right after PHP's `.` operator (with whitespace on both sides or on neither) is a suffix of a longer path, not a path. In any other file a period is never an operator, so a quoted path after it is reported.
+
+The gate allows only the exact container paths of the project's own CI image, compared as a whole shell word: the path, or its closing quote, must be followed by the end of the line, whitespace, `:` or one of `,;)]}>`. Its own two test files are exempt.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 
