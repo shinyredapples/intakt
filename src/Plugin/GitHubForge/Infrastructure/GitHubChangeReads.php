@@ -173,7 +173,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $others = array_filter($reviews, static fn (array $review): bool => !in_array($review['id'], $own, true) && self::steers($trust, $review['author']));
         $comments = array_filter($comments, static fn (array $comment): bool => !in_array($comment['review'], $own, true) && self::steers($trust, $comment['author']));
 
-        return self::joined(array_values($others), array_values($comments));
+        return $this->joined(array_values($others), array_values($comments));
     }
 
     /**
@@ -200,7 +200,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
      *
      * @return list<HeadReview>
      */
-    private static function joined(array $reviews, array $comments): array
+    private function joined(array $reviews, array $comments): array
     {
         $ids = array_column($reviews, 'id');
         $read = array_map(static fn (array $review): HeadReview => new HeadReview($review['author'], implode("\n\n", array_filter(
