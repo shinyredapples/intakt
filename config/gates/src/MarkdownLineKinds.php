@@ -64,6 +64,18 @@ final readonly class MarkdownLineKinds
      * @param list<string>     $contents
      * @param array<int, true> $tableRows
      *
+     * @return list<int>
+     */
+    public function itemColumns(array $depths, array $contents, array $tableRows): array
+    {
+        return array_map($this->indents->innermost(...), $this->read($depths, $contents, $tableRows)[1]);
+    }
+
+    /**
+     * @param list<int>        $depths
+     * @param list<string>     $contents
+     * @param array<int, true> $tableRows
+     *
      * @return array{list<MarkdownLineKind>, list<list<int>>}
      */
     private function read(array $depths, array $contents, array $tableRows): array

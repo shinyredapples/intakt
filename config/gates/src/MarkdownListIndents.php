@@ -16,7 +16,8 @@ final readonly class MarkdownListIndents
      */
     public function startsItem(string $line, MarkdownLineKind $previous, array $lists): bool
     {
-        if (1 !== preg_match(MarkdownLineKinds::LIST_ITEM, $line)) {
+        // CommonMark reads a line four columns past the content of the item it stays in as indented code, or as lazy text when it continues a paragraph, so its marker starts no item.
+        if (1 !== preg_match(MarkdownLineKinds::LIST_ITEM, $line) || $this->indent($line) >= $this->innermost($this->within($lists, $this->indent($line))) + 4) {
             return false;
         }
 

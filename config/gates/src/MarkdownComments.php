@@ -23,15 +23,17 @@ final readonly class MarkdownComments
      * @param list<string>                 $contents
      * @param array<int, MarkdownLineKind> $kinds
      * @param list<int>                    $depths
+     * @param list<int>                    $itemColumns
      */
     public function __construct(
         private array $contents,
         private array $kinds,
         private array $depths,
+        private array $itemColumns,
     ) {
         $visible = [];
         $hidden = [];
-        $comment = [false, false, 0];
+        $comment = [false, false, 0, 0];
 
         foreach ($contents as $index => $text) {
             $inside = $this->continues($comment, $index);
@@ -54,15 +56,22 @@ final readonly class MarkdownComments
         return $this->hidden[$index] ?? false;
     }
 
-    // An HTML block inside a quote takes no lazy continuation, so it ends where the quote ends; a comment that opened after text stays in its paragraph.
+    // An HTML block takes no lazy continuation, so it ends where its quote or list item ends; a comment that opened after text stays in its paragraph.
     /**
-     * @param array{bool, bool, int} $comment
+     * @param array{bool, bool, int, int} $comment
      */
     private function continues(array $comment, int $index): bool
     {
-        [$open, $inline, $depth] = $comment;
+        [$open, $inline, $depth, $column] = $comment;
 
-        return $open && ($inline || $this->depths[$index] >= $depth);
+        return $open && ($inline || ($this->depths[$index] >= $depth && !$this->leavesItem($index, $column)));
+    }
+
+    private function leavesItem(int $index, int $column): bool
+    {
+        $text = $this->contents[$index];
+
+        return '' !== trim($text) && new MarkdownListIndents()->indent($text) < $column;
     }
 
     private function afterEnd(string $text): ?string
@@ -79,9 +88,9 @@ final readonly class MarkdownComments
 
     // The rest after "-->" is read like any line outside a comment, so a second comment opened on the closing line is tracked too.
     /**
-     * @param array{bool, bool, int} $closed
+     * @param array{bool, bool, int, int} $closed
      *
-     * @return array{string, array{bool, bool, int}}
+     * @return array{string, array{bool, bool, int, int}}
      */
     private function outside(string $text, int $index, array $closed): array
     {
@@ -90,7 +99,7 @@ final readonly class MarkdownComments
         $inline = ($this->continues($closed, $index) && $closed[1]) || '' !== trim($this->withoutMarker($before, $this->kinds[$index]));
         $open = $before !== $text && (!$inline || $this->endsInParagraph($index));
 
-        return [$open ? $before : $text, [$open, $inline, $this->depths[$index]]];
+        return [$open ? $before : $text, [$open, $inline, $this->depths[$index], $this->itemColumns[$index] ?? 0]];
     }
 
     private function withoutClosed(string $text): string

@@ -39,7 +39,7 @@ final readonly class MarkdownCodeBlocks
     private function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
     {
         // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
-        if ($before->inComment) {
+        if ($before->inComment && !$this->leavesItsItem($line, $before->lists)) {
             return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, $this->staysOpen($line));
         }
 
@@ -51,6 +51,15 @@ final readonly class MarkdownCodeBlocks
         }
 
         return $this->startsAListItem($line, $before, $open) ? $this->item($line, $open) : $this->opening($line, $before, $open);
+    }
+
+    /**
+     * @param list<int> $lists
+     */
+    private function leavesItsItem(string $line, array $lists): bool
+    {
+        // An HTML block takes no lazy line, so a comment opened in an item ends with the item at a line indented less than its content.
+        return '' !== trim($line) && $this->indents->indent($line) < $this->indents->innermost($lists);
     }
 
     // Because the rest after "-->" reads like a line outside a comment, "--> <!--" and "<!-- a --> <!--" leave a comment open.
@@ -74,17 +83,7 @@ final readonly class MarkdownCodeBlocks
     private function startsAListItem(string $line, MarkdownFencePosition $before, array $open): bool
     {
         return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
-            && !$this->startsIndentedCode($line, $open)
             && $this->indents->startsItem($line, $before->kind, $before->lists);
-    }
-
-    /**
-     * @param list<int> $open
-     */
-    private function startsIndentedCode(string $line, array $open): bool
-    {
-        // CommonMark reads a line four columns past the content of the item it stays in as indented code, or as lazy text when it continues a paragraph, so its marker starts no item.
-        return $this->indents->indent($line) >= $this->indents->innermost($open) + 4;
     }
 
     /**
@@ -95,6 +94,11 @@ final readonly class MarkdownCodeBlocks
         // A fence or a comment may open on the marker line itself, so the item's content is read without its marker.
         $content = $this->indents->afterMarker($line);
         $lists = [...$open, $this->indents->contentIndent($line)];
+
+        // Because "- - <!--" opens an item inside an item, the comment or fence opens in the innermost one.
+        if ($this->startsANestedItem($content)) {
+            return $this->item(str_repeat(' ', array_last($lists)).$content, $lists);
+        }
 
         if (1 === preg_match(self::COMMENT_START, $content, $start)) {
             return new MarkdownFencePosition($lists, null, MarkdownLineKind::ListItem, $this->staysOpen($start[1]));
@@ -123,9 +127,17 @@ final readonly class MarkdownCodeBlocks
         }
 
         $kind = new MarkdownTextLines($this->fences, $this->indents)->kindOf($line, $before->kind, $open);
-        // A line that continues a paragraph is lazy in CommonMark, so its indentation closes no list item.
-        $continues = $before->kind->isText() && $kind->isText();
+        // A line that continues a paragraph is lazy in CommonMark, so its indentation closes no list item; a quote marker starts a quote instead.
+        $continues = $before->kind->isText() && $kind->isText() && 0 === preg_match(MarkdownPage::QUOTE_MARKER, $content);
 
         return new MarkdownFencePosition($continues ? $before->lists : $open, null, $kind);
+    }
+
+    private function startsANestedItem(string $content): bool
+    {
+        // A gap of five or more columns after a marker starts indented code, so only a marker right at the content starts an item.
+        return 0 === $this->indents->indent($content)
+            && 1 === preg_match(MarkdownLineKinds::LIST_ITEM, $content)
+            && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $content);
     }
 }

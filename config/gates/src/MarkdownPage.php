@@ -102,13 +102,14 @@ final readonly class MarkdownPage
 
     public function summary(): ?MarkdownSummary
     {
-        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths);
+        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths, $this->lineKinds()->itemColumns($this->depths, $this->contents, $this->tableRows($this->contents)));
         // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
         $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
         $kinds = $this->kindsOf($shown);
         $headingsInItems = $this->lineKinds()->headingsInItems($this->depths, $shown, $this->tableRows($shown));
+        $shownComments = new MarkdownComments($this->contents, $kinds, $this->depths, $this->lineKinds()->itemColumns($this->depths, $shown, $this->tableRows($shown)));
 
-        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, new MarkdownComments($this->contents, $kinds, $this->depths))->summary();
+        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, $shownComments)->summary();
     }
 
     /**

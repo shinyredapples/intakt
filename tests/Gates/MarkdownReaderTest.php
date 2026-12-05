@@ -194,7 +194,7 @@ final class MarkdownReaderTest extends TestCase
 
     public function testACommentClosedAndReopenedOnAListMarkerHidesTheFenceAfterIt(): void
     {
-        new Filesystem()->dumpFile($this->root.'/docs/marker.md', "- <!-- a --> <!--\n```\nhidden\n-->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+        new Filesystem()->dumpFile($this->root.'/docs/marker.md', "- <!-- a --> <!--\n  ```\n  hidden\n  -->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
 
         $page = $this->reader()->pages($this->root, ['docs/marker.md'])[0];
 
@@ -253,7 +253,7 @@ final class MarkdownReaderTest extends TestCase
 
         $page = $this->reader()->pages($this->root, ['docs/lazy.md'])[0];
 
-        self::assertSame([1, 0, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
     public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
