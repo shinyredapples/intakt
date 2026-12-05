@@ -308,14 +308,14 @@ flowchart TD
   Above them, shown even before any review when the install's [bench page](../bench.md#review-bench) has its review bench table, is the bench result in words, such as "The Code reviewers found 24 of 30 planted defects", with the false alarms in all, "measured" and the date of that run. Each tile carries a small role character in its corner and a few words saying what it counts.
 
   - **Passes**: how many review rounds ran.
-  - **To fix**: how many P1 and P2 findings the Code reviewers' verdict step kept on the act lists (the lists of things to fix; left out while no judged round has the severity of every entry on its act list written down).
-  - **One reviewer only**: the share of the findings kept to fix that only one reviewer of the round reported, over the rounds with a full record of who reported what. An entry counts with the findings the Code reviewers' verdict step joined into it. Rounds from before Intakt wrote down who reported what are left out, and so is the tile while no judged round has that record.
-  - **Time to verdict**: the middle time from a round's start to the Code reviewers' verdict.
+  - **To fix**: how many P1 and P2 findings the judge put on the act lists (the lists of things to fix; left out while no judged round has the severity of every entry on its act list written down).
+  - **One reviewer only**: the share of the findings kept to fix that only one reviewer of the round reported, over the rounds with a full record of who reported what. An entry counts with the findings the judge joined into it. Rounds from before Intakt wrote down who reported what are left out, and so is the tile while no judged round has that record.
+  - **Time to verdict**: the middle time from a round's start to the judge's verdict.
   - **Cost per pass**: the estimated cost of a round, marked "estimated" as on the review page.
 
   A tile with nothing to count yet is left out, never shown as 0. Below the tiles are up to three charts, each with a short title, a chip saying whether its figures are counted or estimated, and, for a screen reader only, a table with the same numbers and a sentence with the numbers.
 
-  **Catches by reviewer** has one small chart per reviewer (correctness, security, ...) with a bar for each severity, P1, P2 and P3; the solid part of a bar is what no other reviewer of that round reported, as a small legend says. **Checked findings** has one bar each for the findings the Code reviewers' verdict step kept on the act list, merged into another one as a duplicate, deferred to a follow-up issue and rejected.
+  **Catches by reviewer** has one small chart per reviewer (correctness, security, ...) with a bar for each severity, P1, P2 and P3; the solid part of a bar is what no other reviewer of that round reported, as a small legend says. **Checked findings** has one bar each for the findings the judge kept on the act list, merged into another one as a duplicate, deferred to a follow-up issue and rejected.
 
   A chart with nothing to count, or only zeros, is left out; the recorded demo review fills both on its own, so you can see them after playing the demo run without a key. A round where the judge's answer could not be read is left out of the judge chart, because Intakt, not the judge, then put every P1 and P2 on the act list.
 
