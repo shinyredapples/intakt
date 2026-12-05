@@ -66,6 +66,45 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     }
 
     /**
+     * @return array{id: int, author: string, body: string}|null
+     */
+    private function reviewOn(mixed $review, CommitId $head): ?array
+    {
+        if (!is_array($review)) {
+            throw new ForgeReadFailed('GitHub listed a review that is not an object.');
+        }
+
+        $id = $review['id'] ?? null;
+        $body = $review['body'] ?? '';
+        $commit = $review['commit_id'] ?? null;
+        $user = $review['user'] ?? null;
+        $author = is_array($user) ? ($user['login'] ?? null) : null;
+
+        // Because a deleted account has no user and says nothing anyone with write access stands behind.
+        if (!is_int($id) || !is_string($body) || !is_string($commit) || !is_string($author) || !hash_equals($head->hash, strtolower($commit))) {
+            return null;
+        }
+
+        return ['id' => $id, 'author' => $author, 'body' => $body];
+    }
+
+    /**
+     * @param list<mixed> $comments
+     *
+     * @return array<int, list<string>>
+     */
+    private function commentsByReview(array $comments): array
+    {
+        $byReview = [];
+
+        foreach (array_filter(array_map($this->commentOf(...), $comments)) as $comment) {
+            $byReview[$comment['review']][] = $comment['text'];
+        }
+
+        return $byReview;
+    }
+
+    /**
      * @param array{id: int, author: string, body: string} $review
      * @param list<string>                                 $comments
      */
@@ -98,6 +137,26 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         return $kept;
     }
 
+    /**
+     * @return array{review: int, text: string}|null
+     */
+    private function commentOf(mixed $comment): ?array
+    {
+        if (!is_array($comment)) {
+            throw new ForgeReadFailed('GitHub listed a review comment that is not an object.');
+        }
+
+        $review = $comment['pull_request_review_id'] ?? null;
+        $body = $comment['body'] ?? null;
+        $path = $comment['path'] ?? null;
+
+        if (!is_int($review) || !is_string($body) || '' === trim($body)) {
+            return null;
+        }
+
+        return ['review' => $review, 'text' => is_string($path) ? sprintf("On %s:\n%s", $path, trim($body)) : trim($body)];
+    }
+
     // A check that cannot answer fails the read, because leaving the review out would hide what a writer asked for, and keeping it would let anyone steer.
     private function trustOf(PullRequestAddress $pull, string $author): SteeringTrust
     {
@@ -106,54 +165,5 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         } catch (TrustNotChecked $unchecked) {
             throw new ForgeReadFailed('The write access of a reviewer could not be checked: '.$unchecked->getMessage(), previous: $unchecked);
         }
-    }
-
-    /**
-     * @return array{id: int, author: string, body: string}|null
-     */
-    private function reviewOn(mixed $review, CommitId $head): ?array
-    {
-        if (!is_array($review)) {
-            throw new ForgeReadFailed('GitHub listed a review that is not an object.');
-        }
-
-        $id = $review['id'] ?? null;
-        $body = $review['body'] ?? '';
-        $commit = $review['commit_id'] ?? null;
-        $user = $review['user'] ?? null;
-        $author = is_array($user) ? ($user['login'] ?? null) : null;
-
-        // Because a deleted account has no user and says nothing anyone with write access stands behind.
-        if (!is_int($id) || !is_string($body) || !is_string($commit) || !is_string($author) || !hash_equals($head->hash, strtolower($commit))) {
-            return null;
-        }
-
-        return ['id' => $id, 'author' => $author, 'body' => $body];
-    }
-
-    /**
-     * @param list<mixed> $comments
-     *
-     * @return array<int, list<string>>
-     */
-    private function commentsByReview(array $comments): array
-    {
-        $byReview = [];
-
-        foreach ($comments as $comment) {
-            if (!is_array($comment)) {
-                throw new ForgeReadFailed('GitHub listed a review comment that is not an object.');
-            }
-
-            $review = $comment['pull_request_review_id'] ?? null;
-            $body = $comment['body'] ?? null;
-            $path = $comment['path'] ?? null;
-
-            if (is_int($review) && is_string($body) && '' !== trim($body)) {
-                $byReview[$review][] = is_string($path) ? sprintf("On %s:\n%s", $path, trim($body)) : trim($body);
-            }
-        }
-
-        return $byReview;
     }
 }

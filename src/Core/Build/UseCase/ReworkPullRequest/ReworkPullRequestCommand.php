@@ -79,6 +79,15 @@ final readonly class ReworkPullRequestCommand
         return Command::SUCCESS;
     }
 
+    private function summaryOf(?Rework $rework): string
+    {
+        if (!$rework instanceof Rework) {
+            return 'rework input assembled: nothing to rework';
+        }
+
+        return sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($rework->actList), count($rework->otherReviews), count($rework->failedChecks));
+    }
+
     // Raw, so a reviewer's `<info>` stays the text it is, and each control byte other than a line break or tab shown as `\xNN` (a C1 control as `\u{NN}`), because the prompt carries forge text that could otherwise move the cursor or rewrite the terminal.
     private function terminalSafe(string $prompt): string
     {
@@ -87,14 +96,5 @@ final readonly class ReworkPullRequestCommand
             static fn (array $control): string => 1 === strlen($control[0]) ? sprintf('\x%02X', ord($control[0])) : sprintf('\u{%02X}', ord($control[0][1])),
             $prompt,
         );
-    }
-
-    private function summaryOf(?Rework $rework): string
-    {
-        if (!$rework instanceof Rework) {
-            return 'rework input assembled: nothing to rework';
-        }
-
-        return sprintf('rework input assembled: %d findings in the act list, %d other reviews, %d failed checks', count($rework->actList), count($rework->otherReviews), count($rework->failedChecks));
     }
 }

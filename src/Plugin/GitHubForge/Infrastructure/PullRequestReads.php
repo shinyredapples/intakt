@@ -16,7 +16,7 @@ use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// The plain and paged reads of one pull request for GitHubChangeReads, read through the installation-token client.
+// Apart from GitHubChangeReads, because both of its listings page the same way and a page that names a next one must not end the listing early.
 final readonly class PullRequestReads
 {
     private const int PAGE_SIZE = 100;
@@ -105,22 +105,6 @@ final readonly class PullRequestReads
         return ['data' => $this->decoded($body), 'next' => $this->nextLinks->namesNext($links, $target)];
     }
 
-    /**
-     * @return array<mixed>
-     *
-     * @throws ForgeReadFailed
-     */
-    private function decoded(string $body): array
-    {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
-    }
-
     private function bearer(): string
     {
         try {
@@ -136,5 +120,21 @@ final readonly class PullRequestReads
     private function unreachable(string $failure): ForgeReadFailed
     {
         return new ForgeReadFailed(sprintf('GitHub could not be reached (%s).', $failure));
+    }
+
+    /**
+     * @return array<mixed>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function decoded(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 }
