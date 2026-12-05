@@ -157,10 +157,11 @@ final class JobReviewVendorTest extends TestCase
     {
         $jobs = $this->createMock(JobReviewer::class);
         $answers = [new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)];
-        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function () use (&$answers): JobVerdict {
+        $call = 0;
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function () use ($answers, &$call): JobVerdict {
             $this->clock->sleep(60);
 
-            return array_shift($answers);
+            return $answers[$call++];
         });
 
         self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);

@@ -56,7 +56,7 @@ final readonly class SymfonyAiVendor implements Vendor
 {
     private const int RETRY_ROOM = 2;
 
-    // Kept free beside a job's own limit, for the clone of the head and the work before and after the job.
+    // Kept free beside a job's own limit, because cloning the head and the work before and after the job take time too.
     private const int JOB_SETUP_SECONDS = 300;
 
     public function __construct(
@@ -137,23 +137,6 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
     }
 
-    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
-    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
-    {
-        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
-    }
-
-    // A job review is tried again only when a whole new job still ends inside the reviewer's ceiling, because a verdict after it is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
-    private function leavesRoomForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
-    {
-        if (!$this->runsInAJob($answering, $request)) {
-            return true;
-        }
-        $spent = $this->clock->now()->getTimestamp() - $started->getTimestamp();
-
-        return $spent + JobReview::LONGEST_SECONDS + self::JOB_SETUP_SECONDS <= ReviewCeiling::SECONDS;
-    }
-
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
@@ -177,6 +160,23 @@ final readonly class SymfonyAiVendor implements Vendor
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
+    }
+
+    // A job review is tried again only when a whole new job still ends inside the reviewer's ceiling, because a verdict after it is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
+    private function leavesRoomForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
+    {
+        if (!$this->runsInAJob($answering, $request)) {
+            return true;
+        }
+        $spent = $this->clock->now()->getTimestamp() - $started->getTimestamp();
+
+        return $spent + JobReview::LONGEST_SECONDS + self::JOB_SETUP_SECONDS <= ReviewCeiling::SECONDS;
+    }
+
+    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
+    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
+    {
+        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
     }
 
     // Twice the tier's default when the mapping sent none, because the model's own default stopped the call then.
