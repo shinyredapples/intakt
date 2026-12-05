@@ -185,6 +185,15 @@ final readonly class RoundFixture
         return $this->round($this->startWith($command, $this->bus));
     }
 
+    // A round of another project than the fixture's own, so a rule that holds for one project can be tried on both.
+    public function startOfProject(string $project, int $reviewers): ReviewRound
+    {
+        $command = $this->commandFor(self::CHANGE, $reviewers);
+        $subject = new ReviewSubject($project, $this->checkoutRoot, self::TASK, self::DIFF);
+
+        return $this->round($this->startWith(new RunReviewRound(new ReviewTarget($subject, $command->target->identity), $command->panel, $command->round), $this->bus));
+    }
+
     public function startOn(MessageBusInterface $queue, int $reviewers): string
     {
         return $this->startFor(self::CHANGE, $queue, $reviewers);

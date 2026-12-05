@@ -113,14 +113,10 @@ final readonly class ReviewWithReviewerHandler
         try {
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
-        } catch (ProviderRateLimited $limited) {
-            $this->leases->handBack($reviewer);
+        } catch (ProviderRateLimited|VendorAccountBusy $limited) {
+            $this->leases->handBackOrFailWhenBusy($reviewer, $limited);
 
-            throw ReviewerRateLimited::after($limited->retryAfterSeconds);
-        } catch (VendorAccountBusy) {
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerRateLimited::after(null);
+            return;
         } catch (NoProviderLeft $outage) {
             $this->leases->recordOutage($reviewer, $outage->getMessage());
 

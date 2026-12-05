@@ -39,6 +39,8 @@ The page never shows the key again, only its provider and at most its last four 
 
 Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard.
 
+If the provider says it is busy (a rate limit), the terminal run stops within seconds with a message that says so and exits with a failure code. Try again in a minute, or add a key or account for another provider.
+
 ## What you see while it runs
 
 The top of the page tells the story so far. Under the title comes the task sentence, then a path from **Pass 1** to **Merge**, where the meerkat stands on the pass that is being read. The rounds, tokens and estimated cost are in the **Full record**, which a link at the bottom of the page opens.

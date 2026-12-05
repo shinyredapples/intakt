@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
+use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewerTransition;
 use Intakt\Core\Review\Domain\RoundState;
@@ -140,6 +142,43 @@ final class RateLimitedReviewerTest extends KernelTestCase
         $stored = $this->fixture->round($round->id()->toRfc4122());
         self::assertSame(ReviewerState::Verdict, $stored->reviewers()[0]->state());
         self::assertContains(LedgerEventKind::VerdictReceived, $this->fixture->ledgerKinds());
+    }
+
+    public function testARateLimitedReviewerOfTheDemoProjectIsRecordedAsProviderBusyInsteadOfRetried(): void
+    {
+        $round = $this->fixture->startOfProject(SampleChange::PROJECT, 1);
+        $message = $this->fixture->bus->messages[0];
+
+        $this->fixture->deliver($message, new VerdictPerRole(failure: new ProviderRateLimited(60, new RuntimeException('429'))));
+
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame(ReviewerState::Failed, $reviewer->state());
+        self::assertSame(DemoProviderBusy::class, $reviewer->failure());
+        self::assertSame(RoundState::Complete, $this->fixture->round($round->id()->toRfc4122())->state());
+    }
+
+    public function testAnAccountAtItsParallelLimitOnTheDemoProjectIsRecordedAsProviderBusy(): void
+    {
+        $this->fixture->startOfProject(SampleChange::PROJECT, 1);
+        $message = $this->fixture->bus->messages[0];
+
+        $this->fixture->deliver($message, new VerdictPerRole(failure: VendorAccountBusy::at('anthropic')));
+
+        self::assertSame(DemoProviderBusy::class, $this->fixture->reviewer($message->reviewerId)->failure());
+    }
+
+    public function testARateLimitedReviewerOfAnotherProjectStillGoesBackForARetry(): void
+    {
+        $this->fixture->startOfProject('beta', 1);
+        $message = $this->fixture->bus->messages[0];
+
+        try {
+            $this->fixture->deliver($message, new VerdictPerRole(failure: new ProviderRateLimited(60, new RuntimeException('429'))));
+            self::fail('The rate limit was recorded as a failure.');
+        } catch (ReviewerRateLimited) {
+        }
+
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($message->reviewerId)->state());
     }
 
     protected function setUp(): void
