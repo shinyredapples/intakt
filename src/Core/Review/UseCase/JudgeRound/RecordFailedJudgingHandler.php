@@ -58,11 +58,7 @@ final readonly class RecordFailedJudgingHandler
             try {
                 $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
             } finally {
-                try {
-                    $this->progress->publishLatest(Uuid::fromString($command->roundId));
-                } finally {
-                    $this->events->dispatch(new RoundLeftUnjudged($command->roundId, $checkoutRoot));
-                }
+                $this->publishAndAnnounce($command->roundId, $checkoutRoot);
             }
         }
     }
@@ -71,5 +67,14 @@ final readonly class RecordFailedJudgingHandler
     private function isStillUnjudged(ReviewRound $round): bool
     {
         return RoundState::Complete === $round->state() && !$this->failedJudgings->isRecorded($round->id()->toRfc4122());
+    }
+
+    private function publishAndAnnounce(string $roundId, string $checkoutRoot): void
+    {
+        try {
+            $this->progress->publishLatest(Uuid::fromString($roundId));
+        } finally {
+            $this->events->dispatch(new RoundLeftUnjudged($roundId, $checkoutRoot));
+        }
     }
 }

@@ -21,7 +21,7 @@ final readonly class FindingsForTheJudgeModel
      * @param list<Finding> $kept
      * @param list<Verdict> $verdicts
      *
-     * @return array{list<Finding>, list<Finding>} the findings plain code settles, then the ones the model marks
+     * @return array{list<Finding>, list<Finding>}
      */
     public function split(array $kept, array $verdicts, int $reviewers): array
     {
