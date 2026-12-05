@@ -253,7 +253,7 @@ final class MarkdownReaderTest extends TestCase
 
         $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
 
-        self::assertSame(['Item.', '<!--', '``` -->', 'After.'],array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+        self::assertSame(['Item.', '<!--', '``` -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
     }
 
     public function testAFenceOpenedOnASiblingMarkerStartsAnItemThatHoldsTheHeadingAfterIt(): void
