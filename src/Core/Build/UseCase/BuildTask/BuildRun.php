@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Symfony\Component\Uid\Uuid;
 
@@ -39,7 +40,7 @@ final readonly class BuildRun
             'failure' => $ended->failure,
             'stop_cause' => $ended->stopCause?->value,
             // Only on a step that ended the run for one of the causes, so the rows of other steps stay as they were written before causes were recorded.
-            ...(null !== $ended->cause ? ['cause' => $ended->cause->value] : []),
+            ...($ended->cause instanceof OutcomeCause ? ['cause' => $ended->cause->value] : []),
             'usage' => $ended->usage?->payload(),
             ...$checked,
             // Only on a passed push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.

@@ -51,7 +51,14 @@ final readonly class EndedStep
     // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger; the cause the check named for a failure that judged the head.
     public static function ofPrePushCheck(PrePushResult $checked): self
     {
-        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds, cause: $checked->cause);
+        return new self(
+            BuildStep::PrePushCheck,
+            null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed,
+            $checked->failure,
+            null,
+            checkSeconds: $checked->checkSeconds,
+            cause: $checked->cause,
+        );
     }
 
     public static function of(BuildStep $step, ?string $failure, ?BuildStopCause $stopCause = null): self

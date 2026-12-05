@@ -254,7 +254,7 @@ final readonly class BuildTask
 
         $checked = $this->prePushChecks->resultOf($request, $this->bundleIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
 
-        return $checked->thenFailedBy(fn (): ?PrePushResult =>$this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))));
+        return $checked->thenFailedBy(fn (): ?PrePushResult => $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))));
     }
 
     private function refreshMirror(BuildTaskRequest $request): ?string
