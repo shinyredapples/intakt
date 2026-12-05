@@ -50,7 +50,7 @@ final readonly class MarkdownCodeBlocks
             return new MarkdownFencePosition($open, $this->fences->fenceAfter($this->indents->outdented($line, $this->indents->innermost($open)), $before->fence), MarkdownLineKind::Code);
         }
 
-        return $this->startsAListItem($line, $before, $open) ? $this->item($line, $open) : $this->opening($line, $before, $open);
+        return $this->startsAListItem($line, $before) ? $this->item($line, $open) : $this->opening($line, $before, $open);
     }
 
     /**
@@ -77,10 +77,7 @@ final readonly class MarkdownCodeBlocks
         return false !== $start && $this->staysOpen(substr($outside, $start + strlen(self::COMMENT_OPEN)));
     }
 
-    /**
-     * @param list<int> $open
-     */
-    private function startsAListItem(string $line, MarkdownFencePosition $before, array $open): bool
+    private function startsAListItem(string $line, MarkdownFencePosition $before): bool
     {
         return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
             && $this->indents->startsItem($line, $before->kind, $before->lists);
