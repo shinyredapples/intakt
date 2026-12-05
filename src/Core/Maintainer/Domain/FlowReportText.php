@@ -73,7 +73,7 @@ final readonly class FlowReportText
 
     private function milestoneName(Milestone $milestone): string
     {
-        return sprintf('%s (#%d, due %s)', $this->title($milestone->title),$milestone->number, $milestone->due?->format('Y-m-d') ?? '');
+        return sprintf('%s (#%d, due %s)', $this->title($milestone->title), $milestone->number, $milestone->due?->format('Y-m-d') ?? '');
     }
 
     /**
