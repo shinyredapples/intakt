@@ -96,15 +96,6 @@ final readonly class PrePushCheck
         return null === $outcome->exitCode ? $outcome->verdict->reason() : sprintf('%s (exit code %d)', $outcome->verdict->reason(), $outcome->exitCode);
     }
 
-    // A branch that does not merge with current main is a conflict, not a failed check, because the builder resolves it by merging main rather than by fixing its code; every other verdict but a pass ran in the check job and did not pass.
-    private function causeOfJob(CheckJobOutcome $outcome): OutcomeCause
-    {
-        return match ($outcome->verdict) {
-            CheckVerdict::ConflictsWithMain, CheckVerdict::NotMerged => OutcomeCause::Conflict,
-            default => OutcomeCause::FailedChecks,
-        };
-    }
-
     // Only a bug whose check passed, so a head that fails the check is not run twice more; only a missing test or a test that passes on the base fails, because the other results are not proof either way.
     private function regressionResult(BuildTaskRequest $request, HandBack $handBack, TaskKind $kind): PrePushResult
     {
@@ -135,6 +126,15 @@ final readonly class PrePushCheck
         }
 
         return new PrePushResult(null, null);
+    }
+
+    // A branch that does not merge with current main is a conflict, not a failed check, because the builder resolves it by merging main rather than by fixing its code; every other verdict but a pass ran in the check job and did not pass.
+    private function causeOfJob(CheckJobOutcome $outcome): OutcomeCause
+    {
+        return match ($outcome->verdict) {
+            CheckVerdict::ConflictsWithMain, CheckVerdict::NotMerged => OutcomeCause::Conflict,
+            default => OutcomeCause::FailedChecks,
+        };
     }
 
     private function unprovenBy(RegressionRuns $runs): ?string
