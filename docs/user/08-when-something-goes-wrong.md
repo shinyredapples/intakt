@@ -44,11 +44,11 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
-## A reviewer waits for the network
+## The network is down
 
-- **What you see:** after a network drop, a reviewer shows working until ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
-- **Why:** its AI stopped without an answer while offline: a wait, not a failure, not resumed yet.
-- **What to do:** click **Stop** (a round hides the start button), then start another round once online.
+- **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.
+- **Why:** offline, nothing new starts. Nothing resumes that reviewer yet: its round ends ["no outcome in time"](#the-round-ends-with-no-outcome-in-time).
+- **What to do:** once online, start the review again. Queued reviewers and the watcher retry themselves.
 
 ## The round ends with "no outcome in time"
 
@@ -111,7 +111,7 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 
 ## The dashboard says "Open the dashboard on localhost"
 
-You set Intakt up on a small server in the hall and type its address into the laptop on your sofa. Instead of the board, a page tells you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (7781 is the default; if you publish another port, use that port, the value of `DASHBOARD_PORT`) on the machine it runs on. Any other address could let a web page you visit act for you.
+You type the server's address into another device. Instead of the board, a page tells you to open the dashboard on localhost. Nothing is broken: the dashboard has no login, so it answers only `http://localhost:7781` (7781 is the default; if you publish another port, use that port, the value of `DASHBOARD_PORT`) on the machine it runs on. Any other address could let a web page you visit act for you.
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.

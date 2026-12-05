@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
+use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\HandBack\Contract\CheckResults;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
 use Intakt\Core\Outage\Contract\Connectivity;
@@ -36,11 +37,16 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Throwable;
 
 #[AsCommandHandler]
 final readonly class ReviewWithReviewerHandler
 {
+    // Fixed, because an outage is a wait and not a failure: the wait never grows, and the gate is asked again on each delivery.
+    public const int START_WAIT_SECONDS = 60;
+
     public function __construct(
         private ReviewerLeases $leases,
         private Vendor $vendor,
@@ -49,6 +55,8 @@ final readonly class ReviewWithReviewerHandler
         private LiveRoundProgress $progress,
         private EscalationsOfChange $escalations,
         private Connectivity $connectivity,
+        private StartGuard $guard,
+        private MessageBusInterface $commands,
         private CheckResults $checks,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
@@ -59,6 +67,13 @@ final readonly class ReviewWithReviewerHandler
 
     public function __invoke(ReviewWithReviewer $command): void
     {
+        // Asked before the lease is taken, so a refused delivery touches no reviewer row and a reviewer another worker runs keeps running.
+        if (!$this->guard->decideRound()->admits()) {
+            $this->waitForTheStartGate($command);
+
+            return;
+        }
+
         $reviewer = $this->leases->take($command->reviewerId);
         $roundId = $reviewer->round()->id();
 
@@ -78,6 +93,12 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
+    }
+
+    // Queued again instead of thrown, because a thrown wait goes through Messenger's retry, whose delay grows and whose last failure blocks the reviewer.
+    private function waitForTheStartGate(ReviewWithReviewer $command): void
+    {
+        $this->commands->dispatch($command, [new DelayStamp(self::START_WAIT_SECONDS * 1000)]);
     }
 
     private function review(RoundReviewer $reviewer): void
