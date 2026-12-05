@@ -92,7 +92,7 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // Once per round and key: what the ledger holds stands, so a redelivery asks no model and records nothing twice, also after a failure. A head handed over after its escalation was queued is not escalated at all.
+    // Once per round and key, because what the ledger holds stands; a head handed over after its escalation was queued is not escalated.
     private function settle(EscalateRecurringP1 $command): void
     {
         if (null !== $this->recorded->recordedFor($command->round, $command->key)) {
@@ -136,7 +136,7 @@ final readonly class EscalateRecurringP1Handler
         });
     }
 
-    // Asked again and started under the round's and change's locks, as settleOnce() writes, because the judging writing a hand-over holds the change's lock, so none commits between this check and the start.
+    // Asked again and started under the round's and change's locks, because the judging writing a hand-over holds the change's lock.
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
         $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {

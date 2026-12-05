@@ -49,7 +49,7 @@ final readonly class StandingHandOvers
         return null === $events || $this->standIn($heads, $events, $old) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
-    // True when the round's head was handed over for any key in any round on it, because the hand-over is written for the head's first flagging round and a head handed over for one P1 gets no escalation work for another.
+    // True when any round on the round's head was handed over for any key, because a head handed over for one P1 gets no escalation for another.
     /**
      * @param list<ReviewRound> $ofChange
      */
