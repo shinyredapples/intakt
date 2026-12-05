@@ -51,9 +51,9 @@ final readonly class PushRecords
         $record = $this->decoded($last->payload);
         $change = $record['change'] ?? null;
 
-        // Not without its opening, because a record written before openings were recorded must let the forge check the author again: docs/architecture/handed-to-intakt.md
+        // Not without its opening, because a record written before openings were recorded must let the forge check the author again, and so must an update of the App's own pull request, which does not say who opened it: docs/architecture/handed-to-intakt.md
         $opening = $record['opening'] ?? null;
-        $known = is_string($opening) && null !== Opening::tryFrom($opening);
+        $known = is_string($opening) && in_array(Opening::tryFrom($opening), [Opening::Created, Opening::Updated], true);
         // Only against the same main, because a pull request opened against a branch the project has since left is not the pull request against its new default; a record without a base is not trusted either.
         $sameBase = ($record[self::BASE] ?? null) === $pushed->main;
 

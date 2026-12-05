@@ -128,7 +128,7 @@ final class PushToAStubbedGitHubTest extends TestCase
         self::assertSame($pushed->head, $this->scenario->remoteTip());
         self::assertSame('https://github.com/acme/widgets/pull/7', $change->value);
         self::assertSame(['PATCH https://api.github.com/repos/acme/widgets/pulls/7'], array_column($this->github->writes, 0));
-        self::assertSame('created', $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['opening']);
+        self::assertSame('updated_own', $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['opening']);
     }
 
     public function testAProjectWithoutAGitHubEntryIsNotPushed(): void
