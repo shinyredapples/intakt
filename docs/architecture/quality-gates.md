@@ -113,7 +113,9 @@ A paragraph (`MarkdownParagraph`) carries its word count, the line it starts on 
 
 A list marker right after a paragraph line, also after a quoted one, continues that paragraph unless CommonMark lets it start an item there. A marker that continues a paragraph opens no item and no fence. `MarkdownListIndents::startsItem` holds this rule for the fences (`MarkdownCodeBlocks`) and for the lines (`MarkdownLineKinds`).
 
-A marker starts an item only when it sits at most three columns past the content of the innermost item the line stays in (column 0 outside a list). A marker four or more columns past it is indented code or, right after a paragraph line, lazy text of that paragraph: it opens no item, so a `<!--` after it opens no comment. A fence indented less than an item's content ends that item; a fence on a list marker still starts that marker's item. A line opening with `<!--` right after an item's text continues no paragraph, so at a column left of the item's content it ends the item.
+A marker starts an item only when it sits at most three columns past the content of the innermost item the line stays in (column 0 outside a list). A marker four or more columns past it is indented code or, right after a paragraph line, lazy text of that paragraph: it opens no item, so a `<!--` after it opens no comment.
+
+A fence indented less than an item's content ends that item; a fence on a list marker still starts that marker's item. A line opening with `<!--` right after an item's text continues no paragraph, so at a column left of the item's content it ends the item.
 
 A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item. Lists are kept per quote depth, so a quote reads none of the items open outside it.
 
