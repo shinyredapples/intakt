@@ -99,7 +99,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 `intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most ([details](../reference/user-manual.md#deciding-a-rework)).
 
-Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
+Intakt routes that config registers or replaces, and commands config tags unlike their attributes, fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
