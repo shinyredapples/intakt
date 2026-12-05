@@ -39,6 +39,9 @@ framework:
             # On this host's filesystem, so a worker that found the Waiting on you page's lock taken can tell the holder in another worker to publish once more; a cleared cache only loses a mark the holder was about to read.
             !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
                 adapter: cache.app
+            # On this host's filesystem, so the Maintainer's weekly schedule outlives the consumer's hourly restart; a cleared cache only waits for the next weekly run.
+            !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::SCHEDULE_STATE:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -64,4 +67,7 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no out-of-date mark outlives the test that set it.
                 !php/const Intakt\Core\Dashboard\Contract\DashboardServices::WAITING_PAGES:
+                    adapter: cache.adapter.array
+                # In memory, so no schedule state outlives the test that made it.
+                !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::SCHEDULE_STATE:
                     adapter: cache.adapter.array

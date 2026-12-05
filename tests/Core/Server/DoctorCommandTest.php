@@ -180,7 +180,7 @@ final class DoctorCommandTest extends TestCase
         self::assertSame(
             self::WEB."pass: worker threads\npass: server metrics\npass: Mercure hub\n"
             .'fail: workers: no async worker is running, so no review or build moves; the scheduler worker is not running, so pull requests are not watched; '
-            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async and messenger:consume scheduler_watcher scheduler_retention\npass: forge\n",
+            ."fix: restart the container with docker compose restart intakt; outside the container, start them with messenger:consume async and messenger:consume scheduler_watcher scheduler_retention scheduler_maintainer\npass: forge\n",
             $tester->getDisplay(),
         );
     }

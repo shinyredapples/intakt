@@ -19,4 +19,5 @@ enum UntrustedSource: string
     case PullRequestText = 'pull request text';
     case EscalatedFinding = 'escalated finding';
     case EscalationVerdicts = 'escalation verdicts';
+    case FlowReport = 'flow report';
 }

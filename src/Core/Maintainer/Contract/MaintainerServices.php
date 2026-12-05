@@ -8,4 +8,5 @@ namespace Intakt\Core\Maintainer\Contract;
 final readonly class MaintainerServices
 {
     public const string URGENT_SHARE = 'intakt.maintainer.urgent_share';
+    public const string SCHEDULE_STATE = 'intakt.maintainer.schedule_state';
 }

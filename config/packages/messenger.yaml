@@ -54,3 +54,5 @@ framework:
             Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
+            # Queued, so the weekly review's model call runs in a queue worker and never holds up the scheduler consumer that also runs the watcher tick.
+            Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlow: async
