@@ -74,21 +74,6 @@ final readonly class MarkdownLineKinds
     }
 
     /**
-     * @param array<int, list<int>> $listsByDepth
-     * @param list<int>             $lists
-     *
-     * @return array<int, list<int>>
-     */
-    private function listsAfter(array $listsByDepth, int $depth, array $lists): array
-    {
-        // Because CommonMark ends a quote's own lists with the quote, only the lists around it stay open past it.
-        $outer = array_filter($listsByDepth, static fn (int $listDepth): bool => $listDepth < $depth, ARRAY_FILTER_USE_KEY);
-        $outer[$depth] = $lists;
-
-        return $outer;
-    }
-
-    /**
      * @param list<MarkdownLineKind> $kinds
      * @param list<int>              $depths
      */
@@ -146,6 +131,7 @@ final readonly class MarkdownLineKinds
         return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous;
     }
 
+
     /**
      * @param list<int> $lists
      *
@@ -159,5 +145,20 @@ final readonly class MarkdownLineKinds
             in_array($kind, [MarkdownLineKind::Heading, MarkdownLineKind::Break, MarkdownLineKind::Table, MarkdownLineKind::Prose], true) => $this->indents->within($lists, $this->indents->indent($content)),
             default => $lists,
         };
+    }
+
+    /**
+     * @param array<int, list<int>> $listsByDepth
+     * @param list<int>             $lists
+     *
+     * @return array<int, list<int>>
+     */
+    private function listsAfter(array $listsByDepth, int $depth, array $lists): array
+    {
+        // Because CommonMark ends a quote's own lists with the quote, only the lists around it stay open past it.
+        $outer = array_filter($listsByDepth, static fn (int $listDepth): bool => $listDepth < $depth, ARRAY_FILTER_USE_KEY);
+        $outer[$depth] = $lists;
+
+        return $outer;
     }
 }
