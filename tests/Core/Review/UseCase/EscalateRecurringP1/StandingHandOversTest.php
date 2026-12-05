@@ -491,7 +491,7 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange($ledger)->outcomeAtLatestHead('alpha', self::CHANGE);
     }
 
-    // Head e still waits for its judging when f is opened and judged with the key during the recount of read 4.
+    // e waits for its judging when f is judged with the key at read 4.
     public function testOpeningAFlaggingHeadDuringTheFinalReadRestoresTheHold(): void
     {
         $this->handedOverOnTheThirdHead();
