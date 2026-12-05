@@ -136,7 +136,7 @@ final readonly class ReviewChange implements ChangeReviews
         $kept = array_values(array_filter($this->findings->reportedIn($round), static fn (Finding $finding): bool => null === $quotes->reasonToDrop($finding, $change)));
         $verdicts = array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
 
-        return [] !== new FindingsForTheJudgeModel()->split($kept, $verdicts, count($round->reviewers()), $change)[1];
+        return [] !== new FindingsForTheJudgeModel($change)->split($kept, $verdicts, count($round->reviewers()))[1];
     }
 
     // Only a complete round, because the judge reads the findings and verdicts once every reviewer is in; it reads the change, which the round itself cannot.

@@ -105,7 +105,7 @@ final readonly class JudgeRoundHandler
             return Judgement::agreed([], new SameCause());
         }
 
-        [$settled, $toMark] = new FindingsForTheJudgeModel()->split($findings, $this->rounds->verdictsOf($round), count($round->reviewers()), $this->rounds->changeOf($round));
+        [$settled, $toMark] = new FindingsForTheJudgeModel($this->rounds->changeOf($round))->split($findings, $this->rounds->verdictsOf($round), count($round->reviewers()));
         $inPlainCode = Judgement::agreed($settled, new ReviewersAgree()->sameCauses($settled));
 
         if ([] === $toMark) {

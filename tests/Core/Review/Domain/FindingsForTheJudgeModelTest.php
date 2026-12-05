@@ -67,6 +67,16 @@ final class FindingsForTheJudgeModelTest extends TestCase
         self::assertSame([[], []], $this->split([], [new Verdict(Decision::Approve, [], [], [])], 2));
     }
 
+    private function finding(string $id, Severity $severity): Finding
+    {
+        return new Finding($id, $severity, 'src/Thing.php', 3, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+    }
+
+    private function changes(Finding ...$findings): Verdict
+    {
+        return new Verdict(Decision::Changes, array_values($findings), [], []);
+    }
+
     /**
      * @param list<Finding> $kept
      * @param list<Verdict> $verdicts
@@ -75,16 +85,6 @@ final class FindingsForTheJudgeModelTest extends TestCase
      */
     private function split(array $kept, array $verdicts, int $reviewers): array
     {
-        return new FindingsForTheJudgeModel()->split($kept, $verdicts, $reviewers, self::CHANGE);
-    }
-
-    private function changes(Finding ...$findings): Verdict
-    {
-        return new Verdict(Decision::Changes, array_values($findings), [], []);
-    }
-
-    private function finding(string $id, Severity $severity): Finding
-    {
-        return new Finding($id, $severity, 'src/Thing.php', 3, null, 'Text of '.$id.'.', FixableBy::Builder, false, null, null);
+        return new FindingsForTheJudgeModel(self::CHANGE)->split($kept, $verdicts, $reviewers);
     }
 }
