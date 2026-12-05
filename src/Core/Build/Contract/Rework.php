@@ -10,9 +10,9 @@ use Intakt\Plugin\Forge\Contract\HeadReview;
 final readonly class Rework
 {
     /**
-     * @param list<Finding>    $actList
+     * @param list<Finding>     $actList
      * @param list<FailedCheck> $failedChecks
-     * @param list<HeadReview> $otherReviews
+     * @param list<HeadReview>  $otherReviews
      */
     public function __construct(
         public array $actList,

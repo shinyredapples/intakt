@@ -12,16 +12,16 @@ use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuilderPrompt;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\AssembleReworkInput;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInputNotAssembled;
-use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInputNotAssembled;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkNotDecided;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -551,11 +551,6 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $input->assemble(new ReworkRequest('acme', 7), $change, 1);
     }
 
-    private function finding(string $id): Finding
-    {
-        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Builder, false, 'R1', null);
-    }
-
     public function testTheKeyOfAProjectAndANumberDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(new ReworkRequest('acme1', 7)->key(), new ReworkRequest('acme', 17)->key());
@@ -566,6 +561,11 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
+    }
+
+    private function finding(string $id): Finding
+    {
+        return new Finding($id, Severity::P1, 'src/A.php', 3, null, 'Fix the thing.', FixableBy::Builder, false, 'R1', null);
     }
 
     private function listRedPullRequest(): void
