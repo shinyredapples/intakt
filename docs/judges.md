@@ -29,7 +29,7 @@ First clone and start Intakt as in steps 1 and 2 of path a.
 2. Restart as the page says: `docker compose restart intakt`, so the sample project gets its reviewers. Wait until `docker compose ps` shows the container as healthy.
 3. Reload http://localhost:7781/setup: card 2 now reads "1 project is configured." and lists the `sample` project. Then start the live review:
    - **If you skipped path a:** press **Start the first review** in card 3. Its live review page opens: each reviewer's row fills in as it answers, then the owl's verdict card gives the outcome and the groups below it list what to fix.
-   - **If you played path a:** card 3 shows **Open the review** for the recorded run and no start button. Run `docker compose exec intakt php bin/console intakt:demo` instead. It runs the same live review and prints the verdict, each reviewer, the act list and an "Open the review:" line with the address of its review page.
+   - **If you played path a:** card 3 shows **Open the review** for the recorded run and no start button. Run `docker compose exec intakt php bin/console intakt:demo` instead. It runs the same live review and prints the verdict, each reviewer, the act list and an "Open the review:" line with the address of its review page. If the provider is rate limiting the key (every configured provider answers 429), it prints only "The provider is busy" with what to do (try again in a minute, or add a key or account for another provider) and stops with exit code 1, without a verdict or a review address.
 
 ## c. With your agent over MCP
 
