@@ -214,6 +214,25 @@ final class GitHubChangeReadsTest extends TestCase
         self::assertEquals([new HeadReview(RecordedTrust::WRITER, "On src/Count.php line 12:\nWriter finding.")], $this->writtenOnHead());
     }
 
+    public function testALineCommentOfAnotherTrustedAccountOnAWritersReviewIsReadUnderItsOwnAuthor(): void
+    {
+        $this->listReviews([$this->review(1, RecordedTrust::WRITER, 'Review summary.')]);
+        $this->listComments([$this->comment(1, RecordedTrust::WRITER, 'Writer finding.'), $this->comment(1, RecordedTrust::MAINTAINER, 'Maintainer finding.')]);
+
+        self::assertEquals([
+            new HeadReview(RecordedTrust::WRITER, "Review summary.\n\nOn src/Count.php line 12:\nWriter finding."),
+            new HeadReview(RecordedTrust::MAINTAINER, "On src/Count.php line 12:\nMaintainer finding."),
+        ], $this->writtenOnHead());
+    }
+
+    public function testALineCommentJoinsItsReviewWhenTheLoginsDifferOnlyInLetterCase(): void
+    {
+        $this->listReviews([$this->review(1, RecordedTrust::WRITER, 'Review summary.')]);
+        $this->listComments([$this->comment(1, strtoupper(RecordedTrust::WRITER), 'Writer finding.')]);
+
+        self::assertEquals([new HeadReview(RecordedTrust::WRITER, "Review summary.\n\nOn src/Count.php line 12:\nWriter finding.")], $this->writtenOnHead());
+    }
+
     public function testAPageThatNamesANextOneIsFollowed(): void
     {
         $full = array_map(fn (int $number): array => $this->review($number, RecordedTrust::WRITER, 'Text '.$number), range(1, 100));

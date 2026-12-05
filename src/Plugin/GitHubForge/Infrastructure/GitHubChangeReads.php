@@ -142,7 +142,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $trust = [];
 
         foreach ($authors as $author) {
-            $key = strtolower($author);
+            $key = self::keyOf($author);
 
             if (!array_key_exists($key, $trust)) {
                 $trust[$key] = $this->trustOf($pull, $author);
@@ -175,7 +175,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     {
         $own = array_column(array_filter($reviews, static fn (array $review): bool => self::isOwn($review, $trust)), 'id');
         $others = array_filter($reviews, static fn (array $review): bool => !in_array($review['id'], $own, true) && self::steers($trust, $review['author']));
-        $comments = array_filter($comments, static fn (array $comment): bool => (!in_array($comment['review'], $own, true) || SteeringTrust::OwnIdentity !== $trust[strtolower($comment['author'])]) && self::steers($trust, $comment['author']));
+        $comments = array_filter($comments, static fn (array $comment): bool => (!in_array($comment['review'], $own, true) || SteeringTrust::OwnIdentity !== $trust[self::keyOf($comment['author'])]) && self::steers($trust, $comment['author']));
 
         return $this->joined(array_values($others), array_values($comments));
     }
@@ -186,7 +186,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
      */
     private static function isOwn(array $review, array $trust): bool
     {
-        return SteeringTrust::OwnIdentity === $trust[strtolower($review['author'])] && array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review['body'], $marker));
+        return SteeringTrust::OwnIdentity === $trust[self::keyOf($review['author'])] && array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review['body'], $marker));
     }
 
     /**
@@ -194,10 +194,10 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
      */
     private static function steers(array $trust, string $author): bool
     {
-        return $trust[strtolower($author)]?->steers() ?? false;
+        return $trust[self::keyOf($author)]?->steers() ?? false;
     }
 
-    // A comment goes with its review, so a review with an empty summary is read as its comments; one whose review is not on the head (the comment moved with the code) stands alone.
+    // A comment goes with its review only when the same account wrote both, so a review with an empty summary is read as its comments and a reply keeps its own author; every other comment (another account's reply, or one whose review is not on the head) stands alone.
     /**
      * @param list<array{id: int, author: string, body: string}>      $reviews
      * @param list<array{review: ?int, author: string, text: string}> $comments
@@ -206,13 +206,27 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
      */
     private function joined(array $reviews, array $comments): array
     {
-        $ids = array_column($reviews, 'id');
         $read = array_map(static fn (array $review): HeadReview => new HeadReview($review['author'], implode("\n\n", array_filter(
-            [$review['body'], ...array_column(array_filter($comments, static fn (array $comment): bool => $comment['review'] === $review['id']), 'text')],
+            [$review['body'], ...array_column(array_filter($comments, static fn (array $comment): bool => self::joins($comment, $review)), 'text')],
             static fn (string $part): bool => '' !== $part,
         ))), $reviews);
-        $alone = array_map(static fn (array $comment): HeadReview => new HeadReview($comment['author'], $comment['text']), array_filter($comments, static fn (array $comment): bool => !in_array($comment['review'], $ids, true)));
+        $alone = array_filter($comments, static fn (array $comment): bool => !array_any($reviews, static fn (array $review): bool => self::joins($comment, $review)));
 
-        return array_values(array_filter([...$read, ...array_values($alone)], static fn (HeadReview $review): bool => '' !== $review->body));
+        return array_values(array_filter([...$read, ...array_map(static fn (array $comment): HeadReview => new HeadReview($comment['author'], $comment['text']), array_values($alone))], static fn (HeadReview $review): bool => '' !== $review->body));
+    }
+
+    /**
+     * @param array{review: ?int, author: string, text: string} $comment
+     * @param array{id: int, author: string, body: string}      $review
+     */
+    private static function joins(array $comment, array $review): bool
+    {
+        return $comment['review'] === $review['id'] && self::keyOf($comment['author']) === self::keyOf($review['author']);
+    }
+
+    // Without case, because GitHub logins are case-insensitive and the trust read and the joining must name the same account.
+    private static function keyOf(string $author): string
+    {
+        return strtolower($author);
     }
 }
