@@ -28,15 +28,15 @@ Keys never go into a committed file. Put them in one of these places:
 2. **`.env.local`,** for everything else: copy `.env.dist` to `.env.local` and fill in the variables above.
 3. **Symfony secrets,** for example `php bin/console secrets:set ANTHROPIC_API_KEY`.
 
-A key in `.env.local` or in the secrets always wins over one kept from the setup wizard. After you add or change a key, restart Intakt so it reads it.
+A key in `.env.local` or in the secrets always wins over one kept from the setup wizard. Restart Intakt after you add or change a key.
 
 ## Two labs, one Hugging Face token
 
 A Hugging Face token (`HF_TOKEN`) is the cheapest way to get two labs. In the container, Intakt hands it to `openai_compatible` with the Hugging Face router, unless you set that provider's own variables. The demo then runs `correctness` on Kimi K3.1 Pro and `security` on DeepSeek V4 Pro.
 
-Each of those models is pinned at a second company behind the router too. When the first company rate-limits the demo, the review goes on at the second one with the same model.
+Each model also runs at a second company behind the router, so one company's rate limit does not stop the demo.
 
-Two separate providers are the stronger setup, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
+Two separate providers are stronger, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
 
 A model name on the router can end in a routing policy such as `:fastest` or `:cheapest`. The router then picks the company that runs each call, so a rate limit on that model pauses only the account, not one company behind the router.
 
