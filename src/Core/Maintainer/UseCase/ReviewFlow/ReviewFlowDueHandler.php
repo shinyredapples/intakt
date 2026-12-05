@@ -27,7 +27,7 @@ final readonly class ReviewFlowDueHandler
         $this->weeks->queueOnce($due->project, $this->currentWeek(), fn () => $this->commands->dispatch(new ReviewFlow($due->project)));
     }
 
-    // The Monday of MaintainerSchedule::FIRST_RUN's weekday and hour at or before now.
+    // Monday 06:00 UTC, because MaintainerSchedule::FIRST_RUN starts the checks then, so a week's first check is the one that queues it.
     private function currentWeek(): string
     {
         $now = DateTimeImmutable::createFromInterface($this->clock->now())->setTimezone(new DateTimeZone('UTC'));

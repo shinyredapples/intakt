@@ -101,7 +101,7 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
         self::assertEquals([new ReviewFlow('alpha'), new ReviewFlow('alpha')], $this->queued());
     }
 
-    // Each Worker run stands for one check of the scheduler consumer, which catches the handler's failure as it does on an install.
+    // On a real Worker, because the scheduler consumer catches the handler's failure and saves its checkpoint anyway, which is how an install lost the week.
     public function testAQueueThatFailsAtOneCheckGetsTheWeeksReviewAtTheNextCheck(): void
     {
         $this->async->down = true;
@@ -224,7 +224,7 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
      */
     private function queued(): array
     {
-        return array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), [...$this->async->getSent()]);
+        return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $this->async->getSent()));
     }
 
     private function pinnedClock(): PinnableClock
