@@ -232,11 +232,6 @@ final class SampleProjectDataTest extends TestCase
         ];
     }
 
-    private function broken(string $path): LogicException
-    {
-        return new LogicException(sprintf('The sample project data file %s has no valid %s.', $this->file(), $path));
-    }
-
     /**
      * @param array<string, mixed> $contents
      */
@@ -250,5 +245,10 @@ final class SampleProjectDataTest extends TestCase
     private function file(): string
     {
         return $this->directory.'/sample-project.yaml';
+    }
+
+    private function broken(string $path): LogicException
+    {
+        return new LogicException(sprintf('The sample project data file %s has no valid %s.', $this->file(), $path));
     }
 }
