@@ -84,9 +84,11 @@ A head Intakt builds keeps its gating checks, as strict as before: the pre-push 
 
 The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
 
-`CheckResults::ofHead()` reads the result for that exact head only; a newer head has none. The check runs on the accepted head, and the push signs it into another commit, the one the round reviews, so `PushBranch` calls `CheckResults::carryToSigned(accepted, signed)` after verifying the signatures: the signed head gets a copy of the accepted head's result, a signed head that already has a result of its own keeps it (a retried push does not overwrite it), and a head without one gets none ([Branch push](branch-push.md)). A failed or missing result blocks no review.
+`CheckResults::ofHead()` reads the result for that exact head only; a newer head has none. A failed or missing result blocks no review.
 
-`ReviewWithReviewerHandler` puts that result into `ReviewBrief::$check` (#4310), looked up by the round's head (`ReviewRound::identity()`); a round stored before identities were recorded gets none. `ReviewerPrompt` shows it fenced (see [Reviewer agent](reviewer-agent.md)). Tests: `tests/Core/Review/UseCase/RunReviewRound/CheckResultInBriefTest.php`.
+The check runs on the accepted head, and the push signs it into another commit, the one the round reviews. So `PushBranch` calls `CheckResults::carryToSigned(accepted, signed)` after verifying the signatures: the signed head gets a copy of the accepted head's result, a signed head that already has a result of its own keeps it (a retried push does not overwrite it), and a head without one gets none ([Branch push](branch-push.md)).
+
+`ReviewWithReviewerHandler` puts that result into `ReviewBrief::$check` (#4310); `HeadCheckOfRound` looks it up by the round's head (`ReviewRound::identity()`), and a round stored before identities were recorded gets none. `ReviewerPrompt` shows it fenced (see [Reviewer agent](reviewer-agent.md)). Tests: `tests/Core/Review/UseCase/RunReviewRound/CheckResultInBriefTest.php`.
 
 A reviewer does not repeat the check: the instructions of both lanes (`ReviewerPrompt::CHECKS`, #2602, see [Reviewer agent](reviewer-agent.md)) say never to run the whole check or the whole test runner, and allow a probe the reviewer wrote or a single test file to prove a finding.
 

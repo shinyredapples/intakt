@@ -56,7 +56,11 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   From round two it is also given the open findings of earlier rounds with their persistent ids (plan T10), each fenced, and it reads the checkout through its tools, each answer fenced; the other inputs arrive with their tasks.
 
-  Check result (#4310): when the pre-push check job recorded a result for the exact head under review (either recorded for the checked commit and copied by the push to the signed commit it reviews, or recorded by a check that ran on the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count. The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given. The result decides nothing: no guard reads it, a failed or missing one blocks no review, and a steered result can only mislead a reviewer that still judges the code.
+  Check result (#4310): when the pre-push check job recorded a result for the exact head under review (either recorded for the checked commit and copied by the push to the signed commit it reviews, or recorded by a check that ran on the signed commit itself, which a copy never replaces), the reviewer is also given it, fenced as `check result`: the verdict with Intakt's fixed reason, the duration, and, when the check's result line named them, the passed gates and the test count.
+
+  The gate names come from output of model-written code, limited to short lowercase names, so they stay fenced, and their line is cut at about 2000 bytes with a count of the rest, so a check that names thousands of gates cannot crowd the diff out of the prompt; no log text is given.
+
+  The result decides nothing: no guard reads it, a failed or missing one blocks no review, and a steered result can only mislead a reviewer that still judges the code.
 
   A reviewer asked again after a `changes` or `blocked` answer that named no finding also gets one fixed message of Intakt's own as its last user message, with an example finding of Intakt's own, asking it to name its findings or approve; it carries no outside text, so it is not fenced.
 
