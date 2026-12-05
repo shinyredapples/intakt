@@ -56,7 +56,7 @@ final readonly class ReworkPullRequestCommand
     // After the accepted line, which keeps its text, so a failure here leaves the decision recorded and says only that no input exists.
     private function assembled(SymfonyStyle $io, ReworkRequest $request, ReworkDecision $decision): int
     {
-        // An accepted decision always names its pull request; a decision without one has nothing to assemble.
+        // Because an accepted decision always names its pull request, and one without it has nothing to assemble.
         if (!$decision->change instanceof OpenChange) {
             return Command::SUCCESS;
         }
