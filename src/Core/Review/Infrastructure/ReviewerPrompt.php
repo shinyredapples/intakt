@@ -226,7 +226,7 @@ final readonly class ReviewerPrompt
         $bytes = 0;
 
         foreach ($gates as $gate) {
-            $bytes += strlen($gate) + 2;
+            $bytes += strlen($gate) + ([] === $shown ? 0 : 2);
 
             if ($bytes > self::GATE_LINE_BYTES) {
                 break;

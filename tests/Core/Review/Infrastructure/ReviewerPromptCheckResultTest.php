@@ -105,6 +105,22 @@ final class ReviewerPromptCheckResultTest extends TestCase
         self::assertStringContainsString("passed gates: (1 more not shown)\n", $block);
     }
 
+    public function testAGateNameExactlyAsLongAsTheGateLineIsShown(): void
+    {
+        $gate = str_repeat('g', 2000);
+
+        $block = (string) array_first($this->checkBlocks($this->userTexts(new HeadCheckResult(CheckVerdict::Passed, 5000, new PassedGates($gate), null))));
+
+        self::assertStringContainsString('passed gates: '.$gate."\n", $block);
+    }
+
+    public function testAGateNameOneByteLongerThanTheGateLineIsCounted(): void
+    {
+        $block = (string) array_first($this->checkBlocks($this->userTexts(new HeadCheckResult(CheckVerdict::Passed, 5000, new PassedGates(str_repeat('g', 2001)), null))));
+
+        self::assertStringContainsString("passed gates: (1 more not shown)\n", $block);
+    }
+
     public function testGatesThatFitTheLineAreAllShownWithoutACount(): void
     {
         $gates = array_map(static fn (int $number): string => sprintf('gate-%093d', $number), range(1, 20));
