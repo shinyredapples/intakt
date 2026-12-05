@@ -675,7 +675,7 @@ final class StandingHandOversTest extends KernelTestCase
         return $last;
     }
 
-    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones.
+    // Canonical rounds from before the migration, older than the old-spelling ones, because the migration keeps both sets.
     private function flaggedOnABCUnderAnOldSpelling(): string
     {
         $this->judgedOnPullRequest('a');

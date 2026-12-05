@@ -173,7 +173,7 @@ final readonly class StandingHandOvers
         }
 
         // Also on the latest head, because a newer head released only itself.
-        $latest = $this->roundsOnTheHeadOf((string) array_key_first($heads), $heads);
+        $latest = $this->roundsOnTheHeadOf(array_key_first($heads), $heads);
 
         return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round] || isset($latest[$handOver->round]))
             || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id] || isset($latest[$id]));
