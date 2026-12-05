@@ -89,7 +89,7 @@ Every setting, option and rule is in the [complete reference](../reference/user-
 
 The `left-undone` check of `bin/check` refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
-Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
+Strings, lines indented under a YAML `run: |` and shell here-document bodies do not count; a comment after such a body does.
 
 A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If it accepts, it gathers the builder's input: task, Intakt's latest findings, fenced text from reviewers with write access (unchecked ones left out) and the failed checks ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If so, it gathers the task, Intakt's findings, failed checks (one CI read) and fenced head reviews and line comments by writers, each under its author. Reviews by Intakt's App with its marker are skipped, `-v` prints literal text, and over ten pages fails ([details](../reference/user-manual.md#deciding-a-rework)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
