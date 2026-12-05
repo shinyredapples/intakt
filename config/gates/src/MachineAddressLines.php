@@ -126,10 +126,9 @@ final readonly class MachineAddressLines
             && 1 === preg_match(self::CONCATENATION, substr($before, 0, -1));
     }
 
+    // Because a quoted path may hold any character up to its closing quote, it is compared whole with the text after its closing quote, so only the exact container path passes.
     /**
-     * Because a quoted path may hold any character up to its closing quote, it is compared whole, so only the exact container path passes.
-     *
-     * @return array{string, string} the path and the text after it (after its closing quote, if quoted)
+     * @return array{string, string}
      */
     private function wholePathAt(string $line, int $offset): array
     {
