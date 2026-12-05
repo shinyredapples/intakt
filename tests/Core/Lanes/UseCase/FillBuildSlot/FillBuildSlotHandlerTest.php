@@ -26,6 +26,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\Claim;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\SlotStillOutranked;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -39,10 +40,12 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotHandler::class)]
 #[CoversClass(Claim::class)]
+#[CoversClass(SlotStillOutranked::class)]
 #[CoversClass(BuildSlots::class)]
 #[CoversClass(LaneTasks::class)]
 #[CoversClass(BuildSlot::class)]
@@ -385,6 +388,32 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(1, $this->starts()->thisWeek($clock->now())->of('alpha'));
+    }
+
+    // Forced order: after every pick, other slots that were freed and filled again commit a start of the picked project, so each walk's claim is outranked; the fill must give the message back while both projects still have work, not acknowledge it with the slot free.
+    public function testAFillOutrankedInEveryWalkIsGivenBackToMessengerWithTheSlotFree(): void
+    {
+        $byProject = ['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)];
+        $walks = 0;
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(function (string $project) use ($byProject, &$walks): WorkPick {
+            ++$walks;
+            $this->starts()->record($project, $this->utc(self::WEDNESDAY));
+
+            return WorkPick::picked($byProject[$project][0]);
+        });
+        $thrown = null;
+
+        try {
+            $this->fillAmong(1, $source, ['alpha' => 50, 'beta' => 50]);
+        } catch (SlotStillOutranked $outranked) {
+            $thrown = $outranked;
+        }
+
+        self::assertInstanceOf(RecoverableExceptionInterface::class, $thrown);
+        self::assertSame(3, $walks);
+        self::assertSame([], $this->heldBySlots());
+        self::assertSame(['waiting', 'waiting'], $this->placesOf(7, 8));
     }
 
     protected function setUp(): void

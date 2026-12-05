@@ -113,7 +113,7 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         return $this->manager()->getConnection();
     }
 
-    // The admission lock comes first, as in the fill, so no claim holds a branch while it waits for the admission row; on SQLite the lock writes nothing and the claim takes the write lock.
+    // The admission lock comes first, as in the fill (FillBuildSlotLockOrderTest holds the handler to that order), so no claim holds a branch while it waits for the admission row; on SQLite the lock writes nothing and the claim takes the write lock.
     private function admit(BuildSlots $slots, int $slot, int $task): void
     {
         $slots->lockAdmission();

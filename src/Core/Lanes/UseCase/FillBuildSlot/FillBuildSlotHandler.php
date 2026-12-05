@@ -77,12 +77,17 @@ final readonly class FillBuildSlotHandler
         }
     }
 
-    // An outranked claim means another slot committed a start after this walk read the order, or the week turned and its standing started again from nothing. One walk per slot covers every other slot starting since (only a release frees one again, which queues its own fill), and one more covers the week turning during the fill.
+    // An outranked claim means another slot committed a start after this walk read the order, or the week turned and its standing started again from nothing. One walk per slot and one for the week turning cover the usual case; a slot that is freed and started again meanwhile can outrank the fill once more, so a fill still outranked after them gives the message back to Messenger instead of acknowledging it while eligible work waits.
     private function fill(FillBuildSlot $command): void
     {
         $contenders = $this->projectsWithAShare();
+        $walksAtMost = $this->slotCount + 1;
 
-        for ($walks = 0; $walks <= $this->slotCount && [] !== $contenders; ++$walks) {
+        for ($walks = 0; [] !== $contenders; ++$walks) {
+            if ($walksAtMost === $walks) {
+                throw SlotStillOutranked::of($command->slot, $walks);
+            }
+
             $contenders = $this->contendersLeftAfterAWalk($command->slot, $contenders);
         }
     }

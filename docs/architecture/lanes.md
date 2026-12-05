@@ -47,7 +47,11 @@ The lock is taken before the claim, so no claim holds a branch's unique index en
 
 A project no longer first (another slot started its task after this fill read the order, or the week turned and the standing started again) is outranked: the claim and its start are rolled back and the order is read again, at most once per slot and once more for the week turning.
 
-Tests of the admission, on SQLite: `FillBuildSlotHandlerTest` (the project furthest behind, nothing to build, share 0, no later project asked once one offers a task, a name of digits, the forced-order outranked claim, the midnight crossing in `testAStartIsChargedToTheWeekWhoseStandingAdmittedItWhenTheClockCrossesMidnight`, and the week turning during the only slot's pick in `testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick`).
+A slot freed and started again meanwhile can outrank the fill each time, so a fill still outranked after those reads throws `SlotStillOutranked`, a `RecoverableMessageHandlingException`, and Messenger brings the message back instead of acknowledging it while eligible work waits.
+
+Tests of the admission, on SQLite: `FillBuildSlotHandlerTest` (the project furthest behind, nothing to build, share 0, no later project asked once one offers a task, a name of digits, the forced-order outranked claim, a fill outranked in every walk given back to Messenger, the midnight crossing in `testAStartIsChargedToTheWeekWhoseStandingAdmittedItWhenTheClockCrossesMidnight`, and the week turning during the only slot's pick in `testTheOnlySlotTakesTheTaskOfTheNewWeeksLeaderWhenTheWeekTurnsDuringThePick`).
+
+`FillBuildSlotLockOrderTest` records the handler's statements: in the claim transaction the admission lock comes before the claim on PostgreSQL, MySQL and MariaDB (CI `persistence`), and on SQLite, where the lock writes nothing, the claim is the transaction's first statement.
 
 `tests/Core/Lanes/Infrastructure/BuildSlotsAdmissionLockTest.php`, on SQLite and in CI: a second admission on another slot is refused while the first is open, and goes through after its commit or rollback; a claim on slot 1 of the branch an open admission holds is refused while it is open and loses the branch to the unique index after its commit. On SQLite the second claim meets the write lock; on the other engines (CI) the admission row, where PostgreSQL may refuse with `55P03`.
 
