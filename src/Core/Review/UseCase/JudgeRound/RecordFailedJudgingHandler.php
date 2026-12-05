@@ -53,13 +53,16 @@ final readonly class RecordFailedJudgingHandler
             $checkoutRoot = $round->checkoutRoot();
         });
 
-        // After the commit, so a log that cannot be written does not take the record and the queued publication back; the round's change is published even then, because the round no longer runs and an open page that lists it as running would keep doing so. Announced last, because a listener removes the checkout the round read.
+        // After the commit, so a log that cannot be written does not take the record and the queued publication back; the round's change is published even then, because the round no longer runs and an open page that lists it as running would keep doing so. Announced last, because a listener removes the checkout the round read, and announced even when the publication throws, because a redelivery finds the failure recorded and would never announce it.
         if (null !== $checkoutRoot) {
             try {
                 $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
             } finally {
-                $this->progress->publishLatest(Uuid::fromString($command->roundId));
-                $this->events->dispatch(new RoundLeftUnjudged($command->roundId, $checkoutRoot));
+                try {
+                    $this->progress->publishLatest(Uuid::fromString($command->roundId));
+                } finally {
+                    $this->events->dispatch(new RoundLeftUnjudged($command->roundId, $checkoutRoot));
+                }
             }
         }
     }

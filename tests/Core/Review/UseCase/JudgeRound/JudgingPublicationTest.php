@@ -107,6 +107,28 @@ final class JudgingPublicationTest extends KernelTestCase
         self::assertSame([[$roundId, realpath(__DIR__.'/../RunReviewRound')]], $announced);
     }
 
+    // A redelivery finds the failure recorded and announces nothing, so a progress publication that throws must not keep the first announcement back.
+    public function testAJudgingThatFailsForGoodAnnouncesTheRoundLeftUnjudgedEvenWhenItsProgressCannotBePublished(): void
+    {
+        $roundId = $this->completedRound();
+        $announced = [];
+        $this->fixture->events->addListener(RoundLeftUnjudged::class, static function (RoundLeftUnjudged $event) use (&$announced): void {
+            $announced[] = $event->roundId;
+        });
+        $failure = new RuntimeException('The progress could not be published.');
+        $this->fixture->updates->whilePublishingNextRoundChange = static fn () => throw $failure;
+
+        try {
+            $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+            self::fail('The progress publication was expected to fail.');
+        } catch (RuntimeException $thrown) {
+            self::assertSame($failure, $thrown);
+        }
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+
+        self::assertSame([$roundId], $announced);
+    }
+
     // The failure leaves the round's counts as they were, so the worker that holds the round's progress must see the failure itself to publish the change another worker could not.
     public function testAJudgingThatFailsForGoodWhileAnotherWorkerPublishesTheRoundPublishesItAgain(): void
     {
