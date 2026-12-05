@@ -164,7 +164,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     {
         $this->weekly(Account::DEFAULT, 95.0, '+2 days');
 
-        $this->platform(new NoCooldowns())->secondsUntilFree('big');
+        $this->platform(new NoCooldowns())->secondsUntilStart('big');
 
         self::assertSame([], $this->picks->recorded);
     }
@@ -174,12 +174,23 @@ final class AccountFailoverPlatformPickTest extends TestCase
         $this->weekly(Account::DEFAULT, 95.0, '+2 days');
         $this->weekly('team', 95.0, '+3 hours');
 
-        self::assertSame(3 * 3600, $this->platform(new NoCooldowns())->secondsUntilFree('big'));
+        self::assertSame(3 * 3600, $this->platform(new NoCooldowns())->secondsUntilStart('big'));
 
         self::assertEquals([new AccountPick(Provider::ClaudeCode, null, [
             new LeftOutAccount($this->account(Account::DEFAULT), LeftOutCause::AtWeeklyCeiling, $this->at('+2 days')),
             new LeftOutAccount($this->account('team'), LeftOutCause::AtWeeklyCeiling, $this->at('+3 hours')),
         ], $this->clock->now())], $this->picks->recorded);
+    }
+
+    // A vendor reads the wait after a started call failed, when no start is refused, so the plain read records nothing.
+    public function testAWaitReadAfterAStartedCallRecordsNoPickEvenWhenNoAccountIsFree(): void
+    {
+        $this->weekly(Account::DEFAULT, 95.0, '+2 days');
+        $this->weekly('team', 95.0, '+3 hours');
+
+        self::assertSame(3 * 3600, $this->platform(new NoCooldowns())->secondsUntilFree('big'));
+
+        self::assertSame([], $this->picks->recorded);
     }
 
     public function testAFailedAppendIsLoggedAndTheCallStillStarts(): void
@@ -196,7 +207,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     {
         $ranking = new ResetMovingRanking($this->at('+3 hours'), $this->at('+5 hours'));
 
-        $wait = $this->platformRankedBy($this->everyAccountCoolingFor(60), $ranking)->secondsUntilFree('big');
+        $wait = $this->platformRankedBy($this->everyAccountCoolingFor(60), $ranking)->secondsUntilStart('big');
 
         self::assertSame(3 * 3600, $wait);
         self::assertEquals($this->at(sprintf('+%d seconds', $wait)), $ranking->recorded?->leftOut[0]->resetsAt);
@@ -261,7 +272,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     private function teamCoolingFor(int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static fn (Account $account): int => 'team' === $account->name ? $seconds : 0);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (Account $account): ?DateTimeImmutable => 'team' === $account->name && 0 < $seconds ? $this->at(sprintf('+%d seconds', $seconds)) : null);
 
         return $cooldowns;
     }
@@ -269,7 +280,7 @@ final class AccountFailoverPlatformPickTest extends TestCase
     private function everyAccountCoolingFor(int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn($seconds);
+        $cooldowns->method('freeAt')->willReturnCallback(fn (): DateTimeImmutable => $this->at(sprintf('+%d seconds', $seconds)));
 
         return $cooldowns;
     }

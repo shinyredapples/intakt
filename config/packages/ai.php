@@ -31,6 +31,9 @@ use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Infrastructure\BuildRoutingConfiguration;
+use Intakt\Core\Dashboard\Contract\DashboardServices;
+use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
+use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
@@ -98,6 +101,10 @@ return static function (ContainerConfigurator $container): void {
     $projectsFile = $environmentValue('INTAKT_CONFIG') ?? __DIR__.'/../intakt.yaml';
     /** @var array<string, mixed> $contents */
     $contents = is_file($projectsFile) ? Yaml::parseFile($projectsFile) ?? [] : [];
+    // Before the trees take their parts, so the page tells set values from defaults.
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::escaped($contents));
+    // Null for the built-in path, so the page can name the origin.
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_VARIABLE, $environmentValue('INTAKT_CONFIG'));
     $contentProjects = $contents['projects'] ?? [];
     // Each module's tree refuses keys it does not know, so a project's review section goes to the review tree only and its mode to the mode tree only; a projects value that is no map stays as written for the projects tree to refuse.
     $reviews = [];
@@ -419,6 +426,9 @@ return static function (ContainerConfigurator $container): void {
     $container->services()->set(ProbeCodexLoginCommand::class)
         ->autowire()
         ->autoconfigure()
+        ->arg('$codex', new Parameter(Provider::Codex->parameter()));
+    $container->services()->set(InstallSettings::class)
+        ->autowire()
         ->arg('$codex', new Parameter(Provider::Codex->parameter()));
     // Built from the watch sections here, because the Contract class takes typed labels and the parameter holds arrays.
     $container->services()->set(EligibilityLabels::class)
