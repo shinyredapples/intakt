@@ -81,11 +81,11 @@ final readonly class SymfonyAiVendor implements Vendor
         $answering = $this->answering($project, $tier);
         $substitute = $this->substituteOf($project, $tier, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
-        $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
+        $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $this->inTimeLeft($asked, $started));
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $request);
         $retry = fn (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure): Verdict => match (true) {
-            !$this->leavesRoomForAnotherJob($answering, $request, $started) => throw $failure,
+            !$this->leavesTimeForAnotherJob($answering, $request, $started) => throw $failure,
             $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
             $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($request)),
             $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($request)),
@@ -162,15 +162,26 @@ final readonly class SymfonyAiVendor implements Vendor
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
     }
 
-    // A job review is tried again only when a whole new job still ends inside the reviewer's ceiling, because a verdict after it is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
-    private function leavesRoomForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
+    // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
+    private function inTimeLeft(ReviewRequest $request, DateTimeImmutable $started): ReviewRequest
     {
-        if (!$this->runsInAJob($answering, $request)) {
-            return true;
+        $job = $request->job;
+        if (!$job instanceof JobReview) {
+            return $request;
         }
-        $spent = $this->clock->now()->getTimestamp() - $started->getTimestamp();
 
-        return $spent + JobReview::LONGEST_SECONDS + self::JOB_SETUP_SECONDS <= ReviewCeiling::SECONDS;
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($this->secondsLeft($started) - self::JOB_SETUP_SECONDS));
+    }
+
+    private function secondsLeft(DateTimeImmutable $started): int
+    {
+        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp());
+    }
+
+    // No new job starts when only the setup margin is left, because it would have no time of its own.
+    private function leavesTimeForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
+    {
+        return !$this->runsInAJob($answering, $request) || $this->secondsLeft($started) > self::JOB_SETUP_SECONDS;
     }
 
     // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.

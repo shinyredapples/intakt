@@ -74,6 +74,9 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictUnreadable::class)]
 final class JobReviewVendorTest extends TestCase
 {
+    // SymfonyAiVendor's margin for the clone and the work around a job.
+    private const int SETUP_SECONDS = 300;
+
     private InMemoryLedger $ledger;
 
     private MockClock $clock;
@@ -167,12 +170,38 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
     }
 
-    public function testAnUnreadableJobVerdictIsNotTriedAgainWhenAnotherJobWouldEndPastTheCeiling(): void
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function firstJobLengths(): iterable
+    {
+        yield 'a first job of 1600 seconds' => [1600];
+        yield 'a first job past the longest limit' => [JobReview::LONGEST_SECONDS + 1];
+    }
+
+    #[DataProvider('firstJobLengths')]
+    public function testASecondJobIsAskedForAtMostTheTimeLeftInTheHoldLessTheSetupMargin(int $firstJob): void
     {
         $started = $this->clock->now()->getTimestamp();
+        $limits = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use ($firstJob, &$limits): JobVerdict {
+            $limits[] = $job->seconds;
+            $this->clock->sleep(1 === count($limits) ? $firstJob : $job->seconds);
+
+            return 1 === count($limits) ? new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+        self::assertSame([JobReview::LONGEST_SECONDS, ReviewCeiling::SECONDS - $firstJob - self::SETUP_SECONDS], $limits);
+        self::assertLessThan(ReviewCeiling::SECONDS, $this->clock->now()->getTimestamp() - $started);
+    }
+
+    public function testAnUnreadableJobVerdictIsNotTriedAgainWhenOnlyTheSetupMarginIsLeft(): void
+    {
         $jobs = $this->createMock(JobReviewer::class);
         $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
-            $this->clock->sleep(JobReview::LONGEST_SECONDS + 1);
+            $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS);
 
             return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
         });
@@ -182,8 +211,6 @@ final class JobReviewVendorTest extends TestCase
             self::fail('An unreadable verdict was taken as a verdict.');
         } catch (VerdictUnreadable) {
         }
-
-        self::assertLessThan(ReviewCeiling::SECONDS, $this->clock->now()->getTimestamp() - $started);
     }
 
     /**

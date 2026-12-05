@@ -59,7 +59,7 @@ final readonly class ReviewerInJob implements JobReviewer
 
         // Removed also when the job throws, because a head must not stay on the host.
         try {
-            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login);
+            $run = new ReviewJobRequest($request->brief->change->project, $clone, $job->head->hash, $job->reviewer, $model, $prompt, $login, $job->seconds);
             $answer = $this->jobs->run($run);
             $read = $this->confirmedRead($clone, $job, $answer);
         } catch (ReviewJobFailure $failure) {

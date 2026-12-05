@@ -28,6 +28,8 @@ final readonly class ReviewJobRequest
         public string $prompt,
         // Null only for a run whose CLI needs none, because a job is given the login of the account it runs on and no other.
         public ?AccountLogin $login = null,
+        // The job's time limit, set by the vendor from the time left in the reviewer's hold.
+        public int $seconds = JobReview::LONGEST_SECONDS,
     ) {
         // Refused here, because the job script hands a login to Claude Code alone, and a login of another provider would reach the wrong vendor or be ignored.
         if ($login instanceof AccountLogin && (Provider::ClaudeCode !== $model->provider || $login->account->provider !== $model->provider)) {
