@@ -24,14 +24,14 @@ final readonly class MarkdownComments
      * @param array<int, MarkdownLineKind> $kinds
      * @param list<int>                    $depths
      * @param list<int>                    $itemColumns
-     * @param list<int>                    $quoteIndents
+     * @param list<string>                 $lines
      */
     public function __construct(
         private array $contents,
         private array $kinds,
         private array $depths,
         private array $itemColumns,
-        private array $quoteIndents,
+        private array $lines,
     ) {
         $visible = [];
         $hidden = [];
@@ -76,22 +76,27 @@ final readonly class MarkdownComments
     private function staysInItem(array $comment, int $index): bool
     {
         [, , $depth, $column, $quotes] = $comment;
-        $deeper = $this->depths[$index] - $depth;
-
-        // Because the page strips a quoted line's ">" before its indent is read, a line below a top-level item is measured at its first ">".
-        if (0 === $depth && 0 < $deeper && 0 < $column) {
-            return ($this->quoteIndents[$index] ?? 0) >= $column && $deeper >= $quotes;
-        }
-
-        $text = $this->contents[$index];
+        $text = $this->atDepth($index, $depth);
 
         if ('' === trim($text)) {
-            return $deeper >= $quotes;
+            return 0 === $quotes;
         }
 
         $indents = new MarkdownListIndents();
 
-        return $indents->indent($text) >= $column && $deeper + $indents->afterQuotes($indents->outdented($text, $column))[0] >= $quotes;
+        return $indents->indent($text) >= $column && $indents->afterQuotes($indents->outdented($text, $column))[0] >= $quotes;
+    }
+
+    // Because the page strips every ">" it can before an indent is read, the line is measured with only the quotes that hold the comment's item stripped.
+    private function atDepth(int $index, int $depth): string
+    {
+        $line = $this->lines[$index] ?? '';
+
+        for ($quote = 0; $quote < $depth && 1 === preg_match(MarkdownPage::QUOTE_MARKER, $line, $marker); ++$quote) {
+            $line = substr($line, strlen($marker[0]));
+        }
+
+        return rtrim($line);
     }
 
     private function afterEnd(string $text): ?string

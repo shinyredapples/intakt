@@ -7,6 +7,7 @@ namespace Intakt\Tests\Gates;
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
 use Intakt\Gates\MarkdownComments;
+use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownFencePosition;
 use Intakt\Gates\MarkdownLineKind;
@@ -38,6 +39,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
 #[UsesClass(MarkdownComments::class)]
+#[UsesClass(MarkdownContainers::class)]
 #[UsesClass(MarkdownSummary::class)]
 #[UsesClass(MarkdownSummaryReader::class)]
 #[UsesClass(MarkdownWords::class)]

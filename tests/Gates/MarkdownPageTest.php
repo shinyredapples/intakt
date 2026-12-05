@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\MarkdownComments;
+use Intakt\Gates\MarkdownContainers;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownLineKind;
 use Intakt\Gates\MarkdownLineKinds;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownListIndents::class)]
 #[CoversClass(MarkdownDelimiterRow::class)]
 #[CoversClass(MarkdownComments::class)]
+#[CoversClass(MarkdownContainers::class)]
 #[CoversClass(MarkdownSummaryReader::class)]
 #[CoversClass(MarkdownWords::class)]
 #[UsesClass(MarkdownParagraph::class)]
@@ -246,6 +248,26 @@ final class MarkdownPageTest extends TestCase
     public function testALineWithoutTheQuoteMarkerEndsACommentInAQuoteInsideAListItem(): void
     {
         self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '- > <!--', '', '  Shown words', '  -->', '', '## Body')->summary());
+    }
+
+    public function testAHeadingOnAContinuationLineOfAWideItemInAQuoteInsideAListItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '-   > -   ### A', '', '    >     ### Detail', '', '## Body')->summary());
+    }
+
+    public function testTextOnAContinuationLineOfAWideItemInAQuoteInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '-   > -   ### A', '', '    >     Real text.', '', '## Body')->summary());
+    }
+
+    public function testACommentInAQuoteInsideAListItemInAQuoteHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', '> - > <!--', '>   >', '>   > Hidden words', '>   > -->', '', '## Body')->summary());
+    }
+
+    public function testALineWithoutTheInnerQuoteMarkerEndsACommentInAQuoteInsideAListItemInAQuote(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '> - > <!--', '>', '>   Shown words', '>   -->', '', '## Body')->summary());
     }
 
     public function testACommentOnItsOwnLineAboveTheInShortHeadingLeavesItOpeningThePage(): void

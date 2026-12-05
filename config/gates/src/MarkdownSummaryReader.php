@@ -50,6 +50,7 @@ final readonly class MarkdownSummaryReader
     {
         $level = $this->headingLevel($heading);
         $words = 0;
+        $open = [];
 
         foreach (array_keys(array_slice($this->kinds, $heading + 1, preserve_keys: true)) as $index) {
             // Only a heading of the page ends the section, so an oversized summary cannot hide behind a quoted heading.
@@ -57,7 +58,8 @@ final readonly class MarkdownSummaryReader
                 break;
             }
 
-            $words += $this->visibleWordsOfLine($index);
+            [$lineWords, $open] = $this->visibleWordsOfLine($index, $open);
+            $words += $lineWords;
         }
 
         return $words;
@@ -79,32 +81,37 @@ final readonly class MarkdownSummaryReader
     }
 
     // Because summary text is what a reader sees, headings, code and comments hold none of its words.
-    private function visibleWordsOfLine(int $index): int
+    /**
+     * @param list<int|null> $open the quotes and items opened inside the line's item on the lines before it
+     *
+     * @return array{int, list<int|null>}
+     */
+    private function visibleWordsOfLine(int $index, array $open): array
     {
         $kind = $this->kinds[$index];
+        $text = $this->comments->visible($index);
 
-        if (!$this->comments->hides($index) && in_array($kind, [MarkdownLineKind::Code, MarkdownLineKind::Heading], true)) {
-            return 0;
+        if ('' === trim($text) || (!$this->comments->hides($index) && in_array($kind, [MarkdownLineKind::Code, MarkdownLineKind::Heading], true))) {
+            return [0, $open];
         }
 
-        $text = $this->comments->visible($index);
         $indents = new MarkdownListIndents();
         $column = $this->itemColumns[$index] ?? 0;
 
-        // Because a quote indented to an open item's content sits in that item, "    > ### Detail" under a wide item holds a heading too.
-        $inItem = match (true) {
-            MarkdownLineKind::ListItem === $kind => $indents->afterMarkers($text),
-            0 < $column && $indents->indent($text) >= $column => $indents->outdented($text, $column),
-            default => null,
+        // Because a quote or item indented to an open item's content sits in that item, "    > ### Detail" under a wide item holds a heading too.
+        [$inItem, $open] = match (true) {
+            MarkdownLineKind::ListItem === $kind => [$indents->afterMarker($text), []],
+            0 < $column && $indents->indent($text) >= $column => [$indents->outdented($text, $column), $open],
+            default => [null, []],
         };
 
         if (null === $inItem) {
-            return new MarkdownWords()->in($text);
+            return [new MarkdownWords()->in($text), []];
         }
 
-        [, $text] = $indents->afterQuotes($inItem);
+        [$open, $text] = new MarkdownContainers()->entered($inItem, $open);
 
-        return 1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text);
+        return [1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text), $open];
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.

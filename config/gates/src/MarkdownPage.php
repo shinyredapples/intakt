@@ -21,6 +21,9 @@ final readonly class MarkdownPage
     /** @var list<int> */
     private array $quoteIndents;
 
+    /** @var list<string> */
+    private array $lines;
+
     /** @var array<int, MarkdownLineKind> */
     private array $kinds;
 
@@ -54,6 +57,7 @@ final readonly class MarkdownPage
         $this->depths = $depths;
         $this->contents = $contents;
         $this->quoteIndents = $quoteIndents;
+        $this->lines = $blankedLines;
         $this->fenced = array_map(static fn (): MarkdownLineKind => MarkdownLineKind::Code, $fencedLines);
         $indents = new MarkdownListIndents();
         // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
@@ -102,13 +106,13 @@ final readonly class MarkdownPage
 
     public function summary(): ?MarkdownSummary
     {
-        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths, $this->lineKinds()->itemColumns($this->depths, $this->contents, $this->tableRows($this->contents)), $this->quoteIndents);
+        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths, $this->lineKinds()->itemColumns($this->depths, $this->contents, $this->tableRows($this->contents)), $this->lines);
         // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
         $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
         $kinds = $this->kindsOf($shown);
         $headingsInItems = $this->lineKinds()->headingsInItems($this->depths, $shown, $this->tableRows($shown));
         $itemColumns = $this->lineKinds()->itemColumns($this->depths, $shown, $this->tableRows($shown));
-        $shownComments = new MarkdownComments($this->contents, $kinds, $this->depths, $itemColumns, $this->quoteIndents);
+        $shownComments = new MarkdownComments($this->contents, $kinds, $this->depths, $itemColumns, $this->lines);
 
         return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, $shownComments, $itemColumns)->summary();
     }
