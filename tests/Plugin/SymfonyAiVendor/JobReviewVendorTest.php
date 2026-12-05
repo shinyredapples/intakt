@@ -74,7 +74,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(VerdictUnreadable::class)]
 final class JobReviewVendorTest extends TestCase
 {
-    // SymfonyAiVendor's margin for the clone and the work around a job.
+    // Repeated here, because SymfonyAiVendor keeps its margin for the clone and the work around a job private.
     private const int SETUP_SECONDS = 300;
 
     private InMemoryLedger $ledger;
