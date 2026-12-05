@@ -35,7 +35,7 @@ final readonly class RecurringP1s
         $ofChange = $this->oldestFirst($round);
         $rounds = $this->headsOf($ofChange);
         $flagged = $this->flagged($rounds);
-        $settled = $this->settled($ofChange, $flagged);
+        $settled = $this->settled($ofChange, $flagged, $this->waiting($ofChange));
 
         return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($ofChange, $flagged, $settled));
     }
@@ -125,12 +125,12 @@ final readonly class RecurringP1s
     /**
      * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
+     * @param array<string, true>                  $waiting
      *
      * @return array<string, string>
      */
-    private function settled(array $ofChange, array $flagged): array
+    private function settled(array $ofChange, array $flagged, array $waiting): array
     {
-        $waiting = $this->waiting($ofChange);
         $spellings = $this->spellingsOf($ofChange);
         $open = array_flip($spellings);
         $settled = [];
