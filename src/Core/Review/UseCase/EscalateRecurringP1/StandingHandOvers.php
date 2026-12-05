@@ -16,7 +16,7 @@ use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
-// Decided on the newest readable judged head; only a head first seen after every holding round releases a hand-over.
+// Decided on the newest readable judged head, because an opened round judged nothing; only a head first seen after every holding round releases a hand-over.
 final readonly class StandingHandOvers
 {
     private const int READS = 3;
@@ -49,7 +49,7 @@ final readonly class StandingHandOvers
         return null === $events || $this->standIn($heads, $events, $old) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
-    // True when any round on the round's head was handed over for any key.
+    // True when any round on the round's head was handed over for any key, so no other P1 of it escalates.
     /**
      * @param list<ReviewRound> $ofChange
      */

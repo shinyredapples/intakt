@@ -1077,7 +1077,7 @@ final class EscalateRecurringP1Test extends KernelTestCase
         return new ScriptedEscalations(new EscalationVerdict(EscalationOutcome::Rejected, 'The retry in send() delivers it.'));
     }
 
-    // Open only while a handler holds the round's and change's locks.
+    // Open only while a handler holds the round's and change's locks, because handlers run their locked work in its transaction.
     private function aTransactionIsOpen(): bool
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');

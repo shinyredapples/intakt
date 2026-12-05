@@ -32,7 +32,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Tester\CommandTester;
 
-// The issue's evidence record: a scripted task whose P1s are escalated, reused and handed over on the third head.
+// The issue's evidence record, so the ledger shows a scripted task whose P1s are escalated, reused and handed over on the third head.
 #[Group('persistence')]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]

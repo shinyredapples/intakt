@@ -54,7 +54,7 @@ final readonly class EscalateRecurringP1Handler
     {
         $this->settleWhileTheKeyIsHeld($command);
 
-        // From the ledger after the lock; never for a handed-over head.
+        // From the ledger after the lock, so a redelivery starts it once; never for a handed-over head.
         if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
             $this->startReReviewUnlessHandedOver($command);
         }

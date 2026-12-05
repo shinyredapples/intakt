@@ -14,7 +14,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Override;
 
-// Runs the other work once, after the first unlocked read of events naming some rounds.
+// Runs the other work once, after the first unlocked read of events naming some rounds, because only then can a competing judging commit.
 final class AfterTheFirstUnlockedRead implements Ledger
 {
     private bool $done = false;

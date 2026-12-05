@@ -34,7 +34,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 
-// B and C are judged while A's round still collects; A's later judging makes C the third head before C's escalation is handled.
+// B and C are judged while A's round still collects, so A's later judging makes C the third head before C's escalation is handled.
 #[Group('persistence')]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]

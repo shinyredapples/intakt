@@ -1198,7 +1198,7 @@ To see the tier the rules choose, without calling any model, run `php bin/consol
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
 
-When the change was handed over on a P1 that came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts" and choose no tier either. A review only started on a newer head does not change that; a finished review without that P1, of a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
+When the change was handed over on a P1 that came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts". A review only started on a newer head does not change that; a finished review without that P1, of a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
 To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model. An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the Claude Code CLI, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count. A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
 
@@ -1667,7 +1667,7 @@ A judged round whose recorded head cannot be read never lifts the refusal. When 
 
 A hand-over that lands after the escalation worker's first check can still let one escalation model call run; its result is discarded and records nothing, and a call that fails then is not tried again and records no `escalation_failed`.
 
-Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts. The Maintainer's decision on a handed-over task is not built yet.
+Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts.
 
 ## How long conversations are kept
 

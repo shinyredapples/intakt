@@ -122,13 +122,13 @@ A recurrence on a head covered by a hand-over skips the verdict lookup and the d
 
 ## The third time
 
-Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` takes `RecurringP1HandOvers` from the same `RecurringP1s::judgingOf()` as the recurrences: over the settled rounds and every spelling of the address, heads count per key in the order of their first flagging round, so an earlier head judged late still makes a later head the third.
+Part 3 of the escalation of a recurring P1 (issue #1760). `RecordRecurringP1s` takes `RecurringP1HandOvers` from the same `RecurringP1s::judgingOf()` as the recurrences: heads count per key in the order of their first flagging round, so an earlier head judged late still makes a later head the third.
 
 Every head from the third on is handed over once per key: `RoundLedger::recurringP1HandedOver()` appends `recurring_p1_handed_over` (`Contract\RecurringP1HandedOver`: its first round, `finding`, `key`, `earlier_rounds`) after the `recurring_p1_found` rows, in the judging's transaction.
 
-A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head and whatever its key: the judging decides by head too, over the recorded hand-overs and the ones due. A P1 with no key never counts, and no model takes part. The Maintainer's decision is not built yet.
+A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head and whatever its key. A P1 with no key never counts.
 
-The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` throws the `Contract\TaskHandedOverOnRecurringP1` that `StandingHandOvers::refusalStandingIn()` returns before any outcome, so `intakt:build:tier` and `intakt:build:model` choose no tier. It decides on the newest readable head with a `judge_done`, so a round only opened on a fourth head keeps the refusal.
+The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverOnRecurringP1` before any outcome, so `intakt:build:tier` and `intakt:build:model` choose no tier. It decides on the newest readable head with a `judge_done`, so a round only opened on a fourth head keeps the refusal.
 
 A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it.
 
@@ -261,11 +261,11 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-After the latest head's events are read, `StandingHandOvers` decides whether a hand-over stands: the newest readable judged head decides, unless a judged round at or after its first round flags the handed-over key (see [The third time](#the-third-time)). Then the latest head's events and the change's rounds are read again; anything new means another pass.
+After the latest head's events are read, `StandingHandOvers` decides whether a hand-over stands (see [The third time](#the-third-time)). Then the latest head's events and the change's rounds are read again; anything new means another pass.
 
 Only when neither changed does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, so a refusal decided on a stale list (an older head handed over while a newer head was judged clean) is dropped, not thrown.
 
-So a hand-over committed while the latest head was read, with an unjudged newer round, still refuses (`StandingHandOversTest`, forced with `AfterTheFirstUnlockedRead`), as does a newer head opened and handed over during the standing read (`BeforeEachReadMentioning`); an older head handed over during the first read after a newer head was judged clean does not.
+So a hand-over committed while the latest head was read still refuses, as does a newer head opened and handed over during the standing read (`StandingHandOversTest`).
 
 A newer head judged into a pending escalation during the standing read still waits (`StandingHandOversTest`). A `recurring_p1_handed_over` of those rounds throws `Contract\TaskHandedOverOnRecurringP1` too, before the pending check and any outcome.
 
