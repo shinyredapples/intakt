@@ -150,7 +150,13 @@ final class ScriptedRound
     // Wired as the container wires it, so the failover, the cooldowns and the limit on parallel calls all take part in each case.
     public function vendor(PlatformInterface $own, PlatformInterface $substitute): Vendor
     {
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'big', 'substitutes' => [['provider' => 'openai', 'model' => 'other']]]]]], []);
+        return $this->vendorOf('alpha', $own, $substitute);
+    }
+
+    // Of a named project, because a rule that holds for one project only (the demo's) must be tried on the stack the others use.
+    public function vendorOf(string $project, PlatformInterface $own, PlatformInterface $substitute): Vendor
+    {
+        $resolver = new ConfiguredTierResolver([$project => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'big', 'substitutes' => [['provider' => 'openai', 'model' => 'other']]]]]], []);
         $platforms = new ServiceLocator([
             Provider::Anthropic->value => fn (): PlatformInterface => $this->accountOf(Provider::Anthropic, $own),
             Provider::OpenAi->value => fn (): PlatformInterface => $this->accountOf(Provider::OpenAi, $substitute),
@@ -274,7 +280,7 @@ final class ScriptedRound
     /**
      * @param Closure(): void $work
      */
-    private function reviewChange(Closure $work, Vendor $tiers): ReviewChange
+    public function reviewChange(Closure $work, Vendor $tiers): ReviewChange
     {
         $serializer = StoredSerializerFactory::create();
         $commands = new MessageBus([new HandleMessageMiddleware(new HandlersLocator([RunReviewRound::class => [$this->fixture->startHandlerOn($this->fixture->bus)]]))]);

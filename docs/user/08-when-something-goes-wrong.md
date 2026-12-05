@@ -44,6 +44,8 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** the reviewer could not give a usable verdict, even after Intakt asked it once more. A failed reviewer never counts as an approval.
 - **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
 
+In the sample project of the demo, the reason can also be "the provider was busy (rate limited)". That reviewer was not asked again: the demo stops at once instead of waiting for the provider. Try again in a minute, or add a key or account for another provider.
+
 ## The network is down
 
 - **What you see:** a start is refused ("offline"), or a reviewer shows **Waiting for the network** and its interruptions.

@@ -9,6 +9,7 @@ use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IgnoredProgress;
 use Intakt\Core\Review\Contract\Labels;
@@ -18,6 +19,7 @@ use Intakt\Core\Review\Contract\QueuedRound;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewProgress;
 use Intakt\Core\Review\Contract\ReviewTerms;
+use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -27,16 +29,21 @@ use Intakt\Plugin\LocalGitForge\Contract\RepositoryNotFound;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalChangeDescription;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
+use Psr\Log\NullLogger;
 use Throwable;
 
 // Lives in the forge plugin because it reads the change from a local repository, which the core review module may not reach; the command and the MCP tool share it.
 final readonly class LocalChangeReview
 {
+    // Logged in place of a round id, because a stopped or failed review returns none.
+    private const string NO_ROUND_YET = 'unknown';
+
     public function __construct(
         private Panels $panels,
         private ChangeReviews $reviews,
         private CleanupOnStop $onStop = new CleanupOnStop(),
         private LocalChangeDescription $description = new LocalChangeDescription(),
+        private KeptSnapshots $kept = new KeptSnapshots(new NullLogger()),
     ) {
     }
 
@@ -46,6 +53,10 @@ final readonly class LocalChangeReview
         $forge = $this->forgeFor($input);
         $change = $forge->change(new ChangeId($input->change));
         $request = $this->requestFor($forge, $input, $change);
+
+        if (SampleChange::PROJECT === $input->project) {
+            return $this->ofTheSample($forge, $change, $request, $progress);
+        }
 
         return $forge->withSnapshotOf($change->commits->head, fn (string $snapshot): ChangeReview => $this->onStop->during(
             static fn () => $forge->removeSnapshot($snapshot),
@@ -78,6 +89,33 @@ final readonly class LocalChangeReview
     public function stop(): void
     {
         $this->onStop->stop();
+    }
+
+    // Left in place when the demo stops for a busy provider, because the round's other reviewers still read the snapshot after the command ends; RemoveKeptSnapshot removes it once the round is judged. Removed through KeptSnapshots otherwise, because that listener may remove it at the same time after a judged round.
+    /**
+     * @param Closure(string): ChangeReviewRequest $request
+     */
+    private function ofTheSample(LocalGitForge $forge, Change $change, Closure $request, ReviewProgress $progress): ChangeReview
+    {
+        $snapshot = $forge->keepSnapshotOf($change->commits->head);
+        $remove = function () use ($snapshot): void {
+            $this->kept->remove(self::NO_ROUND_YET, $snapshot);
+        };
+
+        try {
+            $review = $this->onStop->during($remove, fn (): ChangeReview => $this->reviews->review($request($snapshot), $progress));
+        } catch (DemoProviderBusy $busy) {
+            throw $busy;
+            // Boundary: removes the snapshot and rethrows, because no round reads it once the review failed otherwise.
+        } catch (Throwable $failure) {
+            $remove();
+
+            throw $failure;
+        }
+
+        $this->kept->remove($review->roundId, $snapshot);
+
+        return $review;
     }
 
     private function forgeFor(ReviewChangeInput $input): LocalGitForge

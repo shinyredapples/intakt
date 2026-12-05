@@ -16,6 +16,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerRateLimited;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Tests\Support\KernelTestCase;
@@ -35,7 +36,8 @@ use Symfony\Component\Messenger\Exception\RecoverableExceptionInterface;
 #[UsesClass(RoundState::class)]
 #[UsesClass(ReviewerState::class)]
 #[UsesClass(ReviewerTransition::class)]
-#[UsesClass(ProviderRateLimited::class)]
+#[CoversClass(ProviderRateLimited::class)]
+#[UsesClass(ProviderFailedTransiently::class)]
 #[UsesClass(VendorAccountBusy::class)]
 final class RateLimitedReviewerTest extends KernelTestCase
 {
@@ -157,14 +159,34 @@ final class RateLimitedReviewerTest extends KernelTestCase
         self::assertSame(RoundState::Complete, $this->fixture->round($round->id()->toRfc4122())->state());
     }
 
-    public function testAnAccountAtItsParallelLimitOnTheDemoProjectIsRecordedAsProviderBusy(): void
+    public function testAnAccountAtIntaktsOwnParallelLimitOnTheDemoProjectStillWaitsForAPlace(): void
     {
         $this->fixture->startOfProject(SampleChange::PROJECT, 1);
         $message = $this->fixture->bus->messages[0];
 
-        $this->fixture->deliver($message, new VerdictPerRole(failure: VendorAccountBusy::at('anthropic')));
+        try {
+            $this->fixture->deliver($message, new VerdictPerRole(failure: VendorAccountBusy::at('anthropic')));
+            self::fail('The busy account was recorded as a failure.');
+        } catch (ReviewerRateLimited) {
+        }
 
-        self::assertSame(DemoProviderBusy::class, $this->fixture->reviewer($message->reviewerId)->failure());
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($message->reviewerId)->state());
+    }
+
+    public function testATransientFailureTheVendorWaitsOutLikeALimitOnTheDemoProjectStillGoesBackForARetry(): void
+    {
+        $this->fixture->startOfProject(SampleChange::PROJECT, 1);
+        $message = $this->fixture->bus->messages[0];
+        $transient = new ProviderRateLimited(30, new ProviderFailedTransiently(new RuntimeException('503')));
+
+        try {
+            $this->fixture->deliver($message, new VerdictPerRole(failure: $transient));
+            self::fail('The transient failure was recorded as a busy provider.');
+        } catch (ReviewerRateLimited $retry) {
+            self::assertSame(30_000, $retry->getRetryDelay());
+        }
+
+        self::assertSame(ReviewerState::Queued, $this->fixture->reviewer($message->reviewerId)->state());
     }
 
     public function testARateLimitedReviewerOfAnotherProjectStillGoesBackForARetry(): void

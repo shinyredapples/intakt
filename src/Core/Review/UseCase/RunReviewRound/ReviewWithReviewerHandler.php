@@ -12,12 +12,14 @@ use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Domain\GoalpostRule;
@@ -113,12 +115,22 @@ final readonly class ReviewWithReviewerHandler
         try {
             $review = $this->vendor->review($round->project(), $reviewer->tier(), $request);
             $this->refuseWhatTheWriterMayNotSay($lane, $brief, $review->verdict);
-        } catch (ProviderRateLimited|VendorAccountBusy $limited) {
-            $this->leases->handBackOrFailWhenBusy($reviewer, $limited);
+        } catch (ProviderRateLimited $limited) {
+            if ($this->stopsTheDemo($reviewer, !$limited->followsATransientFailure())) {
+                return;
+            }
 
-            return;
+            $this->leases->handBack($reviewer);
+
+            throw ReviewerRateLimited::after($limited->retryAfterSeconds);
+        } catch (VendorAccountBusy) {
+            $this->leases->handBack($reviewer);
+
+            throw ReviewerRateLimited::after(null);
         } catch (NoProviderLeft $outage) {
-            $this->leases->recordOutage($reviewer, $outage->getMessage());
+            if (!$this->stopsTheDemo($reviewer, $outage->isEveryProviderCoolingDown())) {
+                $this->leases->recordOutage($reviewer, $outage->getMessage());
+            }
 
             return;
         } catch (VendorAccountOut) {
@@ -141,6 +153,18 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $this->recordAnswer($reviewer, $brief, $review);
+    }
+
+    // Only the demo, because its caller waits at a terminal for the answer; a real project keeps its wait, and so does the demo for Intakt's own parallel-call limit or a transient failure, because neither is a provider's limit.
+    private function stopsTheDemo(RoundReviewer $reviewer, bool $providerLimited): bool
+    {
+        if (!$providerLimited || SampleChange::PROJECT !== $reviewer->round()->project()) {
+            return false;
+        }
+
+        $this->leases->recordFailure($reviewer, DemoProviderBusy::class);
+
+        return true;
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage.

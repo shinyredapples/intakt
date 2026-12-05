@@ -10,12 +10,8 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Intakt\Core\Review\Contract\DemoProviderBusy;
-use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
-use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use NoDiscard;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -69,20 +65,6 @@ final readonly class ReviewerLeases
     public function recordFailure(RoundReviewer $reviewer, string $failure): void
     {
         $this->record($reviewer, fn (RoundReviewer $stored) => $this->moves->fail($stored, $failure));
-    }
-
-    // Only the demo fails, because its caller waits at a terminal for the answer; a real project keeps the retry, whose delay follows the provider's reset.
-    public function handBackOrFailWhenBusy(RoundReviewer $reviewer, ProviderRateLimited|VendorAccountBusy $limited): void
-    {
-        if (SampleChange::PROJECT === $reviewer->round()->project()) {
-            $this->recordFailure($reviewer, DemoProviderBusy::class);
-
-            return;
-        }
-
-        $this->handBack($reviewer);
-
-        throw ReviewerRateLimited::after($limited instanceof ProviderRateLimited ? $limited->retryAfterSeconds : null);
     }
 
     // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.
