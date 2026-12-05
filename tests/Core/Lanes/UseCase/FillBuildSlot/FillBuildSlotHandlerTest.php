@@ -62,6 +62,8 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
 {
     private const string WEDNESDAY = '2026-12-02 10:00:00';
 
+    private int $slotCount = 2;
+
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
         $order = [7, 3, 9];
@@ -377,7 +379,9 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             return WorkPick::picked($byProject[$project][0]);
         });
 
-        $this->handler($source, ['alpha' => 50, 'beta' => 50], $clock, 1)(new FillBuildSlot('demo', 1));
+        $this->slotCount = 1;
+
+        $this->handler($source, ['alpha' => 50, 'beta' => 50], $clock)(new FillBuildSlot('demo', 1));
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame(1, $this->starts()->thisWeek($clock->now())->of('alpha'));
@@ -531,7 +535,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     /**
      * @param array<int|string, int> $shares
      */
-    private function handler(WorkSource $source, array $shares, ClockInterface $clock, int $slotCount = 2): FillBuildSlotHandler
+    private function handler(WorkSource $source, array $shares, ClockInterface $clock): FillBuildSlotHandler
     {
         return new FillBuildSlotHandler(
             $source,
@@ -540,7 +544,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             $this->starts(),
             $this->manager(),
             self::getContainer()->get('state_machine.lane_task'),
-            $slotCount,
+            $this->slotCount,
             $shares,
             $clock,
         );
