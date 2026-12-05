@@ -3,6 +3,8 @@ parameters:
     env(BUILD_RECORDING): ''
     # Empty unless a run of intakt:build:task names the folder the scripted build job hands back.
     env(BUILD_JOB_OUTPUT): ''
+    # Empty unless a run of intakt:build:rework names a recording of pull requests.
+    env(REWORK_RECORDING): ''
 
 services:
     Intakt\Tests\Core\Build\RecordedIssues:
@@ -19,6 +21,18 @@ services:
         autowire: true
         arguments:
             $changes: '@Intakt\Tests\Core\Build\LocalOpenChanges'
+    # Only the rework decision's forge reads, because the watcher's tests list the pull requests of their own recording under bare numbers.
+    Intakt\Tests\Core\Build\RecordedSentBackPullRequests:
+        autowire: true
+    Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework:
+        autowire: true
+        arguments:
+            $changes: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
+            $authorship: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
+    Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead:
+        autowire: true
+        arguments:
+            $checks: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
     # Only the build and check jobs' runner, because the review jobs keep the container runner their own tests use; the check job reads check-result from the same folder.
     Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob:
         autowire: true
