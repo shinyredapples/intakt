@@ -2,7 +2,7 @@
 
 ## In short
 
-While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and a failed head step records nothing (#4361). A reviewer step that ends without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
+While the network is offline, the start gate answers `offline` to a new review round, a queued reviewer and a watcher round; steps already running go on (#4360). The watcher looks at no heads, and failed head steps record nothing (#4361). A reviewer step ending without a result is interrupted, not failed (#2839). An outage is a wait: it counts no failure, grows no back-off and asks no one. Resuming an interrupted step comes with later parts of #1284.
 
 A step that ends during a network outage waits for the network instead of failing (#2839, part 3 of #2678). Today the one step classified this way is a reviewer's review; the builder's steps come with later parts of #1284.
 
@@ -21,9 +21,9 @@ A reviewer already running is not asked again, so it runs to its verdict when th
 Two places of `Core/Watcher/UseCase/WatchPullRequests` ask `Connectivity::reachability()` (#4361):
 
 - **The tick:** `WatchPullRequestsHandler` asks first and returns on `Offline`, before the status pass, the listing, `ChangedHeads::enqueue()` and `LookAtHeads::lookAtDue()`. Nothing is read or stored, so every head stays as it was and the first tick after the outage looks at it. `WatcherSchedule` is unchanged: it only sends the ticks.
-- **A failed head step:** `HeadBackOff::tryAlone()` asks only after a step threw, so a healthy tick probes once for the watcher's own check (each round start also asks `Connectivity` through the start gate; a `ForgeRateLimited` pause is asked too, because a pause cached before the network dropped must not push the head to the forge reset). On `Offline` it logs one info line, reopens a closed entity manager and stores nothing: no `FailedHeads::backOff()`, no `PendingHeads::waitUntil()`, no `head_failed` line, no `InstallWideFailures` report and no new read-again time. Online, the disk-hold and back-off paths run as before.
+- **A failed head step:** `HeadBackOff::tryAlone()` asks only after a step threw, also after a `ForgeRateLimited` pause, because a pause cached before the network dropped must not push the head to the forge reset. On `Offline` it logs one info line, reopens a closed entity manager and stores nothing: no `FailedHeads::backOff()`, no `PendingHeads::waitUntil()`, no `head_failed` line, no `InstallWideFailures` report and no new read-again time. Online, the disk-hold and back-off paths run as before.
 
-`WatchPullRequestsHandlerTest` covers both, and a failure while online still counted once.
+So a healthy tick probes once for the watcher's own check; each round start also asks `Connectivity` through the start gate. `WatchPullRequestsHandlerTest` covers both places, and a failure while online still counted once; `HeadBackOffOfflineRateLimitTest` covers the offline rate-limit pause.
 
 ## The classification
 
