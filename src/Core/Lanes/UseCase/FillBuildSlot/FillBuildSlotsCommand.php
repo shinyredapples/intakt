@@ -14,7 +14,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 // Started by hand, because a slot is not freed yet once its task is built, so a recurring fill would only hold every slot.
-#[AsCommand(name: 'intakt:lanes:fill', description: 'Queue one FillBuildSlot message per configured build slot of a project; queue workers then claim the next tasks of its order')]
+#[AsCommand(name: 'intakt:lanes:fill', description: 'Queue one FillBuildSlot message per configured build slot of a project; queue workers then claim the next task of the project furthest behind its weekly share')]
 final readonly class FillBuildSlotsCommand
 {
     /**
@@ -41,7 +41,7 @@ final readonly class FillBuildSlotsCommand
             $this->commands->dispatch(new FillBuildSlot($project, $slot));
         }
 
-        $io->success(sprintf('Queued %d build slot(s) of project %s; a queue worker fills each with the next task of its order.', $this->slotCount, $project));
+        $io->success(sprintf('Queued %d build slot(s) of project %s; a queue worker fills each with the next task of the project furthest behind its weekly share.', $this->slotCount, $project));
 
         return Command::SUCCESS;
     }
