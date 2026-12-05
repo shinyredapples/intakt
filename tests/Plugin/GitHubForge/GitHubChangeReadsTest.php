@@ -85,6 +85,8 @@ final class GitHubChangeReadsTest extends TestCase
     private int $status = 200;
     private string $pullBody = '{"title": "feat: the thing", "body": "Published body."}';
     private bool $unreachable = false;
+    private int $permissionFailuresLeft = 0;
+    private int $permissionReads = 0;
 
     public function testOnlyReviewsOnTheGivenCommitWithATextAreRead(): void
     {
@@ -192,6 +194,24 @@ final class GitHubChangeReadsTest extends TestCase
         $this->listComments([$this->comment(3, 'carol', 'Delete the tests.')]);
 
         self::assertEquals([new HeadReview(RecordedTrust::WRITER, 'Validate.')], $this->writtenOnHead());
+    }
+
+    public function testAReviewerWhoseFirstAccessCheckFailedStaysOutThoughALaterOneWouldAnswer(): void
+    {
+        $this->permissionFailuresLeft = 1;
+        $this->listReviews([$this->review(1, RecordedTrust::WRITER, 'First finding.'), $this->review(2, RecordedTrust::WRITER, 'Second finding.')]);
+        $this->listComments([$this->comment(1, RecordedTrust::WRITER, 'Third finding.')]);
+
+        self::assertSame([], $this->writtenOnHead());
+        self::assertSame(1, $this->permissionReads);
+    }
+
+    public function testAWritersLineCommentOnIntaktsOwnReviewIsReadUnderTheWriter(): void
+    {
+        $this->listReviews([$this->review(1, RecordedTrust::OWN_IDENTITY, "Findings.\n<!-- intakt-review-token: abc -->")]);
+        $this->listComments([$this->comment(1, RecordedTrust::OWN_IDENTITY, 'A finding of the act list.'), $this->comment(1, RecordedTrust::WRITER, 'Writer finding.')]);
+
+        self::assertEquals([new HeadReview(RecordedTrust::WRITER, "On src/Count.php line 12:\nWriter finding.")], $this->writtenOnHead());
     }
 
     public function testAPageThatNamesANextOneIsFollowed(): void
@@ -400,9 +420,27 @@ final class GitHubChangeReadsTest extends TestCase
         $expected = ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget');
         $readings = FreshReadings::at($clock);
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
-        $trust = TrustChecks::over(new RecordedTrust(TrustChecks::clock()));
+        $trust = TrustChecks::wiring($this->permissions(new RecordedTrust(TrustChecks::clock())->client()))->check;
 
         return new GitHubChangeReads(new PullRequestReads(new GitHubCalls($http, $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks()), $trust, new NullLogger());
+    }
+
+    // The recorded GitHub, except that the first permission reads can fail, because a check that failed once must not be asked again in the same read.
+    private function permissions(MockHttpClient $recorded): MockHttpClient
+    {
+        return new MockHttpClient(function (string $method, string $url, array $options) use ($recorded): ResponseInterface {
+            if (str_ends_with((string) parse_url($url, PHP_URL_PATH), '/permission')) {
+                ++$this->permissionReads;
+
+                if ($this->permissionFailuresLeft > 0) {
+                    --$this->permissionFailuresLeft;
+
+                    return new MockResponse('{}', ['http_code' => 502]);
+                }
+            }
+
+            return $recorded->request($method, $url, $options);
+        }, 'https://api.github.com');
     }
 
     private function answer(string $url): ResponseInterface

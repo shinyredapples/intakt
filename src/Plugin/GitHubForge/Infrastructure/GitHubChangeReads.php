@@ -131,7 +131,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         return is_int($line) ? sprintf("On %s line %d:\n", $path, $line) : sprintf("On %s:\n", $path);
     }
 
-    // A check that cannot answer leaves that author out, because only an account known to have write access may steer the builder.
+    // A check that cannot answer leaves that author out for the whole read, because only an account known to have write access may steer the builder and a later answer for the same author must not let part of their text in.
     /**
      * @param list<string> $authors
      *
@@ -142,7 +142,11 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $trust = [];
 
         foreach ($authors as $author) {
-            $trust[strtolower($author)] ??= $this->trustOf($pull, $author);
+            $key = strtolower($author);
+
+            if (!array_key_exists($key, $trust)) {
+                $trust[$key] = $this->trustOf($pull, $author);
+            }
         }
 
         return $trust;
@@ -159,7 +163,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         }
     }
 
-    // Intakt's own marked reviews go with their line comments, because its findings reach the builder through the act list.
+    // Intakt's own marked reviews go with the line comments Intakt wrote on them, because its findings reach the builder through the act list; a writer's reply on such a review stays, under the writer.
     /**
      * @param list<array{id: int, author: string, body: string}>      $reviews
      * @param list<array{review: ?int, author: string, text: string}> $comments
@@ -171,7 +175,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     {
         $own = array_column(array_filter($reviews, static fn (array $review): bool => self::isOwn($review, $trust)), 'id');
         $others = array_filter($reviews, static fn (array $review): bool => !in_array($review['id'], $own, true) && self::steers($trust, $review['author']));
-        $comments = array_filter($comments, static fn (array $comment): bool => !in_array($comment['review'], $own, true) && self::steers($trust, $comment['author']));
+        $comments = array_filter($comments, static fn (array $comment): bool => !(in_array($comment['review'], $own, true) && SteeringTrust::OwnIdentity === $trust[strtolower($comment['author'])]) && self::steers($trust, $comment['author']));
 
         return $this->joined(array_values($others), array_values($comments));
     }
