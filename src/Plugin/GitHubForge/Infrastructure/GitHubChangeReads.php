@@ -159,7 +159,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         }
     }
 
-    // A comment goes with its review, so a review with an empty summary is read as its comments; one whose review is not on the head (it moved with the code) stands alone.
+    // Intakt's own marked reviews go with their line comments, because its findings reach the builder through the act list.
     /**
      * @param list<array{id: int, author: string, body: string}>      $reviews
      * @param list<array{review: ?int, author: string, text: string}> $comments
@@ -169,35 +169,46 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
      */
     private function ofTrustedOthers(array $reviews, array $comments, array $trust): array
     {
-        $kept = [];
-        $own = [];
+        $own = array_column(array_filter($reviews, static fn (array $review): bool => self::isOwn($review, $trust)), 'id');
+        $others = array_filter($reviews, static fn (array $review): bool => !in_array($review['id'], $own, true) && self::steers($trust, $review['author']));
+        $comments = array_filter($comments, static fn (array $comment): bool => !in_array($comment['review'], $own, true) && self::steers($trust, $comment['author']));
 
-        foreach ($reviews as $review) {
-            $answer = $trust[strtolower($review['author'])];
+        return self::joined(array_values($others), array_values($comments));
+    }
 
-            if (SteeringTrust::OwnIdentity === $answer && array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review['body'], $marker))) {
-                $own[] = $review['id'];
-            } elseif ($answer?->steers() ?? false) {
-                $kept[$review['id']] = ['author' => $review['author'], 'parts' => '' === $review['body'] ? [] : [$review['body']]];
-            }
-        }
+    /**
+     * @param array{id: int, author: string, body: string} $review
+     * @param array<string, ?SteeringTrust>                $trust
+     */
+    private static function isOwn(array $review, array $trust): bool
+    {
+        return SteeringTrust::OwnIdentity === $trust[strtolower($review['author'])] && array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review['body'], $marker));
+    }
 
-        $alone = [];
+    /**
+     * @param array<string, ?SteeringTrust> $trust
+     */
+    private static function steers(array $trust, string $author): bool
+    {
+        return $trust[strtolower($author)]?->steers() ?? false;
+    }
 
-        foreach ($comments as $comment) {
-            if (in_array($comment['review'], $own, true) || !($trust[strtolower($comment['author'])]?->steers() ?? false)) {
-                continue;
-            }
+    // A comment goes with its review, so a review with an empty summary is read as its comments; one whose review is not on the head (the comment moved with the code) stands alone.
+    /**
+     * @param list<array{id: int, author: string, body: string}>      $reviews
+     * @param list<array{review: ?int, author: string, text: string}> $comments
+     *
+     * @return list<HeadReview>
+     */
+    private static function joined(array $reviews, array $comments): array
+    {
+        $ids = array_column($reviews, 'id');
+        $read = array_map(static fn (array $review): HeadReview => new HeadReview($review['author'], implode("\n\n", array_filter(
+            [$review['body'], ...array_column(array_filter($comments, static fn (array $comment): bool => $comment['review'] === $review['id']), 'text')],
+            static fn (string $part): bool => '' !== $part,
+        ))), $reviews);
+        $alone = array_map(static fn (array $comment): HeadReview => new HeadReview($comment['author'], $comment['text']), array_filter($comments, static fn (array $comment): bool => !in_array($comment['review'], $ids, true)));
 
-            if (null !== $comment['review'] && isset($kept[$comment['review']])) {
-                $kept[$comment['review']]['parts'][] = $comment['text'];
-            } else {
-                $alone[] = new HeadReview($comment['author'], $comment['text']);
-            }
-        }
-
-        $read = array_map(static fn (array $review): HeadReview => new HeadReview($review['author'], implode("\n\n", $review['parts'])), array_filter($kept, static fn (array $review): bool => [] !== $review['parts']));
-
-        return [...array_values($read), ...$alone];
+        return array_values(array_filter([...$read, ...array_values($alone)], static fn (HeadReview $review): bool => '' !== $review->body));
     }
 }

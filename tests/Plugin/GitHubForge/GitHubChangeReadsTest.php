@@ -345,7 +345,7 @@ final class GitHubChangeReadsTest extends TestCase
         return ['id' => $id, 'body' => $body, 'commit_id' => self::HEAD, 'user' => ['login' => $author]];
     }
 
-    // On the head at line 12 of one file; a test puts another `commit_id` or `line` in front to move it.
+    // On the head at line 12 of one file, because most comments here are; a test puts another `commit_id` or `line` in front to move one.
     /**
      * @return array<string, mixed>
      */
