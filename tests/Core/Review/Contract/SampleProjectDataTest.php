@@ -64,13 +64,6 @@ final class SampleProjectDataTest extends TestCase
         self::assertNull($this->dataOf(['fallbacks' => ['made-up-other' => 'made-up-other:b']] + $this->valid())->fallbackOf('made-up-strong'));
     }
 
-    public function testAnEmptyFallbacksMappingListsNone(): void
-    {
-        new Filesystem()->dumpFile($this->file(), Yaml::dump($this->valid())."fallbacks: {}\n");
-
-        self::assertNull(new SampleProjectData($this->file())->fallbackOf('made-up-strong'));
-    }
-
     public function testAListedFallbackIsReturned(): void
     {
         self::assertSame('made-up-strong:other', $this->dataOf(['fallbacks' => ['made-up-strong' => 'made-up-strong:other']] + $this->valid())->fallbackOf('made-up-strong'));
@@ -86,6 +79,7 @@ final class SampleProjectDataTest extends TestCase
         yield 'mis-indented entries' => ["fallbacks:\n'made-up-strong': 'made-up-strong:other'\n"];
         yield 'a list' => ["fallbacks: ['made-up-strong:other']\n"];
         yield 'an empty list' => ["fallbacks: []\n"];
+        yield 'an empty mapping' => ["fallbacks: {}\n"];
     }
 
     #[DataProvider('brokenFallbacks')]
