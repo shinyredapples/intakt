@@ -21,6 +21,7 @@ final readonly class MaintainerSchedule implements ScheduleProviderInterface
     public const string INTERVAL = '1 week';
     // A Monday morning in UTC, so each review reads the week just ended.
     public const string FIRST_RUN = '2026-11-30 06:00:00 UTC';
+
     /**
      * @param array<string, mixed> $projects
      */
