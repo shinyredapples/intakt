@@ -54,7 +54,7 @@ final readonly class EscalateRecurringP1Handler
     {
         $this->settleWhileTheKeyIsHeld($command);
 
-        // From the ledger after the lock, so a redelivery still starts the re-review and a started round refuses a second; never for a handed-over head.
+        // From the ledger after the lock; never for a handed-over head.
         if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
             $this->startReReviewUnlessHandedOver($command);
         }
@@ -123,7 +123,7 @@ final readonly class EscalateRecurringP1Handler
         $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round, settledQueued: true));
     }
 
-    // Asked again under the round's and change's locks, because the key's lock can expire during a long call and a hand-over is written under the change's lock.
+    // Asked again under the round's and change's locks, because the key's lock can expire during a long call.
     /**
      * @param Closure(): void $write
      */
@@ -200,7 +200,7 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure: its answer would be discarded too.
+    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure.
     private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
     {
         $handedOver = false;

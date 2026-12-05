@@ -1661,7 +1661,7 @@ When the same P1 (on a key as above) is flagged on a third head of the change, I
 
 A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 
-An escalation review already queued for that round is dropped: it asks no model and records nothing. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a review round on a head first seen after the handed-over round is judged without that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)); a round back on an earlier commit never lifts it.
+An escalation review already queued for that round is dropped. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a round on a head first seen after the handed-over round is judged without that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)).
 
 A judged round whose recorded head cannot be read never lifts the refusal. When it flags that P1, the refusal holds or comes back until a head first seen after it is judged without the P1; otherwise it changes nothing.
 

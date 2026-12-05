@@ -8,7 +8,7 @@ use Closure;
 use Doctrine\ORM\Event\PostLoadEventArgs;
 use Intakt\Core\Ledger\Domain\EventRecord;
 
-// Runs the other work once, after the query that first loads an event naming the round, so the next query of the same read sees what it committed.
+// Runs the other work once, after the query that first loads an event naming the round.
 final class OnFirstLoadOf
 {
     public private(set) bool $done = false;

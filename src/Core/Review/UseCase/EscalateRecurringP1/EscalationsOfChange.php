@@ -63,7 +63,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 
             $atHead = $this->roundsAtTheHeadOf($latest, $ofChange);
             $events = $this->eventsOf($atHead);
-            // After the latest head's read, so a hand-over committed during it still refuses, and the newest judged head's hand-over stands while a newer head has only an opened round.
+            // After the latest head's read, so a hand-over committed during it still refuses.
             $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
             // Count the latest head's events again, because a judging during the standing read can record a recurrence the first read missed.
             $eventsNow = count($this->eventsOf($atHead));
@@ -92,7 +92,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return null;
     }
 
-    // For the escalation's handlers, because a round can be handed over after its escalation was queued; by head over every spelling, as the judging counts.
+    // For the escalation's handlers, because a round can be handed over after its escalation was queued.
     public function handedOver(ReviewRound $round): bool
     {
         return $this->handOvers->coverHeadOf($round, $this->rounds->ofEverySpelling($round->project(), $round->change()));
@@ -199,7 +199,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return in_array(EscalationOutcome::Confirmed, $outcomes, true) ? EscalationOutcome::Confirmed : array_first($outcomes);
     }
 
-    // Before any outcome, because a head handed over goes to the Maintainer whatever an escalation of it answered, and a recurrence it covers waits for no escalation review.
+    // Before any outcome, because a head handed over goes to the Maintainer whatever an escalation of it answered.
     /**
      * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      */

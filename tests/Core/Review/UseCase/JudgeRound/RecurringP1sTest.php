@@ -681,7 +681,7 @@ final class RecurringP1sTest extends KernelTestCase
         return array_map(fn (string $head): string => $this->fixture->startAtHead(self::CHANGE, $head), array_values($heads));
     }
 
-    // Each judging's judge_done appended and then recorded, in the order given, so a test forces the order in which concurrent judgings of the change commit.
+    // Each judging's judge_done appended and recorded in the order given.
     private function recordedInOrder(string ...$rounds): void
     {
         $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());

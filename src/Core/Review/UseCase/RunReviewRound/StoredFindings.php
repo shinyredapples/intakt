@@ -138,7 +138,7 @@ final readonly class StoredFindings
         return true;
     }
 
-    // Taken after the round's own, so two judgings of a change read each other's judge_done in turn: the stored address's row, and for an old spelling the canonical row too. Each lock comes before any plain read, because under MySQL's REPEATABLE READ that read fixes the snapshot.
+    // After the round's own, so two judgings of a change read each other's judge_done in turn: the stored address's row, for an old spelling the canonical one too; before any plain read, which fixes MySQL's REPEATABLE READ snapshot.
     public function lockChangeOf(ReviewRound $round): void
     {
         $this->lockedRow($round->project(), $round->change()) ?? throw ChangeFindingsNotFound::for($round->project(), $round->change());
@@ -216,7 +216,7 @@ final readonly class StoredFindings
             return;
         }
 
-        // In a savepoint, as PostgreSQL refuses every statement after a failed one; rolled back only for the lost race, because a deadlock ends the transaction and its savepoint, and a nested transactional() would then hide the retryable failure.
+        // In a savepoint, as PostgreSQL refuses every statement after a failed one; rolled back only for the lost race, because a deadlock ends the transaction and a nested transactional() would hide it.
         $connection->createSavepoint(self::CREATION_SAVEPOINT);
 
         try {

@@ -28,7 +28,7 @@ final readonly class RecordRecurringP1s
     ) {
     }
 
-    // A recurrence on a head handed over for any key, recorded or due, gets no reuse and no escalation review, because two heads already took that route and the P1 came back.
+    // A recurrence on a head handed over for any key, recorded or due, gets no reuse and no escalation review.
     public function of(ReviewRound $round): void
     {
         $judging = $this->recurringP1s->judgingOf($round);

@@ -16,7 +16,7 @@ use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
-// Decided on the newest readable judged head, because a round only opened has judged nothing; only a head first seen after every holding round releases a hand-over.
+// Decided on the newest readable judged head; only a head first seen after every holding round releases a hand-over.
 final readonly class StandingHandOvers
 {
     private const int READS = 3;
@@ -27,7 +27,7 @@ final readonly class StandingHandOvers
     ) {
     }
 
-    // Returned, not thrown, so the caller throws it only after reading the change's rounds again: a refusal decided on a list a newer judged head has since outgrown must not stand.
+    // Returned, not thrown, so the caller throws it only after reading the change's rounds again.
     /**
      * @param list<ReviewRound> $newestFirst
      *
@@ -49,7 +49,7 @@ final readonly class StandingHandOvers
         return null === $events || $this->standIn($heads, $events, $old) ? TaskHandedOverOnRecurringP1::of($change) : null;
     }
 
-    // True when any round on the round's head was handed over for any key, because a head handed over for one P1 gets no escalation for another.
+    // True when any round on the round's head was handed over for any key.
     /**
      * @param list<ReviewRound> $ofChange
      */
@@ -156,7 +156,7 @@ final readonly class StandingHandOvers
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
-        // Refused, because without a readable judged head nothing shows that the hand-over is released; nor does one with a round under an old spelling on its head, whose numbers are no timeline against the canonical ones.
+        // Refused, because without a readable judged head, or with a round under an old spelling on it, nothing shows the hand-over released.
         if (null === $newestReadable || array_any(array_keys($this->roundsOnTheHeadOf($newestReadable, $heads)), static fn (string $id): bool => $old[$id])) {
             return true;
         }

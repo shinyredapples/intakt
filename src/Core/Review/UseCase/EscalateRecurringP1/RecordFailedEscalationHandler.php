@@ -13,7 +13,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
-// Under the escalation's key lock, so a running copy records first; asked again under the round's and change's locks, so a redelivery or a handed-over round records no failure.
+// Under the escalation's key lock; asked again under the round's and change's locks, so a handed-over round records no failure.
 #[AsCommandHandler]
 final readonly class RecordFailedEscalationHandler
 {
