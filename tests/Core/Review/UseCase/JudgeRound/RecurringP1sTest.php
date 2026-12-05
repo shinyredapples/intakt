@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\JudgeRound;
 
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationVerdict;
@@ -15,6 +17,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\KeptVerdict;
@@ -26,6 +29,8 @@ use Intakt\Core\Review\UseCase\JudgeRound\JudgeRound;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudging;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordFailedJudgingHandler;
 use Intakt\Core\Review\UseCase\JudgeRound\RecordRecurringP1s;
+use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1HandOvers;
+use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1Judging;
 use Intakt\Core\Review\UseCase\JudgeRound\RecurringP1s;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -46,6 +51,8 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[Group('persistence')]
 #[CoversClass(RecurringP1s::class)]
 #[CoversClass(RecordRecurringP1s::class)]
+#[CoversClass(RecurringP1HandOvers::class)]
+#[CoversClass(RecurringP1Judging::class)]
 #[CoversClass(FailedJudgings::class)]
 #[CoversClass(RecordFailedJudgingHandler::class)]
 #[CoversClass(JudgedRounds::class)]
@@ -53,6 +60,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[CoversClass(ReviewRounds::class)]
 #[CoversClass(StoredFindings::class)]
 #[UsesClass(RecurringP1Found::class)]
+#[UsesClass(RecurringP1HandedOver::class)]
 #[UsesClass(EscalationVerdictReused::class)]
 #[UsesClass(KeptVerdicts::class)]
 #[UsesClass(KeptVerdict::class)]
@@ -62,6 +70,8 @@ final class RecurringP1sTest extends KernelTestCase
     private const string CHANGE = 'recurring-change';
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const string HEAD_C = 'cccccccccccccccccccccccccccccccccccccccc';
+    private const string HEAD_D = 'dddddddddddddddddddddddddddddddddddddddd';
 
     private RoundFixture $fixture;
 
@@ -234,6 +244,35 @@ final class RecurringP1sTest extends KernelTestCase
         self::assertEquals([new RecurringP1Found($second, 'F1', 'k', $first)], $this->fixture->recurringP1s($this->fixture->ledger(), $failed)->foundWith($this->fixture->round($second)));
     }
 
+    // One read sees the earlier round still waiting, so neither recurrences nor hand-overs settle the later heads.
+    public function testARoundParkedDuringTheJudgingQueuesNoEscalationForAHeadItLeavesWithoutAHandOver(): void
+    {
+        [$a, $waiting, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_D, self::HEAD_B, self::HEAD_C);
+        $this->completedAs($waiting, '[]');
+
+        foreach ([$a, $b, $c] as $round) {
+            $this->appendJudgeDone($round, '["F1"]', '{"F1":"k"}');
+        }
+
+        $ledger = $this->fixture->ledger();
+        $failed = new InMemoryTransport();
+        $reads = 0;
+        $parkingOnTheSecondRead = self::createStub(Ledger::class);
+        $parkingOnTheSecondRead->method('readOfKind')->willReturnCallback(static function (LedgerEventKind $kind) use ($ledger, $failed, $waiting, &$reads): RecordedEvents {
+            if (LedgerEventKind::JudgeDone === $kind && 2 === ++$reads) {
+                $failed->send(new Envelope(new JudgeRound($waiting)));
+            }
+
+            return $ledger->readOfKind($kind);
+        });
+        $parkingOnTheSecondRead->method('append')->willReturnCallback($ledger->append(...));
+
+        $this->fixture->recordRecurringP1s($parkingOnTheSecondRead, $failed)->of($this->fixture->round($c));
+
+        self::assertSame([], $this->fixture->escalations->messages);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1Found));
+    }
+
     public function testAnEarlierRoundWhoseJudgingFailureIsRecordedHoldsUpNoLaterRecurrence(): void
     {
         $failed = $this->fixture->startAtHead(self::CHANGE, self::HEAD_A);
@@ -339,6 +378,131 @@ final class RecurringP1sTest extends KernelTestCase
         self::assertStringContainsString(' judge_done {"round":"'.$third.'"', $printed);
         self::assertStringContainsString(' recurring_p1_found {"round":"'.$third.'","finding":"F1","key":"'.$key.'","first_round":"'.$first.'"}', $printed);
         self::assertSame(1, substr_count($printed, ' recurring_p1_found '));
+    }
+
+    public function testAP1RecurringOnAThirdHeadHandsTheTaskOverNamingTheTwoEarlierRounds(): void
+    {
+        $first = $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
+        $second = $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->keyedP1())));
+        $third = $this->judged($this->completedAt(self::CHANGE, self::HEAD_C, $this->repeatedP1($this->keyedP1())));
+
+        $handedOver = $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver);
+
+        self::assertCount(1, $handedOver);
+        self::assertSame($third, $handedOver[0]['round']);
+        self::assertSame([['round' => $first], ['round' => $second]], $handedOver[0]['earlier_rounds']);
+    }
+
+    public function testARecurrenceOnAThirdHeadQueuesNoEscalationReviewAndReusesNoVerdict(): void
+    {
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->keyedP1())));
+        $queued = count($this->fixture->escalations->messages);
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_C, $this->repeatedP1($this->keyedP1())));
+
+        self::assertCount($queued, $this->fixture->escalations->messages);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RecurringP1Found));
+    }
+
+    public function testARecurrenceOnASecondHeadStillEscalatesAndHandsNothingOver(): void
+    {
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->keyedP1())));
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        self::assertCount(1, $this->fixture->escalations->messages);
+    }
+
+    public function testASecondRoundOnTheThirdHeadDoesNotHandTheTaskOverAgain(): void
+    {
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->keyedP1())));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_C, $this->repeatedP1($this->keyedP1())));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_C, $this->repeatedP1($this->keyedP1())));
+
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+    }
+
+    public function testAReturnToAnEarlierHeadIsNotAThirdHead(): void
+    {
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->keyedP1()));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->keyedP1())));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->repeatedP1($this->keyedP1())));
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+    }
+
+    public function testAThirdHeadThatFlagsNoKeyedP1HandsNothingOver(): void
+    {
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_A, $this->unkeyedP1()));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_B, $this->repeatedP1($this->unkeyedP1())));
+        $this->judged($this->completedAt(self::CHANGE, self::HEAD_C, $this->repeatedP1($this->unkeyedP1())));
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+    }
+
+    public function testAnEarlierHeadJudgedAfterTwoLaterHeadsStillHandsTheThirdHeadOver(): void
+    {
+        [$a, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C);
+
+        $this->recordedInOrder($b, $c, $a);
+
+        self::assertSame([[$c, [['round' => $a], ['round' => $b]]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], $handedOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+    }
+
+    public function testAnotherRoundOnTheHandedOverHeadQueuesNoEscalationAndHandsNothingOverAgain(): void
+    {
+        $rounds = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C, self::HEAD_C);
+
+        $this->recordedInOrder(...$rounds);
+
+        self::assertCount(1, $this->fixture->escalations->messages);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+    }
+
+    public function testJudgingANewRoundOnAHeadHandedOverForAnotherKeyReusesNoKeptVerdict(): void
+    {
+        $b = $this->handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond();
+        $this->fixture->keptVerdicts()->keep('second', new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+        $queued = count($this->fixture->escalations->messages);
+
+        $this->secondKeyFlaggedInANewRoundOnC();
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+        self::assertCount($queued, $this->fixture->escalations->messages);
+    }
+
+    public function testJudgingANewRoundOnAHeadHandedOverForAnotherKeyQueuesNoEscalationWithoutAKeptVerdict(): void
+    {
+        $this->handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond();
+        $queued = count($this->fixture->escalations->messages);
+
+        $this->secondKeyFlaggedInANewRoundOnC();
+
+        self::assertCount($queued, $this->fixture->escalations->messages);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::EscalationVerdictReused));
+        self::assertContains('second', array_column($this->payloadsOf(LedgerEventKind::RecurringP1Found), 'key'));
+    }
+
+    public function testAFourthHeadThatFlagsTheP1AgainIsHandedOverNamingTheThreeEarlierHeads(): void
+    {
+        [$a, $b, $c, $d] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C, self::HEAD_D);
+
+        $this->recordedInOrder($a, $b, $c, $d);
+
+        self::assertSame([[$c, [['round' => $a], ['round' => $b]]], [$d, [['round' => $a], ['round' => $b], ['round' => $c]]]], array_map(static fn (array $handedOver): array => [$handedOver['round'], $handedOver['earlier_rounds']], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver)));
+    }
+
+    public function testAnEarlierHeadJudgedLateWithOnlyTwoHeadsHandsNothingOver(): void
+    {
+        [$a, $b] = $this->startedAt(self::HEAD_A, self::HEAD_B);
+
+        $this->recordedInOrder($b, $a);
+
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::RecurringP1HandedOver));
+        self::assertCount(1, $this->fixture->escalations->messages);
     }
 
     public function testARecurringP1WhoseKeyHasAKeptVerdictRecordsTheVerdictReusedWithItsOutcome(): void
@@ -507,6 +671,48 @@ final class RecurringP1sTest extends KernelTestCase
         }
 
         $this->fixture->entities->flush();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function startedAt(string ...$heads): array
+    {
+        return array_map(fn (string $head): string => $this->fixture->startAtHead(self::CHANGE, $head), array_values($heads));
+    }
+
+    // Each judging's judge_done appended and recorded in the order given, so a test forces the commit order.
+    private function recordedInOrder(string ...$rounds): void
+    {
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+
+        foreach ($rounds as $round) {
+            $this->appendJudgeDone($round, '["F1"]', '{"F1":"k"}');
+            $record->of($this->fixture->round($round));
+        }
+    }
+
+    // Judged B, C, A: B flags the keys first and second, C and A flag first, so C is the third head of first and is handed over.
+    private function handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond(): string
+    {
+        [$a, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C);
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+
+        foreach ([[$b, '["F1","F2"]', '{"F1":"first","F2":"second"}'], [$c, '["F1"]', '{"F1":"first"}'], [$a, '["F1"]', '{"F1":"first"}']] as [$round, $act, $keys]) {
+            $this->appendJudgeDone($round, $act, $keys);
+            $record->of($this->fixture->round($round));
+        }
+
+        self::assertSame([$c], array_column($this->payloadsOf(LedgerEventKind::RecurringP1HandedOver), 'round'));
+
+        return $b;
+    }
+
+    private function secondKeyFlaggedInANewRoundOnC(): void
+    {
+        $round = $this->fixture->startAtHead(self::CHANGE, self::HEAD_C);
+        $this->appendJudgeDone($round, '["F2"]', '{"F2":"second"}');
+        $this->fixture->recordRecurringP1s($this->fixture->ledger())->of($this->fixture->round($round));
     }
 
     private function appendJudgeDone(string $round, string $act, string $keys): void

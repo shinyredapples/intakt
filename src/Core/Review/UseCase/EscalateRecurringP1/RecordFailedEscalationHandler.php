@@ -6,13 +6,14 @@ namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Uid\Uuid;
 
-// Under the key's lock the escalation takes, so a copy of the escalation still running records its own outcome first and this record then writes nothing; asked again under the round's lock, as the escalation asks, so a redelivered record writes no second failure.
+// Under the escalation's key lock; asked again under the round's and change's locks, so a handed-over round records no failure.
 #[AsCommandHandler]
 final readonly class RecordFailedEscalationHandler
 {
@@ -31,7 +32,12 @@ final readonly class RecordFailedEscalationHandler
     {
         $lock = $this->locks->createLock(EscalateRecurringP1Handler::lockNameOf($command->key));
 
+        // No retry for a handed-over head, because its escalation records nothing whoever holds the key, and a hand-over is never taken back.
         if (!$lock->acquire()) {
+            if ($this->recorded->handedOver($this->rounds->stored($command->round))) {
+                return;
+            }
+
             throw EscalationBusy::of($command->key);
         }
 
@@ -51,8 +57,8 @@ final readonly class RecordFailedEscalationHandler
     {
         $recorded = false;
 
-        $this->rounds->withLockedRound(Uuid::fromString($command->round), function () use ($command, &$recorded): void {
-            if (null !== $this->recorded->recordedFor($command->round, $command->key)) {
+        $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command, &$recorded): void {
+            if (null !== $this->recorded->recordedFor($command->round, $command->key) || $this->recorded->handedOver($locked)) {
                 return;
             }
 

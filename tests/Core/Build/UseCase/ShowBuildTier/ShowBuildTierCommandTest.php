@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Contract\PathGlob;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(TierChoice::class)]
 #[UsesClass(PathGlob::class)]
 #[UsesClass(EscalationStillPending::class)]
+#[UsesClass(TaskHandedOverOnRecurringP1::class)]
 final class ShowBuildTierCommandTest extends TestCase
 {
     public function testItPrintsTheDefaultTierForAnOrdinaryBuild(): void
@@ -95,6 +97,15 @@ final class ShowBuildTierCommandTest extends TestCase
         self::assertStringNotContainsString('tier standard', $tester->getDisplay());
     }
 
+    public function testItChoosesNoTierForAChangeHandedOverOnARecurringP1(): void
+    {
+        $tester = $this->execute(['project' => 'alpha', '--change' => 'feat/handed-over']);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('handed over to the Maintainer', $tester->getDisplay());
+        self::assertStringNotContainsString('tier standard', $tester->getDisplay());
+    }
+
     public function testItRefusesAnUnknownSetback(): void
     {
         $tester = $this->execute(['project' => 'alpha', '--setback' => 'oops']);
@@ -119,7 +130,11 @@ final class ShowBuildTierCommandTest extends TestCase
         $routing = new ConfiguredBuildRouting(['alpha' => ['tier' => Tier::Standard->value, 'sensitive_paths' => ['src/**/Security/**'], 'escalate_on' => ['blocking-finding', 'stall']]], new ModelRouting());
         $application = new Application();
         $escalations = self::createStub(ChangeEscalations::class);
-        $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => 'feat/pending' === $change ? throw EscalationStillPending::of($change) : EscalationOutcome::tryFrom(substr($change, strlen('feat/'))));
+        $escalations->method('outcomeAtLatestHead')->willReturnCallback(static fn (string $project, string $change): ?EscalationOutcome => match ($change) {
+            'feat/pending' => throw EscalationStillPending::of($change),
+            'feat/handed-over' => throw TaskHandedOverOnRecurringP1::of($change),
+            default => EscalationOutcome::tryFrom(substr($change, strlen('feat/'))),
+        });
         $application->addCommand(new ShowBuildTierCommand($routing, $escalations));
         $tester = new CommandTester($application->find('intakt:build:tier'));
         $tester->execute($input);

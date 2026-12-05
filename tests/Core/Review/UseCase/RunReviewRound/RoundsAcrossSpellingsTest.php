@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -15,6 +17,8 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
+use Symfony\Component\Uid\Uuid;
 
 #[Group('persistence')]
 #[CoversClass(StoredFindings::class)]
@@ -51,6 +55,54 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         $this->judgedRound($fixture, self::OTHER_SPELLING);
 
         self::assertTrue($fixture->transactions()->judgedAfter($fixture->round($earlier)));
+    }
+
+    public function testARoundLeftUnderAnOldSpellingLocksTheCanonicalSequenceAfterItsOwn(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $old = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::OTHER_SPELLING);
+        $canonical = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+
+        self::assertSame([self::OTHER_SPELLING, self::PULL], $this->changesLockedBy($fixture, $old));
+        self::assertSame([self::PULL], $this->changesLockedBy($fixture, $canonical));
+    }
+
+    public function testRoundsLeftUnderTwoOldSpellingsLockOneCanonicalRow(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $first = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::OTHER_SPELLING);
+        $second = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::PULL.'#x');
+        $this->changesLockedBy($fixture, $first);
+
+        self::assertSame([self::PULL.'#x', self::PULL], $this->changesLockedBy($fixture, $second));
+        self::assertSame([self::PULL], $fixture->entities->getConnection()->fetchFirstColumn('SELECT change_ref FROM change_findings WHERE change_ref = ?', [self::PULL]));
+    }
+
+    public function testADatabaseThatAbortsTheTransactionWhileTheCanonicalRowIsCreatedLeavesNoTransactionOpen(): void
+    {
+        $fixture = new RoundFixture(self::getContainer());
+        $connection = $fixture->entities->getConnection();
+
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that ends the whole transaction, as an InnoDB deadlock does, is written for SQLite.');
+        }
+
+        $round = $fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $fixture->moveToOldSpelling(self::PULL, self::OTHER_SPELLING);
+        $connection->executeStatement("CREATE TEMP TRIGGER abort_findings_insert BEFORE INSERT ON change_findings BEGIN SELECT RAISE(ROLLBACK, 'transaction aborted by the database'); END");
+
+        try {
+            $fixture->transactions()->withLockedRoundAndChange(Uuid::fromString($round), static function (): void {
+            });
+            self::fail('The insert of the canonical row should end the transaction.');
+        } catch (Exception) {
+            self::assertFalse($connection->isTransactionActive());
+        } finally {
+            $connection->executeStatement('DROP TRIGGER IF EXISTS abort_findings_insert');
+        }
     }
 
     public function testTheRoundsOfAChangeAreOneSequenceAcrossSpellings(): void
@@ -106,5 +158,28 @@ final class RoundsAcrossSpellingsTest extends KernelTestCase
         }
 
         return $round;
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function changesLockedBy(RoundFixture $fixture, string $round): array
+    {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+        $fixture->transactions()->withLockedRoundAndChange(Uuid::fromString($round), static function (): void {
+        });
+        $ran = array_merge(...array_values($queries->getData()));
+        $bound = array_column($ran, 'params');
+        $locked = [];
+
+        foreach (array_column($ran, 'sql') as $index => $sql) {
+            if (is_string($sql) && 1 === preg_match('/^(UPDATE|SELECT 1 FROM) change_findings/', $sql) && is_array($bound[$index])) {
+                $locked[] = $bound[$index][1] ?? null;
+            }
+        }
+
+        return $locked;
     }
 }

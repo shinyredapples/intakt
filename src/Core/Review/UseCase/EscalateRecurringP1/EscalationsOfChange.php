@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\EscalationOutcome;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
@@ -18,6 +19,8 @@ use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\RecurringP1Found;
+use Intakt\Core\Review\Contract\RecurringP1HandedOver;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\KeptVerdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
@@ -29,6 +32,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 {
     private const array KINDS = [
         LedgerEventKind::RecurringP1Found->value => RecurringP1Found::class,
+        LedgerEventKind::RecurringP1HandedOver->value => RecurringP1HandedOver::class,
         LedgerEventKind::EscalationReviewed->value => EscalationVerdictKept::class,
         LedgerEventKind::EscalationVerdictReused->value => EscalationVerdictReused::class,
         LedgerEventKind::EscalationFailed->value => EscalationReviewFailed::class,
@@ -41,43 +45,58 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         private KeptVerdicts $verdicts,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
+        private StandingHandOvers $handOvers,
     ) {
     }
 
     #[Override]
     public function outcomeAtLatestHead(string $project, string $change): ?EscalationOutcome
     {
-        $rounds = $this->roundsAtTheLatestHead($project, $change);
+        $ofChange = $this->rounds->ofEverySpelling($project, $change);
+        $refusal = null;
 
-        // Read again after the ledger, because a round opened on a newer head in between makes a late verdict of the old head no longer the latest head's, and a change that keeps moving has no settled outcome yet.
+        // The rounds are read again after the ledger, because a head opened meanwhile is in no read and a moving change has no settled outcome.
         for ($read = 1; $read <= self::READS; ++$read) {
-            if ([] === $rounds) {
+            $latest = array_first($ofChange);
+
+            if (!$latest instanceof ReviewRound) {
                 return null;
             }
 
-            $events = $this->eventsOf($rounds);
-            $reread = $this->roundsAtTheLatestHead($project, $change);
+            $mentions = $this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange)));
+            $events = $this->eventsOf($this->roundsAtTheHeadOf($latest, $ofChange), $mentions);
+            $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
+            $recount = iterator_count($this->ledger->readMentioning(new Mentions(...$this->idsOf($ofChange))));
+            $reread = $this->rounds->ofEverySpelling($project, $change);
 
-            if ($reread === $rounds) {
-                return $this->outcomeIn($events, $change);
+            // Only when nothing naming the change's rounds was appended, because the refusal and the outcome must come from one state.
+            if ([$recount, ...$this->idsOf($reread)] === [iterator_count($mentions), ...$this->idsOf($ofChange)]) {
+                return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
             }
 
-            $rounds = $reread;
+            $ofChange = $reread;
         }
 
-        throw EscalationStillPending::of($change);
+        // A change that keeps moving releases no hand-over.
+        throw $refusal ?? EscalationStillPending::of($change);
     }
 
     // What the ledger holds for the key in that round, so a redelivered or busy message neither asks a model again nor records its outcome twice.
     public function recordedFor(string $round, string $key): EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed|null
     {
         foreach ($this->eventsOf([$round => true]) as $event) {
-            if (!$event instanceof RecurringP1Found && $key === $event->key) {
+            if (!$event instanceof RecurringP1Found && !$event instanceof RecurringP1HandedOver && $key === $event->key) {
                 return $event;
             }
         }
 
         return null;
+    }
+
+    // For the escalation's handlers, because a round can be handed over after its escalation was queued.
+    public function handedOver(ReviewRound $round): bool
+    {
+        return $this->handOvers->coverHeadOf($round, $this->rounds->ofEverySpelling($round->project(), $round->change()));
     }
 
     // Null while nothing is recorded, and for a failed escalation, because a failure must never count as a rejection.
@@ -108,14 +127,13 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @return array<string, true>
+     * @param list<ReviewRound> $rounds
+     *
+     * @return list<string>
      */
-    private function roundsAtTheLatestHead(string $project, string $change): array
+    private function idsOf(array $rounds): array
     {
-        $ofChange = $this->rounds->ofEverySpelling($project, $change);
-        $latest = array_first($ofChange);
-
-        return $latest instanceof ReviewRound ? $this->roundsAtTheHeadOf($latest, $ofChange) : [];
+        return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), $rounds);
     }
 
     // Every round of the change on the latest round's head, in every spelling, because a rejection's re-review is a newer round on the same head and must not hide a confirmation of the round before it.
@@ -151,18 +169,18 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     /**
      * @param array<string, true|int> $rounds
      *
-     * @return list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed>
+     * @return list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed>
      */
-    private function eventsOf(array $rounds): array
+    private function eventsOf(array $rounds, ?RecordedEvents $read = null): array
     {
         $events = [];
 
         // Only the events naming one of the rounds, because the ledger holds the events of every round.
-        foreach ($this->ledger->readMentioning(new Mentions(...array_map(strval(...), array_keys($rounds)))) as $recorded) {
+        foreach ($read ?? $this->ledger->readMentioning(new Mentions(...array_map(strval(...), array_keys($rounds)))) as $recorded) {
             $class = self::KINDS[$recorded->event->kind->value] ?? null;
             $event = null === $class ? null : $this->payloads->of($recorded, $class);
 
-            if (($event instanceof RecurringP1Found || $event instanceof EscalationVerdictKept || $event instanceof EscalationVerdictReused || $event instanceof EscalationReviewFailed) && isset($rounds[$event->round])) {
+            if (($event instanceof RecurringP1Found || $event instanceof RecurringP1HandedOver || $event instanceof EscalationVerdictKept || $event instanceof EscalationVerdictReused || $event instanceof EscalationReviewFailed) && isset($rounds[$event->round])) {
                 $events[] = $event;
             }
         }
@@ -171,7 +189,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      */
     private function outcomeIn(array $events, string $change): ?EscalationOutcome
     {
@@ -183,7 +201,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
 
     // A recurrence without a reviewed, reused or failed escalation is still queued, so its outcome is not known yet and is never read as no escalation.
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      */
     private function refuseWhilePending(array $events, string $change): void
     {
@@ -203,7 +221,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     }
 
     /**
-     * @param list<RecurringP1Found|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
+     * @param list<RecurringP1Found|RecurringP1HandedOver|EscalationVerdictKept|EscalationVerdictReused|EscalationReviewFailed> $events
      *
      * @return list<EscalationVerdictKept|EscalationVerdictReused>
      */

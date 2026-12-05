@@ -28,6 +28,7 @@ use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // Queued from the judging's transaction and run after it, so the strong tier's call holds none of the judging's locks; a failure of the call goes to the queue, which tries the escalation again, as Intakt's own exception without the provider's message: a busy account or a rate limit is waited out, and any other failure ends parked, where the failure stamp records escalation_failed.
@@ -53,9 +54,9 @@ final readonly class EscalateRecurringP1Handler
     {
         $this->settleWhileTheKeyIsHeld($command);
 
-        // From the ledger and after the lock, so a redelivery whose first delivery stopped before the start still starts the re-review, and a round already started refuses a second one.
-        if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key)) {
-            $this->reReviews->startAfterRejectionIn($command->round);
+        // From the ledger after the lock, so a redelivery starts it once; never for a handed-over head.
+        if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
+            $this->startReReviewUnlessHandedOver($command);
         }
     }
 
@@ -71,7 +72,9 @@ final readonly class EscalateRecurringP1Handler
         $lock = $this->locks->createLock(self::lockNameOf($command->key));
 
         if (!$lock->acquire()) {
-            throw EscalationBusy::of($command->key);
+            $this->throwBusyUnlessHandedOver($command);
+
+            return;
         }
 
         try {
@@ -81,7 +84,15 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // Once per round and key: what the ledger holds for them stands, so a redelivery asks no model and records nothing twice, also after a failure.
+    // A head handed over gets no retry, because its escalation records nothing whoever holds the key, and a hand-over is never taken back.
+    private function throwBusyUnlessHandedOver(EscalateRecurringP1 $command): void
+    {
+        if (!$this->recorded->handedOver($this->rounds->stored($command->round))) {
+            throw EscalationBusy::of($command->key);
+        }
+    }
+
+    // Once per round and key, because what the ledger holds stands; a head handed over after its escalation was queued is not escalated.
     private function settle(EscalateRecurringP1 $command): void
     {
         if (null !== $this->recorded->recordedFor($command->round, $command->key)) {
@@ -89,6 +100,11 @@ final readonly class EscalateRecurringP1Handler
         }
 
         $round = $this->rounds->stored($command->round);
+
+        if ($this->recorded->handedOver($round)) {
+            return;
+        }
+
         $kept = $this->verdicts->ofKey($command->key);
 
         if ($kept instanceof KeptVerdict) {
@@ -107,15 +123,25 @@ final readonly class EscalateRecurringP1Handler
         $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round, settledQueued: true));
     }
 
-    // Asked again under the round's lock, because the key's lock can expire during a long strong-tier call and a redelivery of the same message may then have settled the round and key already.
+    // Asked again under the round's and change's locks, because the key's lock can expire during a long call.
     /**
      * @param Closure(): void $write
      */
     private function settleOnce(ReviewRound $round, EscalateRecurringP1 $command, Closure $write): void
     {
-        $this->rounds->withLockedRound($round->id(), function () use ($command, $write): void {
-            if (null === $this->recorded->recordedFor($command->round, $command->key)) {
+        $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use ($command, $write): void {
+            if (null === $this->recorded->recordedFor($command->round, $command->key) && !$this->recorded->handedOver($locked)) {
                 $write();
+            }
+        });
+    }
+
+    // Asked again and started under the round's and change's locks, because the judging writing a hand-over holds the change's lock.
+    private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
+    {
+        $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
+            if (!$this->recorded->handedOver($locked)) {
+                $this->reReviews->startAfterRejectionIn($command->round);
             }
         });
     }
@@ -130,7 +156,13 @@ final readonly class EscalateRecurringP1Handler
             return;
         }
 
-        $result = $this->answerOf($round, $command, $request);
+        try {
+            $result = $this->answerOf($round, $command, $request);
+        } catch (EscalationLimited|EscalationCallFailed $failure) {
+            $this->rethrowUnlessHandedOver($round, $failure);
+
+            return;
+        }
 
         if ($result instanceof EscalationFailed) {
             $this->failed($round, $command, $result->reason);
@@ -165,6 +197,19 @@ final readonly class EscalateRecurringP1Handler
             // Boundary: rethrows any other reviewer failure as the call's own failure, because the vendor plugin behind the contract may fail in ways the handler cannot name.
         } catch (Throwable $failure) {
             throw EscalationCallFailed::of($command->key, $failure);
+        }
+    }
+
+    // Under the round's and change's locks, because a head handed over during the call gets no retry and no recorded failure.
+    private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
+    {
+        $handedOver = false;
+        $this->rounds->withLockedRoundAndChange($round->id(), function (ReviewRound $locked) use (&$handedOver): void {
+            $handedOver = $this->recorded->handedOver($locked);
+        });
+
+        if (!$handedOver) {
+            throw $failure;
         }
     }
 

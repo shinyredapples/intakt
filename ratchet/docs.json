@@ -107,7 +107,6 @@
     "docs/architecture/build-usage.md": {
       "1e77e0b219bebf60": 198,
       "432ba0115dfec2f5": 378,
-      "5e402b6ef1a4059d": 124,
       "8fa4d97a19b3e7b4": 449,
       "a3055bd5d11a33e4": 222,
       "accae0230c17803e": 113,
@@ -299,7 +298,6 @@
     },
     "docs/architecture/demo-with-docker-compose.md": {
       "5939bb652dd87ed7": 265,
-      "7f3d5d6b6f86b1c4": 257,
       "8e8acfb14ee62925": 217,
       "a23b879aacb78afe": 111,
       "a6c79ebc3402ea7f": 130,
@@ -307,7 +305,6 @@
       "d41e735954da01eb": 82,
       "d64e3b5006d74d02": 173,
       "e4641eacb29986d8": 190,
-      "ea6d22d7d5882d43": 249,
       "f4e98c5c5344d938": 335
     },
     "docs/architecture/dependency-policy.md": {
@@ -764,7 +761,6 @@
       "3b6b23ae3c495523": 294,
       "8e4e98ad56b54896": 144,
       "9b5fceff6c789ea6": 302,
-      "c2795f787ba80b58": 85,
       "f8016d1d33a0c270": 115
     },
     "docs/architecture/sample-repository.md": {
@@ -1479,7 +1475,6 @@
       "0b2e38a15d59f619": 205,
       "0faa28f87a9de0c7": 92,
       "21a93a682eccfa8f": 144,
-      "339c9f2f67cd1fda": 222,
       "465790c65e4701a5": 391,
       "5abfdf3047688310": 151,
       "795f686eb3f70b32": 81,
@@ -1524,7 +1519,6 @@
       "291c0eb100dbc8a2": 112,
       "60c1b9f6f6b77f37": 266,
       "784436b3bb2450f7": 84,
-      "af784080205cd614": 86,
       "cc7066cd3e879ede": 92,
       "ccd905c0ea8a7244": 126,
       "eb9e74a35066d2c1": 169,
@@ -1570,7 +1564,6 @@
       "f0ed9135674b48bf": 107
     },
     "docs/guide/the-journey-of-a-task.md": {
-      "0d26034a47e32aba": 243,
       "1179fc02de043bba": 150,
       "21238d232c85b016": 92,
       "4c8a5c638fbcaafb": 119,
@@ -2047,7 +2040,6 @@
       "e5e0a0d59370bff7": 211,
       "e7d62d6bed7159f8": 115,
       "e824621edfd2e14b": 407,
-      "e8c45fe79c84b401": 353,
       "e8d4b374954be0e6": 217,
       "e8ea564e53a0cc30": 129,
       "e96a99f5a9aa985e": 212,
@@ -2116,7 +2108,6 @@
     },
     "docs/user/README.md": {
       "52ca247a8ddacd61": 94,
-      "638637fbbd2174d0": 84,
       "8ae36fcb811fb757": 122,
       "ab8fe29b02f9cc52": 104,
       "e0fc5d37705d7441": 107,
@@ -2131,13 +2122,13 @@
   "pages": {
     "docs/guide/a-tour-of-the-dashboard.md": 14742,
     "docs/guide/accounts-and-costs.md": 3006,
-    "docs/guide/demo-walkthrough.md": 1987,
-    "docs/guide/glossary.md": 2245,
+    "docs/guide/demo-walkthrough.md": 1984,
+    "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2395,
+    "docs/guide/steering-intakt.md": 2382,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6197,
-    "docs/guide/the-journey-of-a-task.md": 5364,
+    "docs/guide/the-journey-of-a-task.md": 5354,
     "docs/guide/why-isnt-anything-happening.md": 2943,
     "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,

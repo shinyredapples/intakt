@@ -1220,6 +1220,8 @@ To see the tier the rules choose, without calling any model, run `php bin/consol
 
 With `--change=<change>` (a branch, or a pull-request address such as `https://github.com/<owner>/<repo>/pull/<n>` in any letter case), both `intakt:build:tier` and `intakt:build:model` also read the escalation outcome of that change's latest head from the ledger. While its escalation review is still queued, they fail with "the escalation review of the change is still pending" and choose no tier. No build lane passes `--change` yet.
 
+After a P1 came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts". A review only started on a newer head does not lift it; a finished review without that P1 on a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
+
 To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model. An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the Claude Code CLI, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count. A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
 
 ### Showing the queue of tasks
@@ -1689,7 +1691,7 @@ A busy account or a rate limit is waited out, as long as it lasts.
 
 A passing provider failure is tried again twice, however long the escalation waited for the account before.
 Any other error is tried again twice as well.
-When the escalation's message is parked after its retries, for any error, `escalation_failed` follows for that round and finding, so the escalation is never left pending.
+When the escalation's message is parked after its retries, for any error, `escalation_failed` follows for that round and finding, so the escalation is never left pending. A round whose head was handed over (below) gets no `escalation_failed`: the hand-over already settles it.
 
 The worker's log and a parked message then name the failure in Intakt's words, never in the provider's, because a provider's message can repeat a key.
 Intakt keeps the verdict for the finding's key and records an `escalation_reviewed` event with the round, the finding id, the key, the outcome and the redacted reasons, which `bin/console intakt:ledger:events` prints.
@@ -1707,6 +1709,20 @@ A failed escalation records `escalation_failed` with Intakt's reason and keeps n
 The review runs once per round and finding: a message delivered again asks no model and records nothing more.
 
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
+
+When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (round, finding id, key and the earlier heads' first rounds), asks no escalation review and reuses no kept verdict.
+
+A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
+
+An escalation review already queued for that round is dropped. From then on, `intakt:build:tier` and `intakt:build:model` with `--change` choose no tier for the change, until a round on a head first seen after the handed-over round is judged without that P1 ([Which tier a build starts on](#which-tier-a-build-starts-on)).
+
+A judged round whose recorded head cannot be read never lifts the refusal. When it flags that P1, the refusal holds or comes back until a head first seen after it is judged without the P1; otherwise it changes nothing.
+
+A hand-over after the escalation worker's first check can still let one model call run; its result or failure records nothing and is not retried.
+
+Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts.
+
+When three or more heads flag the P1 under more than one stored spelling (from before the address migration), every flagging head is handed over.
 
 ## How long conversations are kept
 
@@ -1885,7 +1901,7 @@ Later starts keep both as they are once written (the log says `Kept`), also when
 
 The dashboard can also take one provider key at `POST /setup/provider-key` (the form for it is step 3, AI account, of the setup wizard at `/setup?step=3`: one field for an Anthropic key, an OpenAI key or a Hugging Face token, which Intakt recognizes from its form, and a button; each answer comes back to that step, which shows the provider and at most the last four characters once a key is kept, and no field while one is configured). It accepts a key only while none is configured, from `.env.local`, the vault or an earlier key; it needs the form's token; it checks the key with one tiny call to its provider and keeps it only when the provider accepts it; and it never shows the key again, only its provider and last four characters. A key that has the form of no listed provider is refused with a line naming the providers it can take. When two keys are sent at the same time, the first one kept stays and the other is refused as already configured. Restart Intakt for the kept key to take effect. To change or replace a key later, edit `.env.local`: the dashboard has no login, so it does not change a key.
 
-- With `HF_TOKEN` alone, the two reviewers run on models of two different AI labs through it: `correctness` on `moonshotai/Kimi-K3.1-Pro:deepinfra` and `security` on `deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra`.
+- With `HF_TOKEN` alone, the two reviewers run on models of two different AI labs through it: `correctness` on `moonshotai/Kimi-K3.1-Pro:deepinfra` and `security` on `deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra`. Each tier also lists the same model at a second router provider as a fallback (`moonshotai/Kimi-K3.1-Pro:together`, `deepseek-ai/DeepSeek-V4-Pro-0813:novita`), so when DeepInfra answers with a rate limit the review goes on through the other router provider at once instead of waiting (see **Substitutes**).
 - With `HF_TOKEN` and `ANTHROPIC_API_KEY`, `correctness` stays on Anthropic and `security` runs on `moonshotai/Kimi-K3.1-Pro:deepinfra`. Two separate providers are the stronger setup: one token is one outage, one rate limit and one bill.
 
 Two things to know when you set up Hugging Face yourself, for example as `openai_compatible` in your own configuration:
@@ -2136,7 +2152,19 @@ Each must be a literal whole number of at least 1 written in the file, the ceili
 
 Intakt checks them when its container is built, so after a change run `php bin/console cache:clear`: a refused value makes it fail with a message that names the parameter or the broken rule. The defaults are starting points, to be tuned once stops are recorded.
 
-<a id="what-a-build-spent"></a>After each build job, Intakt reads the tokens the session spent from the job's `usage.log`. The Claude Code tool writes each message as the session runs into a stream that stays in the job's work area, tool results included; the job keeps only the id and usage of each message from it, with the image's `awk`, and writes them into the file it hands back while the session runs, so a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result. Intakt adds up the usage of every message (input, output, cache read and cache write tokens), counting each message once by its id, so a session cut at its time limit still counts what it spent. The file is the Developer's to write, so Intakt reads it in a separate process without its own settings or credentials, refuses a file over 4 MiB (every count of that build is then lost) or a line over 1 MiB, and stops the reader after 5 seconds or 64 MiB of memory. The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`. Nothing adds up the figures of a task's builds yet: they are recorded for the per-task total, and no start decision reads them. To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <log>`: it prints `reading read`, each count and `total <sum>`, or `usage not read: <reading>` and exits with 1; a link, a named pipe or anything but a regular file is never read, also when it takes the file's place while the command opens it. See [Build usage](../architecture/build-usage.md).
+<a id="what-a-build-spent"></a>After each build job, Intakt reads the tokens the session spent from the job's `usage.log`. The Claude Code tool writes each message as the session runs into a stream that stays in the job's work area, tool results included; the job keeps only the id and usage of each message from it, with the image's `awk`, and writes them into the file it hands back while the session runs.
+
+So a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result.
+
+Intakt adds up the usage of every message (input, output, cache read and cache write tokens), counting each message once by its id, so a session cut at its time limit still counts what it spent. The file is the Developer's to write, so Intakt reads it in a separate process without its own settings or credentials.
+
+It refuses a file over 4 MiB (every count of that build is then lost) or a line over 1 MiB, and stops the reader after 5 seconds or 64 MiB of memory.
+
+The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`.
+
+For the per-task totals, Intakt can add up the task's earlier build jobs from the ledger: the token counts in the `usage` of their `build_job` lines, and the time between the moments Intakt itself wrote each job's `clone` and `build_job` lines, never a time from the job's own files. An earlier job without those moments counts as one full session (3000 seconds); a run whose clone failed counts nothing. A running build does not read these sums yet.
+
+To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <log>`: it prints `reading read`, each count and `total <sum>`, or `usage not read: <reading>` and exits with 1; a link, a named pipe or anything but a regular file is never read, also when it takes the file's place while the command opens it. See [Build usage](../architecture/build-usage.md).
 
 It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
 

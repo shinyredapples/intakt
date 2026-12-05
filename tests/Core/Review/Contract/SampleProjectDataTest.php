@@ -37,6 +37,80 @@ final class SampleProjectDataTest extends TestCase
         self::assertArrayHasKey('output', iterator_to_array($data->price($data->secondLab())));
     }
 
+    // Issue #2816: a rate-limited router provider must not stop the demo, so each router model has a priced fallback of the same model at another router provider.
+    public function testTheShippedFileNamesAPricedFallbackAtAnotherRouterProviderForEveryRouterModel(): void
+    {
+        $data = new SampleProjectData();
+        $routerModels = array_unique([...array_map(static fn (Tier $tier): string => $data->model(Provider::OpenAiCompatible, $tier), Tier::cases()), $data->secondLab()]);
+
+        foreach ($routerModels as $model) {
+            $fallback = (string) $data->fallbackOf($model);
+            [$name, $router] = explode(':', $model);
+            [$fallbackName, $fallbackRouter] = explode(':', $fallback.':');
+
+            self::assertSame($name, $fallbackName);
+            self::assertNotSame($router, $fallbackRouter);
+            self::assertArrayHasKey('output', iterator_to_array($data->price($fallback)));
+        }
+    }
+
+    public function testAModelTheFileListsNoFallbackForHasNone(): void
+    {
+        self::assertNull($this->dataOf($this->valid())->fallbackOf('made-up-strong'));
+    }
+
+    public function testAModelAMappingDoesNotListHasNone(): void
+    {
+        self::assertNull($this->dataOf(['fallbacks' => ['made-up-other' => 'made-up-other:b']] + $this->valid())->fallbackOf('made-up-strong'));
+    }
+
+    public function testAListedFallbackIsReturned(): void
+    {
+        self::assertSame('made-up-strong:other', $this->dataOf(['fallbacks' => ['made-up-strong' => 'made-up-strong:other']] + $this->valid())->fallbackOf('made-up-strong'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function brokenFallbacks(): iterable
+    {
+        yield 'a word' => ["fallbacks: typo\n"];
+        yield 'null' => ["fallbacks: ~\n"];
+        yield 'mis-indented entries' => ["fallbacks:\n'made-up-strong': 'made-up-strong:other'\n"];
+        yield 'a list' => ["fallbacks: ['made-up-strong:other']\n"];
+        yield 'an empty list' => ["fallbacks: []\n"];
+        yield 'an empty mapping' => ["fallbacks: {}\n"];
+    }
+
+    #[DataProvider('brokenFallbacks')]
+    public function testFallbacksThatAreNoMappingAreRefused(string $yaml): void
+    {
+        new Filesystem()->dumpFile($this->file(), Yaml::dump($this->valid()).$yaml);
+
+        $this->expectExceptionObject($this->broken('fallbacks'));
+
+        new SampleProjectData($this->file())->fallbackOf('made-up-strong');
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function brokenFallbackEntries(): iterable
+    {
+        yield 'no model name' => [''];
+        yield 'no value' => [null];
+        yield 'a number' => [3];
+        yield 'a list' => [['made-up-strong:other']];
+    }
+
+    #[DataProvider('brokenFallbackEntries')]
+    public function testAListedFallbackThatIsNoModelNameIsRefused(mixed $fallback): void
+    {
+        $this->expectExceptionObject($this->broken('fallbacks.made-up-strong'));
+
+        $this->dataOf(['fallbacks' => ['made-up-strong' => $fallback]] + $this->valid())->fallbackOf('made-up-strong');
+    }
+
     public function testTheShippedRouterUrlHasNoVersionPathBecauseTheBridgeAppendsIt(): void
     {
         self::assertSame('', new SampleProjectData()->routerUrl()->getPath());
@@ -158,11 +232,6 @@ final class SampleProjectDataTest extends TestCase
         ];
     }
 
-    private function broken(string $path): LogicException
-    {
-        return new LogicException(sprintf('The sample project data file %s has no valid %s.', $this->file(), $path));
-    }
-
     /**
      * @param array<string, mixed> $contents
      */
@@ -176,5 +245,10 @@ final class SampleProjectDataTest extends TestCase
     private function file(): string
     {
         return $this->directory.'/sample-project.yaml';
+    }
+
+    private function broken(string $path): LogicException
+    {
+        return new LogicException(sprintf('The sample project data file %s has no valid %s.', $this->file(), $path));
     }
 }

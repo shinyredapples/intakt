@@ -52,6 +52,7 @@ enum LedgerEventKind: string
     case JudgingFailed = 'judging_failed';
     case ReviewerFindingsRecorded = 'reviewer_findings_recorded';
     case RecurringP1Found = 'recurring_p1_found';
+    case RecurringP1HandedOver = 'recurring_p1_handed_over';
     case EscalationVerdictReused = 'escalation_verdict_reused';
     case EscalationReviewed = 'escalation_reviewed';
     case EscalationFailed = 'escalation_failed';
