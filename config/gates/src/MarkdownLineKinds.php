@@ -81,7 +81,7 @@ final readonly class MarkdownLineKinds
      */
     private function listsAfter(array $listsByDepth, int $depth, array $lists): array
     {
-        // A list inside a quote ends where the quote ends, while the lists around the quote stay open past it.
+        // Because CommonMark ends a quote's own lists with the quote, only the lists around it stay open past it.
         $outer = array_filter($listsByDepth, static fn (int $listDepth): bool => $listDepth < $depth, ARRAY_FILTER_USE_KEY);
         $outer[$depth] = $lists;
 
