@@ -78,7 +78,7 @@ final class DemoStopsForABusyProviderTest extends KernelTestCase
         $round = $this->fixture->reviewer($pending->reviewerId)->round();
         self::assertDirectoryExists($round->checkoutRoot());
 
-        $this->fixture->failedJudgingRecorder($this->commands(),$this->fixture->log)(new RecordFailedJudging($round->id()->toRfc4122()));
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($round->id()->toRfc4122()));
 
         self::assertDirectoryDoesNotExist($round->checkoutRoot());
     }
