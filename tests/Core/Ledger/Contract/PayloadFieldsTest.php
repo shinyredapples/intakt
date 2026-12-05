@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\UuidV7;
@@ -85,6 +86,20 @@ final class PayloadFieldsTest extends TestCase
     public function testIntegerKeysAreNotFields(): void
     {
         self::assertTrue(PayloadFields::of($this->recorded('{"project":"a","0":"x"}'))->lacks('0'));
+    }
+
+    public function testTheFieldsOfANestedObjectAreReadWithinIt(): void
+    {
+        self::assertSame(42, PayloadFields::of($this->recorded('{"usage":{"output_tokens":42}}'))->within('usage')->number('output_tokens'));
+    }
+
+    #[TestWith(['{"usage":null}'])]
+    #[TestWith(['{"usage":"42"}'])]
+    #[TestWith(['{"usage":[42]}'])]
+    #[TestWith(['{}'])]
+    public function testAFieldThatIsNoObjectHasNoFieldsWithin(string $payload): void
+    {
+        self::assertTrue(PayloadFields::of($this->recorded($payload))->within('usage')->lacks('0'));
     }
 
     private function recorded(string $payload): RecordedEvent
