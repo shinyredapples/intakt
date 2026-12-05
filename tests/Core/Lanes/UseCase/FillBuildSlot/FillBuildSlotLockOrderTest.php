@@ -110,7 +110,7 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
         return new FillBuildSlotHandler($source, new BuildSlots($connection), new LaneTasks($manager), new BuildStarts($manager), $manager, self::getContainer()->get('state_machine.lane_task'), 2, ['demo' => 100], new MockClock());
     }
 
-    // The statements of the transaction that holds the claim, from its first one on, each named by what it does.
+    // From the transaction's first statement on, because the deadlock depends on what the transaction holds when it first waits, not on what it does later.
     /**
      * @return list<string>
      */
@@ -118,8 +118,8 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
     {
         $claim = array_find_key($this->statements, $this->isTheClaim(...));
         self::assertIsInt($claim);
-        $begins = array_keys(array_filter(array_slice($this->statements, 0, $claim, true), static fn (string $line): bool => 'Beginning transaction' === $line));
-        self::assertNotSame([], $begins);
+        $begin = array_last(array_keys(array_filter(array_slice($this->statements, 0, $claim, true), static fn (string $line): bool => 'Beginning transaction' === $line)));
+        self::assertIsInt($begin);
 
         return array_map(
             fn (string $line): string => match (true) {
@@ -127,7 +127,7 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
                 str_contains($line, 'FOR UPDATE') => 'lock',
                 default => 'other',
             },
-            array_slice($this->statements, max($begins) + 1),
+            array_slice($this->statements, $begin + 1),
         );
     }
 
