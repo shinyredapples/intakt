@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Dashboard\Domain;
 
 use DOMDocument;
+use DOMElement;
 use DOMXPath;
 use Symfony\Component\DomCrawler\Crawler;
 
@@ -30,6 +31,7 @@ trait RemovedTeamNames
         $opening = $xpath->query('//body//*[text()[contains(translate(., "F", "f"), "(formerly ")]]');
         self::assertNotFalse($opening);
         foreach ($opening as $element) {
+            self::assertInstanceOf(DOMElement::class, $element);
             $element->textContent = (string) preg_replace(self::FORMERLY, '', $element->textContent);
         }
 
