@@ -11,6 +11,7 @@ use Intakt\Core\Maintainer\Domain\FlowReport;
 use Intakt\Core\Maintainer\Domain\FlowReportText;
 use Intakt\Core\Maintainer\Infrastructure\FlowReports;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Plugin\Vendor\Contract\FlowReviewVendor;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -19,10 +20,13 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 #[AsCommandHandler]
 final readonly class ReviewFlowHandler
 {
+    public const string WITHHELD = 'Intakt withheld this week\'s flow report, because its secret scan found a credential in it or could not complete. Give no finding.';
+
     public function __construct(
         private FlowReports $reports,
         private FlowReportText $text,
         private FlowReviewVendor $vendor,
+        private Redactor $redactor,
         private LoggerInterface $logger,
         #[Autowire(param: MaintainerServices::URGENT_SHARE)]
         private float $urgentShare,
@@ -43,9 +47,17 @@ final readonly class ReviewFlowHandler
         $this->record($review->project, $answer);
     }
 
+    // Withheld whole when the redaction finds anything (a held credential or a secret shape) or cannot complete, because the titles in the report are text anyone can write and the scan fails closed: docs/design/05-architecture/14-threat-model.md
     private function reportText(string $project, FlowReport $report): string
     {
-        return implode("\n", $this->text->lines($project, $report, $this->urgentShare));
+        $text = implode("\n", $this->text->lines($project, $report, $this->urgentShare));
+        if ($this->redactor->redact($text) === $text) {
+            return $text;
+        }
+
+        $this->logger->error('The flow report of project {project} held a credential or could not be scanned, so the weekly review session got only the note that it was withheld.', ['project' => $project]);
+
+        return self::WITHHELD;
     }
 
     private function record(string $project, ?FlowReviewAnswer $answer): void

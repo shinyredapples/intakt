@@ -12,6 +12,8 @@ use Intakt\Plugin\WorkSource\Contract\Milestone;
 // The report as plain lines, in one place, because the console prints the same text the weekly review session reads.
 final readonly class FlowReportText
 {
+    private const string UNICODE_CONTROLS = '/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u';
+
     /**
      * @return list<string>
      */
@@ -44,7 +46,13 @@ final readonly class FlowReportText
             Holder::Person => 'its review waits on you',
         };
 
-        return sprintf('#%d %s: %s, holds %d open tasks', $handOver->task->number, $handOver->task->title, $holder, $handOver->openTasksBehind);
+        return sprintf('#%d %s: %s, holds %d open tasks', $handOver->task->number, $this->title($handOver->task->title), $holder, $handOver->openTasksBehind);
+    }
+
+    // On one line, because a title is issue text anyone can write and a line break in it would start a line of its own in the report, such as a forged "finding for the session"; text that is not UTF-8 keeps only its printable ASCII.
+    private function title(string $title): string
+    {
+        return preg_replace(self::UNICODE_CONTROLS, ' ', $title) ?? (string) preg_replace('/[^\x20-\x7E]/', '?', $title);
     }
 
     /**
@@ -65,7 +73,7 @@ final readonly class FlowReportText
 
     private function milestoneName(Milestone $milestone): string
     {
-        return sprintf('%s (#%d, due %s)', $milestone->title, $milestone->number, $milestone->due?->format('Y-m-d') ?? '');
+        return sprintf('%s (#%d, due %s)', $this->title($milestone->title),$milestone->number, $milestone->due?->format('Y-m-d') ?? '');
     }
 
     /**

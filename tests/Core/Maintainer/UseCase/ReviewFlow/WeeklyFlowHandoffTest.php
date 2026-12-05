@@ -14,7 +14,9 @@ use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Maintainer\Domain\QueuedReviewWeek;
 use Intakt\Core\Maintainer\Infrastructure\FlowReviewAgent;
+use Intakt\Core\Maintainer\Infrastructure\QueuedReviewWeeks;
 use Intakt\Core\Maintainer\Infrastructure\FlowReviewPrompt;
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\MaintainerSchedule;
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlow;
@@ -34,11 +36,17 @@ use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\Worker;
+use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -49,12 +57,13 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
-use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Scheduler\Generator\MessageGenerator;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 
 #[CoversClass(ReviewFlowDueHandler::class)]
+#[CoversClass(QueuedReviewWeeks::class)]
+#[UsesClass(QueuedReviewWeek::class)]
 #[UsesClass(ReviewFlowDue::class)]
 #[UsesClass(ReviewFlow::class)]
 #[UsesClass(MaintainerSchedule::class)]
@@ -65,7 +74,7 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[Group('persistence')]
 final class WeeklyFlowHandoffTest extends KernelTestCase
 {
-    private InMemoryTransport $async;
+    private QueueThatCanFail $async;
 
     /**
      * @var list<string>
@@ -76,16 +85,53 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
     {
         $this->consumeTheMondayTick();
 
-        self::assertEquals([new ReviewFlow('alpha')], array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $this->async->getSent()));
+        self::assertEquals([new ReviewFlow('alpha')], $this->queued());
         self::assertSame([], $this->sent);
+    }
+
+    public function testTheHourlyChecksOfOneWeekQueueItsReviewOnce(): void
+    {
+        $consumer = $this->consumer(new ArrayAdapter(), new LockFactory(new InMemoryStore()), '2026-12-07 05:59:00 UTC');
+
+        foreach (['2026-12-07 06:00', '2026-12-07 07:00', '2026-12-10 12:00', '2026-12-14 05:00'] as $hour) {
+            $this->check($consumer, $hour);
+        }
+        $this->check($consumer, '2026-12-14 06:00');
+
+        self::assertEquals([new ReviewFlow('alpha'), new ReviewFlow('alpha')], $this->queued());
+    }
+
+    // Each Worker run stands for one check of the scheduler consumer, which catches the handler's failure as it does on an install.
+    public function testAQueueThatFailsAtOneCheckGetsTheWeeksReviewAtTheNextCheck(): void
+    {
+        $this->async->down = true;
+        $consumer = $this->consumer(new ArrayAdapter(), new LockFactory(new InMemoryStore()), '2026-12-07 05:59:00 UTC');
+
+        $this->checkOnAWorker($consumer, '2026-12-07 06:00');
+        self::assertSame([], $this->queued());
+        self::assertLoggedError('critical', 'Error thrown while handling message Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlowDue. Removing from transport after 0 retries. Error: "Handling "Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlowDue" failed: The queue is down."');
+        $this->async->down = false;
+        $this->checkOnAWorker($consumer, '2026-12-07 07:00');
+
+        self::assertEquals([new ReviewFlow('alpha')], $this->queued());
+    }
+
+    public function testACheckAfterARestartThatClearedTheScheduleStateQueuesTheWeekOnlyIfItIsNotQueuedYet(): void
+    {
+        $state = new ArrayAdapter();
+        $locks = new LockFactory(new InMemoryStore());
+        $this->check($this->consumer($state, $locks, '2026-12-07 05:59:00 UTC'), '2026-12-07 06:00');
+        $state->clear();
+        $this->check($this->consumer($state, $locks, '2026-12-07 06:30:00 UTC'), '2026-12-07 07:00');
+        self::assertCount(1, $this->queued());
+        $state->clear();
+        $this->check($this->consumer($state, $locks, '2026-12-14 06:30:00 UTC'), '2026-12-14 07:00');
+
+        self::assertCount(2, $this->queued());
     }
 
     public function testADueTickReachesTheScriptedSessionThroughTheAsyncTransportAndSettlesOneSessionInTheSqliteLedger(): void
     {
-        $manager = $this->manager();
-        $tool = new SchemaTool($manager);
-        $tool->dropDatabase();
-        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
         self::getContainer()->set(FlowReviewVendor::class, $this->scriptedVendor($ledger));
@@ -111,8 +157,12 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
     {
         $this->sent = [];
         $container = self::getContainer();
-        $this->async = new InMemoryTransport();
+        $this->async = new QueueThatCanFail();
         $container->set('messenger.transport.async', $this->async);
+        $manager = $this->manager();
+        $tool = new SchemaTool($manager);
+        $tool->dropDatabase();
+        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $work = self::createStub(WorkSource::class);
         $work->method('openWork')->willReturn(new OpenWork([new OpenTask(1, 'Task 1', TaskPriority::Normal, [])], []));
         $container->set(WorkSource::class, $work);
@@ -123,14 +173,66 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
     // Dispatched with a ReceivedStamp, because `messenger:consume scheduler_maintainer` dispatches each yielded message that way and Messenger then routes it nowhere.
     private function consumeTheMondayTick(): void
     {
-        $clock = new MockClock('2026-12-07 05:59:00 UTC');
-        $consumer = new MessageGenerator(new MaintainerSchedule(['alpha' => []], new ArrayAdapter(), new LockFactory(new InMemoryStore())), 'maintainer', $clock);
-        iterator_to_array($consumer->getMessages(), false);
-        $clock->modify('+1 minute');
+        $this->check($this->consumer(new ArrayAdapter(), new LockFactory(new InMemoryStore()), '2026-12-07 05:59:00 UTC'), '2026-12-07 06:00');
+    }
 
-        foreach ($consumer->getMessages() as $message) {
+    /**
+     * @return array{MessageGenerator, MockClock}
+     */
+    private function consumer(ArrayAdapter $state, LockFactory $locks, string $startedAt): array
+    {
+        $clock = new MockClock($startedAt);
+        $consumer = new MessageGenerator(new MaintainerSchedule(['alpha' => []], $state, $locks), 'maintainer', $clock);
+        iterator_to_array($consumer->getMessages(), false);
+
+        return [$consumer, $clock];
+    }
+
+    /**
+     * @param array{MessageGenerator, MockClock} $consumer
+     */
+    private function check(array $consumer, string $at): void
+    {
+        $consumer[1]->modify($at.' UTC');
+        $this->pinnedClock()->pinAt($at.' UTC');
+
+        foreach ($consumer[0]->getMessages() as $message) {
             $this->commands()->dispatch(new Envelope($message, [new ReceivedStamp('scheduler_maintainer')]));
         }
+    }
+
+    /**
+     * @param array{MessageGenerator, MockClock} $consumer
+     */
+    private function checkOnAWorker(array $consumer, string $at): void
+    {
+        $consumer[1]->modify($at.' UTC');
+        $this->pinnedClock()->pinAt($at.' UTC');
+        $events = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $events->addListener(WorkerRunningEvent::class, static function (WorkerRunningEvent $running): void {
+            if ($running->isWorkerIdle()) {
+                $running->getWorker()->stop();
+            }
+        });
+
+        new Worker(['scheduler_maintainer' => new SchedulerTransport($consumer[0])], $this->commands(), $events)->run(['sleep' => 0]);
+    }
+
+    /**
+     * @return list<object>
+     */
+    private function queued(): array
+    {
+        return array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), [...$this->async->getSent()]);
+    }
+
+    private function pinnedClock(): PinnableClock
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+
+        return $clock;
     }
 
     private function manager(): EntityManagerInterface

@@ -21,34 +21,34 @@ final class MaintainerScheduleTest extends TestCase
 {
     private const array PROJECTS = ['alpha' => [], 'beta' => []];
 
-    public function testTheMaintainerScheduleSendsAReviewFlowForEachProjectOnceAWeek(): void
+    public function testTheMaintainerScheduleSendsAReviewFlowDueForEachProjectOnTheHour(): void
     {
-        $clock = new MockClock('2026-12-01 10:00:00 UTC');
+        $clock = new MockClock('2026-12-07 04:30:00 UTC');
         $consumer = $this->consumer(new ArrayAdapter(), $clock);
 
         self::assertSame([
-            '2026-12-01 10:00' => [],
-            '2026-12-07 05:59' => [],
+            '2026-12-07 04:30' => [],
+            '2026-12-07 05:59' => ['alpha', 'beta'],
             '2026-12-07 06:00' => ['alpha', 'beta'],
-            '2026-12-13 23:00' => [],
-        ], $this->projectsReviewedAt($consumer, $clock, '2026-12-01 10:00', '2026-12-07 05:59', '2026-12-07 06:00', '2026-12-13 23:00'));
+            '2026-12-07 06:59' => [],
+        ], $this->projectsReviewedAt($consumer, $clock, '2026-12-07 04:30', '2026-12-07 05:59', '2026-12-07 06:00', '2026-12-07 06:59'));
     }
 
-    public function testAConsumerThatRestartsEveryHourStillReachesTheWeeklyRun(): void
+    public function testAConsumerThatRestartsEveryHourStillSendsEachHoursCheckOnce(): void
     {
         $state = new ArrayAdapter();
-        $clock = new MockClock('2026-12-01 10:00:00 UTC');
+        $clock = new MockClock('2026-12-07 05:30:00 UTC');
         $reviewed = [];
 
-        for ($hour = 0; $hour < 24 * 7; ++$hour) {
-            $reviewed = [...$reviewed, ...$this->projectsReviewed($this->consumer($state, $clock))];
+        for ($hour = 0; $hour < 3; ++$hour) {
+            $reviewed = [...$reviewed, ...$this->projectsReviewed($this->consumer($state, $clock)), ...$this->projectsReviewed($this->consumer($state, $clock))];
             $clock->modify('+1 hour');
         }
 
-        self::assertSame(['alpha', 'beta'], $reviewed);
+        self::assertSame(['alpha', 'beta', 'alpha', 'beta'], $reviewed);
     }
 
-    public function testWeeksMissedWhileNoConsumerRanAreReviewedOnceWhenOneStartsAgain(): void
+    public function testHoursMissedWhileNoConsumerRanAreCheckedOnceWhenOneStartsAgain(): void
     {
         $state = new ArrayAdapter();
         $clock = new MockClock('2026-12-01 10:00:00 UTC');

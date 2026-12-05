@@ -76,6 +76,9 @@ final class FlowReviewAgentTest extends KernelTestCase
     #[TestWith(['{"findings":[{"cause":"a","change":"b","check":"  "}]}'])]
     #[TestWith(['{"findings":[{"cause":5,"change":"b","check":"c"}]}'])]
     #[TestWith(['{"findings":[{"cause":true,"change":"b","check":"c"}]}'])]
+    #[TestWith(['{"findings":[{"cause":" ","change":"b","check":"c"}]}'])]
+    #[TestWith(['{"findings":[{"cause":"a","change":" ​","check":"c"}]}'])]
+    #[TestWith(['{"findings":[{"cause":"a","change":"b","check":"　 "}]}'])]
     public function testAnAnswerThatDoesNotValidateIsAFailedSession(string $answer): void
     {
         self::assertNull($this->answerTo($answer));
@@ -85,6 +88,11 @@ final class FlowReviewAgentTest extends KernelTestCase
     {
         self::assertNull($this->answerTo(sprintf('{"findings":[%s]}', implode(',', array_fill(0, 21, self::FINDING)))));
         self::assertCount(20, $this->answerTo(sprintf('{"findings":[%s]}', implode(',', array_fill(0, 20, self::FINDING))))->findings ?? []);
+    }
+
+    public function testAFindingWithTextBetweenUnicodeSpacesIsStillAValidAnswer(): void
+    {
+        self::assertNotNull($this->answerTo('{"findings":[{"cause":" a ","change":"b","check":"c"}]}'));
     }
 
     public function testAFindingWhoseTextQuotesAFieldNameIsStillAValidAnswer(): void

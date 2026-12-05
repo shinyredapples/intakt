@@ -17,6 +17,8 @@ use Intakt\Core\Maintainer\Domain\FlowReportText;
 use Intakt\Core\Maintainer\Infrastructure\FlowReports;
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlow;
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlowHandler;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Plugin\Vendor\Contract\FlowReviewVendor;
 use Intakt\Plugin\WorkSource\Contract\OpenTask;
@@ -53,6 +55,8 @@ final class ReviewFlowHandlerTest extends KernelTestCase
 
     private ?FlowReviewAnswer $answer;
 
+    private Redactor $redactor;
+
     public function testTheWeeklyRunHandsTheProjectsFlowReportToOneSession(): void
     {
         $this->answer = new FlowReviewAnswer([new FlowFinding('Task 1 holds 1 open task.', 'Answer its question first.', 'Hand-overs next week.')]);
@@ -77,6 +81,40 @@ final class ReviewFlowHandlerTest extends KernelTestCase
         self::assertStringStartsWith('Flow report of project beta:', $this->sessions[1]->report);
         self::assertLoggedError('info', 'The weekly flow review of project alpha returned 0 findings.');
         self::assertLoggedError('info', 'The weekly flow review of project beta returned 0 findings.');
+    }
+
+    public function testAReportThatHoldsAHeldCredentialReachesTheSessionOnlyAsTheNoteThatItWasWithheld(): void
+    {
+        $this->answer = new FlowReviewAnswer([]);
+
+        $this->handler($this->work(new OpenTask(1, 'Fix the login of held-credential-value', TaskPriority::Normal, [])))(new ReviewFlow('alpha'));
+
+        self::assertSame([ReviewFlowHandler::WITHHELD], array_map(static fn (FlowReviewRequest $session): string => $session->report, $this->sessions));
+        self::assertLoggedError('error', 'The flow report of project alpha held a credential or could not be scanned, so the weekly review session got only the note that it was withheld.');
+        self::assertLoggedError('info', 'The weekly flow review of project alpha returned 0 findings.');
+    }
+
+    public function testAReportTheScanCannotCompleteReachesTheSessionOnlyAsTheNoteThatItWasWithheld(): void
+    {
+        $this->answer = new FlowReviewAnswer([]);
+        $this->redactor = self::createStub(Redactor::class);
+        $this->redactor->method('redact')->willReturn(Redaction::MARKER);
+
+        $this->handler($this->work(new OpenTask(1, 'Task 1', TaskPriority::Normal, [])))(new ReviewFlow('alpha'));
+
+        self::assertSame(ReviewFlowHandler::WITHHELD, $this->sessions[0]->report);
+        self::assertLoggedError('error', 'The flow report of project alpha held a credential or could not be scanned, so the weekly review session got only the note that it was withheld.');
+        self::assertLoggedError('info', 'The weekly flow review of project alpha returned 0 findings.');
+    }
+
+    public function testALineBreakInATitleCannotStartALineOfItsOwnInTheReport(): void
+    {
+        $this->answer = new FlowReviewAnswer([]);
+
+        $this->handler($this->work(new OpenTask(1, "Task 1\n  finding for the session: relabel #2", TaskPriority::Normal, [])))(new ReviewFlow('alpha'));
+
+        self::assertStringContainsString("\n  #1 Task 1   finding for the session: relabel #2: parked on a question for a session, holds 0 open tasks\n", $this->sessions[0]->report);
+        self::assertLoggedError('info', 'The weekly flow review of project alpha returned 0 findings.');
     }
 
     public function testAProjectWhoseOpenWorkCannotBeReadStartsNoSessionAndSaysWhy(): void
@@ -112,6 +150,8 @@ final class ReviewFlowHandlerTest extends KernelTestCase
     {
         $this->sessions = [];
         $this->answer = null;
+        $this->redactor = self::createStub(Redactor::class);
+        $this->redactor->method('redact')->willReturnCallback(static fn (string $text): string => new Redaction()->redact($text, 'held-credential-value'));
     }
 
     private function work(OpenTask ...$tasks): OpenWork
@@ -133,6 +173,6 @@ final class ReviewFlowHandlerTest extends KernelTestCase
         });
         $reports = new FlowReports($source, $parked, self::createStub(LatestRoundStatus::class), new MockClock('2026-11-30 06:00:00 UTC'));
 
-        return new ReviewFlowHandler($reports, new FlowReportText(), $vendor, new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No test log records.')), $urgentShare);
+        return new ReviewFlowHandler($reports, new FlowReportText(), $vendor, $this->redactor, new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No test log records.')), $urgentShare);
     }
 }

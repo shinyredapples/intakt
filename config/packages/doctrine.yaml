@@ -58,6 +58,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/Plugin/GitHubWorkSource/Domain'
                 prefix: 'Intakt\Plugin\GitHubWorkSource\Domain'
                 alias: GitHubWorkSource
+            Maintainer:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Core/Maintainer/Domain'
+                prefix: 'Intakt\Core\Maintainer\Domain'
+                alias: Maintainer
             Watcher:
                 type: attribute
                 is_bundle: false
