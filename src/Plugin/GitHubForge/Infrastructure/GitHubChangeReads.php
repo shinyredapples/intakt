@@ -175,7 +175,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     {
         $own = array_column(array_filter($reviews, static fn (array $review): bool => self::isOwn($review, $trust)), 'id');
         $others = array_filter($reviews, static fn (array $review): bool => !in_array($review['id'], $own, true) && self::steers($trust, $review['author']));
-        $comments = array_filter($comments, static fn (array $comment): bool => !(in_array($comment['review'], $own, true) && SteeringTrust::OwnIdentity === $trust[strtolower($comment['author'])]) && self::steers($trust, $comment['author']));
+        $comments = array_filter($comments, static fn (array $comment): bool => (!in_array($comment['review'], $own, true) || SteeringTrust::OwnIdentity !== $trust[strtolower($comment['author'])]) && self::steers($trust, $comment['author']));
 
         return $this->joined(array_values($others), array_values($comments));
     }
