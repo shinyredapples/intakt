@@ -82,7 +82,7 @@
     {{ _self.default('review-job', 'Review job image', settings.reviewJob, "The container image a project's review checks run in. Set `review_job.image` in a project's section.") }}
     {{ _self.default('mode', 'Project mode', settings.mode, "`live` builds and reviews; `reviewer-for-loop` only reviews another loop's pull requests. Set `mode` in a project's section.") }}
     <div class="srow" id="s-share">
-        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">No project has a share or a reserve yet; they come with the budget planner, so nothing sets them today.</p></div>
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">A project's weekly_share (0 to 100, 100 by default) is read at start, but the build slots do not use it yet and this page does not show it. No project has a reserve yet.</p></div>
         {{ _self.value('None', 'Not built yet') }}
     </div>
 </section>
