@@ -1685,7 +1685,7 @@ The review runs once per round and finding: a message delivered again asks no mo
 
 When two rounds of the same P1 are reviewed at once, only the first verdict is kept, and the other round records its reuse.
 
-When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (round, finding id, key and the first rounds of the earlier heads known then, kept as recorded), asks no escalation review and reuses no kept verdict.
+When the same P1 (on a key as above) is flagged on a third head of the change, Intakt marks the task as handed over to the Maintainer instead. It records `recurring_p1_handed_over` (round, finding id, key and the earlier heads' first rounds), asks no escalation review and reuses no kept verdict.
 
 A head handed over for one P1 gets no escalation work for any other P1 either: no review, no reused verdict, no re-review, also when a later round on that head is judged.
 
@@ -1693,11 +1693,11 @@ An escalation review already queued for that round is dropped. From then on, `in
 
 A judged round whose recorded head cannot be read never lifts the refusal. When it flags that P1, the refusal holds or comes back until a head first seen after it is judged without the P1; otherwise it changes nothing.
 
-A hand-over that lands after the escalation worker's first check can still let one escalation model call run; its result is discarded and records nothing, and a call that fails then is not tried again and records no `escalation_failed`.
+A hand-over after the escalation worker's first check can still let one model call run; its result or failure records nothing and is not retried.
 
 Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts.
 
-When three or more heads flag the P1 and its rounds lie under more than one stored spelling (rounds kept from before the address migration), their order is unknown, so every flagging head is handed over.
+When three or more heads flag the P1 under more than one stored spelling (from before the address migration), every flagging head is handed over.
 
 ## How long conversations are kept
 
