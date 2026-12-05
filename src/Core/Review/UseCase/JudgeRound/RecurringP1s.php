@@ -34,11 +34,10 @@ final readonly class RecurringP1s
     {
         $ofChange = $this->oldestFirst($round);
         $rounds = $this->headsOf($ofChange);
-        $spellings = array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
         $flagged = $this->flagged($rounds);
-        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange), $spellings);
+        $settled = $this->settled($ofChange, $flagged);
 
-        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($rounds, $spellings, $flagged, $settled));
+        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($ofChange, $flagged, $settled));
     }
 
     /**
@@ -49,7 +48,7 @@ final readonly class RecurringP1s
         return $this->judgingOf($round)->found;
     }
 
-    // Over every spelling of the change; the order holds only within one stored spelling.
+    // Over every spelling of the change, because an old spelling holds earlier heads; the order holds only within one spelling.
     /**
      * @return list<ReviewRound>
      */
@@ -58,7 +57,7 @@ final readonly class RecurringP1s
         return array_reverse($this->rounds->ofEverySpelling($round->project(), $round->change()));
     }
 
-    // Each round's head by its id, in order; a round stored before identities were recorded names no head and is left out.
+    // Each round's head by its id, in order; a round stored before identities were recorded names no head, so it is left out.
     /**
      * @param list<ReviewRound> $rounds
      *
@@ -124,27 +123,23 @@ final readonly class RecurringP1s
 
     // Per spelling, the rounds up to the first one still waiting for its judging, because only the order within one spelling is known; any other round without a judge_done flags nothing and holds up no later round.
     /**
-     * @param array<string, string>                $rounds
+     * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
-     * @param array<string, true>                  $waiting
-     * @param array<string, string>                $spellings
      *
      * @return array<string, string>
      */
-    private function settled(array $rounds, array $flagged, array $waiting, array $spellings): array
+    private function settled(array $ofChange, array $flagged): array
     {
+        $waiting = $this->waiting($ofChange);
+        $spellings = $this->spellingsOf($ofChange);
+        $open = array_flip($spellings);
         $settled = [];
-        $held = [];
 
-        foreach ($rounds as $id => $head) {
-            if (isset($held[$spellings[$id]])) {
-                continue;
-            }
-
-            if (isset($flagged[$id])) {
+        foreach ($this->headsOf($ofChange) as $id => $head) {
+            if (isset($flagged[$id], $open[$spellings[$id]])) {
                 $settled[$id] = $head;
             } elseif (isset($waiting[$id])) {
-                $held[$spellings[$id]] = true;
+                unset($open[$spellings[$id]]);
             }
         }
 
@@ -172,13 +167,14 @@ final readonly class RecurringP1s
 
     // Over the whole change, because an earlier head judged late makes a head judged before it the third; covered by head over every key.
     /**
-     * @param array<string, string>                $rounds
-     * @param array<string, string>                $spellings
+     * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
      * @param array<string, string>                $settled
      */
-    private function handOversIn(array $rounds, array $spellings, array $flagged, array $settled): RecurringP1HandOvers
+    private function handOversIn(array $ofChange, array $flagged, array $settled): RecurringP1HandOvers
     {
+        $rounds = $this->headsOf($ofChange);
+        $spellings = $this->spellingsOf($ofChange);
         $handedOver = $this->handedOver($rounds);
         $due = [];
         $coveredHeads = array_replace([], ...array_values($handedOver));
@@ -301,6 +297,16 @@ final readonly class RecurringP1s
         }
 
         return $handedOver;
+    }
+
+    /**
+     * @param list<ReviewRound> $ofChange
+     *
+     * @return array<string, string>
+     */
+    private function spellingsOf(array $ofChange): array
+    {
+        return array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
     }
 
     /**
