@@ -257,7 +257,7 @@ Tests for the limits and failures, in the same file: a busy account and a rate l
 
 `EscalationsOfChange` implements `Contract\ChangeEscalations::outcomeAtLatestHead(project, change)` for the build routing (issue #3287, see [Model choice](model-choice.md)).
 It reads only the change's own spellings (`ReviewRounds::ofEverySpelling()`: an exact match on the stored address, or for a GitHub pull request a substring search for `/pull/<n>` in SQL (not `LIKE`, whose SQLite form stops at a NUL byte) followed by the match by canonical form in PHP, which drops `/pull/123` for `/pull/12`), takes the latest (the canonical sequence's highest number, else the highest number left under an old spelling) and every round on that round's head.
-It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws the last refusal, else `Contract\EscalationStillPending`.
+It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws `Contract\EscalationStillPending`.
 A `recurring_p1_found` of those rounds without an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for its round and key throws `Contract\EscalationStillPending`.
 Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed, else the first verdict's outcome, else null (no recurrence, or only failed escalations).
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
@@ -265,7 +265,7 @@ Also: a round opened on a newer head during the ledger read (forced with `Before
 
 Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)); then the events are counted and the rounds read again. Anything new means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
 
-Only then does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`.
+Only then does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, also after the last pass.
 
 Tests: `tests/Core/Review/UseCase/EscalateRecurringP1/EscalateRecurringP1Test.php` (group `persistence`: one escalation queued without a kept verdict and none with one, the finding alone with the round's diff in the call, confirmed and rejected verdicts kept and recorded, an unreadable answer, a finding the round did not report, a finding whose cited code is over the ceiling, a kept verdict reused without a call, a later round reusing at its judging, redeliveries after a review, a failure and a reuse, the race of two rounds forced during the call, a busy key retried, a redelivery after the key's lock expired (a review and a failure), a provider failure without its message in the log or the failed message, and `intakt:ledger:events` showing both outcomes, answered by the application's handler behind a queue worker on a Doctrine queue in SQLite, and a later reuse) and `RoundLedgerPayloadsTest` (both payloads as written).
 
