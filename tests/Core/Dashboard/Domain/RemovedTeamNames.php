@@ -23,7 +23,7 @@ trait RemovedTeamNames
         $document = $page->getNode(0)?->ownerDocument;
         self::assertNotNull($document);
 
-        $seen = (new DOMXPath($document))->query("//text()[not(parent::script) and not(parent::style)] | //@*[name()='title' or name()='aria-label' or name()='alt' or name()='placeholder' or name()='aria-description']");
+        $seen = new DOMXPath($document)->query("//text()[not(parent::script) and not(parent::style)] | //@*[name()='title' or name()='aria-label' or name()='alt' or name()='placeholder' or name()='aria-description']");
         self::assertNotFalse($seen);
 
         foreach ($seen as $node) {
