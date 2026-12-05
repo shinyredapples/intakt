@@ -13,7 +13,7 @@ trait RemovedTeamNames
 {
     private const string FORMERLY = '/\(formerly [^)]*\)/i';
 
-    // Elements a browser shows on a line of their own; text in any other element runs on with its neighbours, as on the page.
+    // A browser starts a new line for these and runs the text of any other element on with its neighbours, so names are read across inline markup only.
     private const array BLOCKS = ['address', 'article', 'aside', 'blockquote', 'body', 'button', 'caption', 'dd', 'details', 'dialog', 'div', 'dl', 'dt', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'html', 'legend', 'li', 'main', 'nav', 'ol', 'option', 'p', 'pre', 'section', 'select', 'summary', 'table', 'tbody', 'td', 'template', 'tfoot', 'th', 'thead', 'tr', 'ul'];
 
     private static function assertNamesNoRemovedTeamName(string $text): void
@@ -34,8 +34,9 @@ trait RemovedTeamNames
         $runs = [];
         $current = null;
         foreach ($body as $node) {
+            self::assertInstanceOf(DOMNode::class, $node);
             $block = self::blockOf($node);
-            if ($runs === [] || $block !== $current) {
+            if ([] === $runs || $current !== $block) {
                 $runs[] = ['text' => '', 'nodes' => []];
                 $current = $block;
             }
@@ -63,7 +64,7 @@ trait RemovedTeamNames
 
     private static function blockOf(DOMNode $node): ?DOMNode
     {
-        for ($parent = $node->parentNode; $parent !== null; $parent = $parent->parentNode) {
+        for ($parent = $node->parentNode; $parent instanceof DOMNode; $parent = $parent->parentNode) {
             if (in_array(strtolower($parent->nodeName), self::BLOCKS, true)) {
                 return $parent;
             }
