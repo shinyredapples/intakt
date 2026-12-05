@@ -971,27 +971,28 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "probe:other", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
     }
 
-    public function testAnApplicationCommandWhoseConfigTagNamesANumberItsAttributeDoesNotDeclareFailsTheGate(): void
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function numericCommandTags(): iterable
     {
-        $sandbox = $this->commandSandbox($this->attributeCommand(), "->tag('console.command', ['command' => 123])");
+        yield 'an integer' => ['123', 'int'];
+        yield 'a float' => ['1.5', 'float'];
+    }
+
+    #[DataProvider('numericCommandTags')]
+    public function testAnApplicationCommandWhoseConfigTagNamesANumberFailsTheGateEvenWhenItsAttributeDeclaresThatAlias(string $number, string $type): void
+    {
+        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['".$number."'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => ".$number.'])');
 
         $result = $sandbox->gateResult(new RegistrationGate());
 
-        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "123", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
+        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with a command name that is not a string ('.$type.'). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.'], $result->findings);
     }
 
-    public function testAnApplicationCommandWhoseConfigTagNamesNegativeZeroItsAttributeDoesNotDeclareFailsTheGate(): void
+    public function testAnApplicationCommandWhoseConfigTagNamesItsAliasAsAStringPassesTheGate(): void
     {
-        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['0'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => -0.0])");
-
-        $result = $sandbox->gateResult(new RegistrationGate());
-
-        self::assertSame(['Command service "probe.command" of Intakt\Core\Probe\ProbeCommand is tagged console.command with the command "-0", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.'], $result->findings);
-    }
-
-    public function testAnApplicationCommandWhoseConfigTagNamesZeroPassesWhenItsAttributeDeclaresBothSignsOfZero(): void
-    {
-        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['0', '-0'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => -0.0])");
+        $sandbox = $this->commandSandbox("#[\\Symfony\\Component\\Console\\Attribute\\AsCommand(name: 'probe:run', aliases: ['123'])]\nfinal class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => '123'])");
 
         $result = $sandbox->gateResult(new RegistrationGate());
 

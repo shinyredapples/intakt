@@ -62,45 +62,33 @@ final readonly class CommandsUseTheirAttribute
             return [sprintf('Command service "%s" of %s could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service %s, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.', $id, $class, self::TAG)];
         }
 
-        $unknown = array_diff($this->commandsOf($tags), $attribute['names']);
-
-        return array_map(static fn (string $command): string => sprintf('Command service "%s" of %s is tagged %s with the command "%s", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.', $id, $class, self::TAG, $command), array_values($unknown));
-    }
-
-    /**
-     * @param array<mixed> $tags
-     *
-     * @return list<string>
-     */
-    private function commandsOf(array $tags): array
-    {
+        $findings = [];
         $commands = [];
 
         // Because a tag without a command takes the attribute's name in Symfony, it names nothing to compare; a command may hold aliases after a bar and an empty mark of a hidden command.
         foreach ($tags as $tag) {
             $command = is_array($tag) && is_array($tag['parameters'] ?? null) && self::TAG === ($tag['name'] ?? null) ? ($tag['parameters']['command'] ?? null) : null;
 
-            array_push($commands, ...$this->namesIn($command));
+            if (is_string($command)) {
+                array_push($commands, ...$this->namesIn($command));
+            } elseif (null !== $command) {
+                // Because how Symfony turns a number into a command name is not the gate's to guess, a name that is no string is refused without converting it.
+                $findings[] = sprintf('Command service "%s" of %s is tagged %s with a command name that is not a string (%s). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.', $id, $class, self::TAG, get_debug_type($command));
+            }
         }
 
-        return $commands;
+        foreach (array_values(array_diff($commands, $attribute['names'])) as $command) {
+            $findings[] = sprintf('Command service "%s" of %s is tagged %s with the command "%s", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.', $id, $class, self::TAG, $command);
+        }
+
+        return $findings;
     }
 
     /**
      * @return list<string>
      */
-    private function namesIn(mixed $command): array
+    private function namesIn(string $command): array
     {
-        // Because the JSON listing prints the float -0.0 as -0, which decodes as the integer 0, an integer 0 stands for either name and both must be declared.
-        if (0 === $command) {
-            return ['0', '-0'];
-        }
-
-        // Because Symfony registers a number under its string form, the gate compares that form.
-        if (is_string($command) || is_int($command) || is_float($command)) {
-            return array_values(array_filter(explode('|', (string) $command), static fn (string $part): bool => '' !== $part));
-        }
-
-        return [];
+        return array_values(array_filter(explode('|', $command), static fn (string $part): bool => '' !== $part));
     }
 }

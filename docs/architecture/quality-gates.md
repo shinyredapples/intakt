@@ -315,22 +315,23 @@ A listing without a `definitions` object, with a definition lacking a non-empty 
 
 The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
-An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`; a number in its string form, as Symfony registers it) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes.
+An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes.
 
-The JSON listing prints the float `-0.0` as `-0`, which decodes as the integer `0`, so a `command` of `0` must be declared both as `0` and as `-0`. The findings name the rule and how to comply:
+A `command` that is a number is a finding of its own, also when the attribute declares the same name: the gate never converts a number, so it does not depend on how Symfony formats one (`CommandsUseTheirAttribute::findingsOf()`). The findings name the rule and how to comply:
 
 ```
 Command service "x" of <Class> could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service console.command, remove that registration and declare #[AsCommand(name: '<name>')] on the class; Symfony then tags it itself.
 Command service "x" of <Class> is tagged console.command with the command "n", which its #[AsCommand] does not declare as its name or an alias. If config sets that name, remove it there and change #[AsCommand(name: ...)] or its aliases instead.
+Command service "x" of <Class> is tagged console.command with a command name that is not a string (int). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.
 ```
 
 A console that does not boot or prints no JSON fails the gate, named as for routes: by its nonzero exit code and at most Symfony's `In <file>.php line <n>:` heading. A run reading the attributes that exits nonzero fails it too, named by that exit code alone, and one that writes no answer or no attribute names fails it with a fixed message.
 
 Tests in `tests/Gates/RegistrationGateTest.php`:
 
-- rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, also the number `123` and `-0.0` when the attribute declares only `0`;
+- rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, and an integer or float `command`, each with a matching string alias on the attribute;
 - failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated;
-- passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with `-0.0` when the attribute declares `0` and `-0`) and a vendor command tagged in config.
+- passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with a numeric alias written as a string) and a vendor command tagged in config.
 
 ## The test time budget (planned)
 
