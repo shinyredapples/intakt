@@ -401,12 +401,9 @@ final class PushBranchTest extends TestCase
     {
         $this->scenario->changes->checking = fn () => $this->scenario->makeTheRemotesDefault('trunk');
 
-        try {
-            (void) $this->scenario->push()->push($this->scenario->request());
-            self::fail('A head checked against the former default branch must not be pushed.');
-        } catch (BranchNotPushed) {
-            self::assertSame([], $this->scenario->ledger->kinds());
-        }
+        $this->assertRefused(fn () => $this->scenario->push()->push($this->scenario->request()));
+
+        self::assertSame([], $this->scenario->ledger->kinds());
     }
 
     public function testAPullRequestWrittenWhileTheDefaultBranchChangesIsNotRecordedAsOpened(): void
@@ -415,12 +412,9 @@ final class PushBranchTest extends TestCase
         $pushed = $this->branchOf($push->push($this->scenario->request()));
         $this->scenario->changes->during = fn () => $this->scenario->makeTheRemotesDefault('trunk');
 
-        try {
-            $push->openChange($this->scenario->request(), $pushed);
-            self::fail('A pull request written against the former default branch must not be reported.');
-        } catch (BranchNotPushed) {
-            self::assertSame([], $this->scenario->ledger->payloadsOf(LedgerEventKind::ChangeOpened));
-        }
+        $this->assertRefused(fn () => $push->openChange($this->scenario->request(), $pushed));
+
+        self::assertSame([], $this->scenario->ledger->payloadsOf(LedgerEventKind::ChangeOpened));
     }
 
     public function testTheSameHeadAndTextAskTheForgeAgainWithTheNewBaseOnceTheDefaultBranchChanged(): void
@@ -1171,6 +1165,17 @@ final class PushBranchTest extends TestCase
     protected function tearDown(): void
     {
         $this->scenario->remove();
+    }
+
+    private function assertRefused(Closure $run): void
+    {
+        try {
+            $run();
+        } catch (BranchNotPushed) {
+            return;
+        }
+
+        self::fail('The run must be refused as not pushed.');
     }
 
     // On top of the first build's signed head, because a retry of the first head then meets a branch that moved past it.
