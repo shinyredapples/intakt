@@ -595,7 +595,6 @@
       "dd32cd6d8a0db01d": 120,
       "ddcd72a247ef1315": 116,
       "e1f47f6de5726ca7": 624,
-      "e64c3095ace8aff5": 150,
       "fc54159a17e99610": 274,
       "ffea2193d833d1a2": 168
     },
@@ -2123,7 +2122,6 @@
     },
     "docs/user/08-when-something-goes-wrong.md": {
       "647c71ec8c7c930c": 91,
-      "7611894d8201bb04": 83,
       "fffe46808caea59b": 223
     },
     "docs/user/09-running-it-for-a-team.md": {
@@ -2145,7 +2143,7 @@
     }
   },
   "pages": {
-    "docs/guide/a-tour-of-the-dashboard.md": 14743,
+    "docs/guide/a-tour-of-the-dashboard.md": 14742,
     "docs/guide/accounts-and-costs.md": 3006,
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
@@ -2159,7 +2157,7 @@
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1518,
     "docs/user/06-trends-and-status.md": 1668,
-    "docs/user/08-when-something-goes-wrong.md": 2698,
+    "docs/user/08-when-something-goes-wrong.md": 2685,
     "docs/user/09-running-it-for-a-team.md": 1503,
     "docs/user/README.md": 2477
   }

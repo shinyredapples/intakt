@@ -15,6 +15,7 @@ use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushResult;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(SessionUsage::class)]
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
+#[UsesClass(ChangeId::class)]
 final class BuildRunTest extends TestCase
 {
     private const string RUN = '0b6f3a52-6c1e-4d0f-9a43-8d2b7e1f5c90';
@@ -47,6 +49,34 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Mirror, 'the mirror failed'));
 
         self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"mirror","outcome":"failed","failure":"the mirror failed","stop_cause":null,"usage":null}', $payload);
+    }
+
+    public function testAPassedPullRequestStepRecordsThePullRequestItOpened(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPullRequest(new ChangeId('https://github.com/acme/alpha/pull/3')));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pull_request","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"change":"https:\/\/github.com\/acme\/alpha\/pull\/3"}', $payload);
+    }
+
+    public function testAPassedPushStepRecordsTheBranchAndHeadItPushed(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPush('feat/task-7', str_repeat('a', 40)));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"passed","failure":null,"stop_cause":null,"usage":null,"next":"pull_request","branch":"feat\/task-7","head":"'.str_repeat('a', 40).'"}', $payload);
+    }
+
+    public function testAFailedPushStepRecordsNoBranch(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Push, 'the remote refused the push'));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"failed","failure":"the remote refused the push","stop_cause":null,"usage":null}', $payload);
+    }
+
+    public function testAFailedPullRequestStepRecordsNoPullRequest(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::PullRequest, 'the forge refused the pull request'));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pull_request","outcome":"failed","failure":"the forge refused the pull request","stop_cause":null,"usage":null}', $payload);
     }
 
     public function testThePrePushStepOfACheckJobThatRanRecordsTheJobsSeconds(): void

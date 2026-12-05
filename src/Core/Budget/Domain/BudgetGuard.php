@@ -9,6 +9,7 @@ use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Outage\Contract\OutageStatus;
 use Intakt\Core\Watchdog\Contract\Halts;
 use Override;
 
@@ -19,10 +20,11 @@ final readonly class BudgetGuard implements StartGuard
         private CeilingStartGuard $ceilings,
         private OutageWatch $outages,
         private Halts $halts,
+        private OutageStatus $network,
     ) {
     }
 
-    // A watchdog halt wins over every hold, because only the owner lifts it; any standing card refuses, since a start names no project yet.
+    // A watchdog halt wins over every hold, because only the owner lifts it; an outage comes next, because it is a wait that ends by itself and says nothing about the account; any standing card refuses, since a start names no project yet.
     #[Override]
     public function decide(Account $account, int $callsRunning): StartDecision
     {
@@ -31,6 +33,7 @@ final readonly class BudgetGuard implements StartGuard
 
         return match (true) {
             $this->isHalted() => StartDecision::Halted,
+            $this->network->isOffline() => StartDecision::Offline,
             $shared instanceof SharedHold => $shared->decision(),
             $this->holds->isCoolingDown($account) => StartDecision::CoolingDown,
             default => $this->ceilings->decide($account, $callsRunning),
@@ -48,6 +51,13 @@ final readonly class BudgetGuard implements StartGuard
         $holding = array_find($this->holds->sharedInEffect(), static fn (SharedHold $hold): bool => $hold->holdsMerges());
 
         return $holding?->decision() ?? StartDecision::Start;
+    }
+
+    // Only the outage, because a round has no account whose holds or ceilings could judge it, and the account ranking judges those when a reviewer calls a model.
+    #[Override]
+    public function decideRound(): StartDecision
+    {
+        return $this->network->isOffline() ? StartDecision::Offline : StartDecision::Start;
     }
 
     private function isHalted(): bool
