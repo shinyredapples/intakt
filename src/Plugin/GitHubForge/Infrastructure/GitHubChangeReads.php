@@ -152,6 +152,12 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         return $trust;
     }
 
+    // Without case, because GitHub logins are case-insensitive and the trust read and the joining must name the same account.
+    private static function keyOf(string $author): string
+    {
+        return strtolower($author);
+    }
+
     private function trustOf(PullRequestAddress $pull, string $author): ?SteeringTrust
     {
         try {
@@ -222,11 +228,5 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     private static function joins(array $comment, array $review): bool
     {
         return $comment['review'] === $review['id'] && self::keyOf($comment['author']) === self::keyOf($review['author']);
-    }
-
-    // Without case, because GitHub logins are case-insensitive and the trust read and the joining must name the same account.
-    private static function keyOf(string $author): string
-    {
-        return strtolower($author);
     }
 }
