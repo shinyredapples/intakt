@@ -152,7 +152,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
     {
         $payload = ['project' => 'acme', 'branch' => 'feat/'.$number, 'head' => str_repeat($head, 40), 'change' => 'https://github.com/acme/widgets/pull/'.$number, 'opening' => $opening->value];
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
-        // As BuildRun records the step that opened the pull request, which is the row that names its task.
+        // Shaped as BuildRun records the step that opened the pull request, because that row is the one that names its task.
         $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => $payload['change']];
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }

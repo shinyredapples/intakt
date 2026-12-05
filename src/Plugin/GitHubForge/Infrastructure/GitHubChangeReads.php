@@ -21,7 +21,7 @@ use Intakt\Plugin\GitHubForge\Domain\RefusedCredentials;
 use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
-// The pull request's text and the reviews written on its head, for the builder's rework input; the installation-token client reads them like the watcher's reads do.
+// Apart from GitHubForge's reads of the diff, because the builder's rework input needs only the pull request's text and the reviews written on its head, read through the same installation-token client.
 final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
 {
     private const int PAGE_SIZE = 100;
@@ -44,7 +44,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     {
         $pull = $this->read(PullRequestAddress::of($change)->pullRequestPath(), [], $change);
 
-        // A body that was never written is null on GitHub, and a title is never empty.
+        // Because a body that was never written is null on GitHub, while a title is never empty.
         $title = $pull['title'] ?? null;
         $body = $pull['body'] ?? '';
 
@@ -90,7 +90,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $commit = $review['commit_id'] ?? null;
         $author = $review['user']['login'] ?? null;
 
-        // A deleted account has no user, and GitHub answers a review without a text with an empty body or null; neither says anything to act on.
+        // Because a deleted account has no user and a review without a text has an empty or null body, and neither says anything to act on.
         if (!is_string($body) || '' === trim($body) || !is_string($commit) || !is_string($author)) {
             return null;
         }
