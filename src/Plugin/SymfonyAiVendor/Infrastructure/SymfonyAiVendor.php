@@ -70,7 +70,9 @@ final readonly class SymfonyAiVendor implements Vendor
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
         $answering = $this->answering($project, $tier);
-        $substitute = $this->substituteOf($project, $tier, $answering);
+        $configured = $this->resolver->configured($project, $tier);
+        $substitute = $this->substituteOf($configured, $answering);
+        $fallback = $this->pinnedFallbackOf($configured, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
@@ -84,7 +86,7 @@ final readonly class SymfonyAiVendor implements Vendor
         };
 
         // Around the whole review on the provider that answers it, so a substitute keeps its own limit and a review refused for a busy account reserves and counts no usage.
-        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute?->provider, $substitute?->model));
+        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute?->provider, $substitute?->model, $fallback?->model, $fallback instanceof ResolvedModel ? $configured->model : null));
     }
 
     /**
@@ -121,10 +123,16 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(string $project, Tier $tier, ResolvedModel $answering): ?ResolvedModel
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
     {
         // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
+    }
+
+    // Read from the same chosen model as the substitute, so a verdict row names the router provider that really answered (issue #3125); compared by name, because the selection may hand back an equal copy of the configured model.
+    private function pinnedFallbackOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        return $answering->model !== $configured->model && $answering->isTheSameModelAs($configured) ? $answering : null;
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict

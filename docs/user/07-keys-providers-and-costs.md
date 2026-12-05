@@ -76,6 +76,8 @@ Before the answer's first chunk, the call moves at once to the next ranked accou
 
 With no free account, a fallback of the same model at another router provider answers first, then the first free substitute in the order listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
 
+When a fallback answers, the ledger's verdict row names both models: the one that answered, such as `moonshotai/Kimi-K3.1-Pro:together`, and the configured one it stood in for, such as `moonshotai/Kimi-K3.1-Pro:deepinfra`. A verdict from the configured model or a substitute names neither.
+
 ## Reading the cost
 
 Every review page shows the tokens and the cost of each round. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.
