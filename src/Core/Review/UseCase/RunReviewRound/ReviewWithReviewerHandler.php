@@ -7,8 +7,6 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Budget\Contract\StartGuard;
-use Intakt\Core\HandBack\Contract\CheckResults;
-use Intakt\Core\HandBack\Contract\HeadCheckResult;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -16,7 +14,6 @@ use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
@@ -57,7 +54,7 @@ final readonly class ReviewWithReviewerHandler
         private Connectivity $connectivity,
         private StartGuard $guard,
         private MessageBusInterface $commands,
-        private CheckResults $checks,
+        private HeadCheckOfRound $checks,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -169,7 +166,7 @@ final readonly class ReviewWithReviewerHandler
         $open = $this->openFor($lane, $round);
         // Only the verdicts of the lane's own open findings, because a lane must not be shown reasons for findings outside its brief.
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
-        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checkOf($round));
+        $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations, $this->checks->of($round));
 
         return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer));
     }
@@ -188,16 +185,6 @@ final readonly class ReviewWithReviewerHandler
     private function diffFor(ReviewLane $lane, string $diff): string
     {
         return ReviewLane::Docs === $lane ? $this->docsPart->of($diff) : $diff;
-    }
-
-    // None for a round stored before identities were recorded, because its head is not known and a missing result never holds up a review.
-    private function checkOf(ReviewRound $round): ?HeadCheckResult
-    {
-        try {
-            return $this->checks->ofHead($round->identity()->commits->head->hash);
-        } catch (RecordedIdentityMalformed) {
-            return null;
-        }
     }
 
     // Resumed when an earlier attempt stored a session, because a step an outage cut off goes on in its own conversation instead of reviewing again.

@@ -10,6 +10,7 @@ use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Support\KernelTestCase;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
+#[CoversClass(HeadCheckOfRound::class)]
 #[UsesClass(ReviewBrief::class)]
 #[UsesClass(ReviewRound::class)]
 #[UsesClass(StoredCheckResults::class)]
