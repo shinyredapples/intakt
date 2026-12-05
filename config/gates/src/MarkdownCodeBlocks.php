@@ -60,11 +60,18 @@ final readonly class MarkdownCodeBlocks
      */
     private function item(string $line, array $open): MarkdownFencePosition
     {
-        // A fence may open on the marker line itself, so the item's content is read without its marker.
-        $fence = $this->fences->fenceAfter($this->indents->afterMarker($line), null);
+        // A fence or a comment may open on the marker line itself, so the item's content is read without its marker.
+        $content = $this->indents->afterMarker($line);
+        $lists = [...$open, $this->indents->contentIndent($line)];
+
+        if (1 === preg_match(self::COMMENT_START, $content, $start)) {
+            return new MarkdownFencePosition($lists, null, MarkdownLineKind::ListItem, !str_contains($start[1], self::COMMENT_END));
+        }
+
+        $fence = $this->fences->fenceAfter($content, null);
         $kind = null !== $fence ? MarkdownLineKind::Code : MarkdownLineKind::ListItem;
 
-        return new MarkdownFencePosition([...$open, $this->indents->contentIndent($line)], $fence, $this->indents->opensWithCode($line) ? MarkdownLineKind::CodeItem : $kind);
+        return new MarkdownFencePosition($lists, $fence, $this->indents->opensWithCode($line) ? MarkdownLineKind::CodeItem : $kind);
     }
 
     /**

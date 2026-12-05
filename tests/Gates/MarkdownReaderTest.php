@@ -164,6 +164,15 @@ final class MarkdownReaderTest extends TestCase
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
 
+    public function testAFenceInsideACommentOpenedOnAListMarkerOpensNoCodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "## In short\n\n- <!--\n  ```\n  -->\n\nSeen.\n\n## Details\nBody.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+    }
+
     public function testAFenceAfterAClosedCommentStillOpensACodeBlock(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/closed.md', "<!-- note -->\n```\nhidden code\n```\n\nAfter.\n");

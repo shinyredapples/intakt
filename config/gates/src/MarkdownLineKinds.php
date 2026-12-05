@@ -58,20 +58,34 @@ final readonly class MarkdownLineKinds
     {
         $kinds = [];
         $openItems = [];
-        $lists = [];
-        $listDepth = 0;
+        $listsByDepth = [];
 
         foreach ($contents as $index => $content) {
+            $depth = $depths[$index];
             $previous = $this->previousKind($kinds, $depths, $index);
-            $open = $this->listsAtDepth($lists, $listDepth, $depths[$index]);
+            $open = $listsByDepth[$depth] ?? [];
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
-            $lists = $this->continuesAParagraph($kind, $previous) ? $lists : $this->openLists($kind, $content, $open);
-            $listDepth = $this->depthOfLists($kind, $depths[$index], $listDepth);
+            $listsByDepth = $this->continuesAParagraph($kind, $previous) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $this->openLists($kind, $content, $open));
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
-            $openItems[] = $lists;
+            $openItems[] = $listsByDepth[$depth] ?? $open;
         }
 
         return [$kinds, $openItems];
+    }
+
+    /**
+     * @param array<int, list<int>> $listsByDepth
+     * @param list<int>             $lists
+     *
+     * @return array<int, list<int>>
+     */
+    private function listsAfter(array $listsByDepth, int $depth, array $lists): array
+    {
+        // A list inside a quote ends where the quote ends, while the lists around the quote stay open past it.
+        $outer = array_filter($listsByDepth, static fn (int $listDepth): bool => $listDepth < $depth, ARRAY_FILTER_USE_KEY);
+        $outer[$depth] = $lists;
+
+        return $outer;
     }
 
     /**
@@ -90,17 +104,6 @@ final readonly class MarkdownLineKinds
         $continues = $depths[$before] === $depths[$index] || ($depths[$index] < $depths[$before] && MarkdownLineKind::Prose === $kinds[$before]);
 
         return $continues ? $kinds[$before] : MarkdownLineKind::Blank;
-    }
-
-    /**
-     * @param list<int> $lists
-     *
-     * @return list<int>
-     */
-    private function listsAtDepth(array $lists, int $listDepth, int $depth): array
-    {
-        // A list inside a quote ends where the quote ends, so a line outside the quote is read without its items.
-        return $depth < $listDepth ? [] : $lists;
     }
 
     /**
@@ -156,10 +159,5 @@ final readonly class MarkdownLineKinds
             in_array($kind, [MarkdownLineKind::Heading, MarkdownLineKind::Break, MarkdownLineKind::Table, MarkdownLineKind::Prose], true) => $this->indents->within($lists, $this->indents->indent($content)),
             default => $lists,
         };
-    }
-
-    private function depthOfLists(MarkdownLineKind $kind, int $depth, int $listDepth): int
-    {
-        return in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) ? $depth : $listDepth;
     }
 }

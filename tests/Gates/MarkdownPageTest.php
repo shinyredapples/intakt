@@ -292,6 +292,20 @@ final class MarkdownPageTest extends TestCase
         self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
+    public function testAQuoteAfterAnOuterListReadsNoneOfTheOuterItems(): void
+    {
+        $page = $this->page('- Item.', '', '>   '.$this->words(40), '>     ### '.$this->words(41));
+
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAListInsideAQuoteInsideAnItemLeavesTheOuterItemOpenAfterTheQuote(): void
+    {
+        $summary = $this->page('## In short', '', '- A', '  > - B', '  ## Details', '', '  '.$this->words(121), '', '## Body')->summary();
+
+        self::assertEquals(new MarkdownSummary(123, true), $summary);
+    }
+
     public function testAListMarkerInsideACommentOpensNoItemForTheHeadingBelowIt(): void
     {
         $summary = $this->page('<!--', '- hidden', '-->', '  ## In short', '', 'Summary.')->summary();
