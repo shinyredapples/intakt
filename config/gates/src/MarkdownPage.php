@@ -96,19 +96,6 @@ final readonly class MarkdownPage
     }
 
     /**
-     * @param list<string> $contents
-     *
-     * @return array<int, MarkdownLineKind>
-     */
-    private function kindsOf(array $contents): array
-    {
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($this->depths, $contents, $this->tableRows($contents));
-
-        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
-        return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
-    }
-
-    /**
      * @return array{int, string}
      */
     private function unquoted(string $line): array
@@ -121,6 +108,19 @@ final readonly class MarkdownPage
         }
 
         return [$depth, rtrim($line)];
+    }
+
+    /**
+     * @param list<string> $contents
+     *
+     * @return array<int, MarkdownLineKind>
+     */
+    private function kindsOf(array $contents): array
+    {
+        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($this->depths, $contents, $this->tableRows($contents));
+
+        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
+        return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
     }
 
     /**

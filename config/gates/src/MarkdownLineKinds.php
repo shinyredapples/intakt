@@ -63,11 +63,10 @@ final readonly class MarkdownLineKinds
 
         foreach ($contents as $index => $content) {
             $previous = $this->previousKind($kinds, $depths, $index);
-            // A list inside a quote ends where the quote ends, so a line outside the quote is read without its items.
-            $open = $depths[$index] < $listDepth ? [] : $lists;
+            $open = $this->listsAtDepth($lists, $listDepth, $depths[$index]);
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
             $lists = $this->continuesAParagraph($kind, $previous) ? $lists : $this->openLists($kind, $content, $open);
-            $listDepth = in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) ? $depths[$index] : $listDepth;
+            $listDepth = $this->depthOfLists($kind, $depths[$index], $listDepth);
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
             $openItems[] = $lists;
         }
@@ -91,6 +90,17 @@ final readonly class MarkdownLineKinds
         $continues = $depths[$before] === $depths[$index] || ($depths[$index] < $depths[$before] && MarkdownLineKind::Prose === $kinds[$before]);
 
         return $continues ? $kinds[$before] : MarkdownLineKind::Blank;
+    }
+
+    /**
+     * @param list<int> $lists
+     *
+     * @return list<int>
+     */
+    private function listsAtDepth(array $lists, int $listDepth, int $depth): array
+    {
+        // A list inside a quote ends where the quote ends, so a line outside the quote is read without its items.
+        return $depth < $listDepth ? [] : $lists;
     }
 
     /**
@@ -146,5 +156,10 @@ final readonly class MarkdownLineKinds
             in_array($kind, [MarkdownLineKind::Heading, MarkdownLineKind::Break, MarkdownLineKind::Table, MarkdownLineKind::Prose], true) => $this->indents->within($lists, $this->indents->indent($content)),
             default => $lists,
         };
+    }
+
+    private function depthOfLists(MarkdownLineKind $kind, int $depth, int $listDepth): int
+    {
+        return in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) ? $depth : $listDepth;
     }
 }
