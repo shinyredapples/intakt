@@ -8,6 +8,8 @@ final readonly class MarkdownListIndents
 {
     private const string LIST_MARKER = '/^( *)([-*+]|\d{1,9}[.)])([ \t]*)/';
 
+    private const string MARKER_PREFIX = '/^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)[ \t]*)*/';
+
     // Because CommonMark 5.2 lets only an item with text, numbered 1 when ordered, interrupt a paragraph, other markers continue it.
     private const string INTERRUPTING_ITEM = '/^[ \t]*(?:[-*+]|0{0,8}1[.)])[ \t]+\S/';
 
@@ -122,15 +124,17 @@ final readonly class MarkdownListIndents
         return $this->indent($line) < $this->innermost($lists) + 4 && 1 === preg_match(self::INTERRUPTING_ITEM, $line);
     }
 
+    // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the markers and the gaps after them are expanded.
     private function expanded(string $line): string
     {
-        $leading = strspn($line, " \t");
+        preg_match(self::MARKER_PREFIX, $line, $match);
+        $prefix = $match[0] ?? '';
         $columns = '';
 
-        foreach (str_split(substr($line, 0, $leading)) as $character) {
-            $columns .= "\t" === $character ? str_repeat(' ', 4 - strlen($columns) % 4) : ' ';
+        foreach (str_split($prefix) as $character) {
+            $columns .= "\t" === $character ? str_repeat(' ', 4 - strlen($columns) % 4) : $character;
         }
 
-        return $columns.substr($line, $leading);
+        return $columns.substr($line, strlen($prefix));
     }
 }
