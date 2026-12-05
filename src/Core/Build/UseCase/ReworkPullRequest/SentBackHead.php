@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -24,18 +25,33 @@ final readonly class SentBackHead
     ) {
     }
 
+    // Each name once, because two failed runs of one workflow (a push and a pull request run) name one check to fix. The decision and the builder's input both take this one answer, because a rerun that passes between two reads would leave an accepted rework with nothing to fix.
     /**
+     * @return list<FailedCheck>
+     *
      * @throws ForgeReadFailed
      */
-    public function isSentBack(string $project, OpenChange $change): bool
+    public function failedChecksOf(string $project, OpenChange $change): array
     {
-        return $this->hasRedCi($project, $change) || $this->requests->areAskedOn($project, $change->id->value, $change->head);
+        $names = array_unique(array_map(static fn (CiRun $run): string => $run->origin->name, $this->failedRunsOf($project, $change)));
+
+        return array_map(static fn (string $name): FailedCheck => new FailedCheck($name), array_values($names));
     }
 
     /**
      * @throws ForgeReadFailed
      */
-    private function hasRedCi(string $project, OpenChange $change): bool
+    public function isAskedToChange(string $project, OpenChange $change): bool
+    {
+        return $this->requests->areAskedOn($project, $change->id->value, $change->head);
+    }
+
+    /**
+     * @return list<CiRun>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function failedRunsOf(string $project, OpenChange $change): array
     {
         $ci = $this->checks->ciStateOf($project, $change->head);
 
@@ -43,7 +59,7 @@ final readonly class SentBackHead
             throw new ForgeReadFailed('The forge answered the CI state of another head.');
         }
 
-        return array_any($this->latestRunsOf($this->runsOfThisChange($ci, $change)), static fn (CiRun $run): bool => CiRunState::Failed === $run->state);
+        return array_values(array_filter($this->latestRunsOf($this->runsOfThisChange($ci, $change)), static fn (CiRun $run): bool => CiRunState::Failed === $run->state));
     }
 
     // Without the runs another pull request started, because two pull requests may share a commit, and a failure of the other one says nothing about this one. Each kept run of this pull request is named as the forge lists the pull request, because a rerun replaces a run of the same origin only, and the forge may spell one pull request in two ways.

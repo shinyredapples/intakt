@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. When it accepts, it also gathers what the builder will be given: the task, the findings of Intakt's latest review of the head, what other reviewers with write access wrote on it (line comments included, with their file and line) and the names of the checks that failed when it decided. A reviewer whose access cannot be checked is left out, Intakt's own reviews are left out only when its own App wrote them, all pages of reviews and comments are read, and `-v` shows the prompt as plain text with control characters escaped. Text from other people is fenced as untrusted ([details](../reference/user-manual.md#deciding-a-rework)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
