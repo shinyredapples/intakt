@@ -170,6 +170,12 @@ final readonly class SymfonyAiVendor implements Vendor
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
     }
 
+    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
+    private function jobSecondsLeft(DateTimeImmutable $started): int
+    {
+        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
+    }
+
     // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
     private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
     {
@@ -179,12 +185,6 @@ final readonly class SymfonyAiVendor implements Vendor
         }
 
         return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
-    }
-
-    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
-    private function jobSecondsLeft(DateTimeImmutable $started): int
-    {
-        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
     }
 
     // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
