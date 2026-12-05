@@ -30,7 +30,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(MarkdownCodeBlocks::class)]
 #[CoversClass(MarkdownTextLines::class)]
 #[CoversClass(MarkdownFencePosition::class)]
-#[UsesClass(MarkdownListIndents::class)]
+#[CoversClass(MarkdownListIndents::class)]
 #[UsesClass(MarkdownDelimiterRow::class)]
 #[UsesClass(FencedCodeBlocks::class)]
 #[UsesClass(MarkdownPage::class)]
@@ -336,6 +336,29 @@ final class MarkdownReaderTest extends TestCase
         $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
 
         self::assertSame(0, $page->summary()?->words);
+    }
+
+    public function testACommentAfterATabbedMarkerStaysInsideTheItemSoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tabbed.md', "-\t<!--\n\n  ```\n  -->\n  ```\n\n  ".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/tabbed.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAHeadingIndentedTwoColumnsAfterATabbedMarkerIsThePagesOwnHeadingAndEndsTheSummary(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tabbed.md', "## In short\n\n-\tBrief.\n\n  ## Details\n\n".trim(str_repeat('word ', 120))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/tabbed.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testATabAfterANestedMarkerCountsItsColumnsFromTheStartOfTheLine(): void
+    {
+        self::assertSame([3, 8], new MarkdownListIndents()->contentIndents("-  -\tBrief."));
     }
 
     public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextHidesNoSummaryParagraphs(): void
