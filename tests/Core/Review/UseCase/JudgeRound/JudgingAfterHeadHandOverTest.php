@@ -15,6 +15,7 @@ use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 
 // Rounds on A, B and C all start before any is judged, so the judging order (B, C, A) differs from the round order.
 #[Group('persistence')]
@@ -25,10 +26,16 @@ final class JudgingAfterHeadHandOverTest extends KernelTestCase
 {
     private RoundFixture $fixture;
 
-    public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadReusesNoKeptVerdictAndQueuesNoEscalation(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function testJudgingANewRoundThatFlagsOnlyAnotherKeyOnTheHandedOverHeadReusesNoKeptVerdictAndQueuesNoEscalation(bool $kept): void
     {
         $b = $this->handedOverOnC();
-        $this->fixture->keptVerdicts()->keep('second', new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+
+        if ($kept) {
+            $this->fixture->keptVerdicts()->keep('second', new EscalationVerdict(EscalationOutcome::Confirmed, 'Seeded.'), $b);
+        }
+
         $queued = count($this->fixture->escalations->messages);
 
         $this->judged($this->startedAt('c'), ['F2' => 'second']);
