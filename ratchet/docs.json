@@ -455,7 +455,6 @@
       "009e792967aea091": 122,
       "18e430f7326bce62": 109,
       "2cbbb861a2bd4c04": 104,
-      "31aafc4b5e654f93": 88,
       "670b39f435e35318": 241,
       "69c1dcf973c53544": 140,
       "6ff16480c968d25d": 105,
@@ -562,7 +561,6 @@
       "33aa541f6355f9a9": 154,
       "473b54558613ae25": 106,
       "85e7b7bf62ef55b3": 93,
-      "901ee673baf03c18": 630,
       "b4bd99a702073f1e": 216,
       "c964a612353b1f11": 373,
       "d1349bfa1ed92e72": 473,
@@ -706,7 +704,6 @@
       "fb1283cfb43e6e32": 948
     },
     "docs/architecture/review-job.md": {
-      "0df0a716446a1ce9": 96,
       "1bd115b07630bc4a": 111,
       "33644cf6100d885f": 136,
       "7757dfb66d3d9717": 129,
@@ -1470,7 +1467,6 @@
       "3205ec80580f3a4d": 107,
       "382879aa8e70feca": 113,
       "4f99ed009080f06e": 98,
-      "b90b9da7a8a30d87": 186,
       "e4990b0018fdd2f6": 94
     },
     "docs/guide/demo-walkthrough.md": {
@@ -1613,13 +1609,11 @@
       "4f3d3e2910f71c5a": 114,
       "51c69507232a62fb": 140,
       "5c86ab81a9319ca7": 185,
-      "65c8f2463773f5ae": 114,
       "7cc6984aab6da999": 146,
       "a5e51f6dcafc648f": 137,
       "aaec286e767c58a3": 165,
       "b298639b5ae8a6bc": 432,
       "b4e95538a3a948fa": 145,
-      "d0a3839c44a77fd2": 210,
       "d43ac99b1fe6af1c": 88
     },
     "docs/guide/writing-a-good-task.md": {
@@ -1879,7 +1873,6 @@
       "4a312a9ac75b65ef": 283,
       "4a4382e5f6d65124": 89,
       "4bc84a081b5a027d": 83,
-      "4bca897213c32913": 245,
       "4db2f9d9525a56c9": 237,
       "4f04afb9b258e7c8": 259,
       "4f079c710a5947b5": 3203,
@@ -2135,7 +2128,7 @@
     "docs/guide/the-engine-room.md": 6190,
     "docs/guide/the-journey-of-a-task.md": 5354,
     "docs/guide/why-isnt-anything-happening.md": 2943,
-    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4957,
+    "docs/guide/why-the-ai-cant-wreck-your-project.md": 4955,
     "docs/guide/writing-a-good-task.md": 2396,
     "docs/guide/your-data.md": 1518,
     "docs/user/06-trends-and-status.md": 1668,

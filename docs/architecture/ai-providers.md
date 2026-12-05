@@ -255,6 +255,8 @@ It uses a vault it creates under `ai-providers-test-secrets-<hash of the checkou
 
 `tests/Core/Ai/Infrastructure/DisabledProvidersWarningTest.php` covers the warning, including that a console output gets it on its error output only. Tests that need a model answer use Symfony AI's `MockPlatformFactory` or a `MockHttpClient` under the real bridge, never a provider.
 
+On an install with a container engine a `claude_code` reviewer runs in a [review job](review-job.md) and reads its checkout with the CLI's own file tools; what this page says of that reviewer's CLI is the CLI in Intakt's own process.
+
 ### Provider descriptors
 
 The facts of each provider a key can belong to live outside Core, in `src/Plugin/SymfonyAiVendor/Infrastructure/`. The contract `Intakt\Plugin\Vendor\Contract\ProviderDescriptor` names them: `id()` (the provider id Core keeps: `anthropic`, `openai`, `huggingface`), `label()` (the name a refused key's message lists), `variables()` (an `EnvironmentVariables` of the Ai contract; the first one holds the key, so a kept key is served as that variable), `keyPattern()` (a regular expression anchored with the `D` modifier), `baseUrl()` (a `Uri\Rfc3986\Uri`), `tierProvider()` (the `Provider` the project tiers name the provider's models under), `checkModel()` (null takes the light tier's model, so no model id is in PHP) and `answerTokensAtLeast()` (the smallest answer cap the provider accepts). `SymfonyAiProvider` extends it with `platform(secret, model, http)`, which builds the Symfony AI bridge that speaks the provider's API with an `InMemoryModelCatalog` listing the check model with `INPUT_MESSAGES` and `OUTPUT_TEXT`, so a light-tier model the bridge's own catalog does not list is still called.

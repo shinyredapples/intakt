@@ -2,6 +2,8 @@
 
 Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (#1862, part 2 of #1840; design: [overview](../design/05-architecture/01-overview.md), [reviews](../design/05-architecture/07-reviews.md)). A review job runs one reviewer in a [job container](job-containers.md) built from [the review job image](job-images.md#the-review-job-image), against a read-only checkout of the exact head, reaching only its vendor through the job's proxy ([Egress](job-containers.md#egress)).
 
+`ReviewerInJob` runs `ReviewJob` for each `claude_code` reviewer on an install whose `INTAKT_CONTAINER_ENGINE` names an engine, on a clone of the head of its own (#2017, part A of #2012). The clone is removed after the job; a removal that fails leaves the clone in place and keeps the job's result and the usage it reported. Every other reviewer, and every reviewer of an install without an engine, reviews in the app's own process.
+
 ## In short
 
 - **Login:** one input file, only for `claude_code`, put into the CLI's environment alone and redacted from all that is stored or posted.
@@ -11,13 +13,11 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## The job
 
-`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` (a `ReportableFailure`). The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
-
-`ReviewJob` runs one, but nothing calls it yet: the choice between review jobs and the in-process reviewer comes with the next part of #2017.
+`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` (a `ReportableFailure`). The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
 A Codex review in a job is not built yet: the job's Codex has its shell off, which is the only way it reads files, so each of its approvals would be blocked as unread.
 
-The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job), which `review.sh` puts into the CLI's environment only.
+The job holds one credential: the login token its request carries (`ReviewJobRequest::$login`, of the account the call runs on, which `AccountLogins::claudeCode()` gives `ReviewerInJob` for the account the ranking by measured room picks), never another account's. It is a read-only input file of its own, `/input/login` (mode 0600 under `var/prompts/`, removed after the job; a failed removal leaves it for the sweep in step 4), which `review.sh` puts into the CLI's environment only.
 
 Its value is redacted from the CLI's events before they are parsed, and from everything stored or posted. `ReviewJob` reads the script's start and exit lines from the raw log, because a login that is part of a line would hide it, and redacts the log before it reads the refusal reason.
 
@@ -26,10 +26,13 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 1. **Provider:** `claude_code` allows `api.anthropic.com`, `codex` allows `chatgpt.com` (the host of a Codex subscription login), each alone (builder's choice): the review image installs nothing and the CLI talks to no other host. Any other provider is `No review job runs a reviewer on the provider <provider>` before anything else.
 2. **Image:** `ReviewJobImages::imageFor(<project>)` reads the project's `review_job.image` from the owner's configuration (`ReviewJobConfiguration`, its own tree beside the projects tree, set by `config/packages/ai.php` as the parameter `ReviewServices::JOB_IMAGES`); a project without one is `The project "<project>" has no review job image`. The image is the one `intakt:job:build-image --kind=review` tagged ([Job images](job-images.md#the-review-job-image)); nothing checks here that it is one.
 3. **Checkout:** resolved with `realpath`; a path that is no folder is an `InvalidArgumentException`. It must be a clone with a `.git` folder of its own (a worktree's `.git` file is refused by the script), made read-only by the job's mount.
-4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails. Its mode is 0600, as the login file's, measured under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
+4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
-   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*` and `review-*` files in `var/prompts/` that are older than the job's time limit plus one minute and whose file lock is free: the worker holds it until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
-5. **Job** (`JobRunner::run()`): the image; two read-only inputs, the checkout at `/input/checkout` and the prompt at `/input/prompt.md`; the command `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model>`, the script's text read from the project folder for each job; the allowlist of step 1; the limits 4 GiB of memory, 2 CPUs and 1800 seconds (builder's choice until T60); the job id `review-<first 40 hex digits of the SHA-256 of the length-prefixed project, head, reviewer and provider>`, so a second run of the same reviewer on the same head while one runs is refused as already running.
+   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*` and `review-*` files in `var/prompts/` that are older than the longest time limit a job gets (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`): the worker holds it until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
+5. **Job** (`JobRunner::run()`): the image; two read-only inputs, the checkout at `/input/checkout` and the prompt at `/input/prompt.md`; the command `/bin/sh -c <docker/job/review.sh> intakt-review /input/checkout <head> /input/prompt.md <provider> <model>`, the script's text read from the project folder for each job; the allowlist of step 1; the limits 4 GiB of memory, 2 CPUs and the request's time limit.
+   - The job id is `review-<first 40 hex digits of the SHA-256 of the length-prefixed project, head, reviewer and provider>`, so a second run of the same reviewer on the same head while one runs is refused as already running.
+   - The time limit is at most 1800 seconds (`JobReview::LONGEST_SECONDS`, builder's choice until T60). `SymfonyAiVendor` lowers it to the time left in the reviewer's hold (`ReviewCeiling::SECONDS` since the start of `review()`) minus a setup margin of 300 seconds for the clone and the work around the job, and starts no retry once only the margin is left.
+   - The time left is counted once per attempt, before the attempt reserves its usage. The 300-second margin bounds nothing: the clone and checkout commands have time limits of their own and can take longer.
    - A job with a login has the login as a third read-only input, at `/input/login`, which is also the script's last argument.
 6. **Outcome**, read from the job's output only:
    - `The review job ran out of memory.` or `ran out of time.` when the engine stopped it, and `left an output the runner refuses to read.` for `JobOutputRefused`, whatever the output says. A stopped job's `ReviewJobFailure::$stage` is `before_the_cli` only when there is a `review.log` and nothing shows the CLI (the script's `<provider> started` or `<provider> exited with <status>` line, or anything in `answer`, which only the CLI writes to), and `after_the_cli` otherwise;
@@ -46,14 +49,16 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      `readFiles` holds the path of a `Read` call under `/input/checkout` with no `..`, `.` or `.git` segment that got a `tool_result` whose `is_error` is missing or `false` (a string such as `"true"` does not count), one entry per such call, so a path can repeat. Whether such a path is a regular file of the head is for whoever counts the read, because a read follows a committed link.
 
+     `ReviewerInJob` counts a read only when one of these paths is a regular file (mode `100644` or `100755`) in the head's tree (`HeadClones::holdsARegularFileOf()`), so a link, a submodule or a path the head does not hold does not count.
+
      `usage` is that of `claude_code`'s final `result` (without one, or with one that counts nothing, the last valid `message.usage` of each message id in the `assistant` events, because a CLI killed by its time or memory limit writes no `result`) or of each `codex` `turn.completed`, read by the bridges' own extractors.
 
      An event whose usage has no figures, or a token count (`input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `cached_input_tokens`) that is not a whole number of zero or more, or whose counts add up to more than PHP's largest integer, counts as no usage, so its call stays unsettled instead of being settled as zero or below what it spent.
-   - A failure after the CLI ran (out of memory, out of time, no exit line, a failing exit, an unreadable answer) carries the usage the events report (`ReviewJobFailure::$usage`, read after the login is redacted), so the call can be settled with it.
+   - A failure after the CLI ran (out of memory, out of time, no exit line, a failing exit, an unreadable answer) carries the usage the events report (`ReviewJobFailure::$usage`, read after the login is redacted), which settles the call; with none, the call stays unsettled with `JobReportedNoUsage`.
 
      Only here may the last line be cut off mid-write: it is one only without its line end, and every line with a line end must be an event (a JSON object with a non-empty string `type`) or blank, or there is no usage.
 
-     A refusal, a missing CLI or an output the runner refuses keeps its own reason.
+     A refusal, a missing CLI or an output the runner refuses keeps its own reason. When the read check itself fails, the read counts as not confirmed and the usage still settles the call.
 
 ## In the container
 
