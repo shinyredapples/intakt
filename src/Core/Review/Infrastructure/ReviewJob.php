@@ -22,6 +22,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
 use NoDiscard;
@@ -56,7 +57,7 @@ final readonly class ReviewJob
     private const float CPUS = 2.0;
 
     // Fixed, because sizing the limits for each review is plan task T60 (#1710).
-    private const int SECONDS = 1800;
+    private const int SECONDS = JobReview::LONGEST_SECONDS;
 
     private const int LEFT_BEHIND_AFTER_SECONDS = self::SECONDS + 60;
 

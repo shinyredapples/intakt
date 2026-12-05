@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\ReviewBrief;
+use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -74,6 +75,8 @@ use Symfony\Component\Uid\UuidV7;
 final class JobReviewVendorTest extends TestCase
 {
     private InMemoryLedger $ledger;
+
+    private MockClock $clock;
 
     public function testAJobApproveWithoutAReadOfTheCheckoutIsBlockedAsAnUnreadApproval(): void
     {
@@ -150,6 +153,38 @@ final class JobReviewVendorTest extends TestCase
         self::assertSame(['unsettled', EveryAccountCoolingDown::class], [$this->ledger->payloads()[1]['phase'], $this->ledger->payloads()[1]['failure']]);
     }
 
+    public function testAnUnreadableJobVerdictIsTriedAgainInANewJobWhileOneStillFitsTheCeiling(): void
+    {
+        $jobs = $this->createMock(JobReviewer::class);
+        $answers = [new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)];
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function () use (&$answers): JobVerdict {
+            $this->clock->sleep(60);
+
+            return array_shift($answers);
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+    }
+
+    public function testAnUnreadableJobVerdictIsNotTriedAgainWhenAnotherJobWouldEndPastTheCeiling(): void
+    {
+        $started = $this->clock->now()->getTimestamp();
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
+            $this->clock->sleep(JobReview::LONGEST_SECONDS + 1);
+
+            return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+        });
+
+        try {
+            $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
+            self::fail('An unreadable verdict was taken as a verdict.');
+        } catch (VerdictUnreadable) {
+        }
+
+        self::assertLessThan(ReviewCeiling::SECONDS, $this->clock->now()->getTimestamp() - $started);
+    }
+
     /**
      * @return iterable<string, array{Provider}>
      */
@@ -173,6 +208,7 @@ final class JobReviewVendorTest extends TestCase
     protected function setUp(): void
     {
         $this->ledger = new InMemoryLedger();
+        $this->clock = new MockClock('2026-11-19 10:00:00');
     }
 
     /**
@@ -226,7 +262,7 @@ final class JobReviewVendorTest extends TestCase
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('answering')->willReturn($answering);
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => $provider->value, 'model' => 'review-model']]]], []);
-        $clock = new MockClock('2026-11-19 10:00:00');
+        $clock = $this->clock;
         $usage = new UsageLedger($this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));

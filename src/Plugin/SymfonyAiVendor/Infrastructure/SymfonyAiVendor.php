@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -24,6 +25,7 @@ use Intakt\Core\Review\Contract\Judge;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\NoReviewServerAccess;
+use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -53,6 +55,9 @@ final readonly class SymfonyAiVendor implements Vendor
 {
     private const int RETRY_ROOM = 2;
 
+    // Kept free beside a job's own limit, for the clone of the head and the work before and after the job.
+    private const int JOB_SETUP_SECONDS = 300;
+
     public function __construct(
         private TierInvoker $tiers,
         private TierResolver $resolver,
@@ -71,6 +76,7 @@ final readonly class SymfonyAiVendor implements Vendor
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
+        $started = $this->clock->now();
         $answering = $this->answering($project, $tier);
         $substitute = $this->substituteOf($project, $tier, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
@@ -78,6 +84,7 @@ final readonly class SymfonyAiVendor implements Vendor
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
         $first = fn (): Verdict => $attempt($answering, $request);
         $retry = fn (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure): Verdict => match (true) {
+            !$this->leavesRoomForAnotherJob($answering, $request, $started) => throw $failure,
             $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
             $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($request)),
             $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($request)),
@@ -129,11 +136,27 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->isTheSameModelAs($this->resolver->configured($project, $tier)) ? null : $answering;
     }
 
+    // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
+    private function runsInAJob(ResolvedModel $answering, ReviewRequest $request): bool
+    {
+        return $request->job instanceof JobReview && Provider::ClaudeCode === $answering->provider;
+    }
+
+    // A job review is tried again only when a whole new job still ends inside the reviewer's ceiling, because a verdict after it is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
+    private function leavesRoomForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
+    {
+        if (!$this->runsInAJob($answering, $request)) {
+            return true;
+        }
+        $spent = $this->clock->now()->getTimestamp() - $started->getTimestamp();
+
+        return $spent + JobReview::LONGEST_SECONDS + self::JOB_SETUP_SECONDS <= ReviewCeiling::SECONDS;
+    }
+
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         $job = $request->job;
-        // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
-        if ($job instanceof JobReview && Provider::ClaudeCode === $answering->provider) {
+        if ($job instanceof JobReview && $this->runsInAJob($answering, $request)) {
             return $this->jobVerdictOn($reservation, fn (): JobVerdict => $job->answerTo($request, $answering));
         }
 
