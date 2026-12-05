@@ -309,7 +309,7 @@ Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fix
 
 The command half of the `registration` gate runs after the route half in `RegistrationGate::outcomeIn()` and merges both finding lists. `BootedConsole::commandListings()` reads `debug:container --tag=console.command --format=json --env=prod`, once plain and once with `--show-hidden` (Symfony registers a command from a hidden service too, and that listing shows only those), and `Registration/CommandDefinitions` merges the definitions, which list each service's `class` and its `console.command` tags with their `command` parameter.
 
-A listing without a `definitions` object, with a definition lacking a non-empty `class` or a `tags` list, or with a `console.command` tag whose `command` is neither a string, a number nor absent, fails the gate (`debug:container printed no command definitions with a class and tags each, so the commands cannot be read`).
+A listing without a `definitions` object, with a definition lacking a non-empty `class` or a `tags` list, or with a `console.command` tag of an `Intakt\` command whose `command` is neither a string, a number nor absent, fails the gate (a vendor command is never judged, whatever its tags hold) (`debug:container printed no command definitions with a class and tags each, so the commands cannot be read`).
 
 `Intakt\Gates\Registration\CommandsRegisteredByAttribute` sends the listed classes to the booted console with its hook `READ_COMMAND_ATTRIBUTES`, which answers for each class the class it reflects to and the names of its `#[AsCommand]` (the name and aliases Symfony folds into one list split on `|`, without the empty mark of a hidden command), or none without the attribute.
 
@@ -331,7 +331,7 @@ Tests in `tests/Gates/RegistrationGateTest.php`:
 
 - rejected: a command tagged in config without the attribute (also under a hidden service ID) and one tagged with another command than its attribute, and an integer or float `command`, each with a matching string alias on the attribute;
 - failing: a command listing without readable definitions (also a `command` holding a list or a bool), and one that throws, named by where it failed but not its message, while a heading-shaped line whose file part is no PHP file name, or that ends in a line break, is not repeated;
-- passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with a numeric alias written as a string) and a vendor command tagged in config.
+- passing: commands registered by `#[AsCommand]` (also tagged with an alias, and with a numeric alias written as a string) and a vendor command tagged in config (also with a `command` that is a bool).
 
 ## The test time budget (planned)
 

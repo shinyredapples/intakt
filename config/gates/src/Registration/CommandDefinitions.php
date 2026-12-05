@@ -44,7 +44,7 @@ final readonly class CommandDefinitions
         $read = [];
 
         foreach ($definitions as $id => $definition) {
-            if (!is_array($definition) || !is_string($definition['class'] ?? null) || '' === $definition['class'] || !is_array($definition['tags'] ?? null) || !self::commandsAreReadableIn($definition['tags'])) {
+            if (!is_array($definition) || !is_string($definition['class'] ?? null) || '' === $definition['class'] || !is_array($definition['tags'] ?? null)) {
                 return null;
             }
 
@@ -52,22 +52,5 @@ final readonly class CommandDefinitions
         }
 
         return $read;
-    }
-
-    /**
-     * @param array<mixed> $tags
-     */
-    private static function commandsAreReadableIn(array $tags): bool
-    {
-        foreach ($tags as $tag) {
-            $command = is_array($tag) && is_array($tag['parameters'] ?? null) && 'console.command' === ($tag['name'] ?? null) ? ($tag['parameters']['command'] ?? null) : null;
-
-            // Because a command name that is no string or number cannot be compared with the attribute, the listing is unreadable and the gate fails closed.
-            if (null !== $command && !is_string($command) && !is_int($command) && !is_float($command)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

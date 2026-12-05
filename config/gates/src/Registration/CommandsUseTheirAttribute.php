@@ -28,16 +28,21 @@ final readonly class CommandsUseTheirAttribute
     /**
      * @param array<string, array{class: string, names: list<string>|null}> $attributes
      *
-     * @return list<string>
+     * @return list<string>|null null when an application command's tag holds a command that can be neither compared nor named
      */
-    public function findingsIn(array $attributes): array
+    public function findingsIn(array $attributes): ?array
     {
         $findings = [];
 
         foreach ($this->definitions as $id => $definition) {
             $spelled = $definition['class'];
+            $found = $this->findingsOf((string) $id, $definition['tags'], $attributes[$spelled] ?? ['class' => $spelled, 'names' => null]);
 
-            array_push($findings, ...$this->findingsOf((string) $id, $definition['tags'], $attributes[$spelled] ?? ['class' => $spelled, 'names' => null]));
+            if (null === $found) {
+                return null;
+            }
+
+            array_push($findings, ...$found);
         }
 
         return $findings;
@@ -47,22 +52,28 @@ final readonly class CommandsUseTheirAttribute
      * @param array<mixed>                                   $tags
      * @param array{class: string, names: list<string>|null} $attribute
      *
-     * @return list<string>
+     * @return list<string>|null
      */
-    private function findingsOf(string $id, array $tags, array $attribute): array
+    private function findingsOf(string $id, array $tags, array $attribute): ?array
     {
         $class = $attribute['class'];
 
-        // Because a vendor command is never the application's to register, only the class the console reflects to is judged.
+        // Because a vendor command is never the application's to register, only the class the console reflects to is judged, whatever its tags hold.
         if (0 !== strncasecmp($class, self::OWN_NAMESPACE, strlen(self::OWN_NAMESPACE))) {
             return [];
+        }
+
+        $commands = $this->commandsOf($tags);
+
+        // Because a command that is neither a string nor a number cannot be compared with the attribute, the listing is unreadable and the gate fails closed.
+        if ([] !== array_filter($commands, static fn (mixed $command): bool => !is_string($command) && !is_int($command) && !is_float($command))) {
+            return null;
         }
 
         if (null === $attribute['names']) {
             return [sprintf('Command service "%s" of %s could not be verified as an attribute command: it carries no #[AsCommand]. If config tags this service %s, remove that registration and declare #[AsCommand(name: \'<name>\')] on the class; Symfony then tags it itself.', $id, $class, self::TAG)];
         }
 
-        $commands = $this->commandsOf($tags);
         // Because how Symfony turns a number into a command name is not the gate's to guess, a name that is no string is refused without converting it.
         $findings = array_map(static fn (mixed $command): string => sprintf('Command service "%s" of %s is tagged %s with a command name that is not a string (%s). Declare the name in #[AsCommand(name: ...)] or its aliases, and remove it from config or write it there as a string that matches.', $id, $class, self::TAG, get_debug_type($command)), array_values(array_filter($commands, static fn (mixed $command): bool => !is_string($command))));
         $names = array_merge(...array_map($this->namesIn(...), array_values(array_filter($commands, is_string(...)))));

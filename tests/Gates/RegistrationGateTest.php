@@ -1029,6 +1029,16 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertTrue($run->passed('registration'), $run->output());
     }
 
+    public function testAVendorCommandTaggedInConfigWithACommandThatIsNoStringIsNoFinding(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', "->public();\n", "->public();\n        \$container->services()->set('vendor.command', \\Symfony\\Component\\Console\\Command\\HelpCommand::class)->tag('console.command', ['command' => true]);\n");
+
+        $result = $sandbox->gateResult(new RegistrationGate());
+
+        self::assertTrue($result->isPassing(), $result->toJson());
+    }
+
     public function testAHiddenApplicationCommandTaggedInConfigWithoutTheAttributeFailsTheGate(): void
     {
         $sandbox = $this->commandSandbox("final class ProbeCommand extends \\Symfony\\Component\\Console\\Command\\Command\n{\n}", "->tag('console.command', ['command' => 'probe:run'])", '.probe.command');

@@ -30,6 +30,8 @@ final readonly class CommandsRegisteredByAttribute
 
         PHP;
 
+    private const string NO_DEFINITIONS = 'debug:container printed no command definitions with a class and tags each, so the commands cannot be read';
+
     public function __construct(private BootedConsole $console)
     {
     }
@@ -48,7 +50,7 @@ final readonly class CommandsRegisteredByAttribute
         $definitions = CommandDefinitions::mergedFrom($listings);
 
         if (null === $definitions) {
-            return 'debug:container printed no command definitions with a class and tags each, so the commands cannot be read';
+            return self::NO_DEFINITIONS;
         }
 
         $rule = new CommandsUseTheirAttribute($definitions);
@@ -66,7 +68,11 @@ final readonly class CommandsRegisteredByAttribute
 
         $attributes = $this->attributesIn($answer->commands ?? null);
 
-        return null === $attributes ? 'the answer holds no #[AsCommand] names for the commands' : $rule->findingsIn($attributes);
+        if (null === $attributes) {
+            return 'the answer holds no #[AsCommand] names for the commands';
+        }
+
+        return $rule->findingsIn($attributes) ?? self::NO_DEFINITIONS;
     }
 
     /**
