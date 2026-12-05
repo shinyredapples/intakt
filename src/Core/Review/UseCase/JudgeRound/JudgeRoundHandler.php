@@ -15,8 +15,8 @@ use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgeRequest;
 use Intakt\Core\Review\Contract\RoundJudged;
 use Intakt\Core\Review\Contract\SameCause;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\CausesInOneHunk;
+use Intakt\Core\Review\Domain\FindingsForTheJudgeModel;
 use Intakt\Core\Review\Domain\NearestChangedLines;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewersAgree;
@@ -105,18 +105,8 @@ final readonly class JudgeRoundHandler
             return Judgement::agreed([], new SameCause());
         }
 
-        $verdicts = $this->everyVerdictOf($round);
-        $agree = new ReviewersAgree();
-
-        // Plain code ends the step when the reviewers agree, because the model would have nothing to sort (decision D4 of #4031).
-        if ($agree->agree($verdicts, $this->rounds->changeOf($round))) {
-            return Judgement::agreed($findings, $agree->sameCauses($findings));
-        }
-
-        // A blocking finding every reviewer raised is act without the model, so a P3 or an unshared finding that still needs a mark is all the model is asked about.
-        $shared = $agree->sharedBlocking($verdicts, $findings);
-        $toMark = array_values(array_filter($findings, static fn (Finding $finding): bool => !in_array($finding, $shared, true)));
-        $inPlainCode = Judgement::agreed($shared, $agree->sameCauses($shared));
+        [$settled, $toMark] = new FindingsForTheJudgeModel()->split($findings, $this->rounds->verdictsOf($round), count($round->reviewers()), $this->rounds->changeOf($round));
+        $inPlainCode = Judgement::agreed($settled, new ReviewersAgree()->sameCauses($settled));
 
         if ([] === $toMark) {
             return $inPlainCode;
@@ -125,17 +115,6 @@ final readonly class JudgeRoundHandler
         $judgement = $this->judged($round, $toMark);
 
         return $judgement->withMarks([...$inPlainCode->marks, ...$this->marksAbout($toMark, $judgement)]);
-    }
-
-    // None unless every reviewer of the round gave a verdict, because one that failed without a verdict is never counted as agreeing or as sharing a finding.
-    /**
-     * @return list<Verdict>
-     */
-    private function everyVerdictOf(ReviewRound $round): array
-    {
-        $verdicts = $this->rounds->verdictsOf($round);
-
-        return count($verdicts) === count($round->reviewers()) ? $verdicts : [];
     }
 
     /**

@@ -151,6 +151,32 @@ final class DemoProgressTest extends TestCase
         self::assertStringStartsWith('The correctness reviewer cannot get an answer: openai_compatible is rate-limited for 60 s', $busy->getMessage());
     }
 
+    // Forced order: the worker blocks the reviewer and judges the round before the next poll, so that poll already reads the round judged.
+    public function testAReviewerBlockedByACoolingPinStillStopsTheDemoWhenTheRoundWasJudgedBetweenTwoPolls(): void
+    {
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('answering')->willReturnOnConsecutiveCalls(
+            new ResolvedModel(Provider::OpenAiCompatible, self::KIMI),
+            self::throwException(new EveryProviderOut([ProviderOutage::coolingDown(Provider::OpenAiCompatible, 60)])),
+        );
+        $progress = $this->progress($tiers);
+        $progress->reached(new RoundProgress(0, 1, false, [], 1, [new AwaitedReviewer('correctness', Tier::Strong, 'reviewer')]));
+
+        $busy = $this->failureOf(static fn () => $progress->reached(new RoundProgress(1, 1, true, ['reviewer' => FinishedState::Blocked], 1, [], false, [new AwaitedReviewer('correctness', Tier::Strong, 'reviewer')])));
+
+        self::assertInstanceOf(DemoProviderBusy::class, $busy);
+    }
+
+    public function testAJudgedRoundWithoutABlockedReviewerAsksNoTierAndPrintsNothing(): void
+    {
+        $tiers = self::createMock(TierInvoker::class);
+        $tiers->expects(self::never())->method('answering');
+
+        $this->progress($tiers)->reached(new RoundProgress(2, 2, true, ['reviewer' => FinishedState::Verdict, 'security-reviewer' => FinishedState::Verdict], 2));
+
+        self::assertSame([], $this->lines());
+    }
+
     // Forced order: the first poll already sees the reviewer blocked, so no earlier poll awaited it.
     public function testAReviewerBlockedByACoolingPinBeforeTheFirstPollStopsTheDemo(): void
     {

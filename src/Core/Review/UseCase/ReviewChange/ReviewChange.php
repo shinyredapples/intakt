@@ -26,6 +26,7 @@ use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundTierNotMapped;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\FindingsForTheJudgeModel;
 use Intakt\Core\Review\Domain\QuotesInChange;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -111,42 +112,45 @@ final readonly class ReviewChange implements ChangeReviews
     {
         $deadline = $this->clock->now()->modify('+'.$seconds.' seconds');
         $round = $this->rounds->stored($roundId);
-        // Its answer is kept for the rest of this wait, because a complete round's findings no longer change and the check reads every touched file.
-        $keptAFinding = null;
-        $keepsAFinding = function (ReviewRound $round) use (&$keptAFinding): bool {
-            return $keptAFinding ??= $this->keepsAFinding($round);
+        // Its answer is kept for the rest of this wait, because a complete round's findings and verdicts no longer change and the check reads every touched file.
+        $asked = null;
+        $asksTheModel = function (ReviewRound $round) use (&$asked): bool {
+            return $asked ??= $this->judgeAsksTheModel($round);
         };
-        $progress->reached($this->progressOf($round, $keepsAFinding));
+        $progress->reached($this->progressOf($round, $asksTheModel));
 
         while (!$this->hasEnded($round) && $this->clock->now() < $deadline) {
             $this->clock->sleep(self::POLL_SECONDS);
             $round = $this->rounds->stored($roundId);
-            $progress->reached($this->progressOf($round, $keepsAFinding));
+            $progress->reached($this->progressOf($round, $asksTheModel));
         }
 
         return $round;
     }
 
-    private function keepsAFinding(ReviewRound $round): bool
+    // The same quote check and the same rule JudgeRoundHandler applies, so a round the judge settles in plain code waits on no judge.
+    private function judgeAsksTheModel(ReviewRound $round): bool
     {
         $change = $this->change->of($round->diff(), $round->checkoutRoot());
         $quotes = new QuotesInChange();
+        $kept = array_values(array_filter($this->findings->reportedIn($round), static fn (Finding $finding): bool => null === $quotes->reasonToDrop($finding, $change)));
+        $verdicts = array_map(static fn (PanelVerdict $given): Verdict => $given->verdict, $this->verdicts->of($round));
 
-        return array_any($this->findings->reportedIn($round), static fn (Finding $finding): bool => null === $quotes->reasonToDrop($finding, $change));
+        return [] !== new FindingsForTheJudgeModel()->split($kept, $verdicts, count($round->reviewers()), $change)[1];
     }
 
-    // The quote check runs before the judge asks a model (JudgeRoundHandler), so a complete round whose every finding it drops waits on no judge; it reads the change, which the round itself cannot.
+    // Only a complete round, because the judge reads the findings and verdicts once every reviewer is in; it reads the change, which the round itself cannot.
     /**
-     * @param Closure(ReviewRound): bool $keepsAFinding
+     * @param Closure(ReviewRound): bool $asksTheModel
      */
-    private function progressOf(ReviewRound $round, Closure $keepsAFinding): RoundProgress
+    private function progressOf(ReviewRound $round, Closure $asksTheModel): RoundProgress
     {
         $progress = $round->progress();
         if (!$progress->findingsToJudge || RoundState::Complete !== $round->state()) {
             return $progress;
         }
 
-        return $keepsAFinding($round) ? $progress : $progress->withNothingToJudge();
+        return $asksTheModel($round) ? $progress : $progress->withNothingToJudge();
     }
 
     private function hasEnded(ReviewRound $round): bool

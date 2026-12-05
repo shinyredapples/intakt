@@ -392,6 +392,14 @@ final class ReviewChangeTest extends KernelTestCase
         self::assertSame([true, true], $this->findingsToJudgeOnceComplete($this->finding('A', Severity::P2)));
     }
 
+    // The judge settles agreeing reviewers in plain code (JudgeRoundHandler), so a cooling judge tier must not stop a caller that waits on such a round.
+    public function testACompleteRoundWhoseReviewersAgreeOnAKeptFindingWaitsOnNoJudge(): void
+    {
+        $finding = $this->finding('A', Severity::P2);
+
+        self::assertSame([true, false], $this->findingsToJudgeOnceComplete($finding, new Verdict(Decision::Changes, [$finding], [], [])));
+    }
+
     // The quoted code lives only in a touched file, which goes after the first poll that saw the round complete, so a second quote check would drop the finding and report no judge.
     public function testTheQuoteCheckRunsOncePerRoundAndNotOnEveryPoll(): void
     {
@@ -564,10 +572,10 @@ final class ReviewChangeTest extends KernelTestCase
     /**
      * @return array{bool, bool}
      */
-    private function findingsToJudgeOnceComplete(Finding $finding): array
+    private function findingsToJudgeOnceComplete(Finding $finding, Verdict $otherReviewer = new Verdict(Decision::Approve, [], [], [])): array
     {
         $progress = new RecordingProgress();
-        $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])]);
+        $vendor = new VerdictPerRole(['Look at part 1.' => new Verdict(Decision::Changes, [$finding], [], [])], otherwise: $otherReviewer);
         $work = function () use ($vendor): void {
             foreach ($this->fixture->bus->messages as $message) {
                 $this->fixture->deliver($message, $vendor);

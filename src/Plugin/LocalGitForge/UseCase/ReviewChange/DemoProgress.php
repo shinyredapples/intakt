@@ -45,15 +45,12 @@ final class DemoProgress implements ReviewProgress
     ) {
     }
 
+    // A judged round is asked about its blocked reviewers too, because the worker may block one and judge the round between two polls.
     public function reached(RoundProgress $progress): void
     {
-        if ($progress->judged) {
-            return;
-        }
-
         $this->stopWhenBlockedByAWait($progress);
 
-        if ([] === $progress->awaited && !$progress->findingsToJudge) {
+        if ($progress->judged || ([] === $progress->awaited && !$progress->findingsToJudge)) {
             return;
         }
 
