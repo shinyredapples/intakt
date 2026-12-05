@@ -155,7 +155,7 @@ final readonly class BootedConsole
         $failure = $arguments[0].' exited with '.$result->exitCode;
         $line = $this->errorLineOf($result);
 
-        return ConsoleErrors::Repeated === $this->errors || '' !== $line ? $failure.': '.$line : $failure;
+        return '' === $line ? $failure : $failure.': '.$line;
     }
 
     private function errorLineOf(ProcessResult $result): string
