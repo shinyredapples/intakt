@@ -163,7 +163,7 @@ final readonly class RecurringP1s
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
-    // Over the whole change, because an earlier head judged late makes a head judged before it the third; heads count in the order of their first flagging round, each handed over once. Covered rounds are decided by head over every key, recorded or due, because a head handed over for one P1 gets no reuse or escalation for another.
+    // Over the whole change, because an earlier head judged late makes a head judged before it the third; covered by head over every key, because a head handed over for one P1 gets no reuse or escalation for another.
     /**
      * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged
@@ -313,7 +313,7 @@ final readonly class RecurringP1s
         return $firsts;
     }
 
-    // From the first head when flagging rounds lie under two stored spellings, the canonical one included, because rounds kept from before the address migration show no order between spellings and the third head is unknown.
+    // From the first head when flagging rounds lie under two stored spellings, canonical included, because then the third head is unknown.
     /**
      * @param array<string, string> $firsts
      * @param array<string, string> $spellings

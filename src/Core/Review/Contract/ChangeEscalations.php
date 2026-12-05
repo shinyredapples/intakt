@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 interface ChangeEscalations
 {
-    // The outcome at the head of the change's latest round only, because a confirmation sends the next build to the strong tier, a rejection's re-review runs on that head, and a newer head is not escalated yet; confirmed wins. The hand-over is decided first, on the newest head with a finished judging, and stands until a judged round on a head first seen after the handed-over round no longer flags its key.
+    // At the latest round's head only, because a confirmation sends the next build to the strong tier and a newer head is not escalated yet; confirmed wins. A hand-over is decided first and stands until a judged round on a newer head no longer flags its key.
     /**
      * @throws EscalationStillPending
      * @throws TaskHandedOverOnRecurringP1

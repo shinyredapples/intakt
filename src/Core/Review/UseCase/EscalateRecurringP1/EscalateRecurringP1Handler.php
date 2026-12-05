@@ -54,7 +54,7 @@ final readonly class EscalateRecurringP1Handler
     {
         $this->settleWhileTheKeyIsHeld($command);
 
-        // From the ledger and after the lock, so a redelivery whose first delivery stopped before the start still starts the re-review and a started round refuses a second; never for a head handed over meanwhile. Asked first without the round's locks, so a confirmation or a handed-over round takes none.
+        // From the ledger after the lock, so a redelivery still starts the re-review and a started round refuses a second; never for a handed-over head.
         if (EscalationOutcome::Rejected === $this->recorded->outcomeFor($command->round, $command->key) && !$this->recorded->handedOver($this->rounds->stored($command->round))) {
             $this->startReReviewUnlessHandedOver($command);
         }
@@ -123,7 +123,7 @@ final readonly class EscalateRecurringP1Handler
         $this->ledger->escalationVerdictReused(new EscalationVerdictReused($command->round, $command->finding, $command->key, $kept->outcome, $kept->round, settledQueued: true));
     }
 
-    // Asked again under the round's lock, because the key's lock can expire during a long call and a redelivery may have settled the round and key. Under the change's lock too, which the judging writing a hand-over holds, so a hand-over committed during the call is seen and none commits before the write.
+    // Asked again under the round's and change's locks, because the key's lock can expire during a long call and a hand-over is written under the change's lock.
     /**
      * @param Closure(): void $write
      */

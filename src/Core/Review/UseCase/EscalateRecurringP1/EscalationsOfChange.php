@@ -53,7 +53,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
     {
         $ofChange = $this->rounds->ofEverySpelling($project, $change);
 
-        // The rounds are read again after both ledger reads, because a round opened on a newer head meanwhile makes a late verdict no longer the latest head's, a head opened and handed over during the standing read is in neither read, and a moving change has no settled outcome.
+        // The rounds are read again after both ledger reads, because a head opened meanwhile is in neither read and a moving change has no settled outcome.
         for ($read = 1; $read <= self::READS; ++$read) {
             $latest = array_first($ofChange);
 
