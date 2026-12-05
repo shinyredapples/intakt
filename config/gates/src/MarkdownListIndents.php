@@ -47,6 +47,11 @@ final readonly class MarkdownListIndents
         return substr($this->expanded($listItem), $this->contentIndent($listItem));
     }
 
+    public function marker(string $listItem): string
+    {
+        return rtrim(substr($this->expanded($listItem), 0, $this->contentIndent($listItem)));
+    }
+
     public function opensWithCode(string $listItem): bool
     {
         preg_match(self::LIST_MARKER, $this->expanded($listItem), $parts);

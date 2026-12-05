@@ -29,7 +29,8 @@ final readonly class MarkdownCodeBlocks
 
         foreach ($lines as $index => $line) {
             $position = $this->after($line, $position);
-            $lines[$index] = MarkdownLineKind::Code === $position->kind ? '' : $line;
+            // A fence opened on a list marker still starts that item, so the marker stays for the list reading.
+            $lines[$index] = MarkdownLineKind::Code === $position->kind ? ($position->opensItem ? $this->indents->marker($line) : '') : $line;
         }
 
         return $lines;
@@ -49,7 +50,7 @@ final readonly class MarkdownCodeBlocks
             return new MarkdownFencePosition($open, $this->fences->fenceAfter($this->indents->outdented($line, $this->indents->innermost($open)), $before->fence), MarkdownLineKind::Code);
         }
 
-        return $this->startsAListItem($line, $before) ? $this->item($line, $open) : $this->opening($line, $before, $open);
+        return $this->startsAListItem($line, $before, $open) ? $this->item($line, $open) : $this->opening($line, $before, $open);
     }
 
     // Because the rest after "-->" reads like a line outside a comment, "--> <!--" and "<!-- a --> <!--" leave a comment open.
@@ -67,17 +68,23 @@ final readonly class MarkdownCodeBlocks
         return false !== $start && $this->staysOpen(substr($outside, $start + strlen(self::COMMENT_OPEN)));
     }
 
-    private function startsAListItem(string $line, MarkdownFencePosition $before): bool
+    /**
+     * @param list<int> $open
+     */
+    private function startsAListItem(string $line, MarkdownFencePosition $before, array $open): bool
     {
         return 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $line)
-            && !$this->startsIndentedCode($line, $before)
+            && !$this->startsIndentedCode($line, $before, $open)
             && $this->indents->startsItem($line, $before->kind, $before->lists);
     }
 
-    private function startsIndentedCode(string $line, MarkdownFencePosition $before): bool
+    /**
+     * @param list<int> $open
+     */
+    private function startsIndentedCode(string $line, MarkdownFencePosition $before, array $open): bool
     {
-        // CommonMark reads a line four columns past the open item's content as indented code unless it continues a paragraph, so its marker starts no item.
-        return $this->indents->indent($line) >= $this->indents->innermost($before->lists) + 4 && !$before->kind->isText();
+        // CommonMark reads a line four columns past the content of the item it stays in as indented code unless it continues a paragraph, so its marker starts no item.
+        return $this->indents->indent($line) >= $this->indents->innermost($open) + 4 && !$before->kind->isText();
     }
 
     /**
@@ -96,7 +103,7 @@ final readonly class MarkdownCodeBlocks
         $fence = $this->fences->fenceAfter($content, null);
         $kind = null !== $fence ? MarkdownLineKind::Code : MarkdownLineKind::ListItem;
 
-        return new MarkdownFencePosition($lists, $fence, $this->indents->opensWithCode($line) ? MarkdownLineKind::CodeItem : $kind);
+        return new MarkdownFencePosition($lists, $fence, $this->indents->opensWithCode($line) ? MarkdownLineKind::CodeItem : $kind, opensItem: null !== $fence);
     }
 
     /**

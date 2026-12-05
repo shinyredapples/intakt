@@ -30,6 +30,9 @@ final readonly class MarkdownPage
     /** @var array<int, int> */
     private array $fenceIndents;
 
+    /** @var array<int, int> */
+    private array $fencedItems;
+
     /**
      * @param list<string>       $blankedLines
      * @param array<int, string> $fencedLines
@@ -55,6 +58,8 @@ final readonly class MarkdownPage
         $indents = new MarkdownListIndents();
         // Because a fence indented less than an item's content ends that item, its blanked lines keep their indentation for the list reading.
         $this->fenceIndents = array_map($indents->indent(...), array_filter($fencedLines, static fn (string $line): bool => '' !== trim($line)));
+        // The blanking keeps only the marker of an item that opens with a fence, so its content column comes from the original line.
+        $this->fencedItems = array_map($indents->contentIndent(...), array_filter($fencedLines, static fn (int $index): bool => '' !== trim($blankedLines[$index] ?? ''), ARRAY_FILTER_USE_KEY));
         $this->kinds = $this->kindsOf($contents);
     }
 
@@ -102,7 +107,7 @@ final readonly class MarkdownPage
         // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
         $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
         $kinds = $this->kindsOf($shown);
-        $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents)->headingsInItems($this->depths, $shown, $this->tableRows($shown));
+        $headingsInItems = $this->lineKinds()->headingsInItems($this->depths, $shown, $this->tableRows($shown));
 
         return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, new MarkdownComments($this->contents, $kinds, $this->depths))->summary();
     }
@@ -129,10 +134,15 @@ final readonly class MarkdownPage
      */
     private function kindsOf(array $contents): array
     {
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents)->of($this->depths, $contents, $this->tableRows($contents));
+        $kinds = $this->lineKinds()->of($this->depths, $contents, $this->tableRows($contents));
 
         // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
         return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
+    }
+
+    private function lineKinds(): MarkdownLineKinds
+    {
+        return new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents, $this->fenceIndents, $this->fencedItems);
     }
 
     /**

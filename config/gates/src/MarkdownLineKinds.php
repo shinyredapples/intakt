@@ -14,14 +14,19 @@ final readonly class MarkdownLineKinds
 
     public const string INDENTED_CODE = '/^(?: {4}| {0,3}\t)/';
 
+    // Because CommonMark lets an HTML block interrupt a paragraph, a comment opener is no lazy continuation of the item before it.
+    private const string COMMENT_START = '/^ {0,3}<!--/';
+
     /**
      * @param list<int>       $quoteIndents
      * @param array<int, int> $fenceIndents
+     * @param array<int, int> $fencedItems
      */
     public function __construct(
         private MarkdownListIndents $indents,
         private array $quoteIndents,
         private array $fenceIndents = [],
+        private array $fencedItems = [],
     ) {
     }
 
@@ -72,8 +77,13 @@ final readonly class MarkdownLineKinds
             $listsByDepth = $this->outsideQuote($listsByDepth, $depth, $index);
             $previous = $this->previousKind($kinds, $depths, $index);
             $open = $this->indents->within($listsByDepth[$depth] ?? [], $this->fenceIndents[$index] ?? PHP_INT_MAX);
-            $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
-            $listsByDepth = $this->continuesAParagraph($kind, $previous) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $this->openLists($kind, $content, $open));
+            $kind = match (true) {
+                isset($tableRows[$index]) => MarkdownLineKind::Table,
+                isset($this->fencedItems[$index]) => MarkdownLineKind::CodeItem,
+                default => $this->kindOf($content, $previous, $open),
+            };
+            $lists = isset($this->fencedItems[$index]) ? [...$open, $this->fencedItems[$index]] : $this->openLists($kind, $content, $open);
+            $listsByDepth = $this->continuesAParagraph($kind, $content, $previous, $open) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $lists);
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
             $openItems[] = $listsByDepth[$depth] ?? $open;
         }
@@ -134,8 +144,8 @@ final readonly class MarkdownLineKinds
      */
     private function startsIndentedCode(string $content, MarkdownLineKind $previous, array $lists): bool
     {
-        // CommonMark: indented code cannot interrupt a paragraph, and inside a list item it starts four columns past the item's content.
-        return $this->indents->indent($content) >= $this->indents->innermost($lists) + 4
+        // CommonMark: indented code cannot interrupt a paragraph, and inside a list item it starts four columns past the content of the item the line stays in.
+        return $this->indents->indent($content) >= $this->indents->innermost($this->indents->within($lists, $this->indents->indent($content))) + 4
             && !$previous->isText();
     }
 
@@ -148,10 +158,14 @@ final readonly class MarkdownLineKinds
         return $this->indents->outdented($content, $this->indents->innermost($this->indents->within($lists, $this->indents->indent($content))));
     }
 
-    private function continuesAParagraph(MarkdownLineKind $kind, MarkdownLineKind $previous): bool
+    /**
+     * @param list<int> $lists
+     */
+    private function continuesAParagraph(MarkdownLineKind $kind, string $content, MarkdownLineKind $previous, array $lists): bool
     {
         // A line that continues a paragraph is lazy in CommonMark, so its indentation closes no list item.
-        return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous;
+        return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous
+            && 0 === preg_match(self::COMMENT_START, $this->withinItem($content, $lists));
     }
 
     /**

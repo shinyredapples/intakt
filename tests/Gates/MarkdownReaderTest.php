@@ -238,6 +238,60 @@ final class MarkdownReaderTest extends TestCase
         self::assertSame(4, $page->summary()?->words);
     }
 
+    public function testAMarkerOnACodeLineAfterAWideItemLeavesTheItemSoItOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n```\n-->\n\nAfter.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
+
+        self::assertSame(['Item.', '<!--', '``` -->', 'After.'],array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    public function testAFenceOpenedOnASiblingMarkerStartsAnItemThatHoldsTheHeadingAfterIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/sibling.md', "## In short\n\n- Brief.\n- ```\n  code\n  ```\n\n  ## Item heading\n\n".trim(str_repeat('first ', 60))."\n\n".trim(str_repeat('second ', 60))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/sibling.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
+    }
+
+    public function testAHeadingLessIndentedThanTheFencedItemsContentIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/sibling.md', "## In short\n\n- Brief.\n-   ```\n    code\n    ```\n\n  ## Page heading\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/sibling.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testATopLevelCommentRightAfterAListItemEndsTheListSoTheIndentedHeadingIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/comment.md', "## In short\n\n- Brief.\n<!-- note -->\n  ## Page heading\n\n".trim(str_repeat('first ', 60))."\n\n".trim(str_repeat('second ', 60))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/comment.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testACommentIndentedToTheItemsContentKeepsTheItemOpenSoTheHeadingBelongsToIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/comment.md', "## In short\n\n- Brief.\n  <!-- note -->\n  ## Item heading\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/comment.md'])[0];
+
+        self::assertSame(4, $page->summary()?->words);
+    }
+
     public function testAListItemLineInsideAFenceStartsNoItem(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/inside.md', "- Item.\n  ```\n  - not an item\n  more code\n  ```\n\nAfter.\n");
