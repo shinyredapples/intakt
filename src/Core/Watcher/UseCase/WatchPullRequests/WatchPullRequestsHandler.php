@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -18,6 +20,7 @@ final readonly class WatchPullRequestsHandler
         private ChangedHeads $changed,
         private LookAtHeads $heads,
         private StatusMirrors $statuses,
+        private Connectivity $connectivity,
     ) {
     }
 
@@ -28,9 +31,19 @@ final readonly class WatchPullRequestsHandler
      */
     public function __invoke(WatchPullRequests $tick): void
     {
+        if ($this->networkIsDown()) {
+            return;
+        }
+
         $project = $this->projects->named($tick->project);
 
         $this->statuses->reconcileAfter($project, fn () => $this->lookAtHeads($project));
+    }
+
+    // The whole tick waits, because every read of it goes to the forge and would only fail; the heads stay due as they were and the next tick after the outage looks at them.
+    private function networkIsDown(): bool
+    {
+        return Reachability::Offline === $this->connectivity->reachability();
     }
 
     private function lookAtHeads(WatchedProject $project): void

@@ -15,6 +15,7 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\ScriptedConnectivity;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
@@ -37,7 +38,7 @@ final class HeadBackOffDiskWaitTest extends KernelTestCase
             "CREATE TEMP TRIGGER refuse_disk_wait BEFORE UPDATE ON watcher_pending_head
              BEGIN SELECT RAISE(ABORT, 'cannot save the retry'); END",
         );
-        $boundary = new HeadBackOff($container->get(FailedHeads::class), $pending, $container->get('doctrine'), new RecordingLogger());
+        $boundary = new HeadBackOff($container->get(FailedHeads::class), $pending, $container->get('doctrine'), new RecordingLogger(), new ScriptedConnectivity());
 
         $boundary->tryAlone('alpha', $head, $this->heldStep());
 
@@ -52,7 +53,7 @@ final class HeadBackOffDiskWaitTest extends KernelTestCase
         $head = RecordedForge::change('1', 'a', '2026-11-04T09:00:00Z');
         $pending->enqueue('alpha', [$head]);
         $logger = new RecordingLogger();
-        $boundary = new HeadBackOff($container->get(FailedHeads::class), $pending, $container->get('doctrine'), $logger);
+        $boundary = new HeadBackOff($container->get(FailedHeads::class), $pending, $container->get('doctrine'), $logger, new ScriptedConnectivity());
 
         $boundary->tryAlone('alpha', $head, $this->heldStep());
 

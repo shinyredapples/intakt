@@ -7,6 +7,8 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Outage\Contract\Connectivity;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Psr\Log\LoggerInterface;
@@ -20,6 +22,7 @@ final readonly class HeadBackOff
         private PendingHeads $pending,
         private ManagerRegistry $doctrine,
         private LoggerInterface $logger,
+        private Connectivity $connectivity,
     ) {
     }
 
@@ -40,7 +43,7 @@ final readonly class HeadBackOff
             return null;
             // Boundary: backs off only this head on any failure of its step, because it must not end the tick for the heads after it.
         } catch (Throwable $failure) {
-            $this->failed->isHeldByTheDisk($failure) ? $this->waitForRoom($project, $head, $failure) : $this->backOffAlone($project, $head, $failure);
+            $this->recordAgainstTheHead($project, $head, $failure);
 
             return null;
         }
@@ -57,6 +60,25 @@ final readonly class HeadBackOff
         } catch (Throwable $failure) {
             $this->backOffAfterAFailedWait($project, $head, $failure);
         }
+    }
+
+    // Asked only after a failure, because the probes go over the network and a healthy tick must not wait on them for each head.
+    private function recordAgainstTheHead(string $project, OpenChange $head, Throwable $failure): void
+    {
+        if (Reachability::Offline === $this->connectivity->reachability()) {
+            $this->waitForTheNetwork($project, $head, $failure);
+
+            return;
+        }
+
+        $this->failed->isHeldByTheDisk($failure) ? $this->waitForRoom($project, $head, $failure) : $this->backOffAlone($project, $head, $failure);
+    }
+
+    // Nothing stored and logged as info, because an outage is a wait: it counts no failure, grows no back-off and reaches no install-wide record, so the head stays due as it was.
+    private function waitForTheNetwork(string $project, OpenChange $head, Throwable $failure): void
+    {
+        $this->logger->info('A head\'s step failed while the network is offline; it waits for the network.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash, 'exception' => $failure]);
+        $this->reopenEntityManager();
     }
 
     // Not logged as a failure, because a disk hold is a wait; contained like the rate-limit wait, because a row that rejects the wait must not end the tick for the heads after it.
