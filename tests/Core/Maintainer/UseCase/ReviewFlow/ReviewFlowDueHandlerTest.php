@@ -103,7 +103,7 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
         $container->set(LatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
     }
 
-    // As `messenger:consume scheduler_maintainer` does: each message the schedule yields is dispatched as one the worker received.
+    // Dispatched with a ReceivedStamp, because `messenger:consume scheduler_maintainer` dispatches each yielded message that way and Messenger then routes it nowhere.
     private function consumeTheMondayTick(): void
     {
         $clock = new MockClock('2026-12-07 05:59:00 UTC');
@@ -114,14 +114,6 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
         foreach ($consumer->getMessages() as $message) {
             $this->commands()->dispatch(new Envelope($message, [new ReceivedStamp('scheduler_maintainer')]));
         }
-    }
-
-    private function commands(): MessageBusInterface
-    {
-        $bus = self::getContainer()->get('command.bus');
-        assert($bus instanceof MessageBusInterface);
-
-        return $bus;
     }
 
     private function scriptedVendor(InMemoryLedger $ledger): SymfonyAiFlowReviewVendor
@@ -137,5 +129,10 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
         return new SymfonyAiFlowReviewVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger()), new FlowReviewAgent(new FlowReviewPrompt(new Fence())), $usage, $limit);
+    }
+
+    private function commands(): MessageBusInterface
+    {
+        return self::getContainer()->get(MessageBusInterface::class);
     }
 }

@@ -71,11 +71,13 @@ final class MaintainerScheduleTest extends TestCase
         $clock->modify('+1 minute');
 
         $firstPoll = $first->getMessages();
-        self::assertNotNull($firstPoll->current());
+        self::assertTrue($firstPoll->valid());
 
-        self::assertSame([], $this->projectsReviewed($second));
+        $whileTheFirstSends = $this->projectsReviewed($second);
         iterator_to_array($firstPoll, false);
-        self::assertSame([], $this->projectsReviewed($second));
+        $afterTheFirstSaved = $this->projectsReviewed($second);
+
+        self::assertSame([[], []], [$whileTheFirstSends, $afterTheFirstSaved]);
     }
 
     private function consumer(ArrayAdapter $state, MockClock $clock, LockFactory $locks = new LockFactory(new InMemoryStore())): MessageGenerator

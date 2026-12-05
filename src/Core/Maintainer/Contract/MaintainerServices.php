@@ -9,4 +9,5 @@ final readonly class MaintainerServices
 {
     public const string URGENT_SHARE = 'intakt.maintainer.urgent_share';
     public const string SCHEDULE_STATE = 'intakt.maintainer.schedule_state';
+    public const string SCHEDULE_LOCK = 'intakt.maintainer.schedule_lock';
 }
