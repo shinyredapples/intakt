@@ -19,6 +19,7 @@ use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Domain\MeasuredRoomRanking;
 use Intakt\Core\Budget\Domain\OutageWatch;
 use Intakt\Core\Budget\UseCase\ReplayDay\DayReplay;
+use Intakt\Core\Budget\UseCase\ReplayDay\OnlineThroughTheReplay;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptedStep;
 use Intakt\Core\Budget\UseCase\ReplayDay\ScriptLineNotUnderstood;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
@@ -118,7 +119,7 @@ final class DayReplayTest extends TestCase
         $clock = new MockClock('2026-11-02 08:00:00 UTC');
         $readings = new ReadingsInMemory($clock);
         $holds = new HoldsInMemory($clock);
-        $guard = new BudgetGuard($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new OutageWatch($readings, $clock, new EventDispatcher()), new HaltsInMemory());
+        $guard = new BudgetGuard($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), new OutageWatch($readings, $clock, new EventDispatcher()), new HaltsInMemory(), new OnlineThroughTheReplay());
         $this->picks = new PicksInMemory();
         $this->replay = new DayReplay($readings, $holds, $guard, new MeasuredRoomRanking($holds, new CeilingStartGuard($readings, $clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $clock));
     }

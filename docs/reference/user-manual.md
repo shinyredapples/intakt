@@ -1382,6 +1382,22 @@ projects:
 
 A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project. A project named with digits only, such as `2024`, keeps its own limit like any other.
 
+### The weekly share
+
+Each project can set its share of the build lane's week as `weekly_share`, a whole number from 0 to 100, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
+
+```yaml
+projects:
+    alpha:
+        weekly_share: 60
+    beta:
+        weekly_share: 40
+```
+
+A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's. A share of 0 is meant to keep the project out of the build slots. Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.`
+
+The share is read and checked at start, but the build slots do not use it yet: they do not yet hand a free slot to the project furthest behind its share of the week's build starts. A project named with digits only (for example `0`) is read by that name, also when it is the only project.
+
 ### The check before a push
 
 Intakt never trusts a Developer's own run of the checks. Before anything is pushed, it checks the bundle a build returned (as `intakt:hand-back:check` does, secret scan included, see [Hand-back checks](../architecture/hand-back.md); it takes no `--credential-env`, so it redacts no mounted credential, and no pull request text, so it neither scans one nor records a send-back or hand-over) and then runs the project's check on it in a job container:
@@ -1530,6 +1546,8 @@ Stopping the command with Ctrl-C (SIGINT) or SIGTERM removes the snapshot before
 The outcome comes from plain code, never from what a reviewer wrote: `approve` when the project's quorum policy is met, otherwise `changes` when a reviewer asked for changes with a finding on the act list, otherwise `blocked` (a reviewer that failed or was blocked gives no approval). A reviewer that asked for changes only with P3 findings, all of which the judge deferred or rejected (a gate-gap P3 the judge marked `act` counts as deferred), counts as approving: the deferred findings become follow-ups and the rejected ones are dropped, so no reviewer holds the review at `changes` only for findings the judge deferred or rejected. A reviewer that asked for changes with no finding on the act list in any other way (its findings quote code the change does not hold, so the judge never saw them; the judge's answer could not be read, so its P3 findings got no mark; or its answer uses one of the finding ids Intakt keeps for a failed review, such as `no-tools`, whose findings are never recorded) counts as `blocked`, so a review judged with counted votes that ends as `changes` always names something to act on (a round judged before votes were counted keeps the verdicts as given, see [Reading a verdict](#reading-a-verdict)). The dashboard's review page shows the same outcome. The verdict published for a loop differs in one case: an approval whose act list still holds a P1 (the quorum was met beside a reviewer's P1) is published as `changes`. The act list is every P1 and P2 finding that passed the quote check plus the P3 findings the judge marked `act`. The tokens are the prompt, completion and total tokens (the prompt includes cached input, and the cache read, cache write and cached parts appear beside it when they are not 0) of the model calls made for this round, that is each reviewer's calls and the judge's call (as recorded in the ledger, including calls that failed after spending tokens); each of these calls is recorded with the round it was made for, so another round of the same project running at the same time is not counted. The cost prices each of those calls by its model, from the prices you set (see [The cost of a round](#the-cost-of-a-round)).
 
 Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcome at the command's upper wait, with the reason "no outcome in time", and a round whose judging failed for good, with the reason "the judging failed"), `1` wrong input or configuration (a missing `--project` or `--task`, a `--round` below 1, a `--repository` that is not a directory, an empty branch or `--base`, an unknown project, a branch the repository does not have, a repository git cannot read, a `--round` that is not the change's next round, or a project that maps no model to a tier the round needs, such as `Project "intakt" maps no model to the "light" tier, which this round needs: ...`, see [Capability tiers per project](#capability-tiers-per-project)), with the reason printed. Any other error is a bug in Intakt: the command does not print it as a reason, so it reaches the console, which shows it as an error block naming the exception's file and line, adds the trace only with `-v`, and exits with the exception's code, or `1` when that code is 0 or negative; a code above 255 is capped at 255. An exit code of `1` alone therefore does not tell a wrong input from a bug; the printed message does. `--round` is optional: the next round of a change is numbered by Intakt (1, then 2, and so on), and `--round=N` makes the command refuse to start when the next round would not be N, so a script can tell that another round started meanwhile; the number is checked as the round is opened, so a round started by someone else a moment earlier is caught too.
+
+While the network is offline, the command starts no round: it prints `Nothing new starts while the start gate answers "offline"; try again once it allows starts.` and exits with `1`. Nothing is stored, so run it again once you are online. A start from the dashboard shows the same message.
 
 `--format=json` prints one JSON document instead of the text: `round_id`, `round`, `decision`, `exit_code`, `verdicts` (tier, decision and finding count per reviewer), `act_list`, `tokens`, `cost` (`usd`, the cost in US dollars or `null` when it is unknown, `unpriced`, the models without a price, and `price_date`, the day of your price list, or `null` when you gave none, when the cost is unknown, and for a round that made no model call), `reasons` and `kinds` (the kind of the figures: `round`, `findings` (each verdict's finding count) and `calls` (`tokens.calls`) are `counted`, `tokens` (the other figures in `tokens`) is `measured`, `cost` is `estimated`). Each `act_list` row is a finding with only the fields the schema lists (`id`, `severity`, `file`, `line`, `symbol`, `text`, `fixable_by`, `merged`, the ids of the other findings the row stands for, empty when it stands for one, and `judge_note`, the judge's note: the row's own note, or, when the row has none, the first note of a finding it merged, and no key when neither has one); what Intakt keeps about a finding for its own use, such as the evidence or the requirement a reviewer named, is left out. Intakt writes the document with the Symfony Serializer, and its tests check it against [review-output.schema.json](../user/review-output.schema.json), the document's JSON Schema, so a script can rely on that file.
 
@@ -1887,6 +1905,8 @@ A task split from a bigger change can build on an earlier piece of work with a l
 
 It reads the issue from GitHub (a pull request of that number is no task), updates the project's mirror from `<remote>` (as `intakt:mirror:update` does), makes the build clone in `<folder>` for `<branch>` (as `intakt:build:clone` does; the folder must not exist yet) and runs the build job in that clone in a container made from the project's job image `<image>` (as `intakt:build:run` does).
 
+It refuses an issue that already has an open pull request an earlier run of this command opened, also when run with another branch: it prints `task failed: issue <n> of project "<project>" already has an open pull request of this install: <the pull request>` and exits with 1. Once that pull request is closed or merged, a new run goes on.
+
 When the project has a `github` entry in its watch section, `<remote>` must be that repository's `https://github.com/<owner>/<name>` address (a `.git` suffix and the letter case of the host, owner and name do not matter, but `https` itself must be written in lower case; a user name or token in the address is allowed; an ssh address, another host or a local path do not count).
 
 Otherwise the command refuses before it reads the issue, records a step or pushes, reports no step, prints a reason that names the remote (without any credentials in it) and the configured repository, and exits with 1. A project without a `github` entry accepts any remote, a path or a `file://` address included.
@@ -1959,15 +1979,21 @@ It stops at the first step that fails, prints that step and its reason, exits wi
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
+A passed `push` event also holds `branch` and `head`, the branch and the signed head it pushed, and a passed `pull_request` event holds `change`, the pull request it opened.
+
+A later run of the task reads them to find that pull request, also when it is run with another branch: it takes the `change` of the task's passed `pull_request` events and of every `change_opened` event on a branch and head the task pushed or on the requested branch ([Build task](../architecture/build-task.md#a-second-run)).
+
 An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text and a recognized `opening` (no events then). The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then).
 
-The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`).
+The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
 
-Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
+The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`, or `the remote's default branch is not the main of the repository ...` when the remote changed its default branch).
+
+Running the command again for the same issue is refused while a pull request an earlier run opened is still open, as described above. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
 ### Counting the full check runs of a task
 
@@ -2074,6 +2100,10 @@ The push signs every new commit with Intakt's own SSH key (the file `/app/var/da
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
 
+The push and the pull request go only against the remote's current default branch: when the remote names another default branch than the mirror's main (or none), nothing is pushed and the push fails with `the remote's default branch is not the main of the repository ...`. Run `intakt:mirror:update`, or the build again, which updates the mirror first.
+
+With a local git forge, the branch checked out in its work tree counts as the default branch, so a person working on another branch there makes every push fail until they switch back.
+
 Only one push of a branch runs at a time; a second one fails with `another push of this branch is running` and can be tried again later. When the lock store (where Intakt notes the running push) fails, `intakt:build:task` records the step that took the lock, the push or the pull request step, as failed with `the lock store failed:` and the store's message.
 
 That can also happen after that step's work was done (the branch pushed, or the pull request written), when only freeing the lock failed (Intakt tries that twice); running the build again then finds the push and the pull request already there and does not push again. A lock that could not be freed ends by itself after 5 minutes.
@@ -2096,7 +2126,7 @@ A rework that corrects only the title or the text and keeps the commits updates 
 
 Before Intakt writes to GitHub it notes that in the ledger (`change_intended`), so a title or text that reached GitHub while its own record failed is never taken for the one recorded before it: the next run's pull request step sends its text again. The phases are written to the ledger (`push_intended` before the push, `branch_pushed` after it, `change_intended` before the pull request is written, `change_opened` after it), so a crash neither pushes twice nor opens a second pull request.
 
-When the remote refuses the push (for example a local git forge repository that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
+When the remote refuses the push (for example a local git forge repository with a second work tree that has the task branch checked out), the ledger gets `push_refused` with the reason (`the remote refused the push of <branch> (git push exited with <n>)`, never git's own message, which may name the remote's address), no pull request is written, and the next push of the same build tries again.
 
 A `git` call of the push may run for 10 minutes and an `ssh-keygen` call for one; a call that runs longer is stopped, and a call that is stopped, killed or cannot start ends the push with a reason that names the program and never the remote's address or the key's file (`The branch was not pushed: git push timed out after 600 seconds`).
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\PushBranch;
 
+use Closure;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -21,8 +22,17 @@ final class RecordingLedger implements Ledger
 {
     public int $accepts = PHP_INT_MAX;
 
+    /** @var array<string, Closure(): void> */
+    private array $afterAppending = [];
+
     /** @var list<LedgerEvent> */
     private array $events = [];
+
+    /** @param Closure(): void $do */
+    public function afterAppending(LedgerEventKind $kind, Closure $do): void
+    {
+        $this->afterAppending[$kind->value] = $do;
+    }
 
     #[Override]
     public function append(LedgerEvent $event): AppendResult
@@ -32,6 +42,7 @@ final class RecordingLedger implements Ledger
         }
 
         $this->events[] = $event;
+        ($this->afterAppending[$event->kind->value] ?? static fn () => null)();
 
         return AppendResult::appended(Uuid::v7());
     }
