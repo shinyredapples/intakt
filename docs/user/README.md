@@ -81,7 +81,7 @@ With a pass of the same tree recorded today, `bin/check --reuse` runs only the a
 
 The `architecture` check refuses an event subscriber in `src/`; declare listeners with `#[AsEventListener]` ([event subscribers](../reference/user-manual.md#when-bincheck-reports-an-event-subscriber)). The `ai-pins` check wants each Symfony AI package at one exact version in `composer.json` ([Symfony AI pins](../reference/user-manual.md#when-bincheck-reports-a-symfony-ai-version-that-is-not-pinned)).
 
-A reviewer's role prompt must come from the owner's panel configuration or the sample project's fixed roles, so the `phpstan` gate limits where the objects that carry it are built: `new ReviewerRole` only in `ConfiguredPanels` and `SampleProject`, `new RoundReviewer` only in `ReviewRound` (`intakt.reviewerRole`), and `new ReviewerConversation` only in `ReviewWithReviewerHandler` and `SymfonyAiVendor` (`intakt.reviewerConversation`). Code under `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
+A reviewer's role prompt must come from the panel configuration or the sample project's roles, so the `phpstan` gate limits where `ReviewerRole`, `RoundReviewer` and `ReviewerConversation` are built; `tests/` is not checked ([details](../reference/user-manual.md#when-the-phpstan-gate-reports-a-prompt-message-finding)).
 
 Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([arrays in a contract](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
@@ -97,7 +97,7 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
 
-`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. When it accepts, it also gathers what the builder will be given: the task, the findings of Intakt's latest review of the head, what other reviewers with write access wrote on it (line comments included, with their file and line) and the names of the checks that failed when it decided. A reviewer whose access cannot be checked is left out, Intakt's own reviews are left out only when its own App wrote them, all pages of reviews and comments are read, and `-v` shows the prompt as plain text with control characters escaped. Text from other people is fenced as untrusted ([details](../reference/user-manual.md#deciding-a-rework)).
+`intakt:build:rework <project> <number>` decides whether this install's sent-back pull request may be reworked, three times at most. If it accepts, it gathers the builder's input: task, Intakt's latest findings, fenced text from reviewers with write access (unchecked ones left out) and the failed checks ([details](../reference/user-manual.md#deciding-a-rework)).
 
 Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
