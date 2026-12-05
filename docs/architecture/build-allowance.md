@@ -31,6 +31,18 @@ The engine also takes the signal while the script hands back after the session e
 
 A forged `usage.log` or progress report can only change when its own build stops: showing progress it did not make delays the no-progress stop, hiding progress it made brings the stop forward; a forged high count can only stop its own build early.
 
+### Earlier build jobs
+
+`EarlierBuildJobs::of(BuildRun)` (in `src/Core/Build/UseCase/BuildTask/`) gives the `TaskSoFar` of a task: it reads the task's `build_step_ended` rows of the same project from the ledger and groups them by run, leaving out the running one. A run's seconds are those between the times the orchestrator recorded its `clone` row and its `build_job` row, never a figure from the job's output; its tokens are the counts in the `usage` of its `build_job` row when that usage was read, otherwise none.
+
+Fail closed: a run whose `clone` row passed and that has no `build_job` row (the orchestrator died during the job, or recording the row failed), a `build_job` row with no passed `clone` row, and a `build_job` row recorded before its `clone` row each count as one full session (`BuildLimits::SESSION_SECONDS`). A run whose `clone` row failed, or that has none, started no job and counts 0.
+
+Rows written before a step's payload named its `run` cannot be paired by name: each `build_job` among them counts as one full session and ends at most one passed `clone` recorded before it, each passed `clone` left over counts as one more full session, and the tokens of those `build_job` rows count too.
+
+Those rows are ordered by their recorded time alone, rows of the same second in the ledger's append order (`Ledger::readOfKindsMentioning()` returns them so), so a `build_job` never ends a `clone` appended after it. The token sum is held at `PHP_INT_MAX`.
+
+A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. The watch does not read `TaskSoFar` from here yet (part 2 of #4122). `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
+
 ## A stopped job keeps its commits
 
 `RecordedBuildStops` in `src/Core/Build/UseCase/RunBuildJob/` holds the cause recorded for a job, keyed by the job's id (project and branch). `record()` stores it; `causeFor()` returns it and forgets it. The watch of a running build calls `record()` for a no-progress stop once the job ended, when the engine took the signal and the job's `build.log` shows the script stopped the session.
