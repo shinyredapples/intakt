@@ -24,9 +24,8 @@ final readonly class MachineAddressLines
     // Because a name may hold a comma, a comma does not end a path.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because shell joins a quote and the text after it into one word; `:` ends it only before the CI mount options.
-    private const string MOUNT_OPTION = '(?:rw|exec|(?:uid|gid|mode)=\d+|size=\d+[kmg]?)';
-    private const string WORD_ENDS = '~^(?:$|[\s,;)\]}>]|:'.self::MOUNT_OPTION.'(?:,'.self::MOUNT_OPTION.')*(?:$|[\s;)\]}>]))~';
+    // Because shell joins a quote and the text after it into one word; `:` ends it only before mount options.
+    private const string WORD_ENDS = '~^(?:$|[\s,;)\]}>]|:(?:(?:rw|exec|(?:uid|gid|mode)=\d+|size=\d+[kmg]?),?)+(?:$|[\s;)\]}>]))~';
 
     // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
@@ -57,7 +56,7 @@ final readonly class MachineAddressLines
         return $found;
     }
 
-    // Because $root.'/x' is a suffix, but a comment, a heredoc or a shell expression is no operand; keyed by quote offset.
+    // Because $root.'/x' is a suffix, but a comment, heredoc or backtick is no operand.
     /**
      * @return array<int, true>
      */
