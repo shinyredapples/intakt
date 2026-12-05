@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
@@ -24,7 +25,7 @@ final readonly class StoredChangeRequests implements ChangeRequests
         $round = $this->rounds->latestJudgedAt($project, $change, $head->hash);
 
         // Published only, because a verdict still queued may never reach the pull request: a publication that refuses its text publishes an error status instead and records no publication.
-        if (!$round instanceof ReviewRound || null === $round->publishedAt()) {
+        if (!$round instanceof ReviewRound || !$round->publishedAt() instanceof DateTimeImmutable) {
             return false;
         }
 

@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
@@ -50,7 +51,7 @@ final readonly class SentBackHead
      */
     private function runsOfThisChange(CiState $ci, OpenChange $change): array
     {
-        return array_values(array_filter($ci->runs, static fn (CiRun $run): bool => null === $run->origin->change || ChangeAddress::sameChange($run->origin->change->value, $change->id->value)));
+        return array_values(array_filter($ci->runs, static fn (CiRun $run): bool => !$run->origin->change instanceof ChangeId || ChangeAddress::sameChange($run->origin->change->value, $change->id->value)));
     }
 
     // The newest run of each workflow, because a rerun that passed replaces the failed run it repeats.
