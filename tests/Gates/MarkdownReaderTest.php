@@ -370,6 +370,24 @@ final class MarkdownReaderTest extends TestCase
         self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
     }
 
+    public function testACarriageReturnAfterAnEmptyTabbedMarkerStillLeavesTheItemEmptySoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/crlf.md', "-\t\r\n  <!--\r\n\r\n```\r\n-->\r\n```\r\n\r\n".trim(str_repeat('body ', 81))."\r\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/crlf.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testALoneCarriageReturnEndsALineAsCommonMarkReadsIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/cr.md', "## In short\r\rThree summary words.\r\r## Details\r");
+
+        $page = $this->reader()->pages($this->root, ['docs/cr.md'])[0];
+
+        self::assertSame(3, $page->summary()?->words);
+    }
+
     public function testAMarkerWithNoContentPutsItsContentOneColumnPastTheMarkerWhateverTheGap(): void
     {
         self::assertSame([2, 2, 2], array_map(new MarkdownListIndents()->contentIndent(...), ["-\t", '-   ', '-']));

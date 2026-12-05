@@ -40,7 +40,8 @@ final readonly class MarkdownReader
             throw new MarkdownReadFailure($path.' is not valid UTF-8');
         }
 
-        $lines = explode("\n", $contents);
+        // CommonMark ends a line at LF, CRLF or a lone CR; a CR left on a line would read as content, so an empty list item would look nonempty.
+        $lines = preg_split('/\r\n|\r|\n/', $contents) ?: throw new MarkdownReadFailure('cannot split '.$path.' into lines');
         $blanked = $this->codeBlocks->blanked($lines);
 
         // The lines the blanking changed are the fenced code lines, so fences are found only once.
