@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
@@ -31,7 +32,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Application as ConsoleApplication;
 use Symfony\Component\Console\Tester\CommandTester;
 
-// The issue's evidence record: a scripted three-round task over three heads, so the ledger shows a confirmed and a rejected escalation and their reuse.
+// The issue's evidence record, so the ledger shows a scripted task whose P1s are escalated, reused and handed over on the third head.
 #[Group('persistence')]
 #[CoversClass(EscalateRecurringP1Handler::class)]
 #[CoversClass(EscalationsOfChange::class)]
@@ -39,22 +40,32 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[UsesClass(ConfiguredBuildRouting::class)]
 #[UsesClass(ModelRouting::class)]
 #[UsesClass(ShowBuildTierCommand::class)]
+#[UsesClass(TaskHandedOverOnRecurringP1::class)]
 final class EscalationRecordTest extends KernelTestCase
 {
     private const string CHANGE = 'escalated-change';
 
     private RoundFixture $fixture;
 
-    public function testThreeRoundsOnThreeHeadsRecordAConfirmedAndARejectedEscalationThatTheThirdRoundReuses(): void
+    public function testThreeRoundsOnTwoHeadsRecordAConfirmedAndARejectedEscalationThatTheThirdRoundReuses(): void
     {
         $second = $this->escalatedOnTheSecondHead();
-        $third = $this->roundAt(str_repeat('c', 40), 'F1', 'F2');
+        $third = $this->roundAt(str_repeat('b', 40), 'F1', 'F2');
 
         $printed = $this->ledgerEvents();
 
         self::assertMatchesRegularExpression('/ escalation_reviewed \{"round":"'.$second.'","finding":"F1","key":"[0-9a-f]{64}","outcome":"confirmed","reasons":"The bus drops the message on a retry\."\}/', $printed);
         self::assertMatchesRegularExpression('/ escalation_reviewed \{"round":"'.$second.'","finding":"F2","key":"[0-9a-f]{64}","outcome":"rejected","reasons":"Order is not required by the task\."\}/', $printed);
         self::assertSame(2, substr_count($printed, ' escalation_verdict_reused {"round":"'.$third.'"'));
+    }
+
+    public function testTheSameP1sOnAThirdHeadAreHandedOverAndTheBuildTierOfTheChangeIsRefused(): void
+    {
+        $this->escalatedOnTheSecondHead();
+        $third = $this->roundAt(str_repeat('c', 40), 'F1', 'F2');
+
+        self::assertSame(2, substr_count($this->ledgerEvents(), ' recurring_p1_handed_over {"round":"'.$third.'"'));
+        self::assertStringContainsString('handed over to the Maintainer', $this->buildTierOfTheChange());
     }
 
     public function testAfterTheRecordTheNextBuildOfTheChangeRunsOnTheStrongTierForTheConfirmedEscalation(): void

@@ -28,11 +28,22 @@ final readonly class RecordRecurringP1s
     ) {
     }
 
+    // A recurrence on a head handed over for any key gets no reuse and no escalation review, because the P1 came back twice.
     public function of(ReviewRound $round): void
     {
-        foreach ($this->recurringP1s->foundWith($round) as $found) {
+        $judging = $this->recurringP1s->judgingOf($round);
+        $handOvers = $judging->handOvers;
+
+        foreach ($judging->found as $found) {
             $this->ledger->recurringP1Found($found);
-            $this->reuseOrEscalate($found);
+
+            if (!$handOvers->covers($found)) {
+                $this->reuseOrEscalate($found);
+            }
+        }
+
+        foreach ($handOvers->due as $handedOver) {
+            $this->ledger->recurringP1HandedOver($handedOver);
         }
     }
 
