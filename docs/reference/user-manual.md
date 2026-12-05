@@ -2061,7 +2061,9 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
 
-It prints `rework accepted: run <n> of 3`, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`. An accepted decision exits with 0 and a refusal with 1.
+It prints `rework accepted: run <n> of 3`, then the input line below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`. An accepted decision exits with 0 and a refusal with 1.
+
+After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder would receive. The input is the task (the open issue the pull request's build run names), the findings of the latest judged round of Intakt's review of the current head (none when Intakt never reviewed it), the reviews others wrote on that head and the names of the failed checks. Other people's text and check names are fenced as untrusted, so the builder reads them as data. A review of an older head is left out, and so are Intakt's own. If the task or the forge cannot be read, it prints `rework input not assembled: <message>` and exits with 1; the decision stays recorded. The ledger gets a `rework_input_assembled` row with the counts only. Nothing here starts a build or pushes.
 
 The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
 
