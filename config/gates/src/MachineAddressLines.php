@@ -57,9 +57,9 @@ final readonly class MachineAddressLines
         return $found;
     }
 
-    // Because $root.'/x' is a suffix, but a comment, a heredoc or a shell expression is no operand.
+    // Because $root.'/x' is a suffix, but a comment, a heredoc or a shell expression is no operand; keyed by quote offset.
     /**
-     * @return array<int, true> the byte offsets of the quotes that open a string operand of PHP's `.`
+     * @return array<int, true>
      */
     private function phpSuffixQuotes(): array
     {
