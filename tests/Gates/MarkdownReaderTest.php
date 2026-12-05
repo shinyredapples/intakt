@@ -6,6 +6,7 @@ namespace Intakt\Tests\Gates;
 
 use Intakt\Gates\FencedCodeBlocks;
 use Intakt\Gates\MarkdownCodeBlocks;
+use Intakt\Gates\MarkdownComments;
 use Intakt\Gates\MarkdownDelimiterRow;
 use Intakt\Gates\MarkdownFencePosition;
 use Intakt\Gates\MarkdownLineKind;
@@ -15,7 +16,10 @@ use Intakt\Gates\MarkdownPage;
 use Intakt\Gates\MarkdownParagraph;
 use Intakt\Gates\MarkdownReader;
 use Intakt\Gates\MarkdownReadFailure;
+use Intakt\Gates\MarkdownSummary;
+use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownTextLines;
+use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -26,13 +30,17 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(MarkdownCodeBlocks::class)]
 #[CoversClass(MarkdownTextLines::class)]
 #[CoversClass(MarkdownFencePosition::class)]
-#[UsesClass(MarkdownListIndents::class)]
+#[CoversClass(MarkdownListIndents::class)]
 #[UsesClass(MarkdownDelimiterRow::class)]
 #[UsesClass(FencedCodeBlocks::class)]
 #[UsesClass(MarkdownPage::class)]
 #[UsesClass(MarkdownParagraph::class)]
 #[UsesClass(MarkdownLineKind::class)]
 #[UsesClass(MarkdownLineKinds::class)]
+#[UsesClass(MarkdownComments::class)]
+#[UsesClass(MarkdownSummary::class)]
+#[UsesClass(MarkdownSummaryReader::class)]
+#[UsesClass(MarkdownWords::class)]
 final class MarkdownReaderTest extends TestCase
 {
     private string $root;
@@ -145,6 +153,289 @@ final class MarkdownReaderTest extends TestCase
         $page = $this->reader()->pages($this->root, ['docs/example.md'])[0];
 
         self::assertFalse($page->summary()?->opensPage);
+    }
+
+    public function testAFenceInsideACommentOpensNoCodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/commented.md', "<!--\n```\n-->\n## In short\n\nSummary.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/commented.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+    }
+
+    public function testAFenceInsideACommentOpenedOnAListMarkerOpensNoCodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "## In short\n\n- <!--\n  ```\n  -->\n\nSeen.\n\n## Details\nBody.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+    }
+
+    public function testASecondCommentOpenedOnTheClosingLineHidesTheFenceInsideIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/second.md', "# Title\n\n<!--\n```\nfirst\n--> <!--\n```\nsecond\n-->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/second.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentClosedAndReopenedOnItsOpeningLineHidesTheFenceAfterIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/reopened.md', "<!-- a --> <!--\n```\nhidden\n-->\n\nAfter.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/reopened.md'])[0];
+
+        self::assertContains('After.', array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    public function testACommentClosedAndReopenedOnAListMarkerHidesTheFenceAfterIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/marker.md', "- <!-- a --> <!--\n  ```\n  hidden\n  -->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/marker.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, false), $page->summary());
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAFenceAfterAClosedCommentStillOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/closed.md', "<!-- note -->\n```\nhidden code\n```\n\nAfter.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/closed.md'])[0];
+
+        self::assertSame(['<!-- note -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    public function testAListMarkerOnAnIndentedCodeLineOpensNoCommentThatWouldReadTheNextFenceBackward(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/indented.md', "    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/indented.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testATopLevelFenceAfterAListEndsTheListSoTheIndentedHeadingAfterItIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/fenced.md', "## In short\n\n- Summary.\n\n```\ncode\n```\n\n  ## Details\n\n".trim(str_repeat('body ', 61))."\n\n".trim(str_repeat('more ', 60)));
+
+        $page = $this->reader()->pages($this->root, ['docs/fenced.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testAFenceInsideAListItemKeepsTheItemOpenSoTheHeadingAfterItBelongsToTheItem(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "## In short\n\n- Summary.\n\n  ```\n  code\n  ```\n\n  ## Details\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertSame(4, $page->summary()?->words);
+    }
+
+    public function testAMarkerOnACodeLineAfterAWideItemLeavesTheItemSoItOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextContinuesThatTextSoItOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "12345. Item.\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/lazy.md'])[0];
+
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAMarkerAtTheWideItemsContentStillStartsAnItemThatOpensAComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/wide.md', "12345. Item.\n\n       - <!--\n\n         ```\n         -->\n\nAfter.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/wide.md'])[0];
+
+        self::assertSame(['Item.', '<!--', '``` -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedOnAListMarkerEndsWithItsItemSoATopLevelFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "- <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedOnANestedMarkerEndsWithItsItemSoATopLevelFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "- a\n  - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentOpenedInAQuoteEndsWithTheQuoteSoAFenceAfterItOpensACodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/quoted.md', "> <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/quoted.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testATopLevelQuoteAfterAListEndsTheListSoADeepMarkerAfterTheQuoteOpensNoComment(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/quote.md', "- Item.\n> Aside.\n    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/quote.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentAfterNestedMarkersOpensInTheInnermostItemSoAFenceInsideItOpensNoCodeBlock(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "- - <!--\n    ```\n    -->\n\n    ".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentAfterNestedMarkersIsABlockCommentSoItHidesItsLinesFromTheSummary(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\n- - <!--\n\n    Hidden words.\n    -->\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(0, $page->summary()?->words);
+    }
+
+    public function testACommentAfterNestedMarkersEndsWithTheInnerItemSoTheTextAfterItCountsAsSummaryWords(): void
+    {
+        $words = trim(str_repeat('word ', 60));
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\nBrief.\n\n- - <!--\n    hidden\n  {$words}\n  -->\n\n{$words}\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
+    }
+
+    public function testAHeadingIndentedToTheInnerItemOfNestedMarkersHoldsNoSummaryWords(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/nested.md', "## In short\n\n- - ### Heading\n      ### Another heading\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/nested.md'])[0];
+
+        self::assertSame(0, $page->summary()?->words);
+    }
+
+    public function testACommentAfterATabbedMarkerStaysInsideTheItemSoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tabbed.md', "-\t<!--\n\n  ```\n  -->\n  ```\n\n  ".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/tabbed.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAHeadingIndentedTwoColumnsAfterATabbedMarkerIsThePagesOwnHeadingAndEndsTheSummary(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/tabbed.md', "## In short\n\n-\tBrief.\n\n  ## Details\n\n".trim(str_repeat('word ', 120))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/tabbed.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testATabAfterANestedMarkerCountsItsColumnsFromTheStartOfTheLine(): void
+    {
+        self::assertSame([3, 8], new MarkdownListIndents()->contentIndents("-  -\tBrief."));
+    }
+
+    public function testACommentTwoColumnsInUnderAnEmptyTabbedMarkerStaysInsideTheItemSoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/empty.md', "-\t\n  <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/empty.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACarriageReturnAfterAnEmptyTabbedMarkerStillLeavesTheItemEmptySoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/crlf.md', "-\t\r\n  <!--\r\n\r\n```\r\n-->\r\n```\r\n\r\n".trim(str_repeat('body ', 81))."\r\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/crlf.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testALoneCarriageReturnEndsALineAsCommonMarkReadsIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/cr.md', "## In short\r\rThree summary words.\r\r## Details\r");
+
+        $page = $this->reader()->pages($this->root, ['docs/cr.md'])[0];
+
+        self::assertSame(3, $page->summary()?->words);
+    }
+
+    public function testAMarkerWithNoContentPutsItsContentOneColumnPastTheMarkerWhateverTheGap(): void
+    {
+        self::assertSame([2, 2, 2], array_map(new MarkdownListIndents()->contentIndent(...), ["-\t", '-   ', '-']));
+    }
+
+    public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextHidesNoSummaryParagraphs(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "## In short\n\n12345. Brief.\n    - <!--\n\n".trim(str_repeat('word ', 60))."\n\n".trim(str_repeat('word ', 60))."\n\n## Details\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/lazy.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
+    }
+
+    public function testAFenceOpenedOnASiblingMarkerStartsAnItemThatHoldsTheHeadingAfterIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/sibling.md', "## In short\n\n- Brief.\n- ```\n  code\n  ```\n\n  ## Item heading\n\n".trim(str_repeat('first ', 60))."\n\n".trim(str_repeat('second ', 60))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/sibling.md'])[0];
+
+        self::assertSame(121, $page->summary()?->words);
+    }
+
+    public function testAHeadingLessIndentedThanTheFencedItemsContentIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/sibling.md', "## In short\n\n- Brief.\n-   ```\n    code\n    ```\n\n  ## Page heading\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/sibling.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testATopLevelCommentRightAfterAListItemEndsTheListSoTheIndentedHeadingIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/comment.md', "## In short\n\n- Brief.\n<!-- note -->\n  ## Page heading\n\n".trim(str_repeat('first ', 60))."\n\n".trim(str_repeat('second ', 60))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/comment.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testACommentIndentedToTheItemsContentKeepsTheItemOpenSoTheHeadingBelongsToIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/comment.md', "## In short\n\n- Brief.\n  <!-- note -->\n  ## Item heading\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/comment.md'])[0];
+
+        self::assertSame(4, $page->summary()?->words);
     }
 
     public function testAListItemLineInsideAFenceStartsNoItem(): void

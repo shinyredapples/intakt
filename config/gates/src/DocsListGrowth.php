@@ -11,7 +11,7 @@ final readonly class DocsListGrowth
      */
     public function between(DocsRatchetList $base, DocsRatchetList $head): array
     {
-        return [...$this->cleanupChange($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head)];
+        return [...$this->cleanupChange($base, $head), ...$this->paragraphGrowth($base, $head), ...$this->pageGrowth($base, $head), ...$this->summaryGrowth($base, $head)];
     }
 
     // Because only deleting entries and lowering counts is a shrink (docs/design/04-constraints.md), another cleanup issue is a change the list may not make.
@@ -69,5 +69,21 @@ final readonly class DocsListGrowth
         }
 
         return $findings;
+    }
+
+    // Because a target branch whose list predates the summary rule has no summaries to compare with, its list arrives with this change.
+    /**
+     * @return list<string>
+     */
+    private function summaryGrowth(DocsRatchetList $base, DocsRatchetList $head): array
+    {
+        if (null === $base->summaries) {
+            return [];
+        }
+
+        return array_map(
+            static fn (string $path): string => DocsRatchetList::PATH.': summary entry '.$path.' is not on the target branch\'s list; the list may only shrink, so open the page with "## In short" of at most '.DocsLimits::SUMMARY_WORDS.' words instead',
+            array_values(array_diff($head->summaries ?? [], $base->summaries)),
+        );
     }
 }
