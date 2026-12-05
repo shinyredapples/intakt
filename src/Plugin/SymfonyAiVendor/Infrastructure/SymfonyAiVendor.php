@@ -120,32 +120,6 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
-    {
-        // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($configured) ? null : $answering;
-    }
-
-    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason. The fallback pair goes only with a verdict the model gave, so a verdict row names the router provider that really answered (issue #3125); a cut is blocked here without it, because no answer arrived and its evidence already names the call. By the selection's own pin rule, so an unpinned alias or a routing policy is never named as a pinned provider.
-    /**
-     * @param Closure(): Verdict $review
-     */
-    private function reviewedBy(ResolvedModel $answering, ResolvedModel $configured, Closure $review): VendorReview
-    {
-        $substitute = $this->substituteOf($configured, $answering);
-
-        try {
-            $verdict = $review();
-        } catch (IncompleteStreamException $incomplete) {
-            return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
-        }
-
-        $fallback = $answering->isPinnedFallbackOf($configured);
-
-        return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
-    }
-
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         try {
@@ -230,6 +204,32 @@ final readonly class SymfonyAiVendor implements Vendor
         } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) {
             return $retry($failure);
         }
+    }
+
+    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason. The fallback pair goes only with a verdict the model gave, so a verdict row names the router provider that really answered (issue #3125); a cut is blocked here without it, because no answer arrived and its evidence already names the call. By the selection's own pin rule, so an unpinned alias or a routing policy is never named as a pinned provider.
+    /**
+     * @param Closure(): Verdict $review
+     */
+    private function reviewedBy(ResolvedModel $answering, ResolvedModel $configured, Closure $review): VendorReview
+    {
+        $substitute = $this->substituteOf($configured, $answering);
+
+        try {
+            $verdict = $review();
+        } catch (IncompleteStreamException $incomplete) {
+            return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
+        }
+
+        $fallback = $answering->isPinnedFallbackOf($configured);
+
+        return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
+    }
+
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     // Kept on the finding, because the message alone cannot tell a provider that cut the stream from a platform or an Intakt check that misread a complete one (issue #1964); every try asks the same provider and model.

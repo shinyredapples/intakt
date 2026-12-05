@@ -756,7 +756,7 @@ final class SymfonyAiVendorTest extends KernelTestCase
 
     public function testAPinnedFallbackCutBeforeItsAnswerIsReturnedBlockedWithoutAFallback(): void
     {
-        $review = $this->answeredOnTheOwnProviderBy('owner/primary:two', cut: true)->review('alpha', Tier::Strong, $this->request());
+        $review = $this->cutOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->request());
 
         self::assertSame([Decision::Blocked, null, null], [$review->verdict->verdict, $review->fallbackModel, $review->fallbackFor]);
     }
@@ -1417,13 +1417,31 @@ final class SymfonyAiVendorTest extends KernelTestCase
     /**
      * @param non-empty-string $model
      */
-    private function answeredOnTheOwnProviderBy(string $model, bool $cut = false): SymfonyAiVendor
+    private function answeredOnTheOwnProviderBy(string $model): SymfonyAiVendor
     {
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
         $answer = MockPlatformFactory::createPlatform(VerdictDocument::fromTheDesign()->json(), eventDispatcher: $this->dispatcher);
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('answering')->willReturn(new ResolvedModel(Provider::OpenAiCompatible, $model));
-        $tiers->method('invoke')->willReturnCallback(static fn (ResolvedModel $answering, TierRequest $request): DeferredResult => $cut ? throw new IncompleteStreamException('No answer arrived.') : $request->invokeOn($answer, $answering->model));
+        $tiers->method('invoke')->willReturnCallback(static fn (ResolvedModel $answering, TierRequest $request): DeferredResult => $request->invokeOn($answer, $answering->model));
+
+        return $this->onTheOwnProvider($tiers);
+    }
+
+    /**
+     * @param non-empty-string $model
+     */
+    private function cutOnTheOwnProviderBy(string $model): SymfonyAiVendor
+    {
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('answering')->willReturn(new ResolvedModel(Provider::OpenAiCompatible, $model));
+        $tiers->method('invoke')->willThrowException(new IncompleteStreamException('No answer arrived.'));
+
+        return $this->onTheOwnProvider($tiers);
+    }
+
+    private function onTheOwnProvider(TierInvoker $tiers): SymfonyAiVendor
+    {
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
 
         return new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new JudgeAgent(new JudgePrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
     }

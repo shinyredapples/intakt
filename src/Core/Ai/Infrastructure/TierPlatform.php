@@ -135,11 +135,6 @@ final readonly class TierPlatform implements TierInvoker
         return $model !== $own && $model->isPinnedFallbackOf($own);
     }
 
-    private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
-    {
-        return $model !== $own && $model->isTheSameModelAs($own);
-    }
-
     // A provider judged again records no other refused start, so one selection records at most one per provider.
     /**
      * @param array<string, ProviderOutage> $outages
@@ -198,6 +193,11 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         $this->logger->info('Provider {own} is out, so the review goes to the substitute {substitute}.', ['own' => $own->provider->value, 'substitute' => $answering->provider->value]);
+    }
+
+    private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
+    {
+        return $model !== $own && $model->isTheSameModelAs($own);
     }
 
     // The shortest wait, because the call may go on as soon as any one of the provider's pins frees; an outage without a wait (keys rejected, disabled) holds for the whole provider, so the latest read wins over a wait read before it and is never hidden behind one.
