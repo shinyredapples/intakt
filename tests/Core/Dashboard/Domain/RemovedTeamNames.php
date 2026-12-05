@@ -29,38 +29,16 @@ trait RemovedTeamNames
         self::assertNotNull($document);
         $xpath = new DOMXPath($document);
 
-        $body = $xpath->query('//body//node()[self::* or (self::text() and not(ancestor::script) and not(ancestor::style))]');
-        self::assertNotFalse($body);
-        // Text nodes inside one block join with nothing between them, so a name split by inline markup (Build<strong>er</strong>) reads as displayed, and a block boundary starts a new run, so a "(formerly ...)" left open in one block never reaches the next.
-        $runs = [];
-        $current = null;
-        $boundary = true;
-        foreach ($body as $node) {
-            self::assertInstanceOf(DOMNode::class, $node);
-            if ($node instanceof DOMElement) {
-                // A block ends the run where it opens, also one that holds no text (a rule, an empty list): no text node has it as its block, so comparing blocks alone would read across it.
-                $boundary = $boundary || self::isBlock($node);
-
-                continue;
-            }
-            $block = self::blockOf($node);
-            if ($boundary || $current !== $block) {
-                $runs[] = ['text' => '', 'nodes' => []];
-                $current = $block;
-                $boundary = false;
-            }
-            $last = array_key_last($runs);
-            $runs[$last]['nodes'][] = [strlen($runs[$last]['text']), strlen($node->nodeValue ?? '')];
-            $runs[$last]['text'] .= $node->nodeValue ?? '';
-        }
-        foreach ($runs as $run) {
-            $shown = $run['text'];
+        foreach (self::runsOf($xpath) as $texts) {
+            $shown = implode('', $texts);
             // Each "(formerly ...)" is blanked where it stands, inline markup inside it included, so the run and its text nodes keep their offsets.
             $blanked = (string) preg_replace_callback(self::FORMERLY, static fn (array $match): string => str_repeat(' ', strlen($match[0])), $shown);
             self::assertHoldsNoRemovedTeamName($blanked, $shown);
             // Each text node is checked on its own as well, so a name next to the text of an inline neighbour (<span>judge</span><span>1</span>) keeps its word boundary.
-            foreach ($run['nodes'] as [$start, $length]) {
-                self::assertHoldsNoRemovedTeamName(substr($blanked, $start, $length), $shown);
+            $start = 0;
+            foreach ($texts as $text) {
+                self::assertHoldsNoRemovedTeamName(substr($blanked, $start, strlen($text)), $shown);
+                $start += strlen($text);
             }
         }
 
@@ -69,6 +47,38 @@ trait RemovedTeamNames
         foreach ($apart as $node) {
             self::assertNamesNoRemovedTeamName($node->nodeValue ?? '');
         }
+    }
+
+    // Text nodes inside one block join with nothing between them, so a name split by inline markup (Build<strong>er</strong>) reads as displayed, and a block boundary starts a new run, so a "(formerly ...)" left open in one block never reaches the next.
+    /** @return list<non-empty-list<string>> */
+    private static function runsOf(DOMXPath $xpath): array
+    {
+        $body = $xpath->query('//body//node()[self::* or (self::text() and not(ancestor::script) and not(ancestor::style))]');
+        self::assertNotFalse($body);
+        $runs = [];
+        $run = 0;
+        $current = null;
+        foreach ($body as $node) {
+            self::assertInstanceOf(DOMNode::class, $node);
+            if ($node instanceof DOMElement) {
+                // A block ends the run where it opens, also one that holds no text (a rule, an empty list): no text node has it as its block, so comparing blocks alone would read across it.
+                $run += (int) self::isBlock($node);
+
+                continue;
+            }
+            $block = self::blockOf($node);
+            // The block is compared as well, so text back in the enclosing block after a nested one closed is not read on from inside it.
+            $run += (int) ($current !== $block);
+            $current = $block;
+            $runs[$run][] = $node->nodeValue ?? '';
+        }
+
+        return array_values($runs);
+    }
+
+    private static function isBlock(DOMNode $node): bool
+    {
+        return in_array(strtolower($node->nodeName), self::BLOCKS, true);
     }
 
     private static function blockOf(DOMNode $node): ?DOMNode
@@ -80,11 +90,6 @@ trait RemovedTeamNames
         }
 
         return null;
-    }
-
-    private static function isBlock(DOMNode $node): bool
-    {
-        return in_array(strtolower($node->nodeName), self::BLOCKS, true);
     }
 
     private static function assertHoldsNoRemovedTeamName(string $text, ?string $shown = null): void
