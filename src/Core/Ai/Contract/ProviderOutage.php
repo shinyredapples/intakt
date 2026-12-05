@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Contract;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // The reason is one of the fixed texts below, never the provider's own error text, so the blocked reason is safe to show.
+#[Exclude]
 final readonly class ProviderOutage
 {
     // The wait is set only for a provider that is cooling down, so TierPlatform keeps the shortest wait of the own provider's pins and lets an outage no wait ends replace it.
