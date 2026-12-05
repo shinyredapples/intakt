@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use PhpToken;
+
 final readonly class MachineAddressLines
 {
     private const string IPV4 = '~(?<![\w.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\w|\.\d)~';
@@ -22,11 +24,9 @@ final readonly class MachineAddressLines
     // Because a name may hold a comma, a comma does not end a path.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because shell joins a quote and the text after it into one word; `:` ends a mount.
-    private const string WORD_ENDS = '~^(?:$|[\s,;:)\]}>])~';
-
-    // Because a sentence ends like a PHP operand, spacing decides: both sides or neither.
-    private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])(?:\.|\s+\.\s+)$~';
+    // Because shell joins a quote and the text after it into one word; `:` ends it only before the CI mount options.
+    private const string MOUNT_OPTION = '(?:rw|exec|(?:uid|gid|mode)=\d+|size=\d+[kmg]?)';
+    private const string WORD_ENDS = '~^(?:$|[\s,;)\]}>]|:'.self::MOUNT_OPTION.'(?:,'.self::MOUNT_OPTION.')*(?:$|[\s;)\]}>]))~';
 
     // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
@@ -41,16 +41,48 @@ final readonly class MachineAddressLines
     public function addressesByLineNumber(): array
     {
         $found = [];
+        $suffixes = $this->phpSuffixQuotes();
+        $lineStart = 0;
 
         foreach (explode("\n", $this->text) as $index => $line) {
-            $addresses = [...$this->privateAddressesIn($line), ...$this->machinePathsIn($line)];
+            $addresses = [...$this->privateAddressesIn($line), ...$this->machinePathsIn($line, $lineStart, $suffixes)];
 
             if ([] !== $addresses) {
                 $found[$index + 1] = $addresses;
             }
+
+            $lineStart += strlen($line) + 1;
         }
 
         return $found;
+    }
+
+    // Because $root.'/x' is a suffix, but a comment, a heredoc or a shell expression is no operand.
+    /**
+     * @return array<int, true> the byte offsets of the quotes that open a string operand of PHP's `.`
+     */
+    private function phpSuffixQuotes(): array
+    {
+        if (!str_ends_with($this->path, '.php')) {
+            return [];
+        }
+
+        $quotes = [];
+        $previous = null;
+
+        foreach (PhpToken::tokenize($this->text) as $token) {
+            if ($token->is(T_WHITESPACE)) {
+                continue;
+            }
+
+            if ($token->is(T_CONSTANT_ENCAPSED_STRING) && true === $previous?->is('.')) {
+                $quotes[$token->pos] = true;
+            }
+
+            $previous = $token;
+        }
+
+        return $quotes;
     }
 
     /**
@@ -73,9 +105,11 @@ final readonly class MachineAddressLines
     }
 
     /**
+     * @param array<int, true> $suffixes
+     *
      * @return list<string>
      */
-    private function machinePathsIn(string $line): array
+    private function machinePathsIn(string $line, int $lineStart, array $suffixes): array
     {
         preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?![\w-]|\.\w)~', $line, $matches, PREG_OFFSET_CAPTURE);
 
@@ -84,7 +118,7 @@ final readonly class MachineAddressLines
         foreach ($matches[0] as [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
 
-            if ($this->startsAPath($line, $offset) && !$this->isContainerPath($path, $after)) {
+            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) &&!$this->isContainerPath($path, $after)) {
                 $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
@@ -113,19 +147,7 @@ final readonly class MachineAddressLines
             return true;
         }
 
-        if (1 === preg_match(self::PATH_CONTINUES, $before)) {
-            return false;
-        }
-
-        return !$this->isPhpSuffix($before);
-    }
-
-    // Because $root.'/x' is a suffix; outside PHP a period is no operator.
-    private function isPhpSuffix(string $before): bool
-    {
-        return str_ends_with($this->path, '.php')
-            && str_contains(self::QUOTES, $before[-1])
-            && 1 === preg_match(self::CONCATENATION, substr($before, 0, -1));
+        return 1 !== preg_match(self::PATH_CONTINUES, $before);
     }
 
     private function isContainerPath(string $path, string $after): bool

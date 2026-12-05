@@ -873,9 +873,9 @@ The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked fil
 
 Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
 
-A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file is a quoted string after PHP's `.` operator no path.
+A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file is a quoted string literal right after PHP's `.` operator no path; in a comment, heredoc, nowdoc or backtick command it is one.
 
-The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, `:` or one of `,;)]}>`), and exempts its own two test files.
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or `:` and the CI mount options such as `rw,exec,size=3g`), and exempts its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 

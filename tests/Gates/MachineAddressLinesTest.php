@@ -55,14 +55,16 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a shell period' => ['sh -c \'cd "$1"\' . "/srv/x"', 'machine path /srv/x'];
         yield 'a Markdown period' => ['It is "a"."/srv/x"', 'machine path /srv/x'];
         yield 'PHP concatenation outside PHP' => ["\$root.'/home/x'", 'machine path /home/x'];
+        yield 'a colon after the container home' => ['mkdir /home/ci:backup/settings', 'machine path /home/ci'];
+        yield 'a colon after the quoted container home' => ['mkdir "/home/ci":backup/settings', 'machine path /home/ci'];
     }
 
     #[DataProvider('refusedPhpLines')]
-    public function testARefusedPathInAPhpFileIsNamed(string $line, string $named): void
+    public function testARefusedPathInAPhpFileIsNamed(string $source, string $named): void
     {
-        $found = new MachineAddressLines($line, 'src/Sample.php')->addressesByLineNumber();
+        $found = new MachineAddressLines($source, 'src/Sample.php')->addressesByLineNumber();
 
-        self::assertSame([1 => [$named]], $found);
+        self::assertSame([[$named]], array_values($found));
     }
 
     /**
@@ -72,6 +74,9 @@ final class MachineAddressLinesTest extends TestCase
     {
         yield 'after a parenthesis' => ['// See (above). "/root/work"', 'machine path /root/work'];
         yield 'after a quoted word' => ['// Run "make". "/home/bob/x"', 'machine path /home/bob/x'];
+        yield 'a period in a comment' => ['<?php // Run "cd" . "/srv/x"', 'machine path /srv/x'];
+        yield 'a period in a nowdoc' => ["<?php\n\$s = <<<'SH'\ncd \"x\" . \"/srv/x\"\nSH;", 'machine path /srv/x'];
+        yield 'a shell expression' => ['<?php $s = $label.`/srv/x`;', 'machine path /srv/x'];
     }
 
     #[DataProvider('allowedLines')]
@@ -97,7 +102,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the container home' => ['mkdir /home/ci'];
         yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home as a mount' => ['--tmpfs /home/ci'];
-        yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
+        yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=3g \\'];
         yield 'the quoted container home' => ['cd "/home/ci" && ls'];
     }
 
@@ -112,9 +117,9 @@ final class MachineAddressLinesTest extends TestCase
      */
     public static function allowedPhpLines(): iterable
     {
-        yield 'a suffix after a variable' => ["\$this->root.'/home/x' and \$tree . '/root'"];
-        yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
-        yield 'a suffix after an index' => ["\$list[0] . '/home'"];
+        yield 'a suffix after a variable' => ["<?php \$this->root.'/home/x' and \$tree . '/root'"];
+        yield 'a suffix after a call or a string' => ["<?php sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
+        yield 'a suffix after an index' => ["<?php \$list[0] . '/home'"];
     }
 
     public function testASiblingOfTheContainerHomeIsRefused(): void
