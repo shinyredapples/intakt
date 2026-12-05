@@ -27,6 +27,7 @@ final readonly class ScriptedHttpClient implements HttpClientInterface, ResetInt
         private string $directory,
         private KeptScript $kept = new KeptScript(),
         ?MockHttpClient $scripted = null,
+        /** @var WeakMap<object, mixed> */
         private WeakMap $scriptedResponses = new WeakMap(),
     ) {
         $this->scripted = $scripted ?? new MockHttpClient($this->answer(...));

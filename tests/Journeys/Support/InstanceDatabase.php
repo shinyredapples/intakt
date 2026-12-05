@@ -10,7 +10,6 @@ use JsonException;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use UnexpectedValueException;
 
-// The instance's queue table as a journey reads it: which messages wait in it and which came back after a failed delivery.
 final readonly class InstanceDatabase
 {
     public function __construct(private Connection $connection)
@@ -40,7 +39,7 @@ final readonly class InstanceDatabase
         return count(array_filter($this->headersOfAllMessages(), static fn (array $headers): bool => ($headers['type'] ?? null) === $message && array_key_exists($stamp, $headers)));
     }
 
-    // Only the headers column is read, never the body or a header's value, because a message may mention another class's name in its text.
+    // Only the headers column is read, never the body or a header value, because a message may mention another class name in its text.
     /**
      * @return list<array<mixed>>
      */

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
-// What a journey reads from the calls the consumer workers recorded: how many ran, how many ran at once and in how many processes.
 final readonly class CallRecords
 {
     /**
@@ -24,7 +23,7 @@ final readonly class CallRecords
         return count($this->calls);
     }
 
-    // A call that has not ended counts as running until the end of time, and one that starts the moment another ends does not overlap it.
+    // An unended call keeps running because its end may only be missing, and a call starting when another ends is no overlap because the second needed the first to be done.
     public function mostAtOnce(): int
     {
         $moments = [];
