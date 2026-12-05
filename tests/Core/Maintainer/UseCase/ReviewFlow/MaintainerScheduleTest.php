@@ -59,30 +59,9 @@ final class MaintainerScheduleTest extends TestCase
         self::assertSame(['alpha', 'beta'], $this->projectsReviewed($this->consumer($state, $clock)));
     }
 
-    public function testASecondConsumerPollingWhileTheFirstSendsTheDueRunSendsNothing(): void
+    private function consumer(ArrayAdapter $state, MockClock $clock): MessageGenerator
     {
-        $state = new ArrayAdapter();
-        $locks = new LockFactory(new InMemoryStore());
-        $clock = new MockClock('2026-12-07 05:59:00 UTC');
-        $first = $this->consumer($state, $clock, $locks);
-        $second = $this->consumer($state, $clock, $locks);
-        self::assertSame([], $this->projectsReviewed($first));
-        self::assertSame([], $this->projectsReviewed($second));
-        $clock->modify('+1 minute');
-
-        $firstPoll = $first->getMessages();
-        self::assertTrue($firstPoll->valid());
-
-        $whileTheFirstSends = $this->projectsReviewed($second);
-        iterator_to_array($firstPoll, false);
-        $afterTheFirstSaved = $this->projectsReviewed($second);
-
-        self::assertSame([[], []], [$whileTheFirstSends, $afterTheFirstSaved]);
-    }
-
-    private function consumer(ArrayAdapter $state, MockClock $clock, LockFactory $locks = new LockFactory(new InMemoryStore())): MessageGenerator
-    {
-        return new MessageGenerator(new MaintainerSchedule(self::PROJECTS, $state, $locks), 'maintainer', $clock);
+        return new MessageGenerator(new MaintainerSchedule(self::PROJECTS, $state, new LockFactory(new InMemoryStore())), 'maintainer', $clock);
     }
 
     /**

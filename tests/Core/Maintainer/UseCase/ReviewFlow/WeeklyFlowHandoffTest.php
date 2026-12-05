@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\ReviewFlow;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Build\Contract\ParkedQuestions;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Maintainer\Infrastructure\FlowReviewAgent;
 use Intakt\Core\Maintainer\Infrastructure\FlowReviewPrompt;
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\MaintainerSchedule;
@@ -27,10 +33,10 @@ use Intakt\Plugin\WorkSource\Contract\TaskPriority;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
-use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\AI\Platform\PlatformInterface;
@@ -56,7 +62,8 @@ use Symfony\Component\Semaphore\Store\LockStore;
 #[UsesClass(SymfonyAiFlowReviewVendor::class)]
 #[UsesClass(FlowReviewAgent::class)]
 #[UsesClass(FlowReviewPrompt::class)]
-final class ReviewFlowDueHandlerTest extends KernelTestCase
+#[Group('persistence')]
+final class WeeklyFlowHandoffTest extends KernelTestCase
 {
     private InMemoryTransport $async;
 
@@ -65,7 +72,7 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
      */
     private array $sent = [];
 
-    public function testTheDueWeeklyRunIsHandedToTheAsyncTransportAndNotRunOnTheSchedulerConsumer(): void
+    public function testADueWeeklyTickReceivedOnTheSchedulerConsumerLandsOnTheAsyncTransport(): void
     {
         $this->consumeTheMondayTick();
 
@@ -73,9 +80,14 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
         self::assertSame([], $this->sent);
     }
 
-    public function testADueTickReachesTheScriptedSessionThroughTheQueueWorkerAndChargesTheProject(): void
+    public function testADueTickReachesTheScriptedSessionThroughTheAsyncTransportAndSettlesOneSessionInTheSqliteLedger(): void
     {
-        $ledger = new InMemoryLedger();
+        $manager = $this->manager();
+        $tool = new SchemaTool($manager);
+        $tool->dropDatabase();
+        $tool->createSchema($manager->getMetadataFactory()->getAllMetadata());
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
         self::getContainer()->set(FlowReviewVendor::class, $this->scriptedVendor($ledger));
 
         $this->consumeTheMondayTick();
@@ -83,10 +95,10 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
             $this->commands()->dispatch($queued->with(new ReceivedStamp('async')));
         }
 
+        $usage = array_map(static fn (RecordedEvent $recorded): mixed => json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR), [...$ledger->readOfKind(LedgerEventKind::UsageRecorded)]);
         self::assertCount(1, $this->sent);
         self::assertStringContainsString('Flow report of project alpha:', $this->sent[0]);
-        self::assertSame(['started', 'settled'], array_column($ledger->payloads(), 'phase'));
-        self::assertSame('alpha', $ledger->payloads()[0]['project']);
+        self::assertSame([['started', 'alpha'], ['settled', null]], array_map(static fn (mixed $row): array => [$row['phase'] ?? null, $row['project'] ?? null], $usage));
         self::assertLoggedError('info', 'The weekly flow review of project alpha returned 1 findings.');
     }
 
@@ -116,7 +128,7 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
         }
     }
 
-    private function scriptedVendor(InMemoryLedger $ledger): SymfonyAiFlowReviewVendor
+    private function scriptedVendor(Ledger $ledger): SymfonyAiFlowReviewVendor
     {
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'middle']]]], []);
         $platform = MockPlatformFactory::createPlatform(function (mixed $model, mixed $input): string {
@@ -134,5 +146,15 @@ final class ReviewFlowDueHandlerTest extends KernelTestCase
     private function commands(): MessageBusInterface
     {
         return self::getContainer()->get(MessageBusInterface::class);
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $manager = $registry->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+
+        return $manager;
     }
 }
