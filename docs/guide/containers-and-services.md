@@ -91,7 +91,7 @@ If a reviewer needs something that isn't there (another service, a different dat
 
 ## External services and their credentials
 
-- **Credentials stay with Intakt** and are handed only to the kinds of job you allow: by default check and review jobs, not builds, because a build runs code an AI just wrote. Low-privilege, test-only credentials are recommended.
+- **Credentials stay with Intakt** and are handed only to the kinds of job you allow: by default check jobs, not builds, because a build runs code an AI just wrote. Review jobs get no project credentials yet. Low-privilege, test-only credentials are recommended.
 - **Sharing is your responsibility:** jobs running at the same time hit the same external server, so tests should use their own namespace or only read. Each job gets a unique id (`INTAKT_JOB_ID`) to make that easy.
 
 ## Projects that depend on each other

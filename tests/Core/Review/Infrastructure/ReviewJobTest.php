@@ -318,6 +318,52 @@ final class ReviewJobTest extends TestCase
         }
     }
 
+    // Because an exception from the removal of the inputs would replace the failure, and the usage it carries would never be settled.
+    public function testAnInputThatCannotBeRemovedKeepsTheFailureAndTheUsageOfACutOffJob(): void
+    {
+        $filesystem = new class extends Filesystem {
+            /**
+             * @param string|iterable<mixed> $files
+             */
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                if ([] !== (is_string($files) ? [$files] : [...$files])) {
+                    throw new IOException('The prompt folder is read-only.');
+                }
+            }
+        };
+        $output = OutputFiles::of([ReviewJob::LOG => "claude_code started\n", ReviewJob::ANSWER => '{"type":"result","is_error":false,"result":"ok","usage":{"input_tokens":100,"output_tokens":20}}']);
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::TimedOut, 137), $output));
+
+        try {
+            (void) $this->useCase($runner, filesystem: $filesystem)->run($this->request());
+            self::fail('A job that timed out was taken as an answer.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame(ReviewJobStage::AfterTheCli, $failure->stage);
+            self::assertSame([100, 20], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens()]);
+        }
+    }
+
+    public function testAnInputThatCannotBeRemovedKeepsTheAnswer(): void
+    {
+        $filesystem = new class extends Filesystem {
+            /**
+             * @param string|iterable<mixed> $files
+             */
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                throw new IOException('The prompt folder is read-only.');
+            }
+        };
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), new JobOutput(new JobOutputFile(ReviewJob::ANSWER, '{"type":"result","is_error":false,"result":"fine"}'), new JobOutputFile(ReviewJob::LOG, "claude_code exited with 0\n"))));
+
+        self::assertSame('fine', $this->useCase($runner, filesystem: $filesystem)->run($this->request())->text);
+    }
+
     // A timeout or out-of-memory kill must still settle what the job used: a killed CLI writes no result event, repeats a message's usage in each content block event and may cut off its last line mid-write.
     #[DataProvider('endsWithoutAnExitLine')]
     public function testAJobKilledBeforeItsResultKeepsTheUsageOfEachMessageOnce(JobEnd $end): void
