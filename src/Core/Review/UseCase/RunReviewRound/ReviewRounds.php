@@ -214,7 +214,7 @@ final readonly class ReviewRounds
         });
     }
 
-    // The round's row, then its change's row, in the order a judging takes them, so the work reads what every judging of the change committed (a hand-over is written under the change's lock) and no judging of the change commits during it.
+    // The round's row, then its change's row, in a judging's order, because a hand-over is written under the change's lock.
     /**
      * @param Closure(ReviewRound): mixed $work
      */

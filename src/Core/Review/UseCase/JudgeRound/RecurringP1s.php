@@ -29,7 +29,7 @@ final readonly class RecurringP1s
     ) {
     }
 
-    // Under the change's lock after the round's judge_done is appended; over every settled round, because judging an earlier round can settle later ones. Recurrences and hand-overs come from one read, so a round parked between two reads cannot settle a third head for one and not the other.
+    // Under the change's lock, over every settled round, because judging an earlier round can settle later ones; one read for recurrences and hand-overs, so both see the same rounds.
     public function judgingOf(ReviewRound $round): RecurringP1Judging
     {
         $ofChange = $this->oldestFirst($round);

@@ -16,7 +16,7 @@ use Intakt\Core\Review\Contract\RecurringP1HandedOver;
 use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Domain\ReviewRound;
 
-// Decided on the newest readable head with a finished judging, because a round only opened on a newer head (a merge of main is enough) has judged nothing. Only a judged round on a head first seen after the newest round that was handed over or flags a handed-over key releases a hand-over.
+// Decided on the newest readable judged head, because a round only opened has judged nothing; only a head first seen after every holding round releases a hand-over.
 final readonly class StandingHandOvers
 {
     private const int READS = 3;
@@ -82,7 +82,7 @@ final readonly class StandingHandOvers
         return $heads;
     }
 
-    // Two reads with the same number of events are one state, because the ledger only appends: a judging committed between two queries of one read (the ledger reads many rounds in parts) shows in the next read. Null when the change keeps moving.
+    // Two reads with the same number of events are one state, because the ledger only appends; null when the change keeps moving.
     /**
      * @param array<string, mixed> $rounds
      *
@@ -164,7 +164,7 @@ final readonly class StandingHandOvers
         $position = array_flip(array_keys($heads));
         $firstOnItsHead = max($position[$newestReadable], ...array_values(array_intersect_key($position, $this->roundsOnTheHeadOf($newestReadable, $heads))));
 
-        // A judged round that flags a handed-over key holds like a handed-over round, whether its hand-over is written yet and whether its head can be read; an unreadable one flagging none is skipped. A head with a round at or before such a round never releases it, since returning to an earlier commit fixes nothing.
+        // A judged round that flags a handed-over key holds like a handed-over round, readable or not, because a head at or before it fixes nothing.
         $holding = array_filter($flagged, fn (array $keys): bool => $this->handedOverIn($keys, $handOvers));
 
         // Standing while a round that flags a handed-over key lies under an old spelling, because rounds kept from before the address migration show no order against it.

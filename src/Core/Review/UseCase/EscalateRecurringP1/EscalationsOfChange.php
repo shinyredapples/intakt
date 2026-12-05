@@ -65,11 +65,11 @@ final readonly class EscalationsOfChange implements ChangeEscalations
             $events = $this->eventsOf($atHead);
             // After the latest head's read, so a hand-over committed during it still refuses, and the newest judged head's hand-over stands while a newer head has only an opened round.
             $refusal = $this->handOvers->refusalStandingIn($ofChange, $change);
-            // Count the latest head's events again, because a judging that releases the hand-over during the standing read can also record a recurrence the first read missed; the ledger only appends, so the same count is the same events.
+            // Count the latest head's events again, because a judging during the standing read can record a recurrence the first read missed.
             $eventsNow = count($this->eventsOf($atHead));
             $reread = $this->rounds->ofEverySpelling($project, $change);
 
-            // Only on the same rounds and events, because a refusal decided on a stale list can name a head that a newer judged head has already released, and the refusal and the outcome must come from one state.
+            // Only on the same rounds and events, because the refusal and the outcome must come from one state.
             if ([$eventsNow, ...$this->idsOf($reread)] === [count($events), ...$this->idsOf($ofChange)]) {
                 return $refusal instanceof TaskHandedOverOnRecurringP1 ? throw $refusal : $this->outcomeIn($events, $change);
             }
@@ -92,7 +92,7 @@ final readonly class EscalationsOfChange implements ChangeEscalations
         return null;
     }
 
-    // For the escalation's handlers, because a round can be handed over after its escalation was queued. By head, not key: a head handed over for one P1 records no outcome and starts no re-review for another. Over every spelling, as the judging counts heads.
+    // For the escalation's handlers, because a round can be handed over after its escalation was queued; by head over every spelling, as the judging counts.
     public function handedOver(ReviewRound $round): bool
     {
         return $this->handOvers->coverHeadOf($round, $this->rounds->ofEverySpelling($round->project(), $round->change()));
