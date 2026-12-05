@@ -13,6 +13,7 @@ use Symfony\Component\Filesystem\Path;
 final readonly class RectorPathsFile
 {
     public const string VARIABLE = 'INTAKT_RECTOR_PATHS_FILE';
+    public const string EVERY_FILE_VARIABLE = 'INTAKT_RECTOR_EVERY_FILE';
 
     /**
      * @param list<string> $paths

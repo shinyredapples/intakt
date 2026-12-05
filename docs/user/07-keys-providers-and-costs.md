@@ -83,6 +83,16 @@ The tokens table splits the prompt's cache tokens. **Cache read** and **Cache wr
 
 The page then shows a figure, an **estimated** label and the price date. A model without a price makes the cost read "unknown, no price for" that model, never a partial sum. This holds for a call that has not recorded its end yet (still running, or cut off) too: if its model has no price, the round's cost is unknown; if the model has a price, such a call adds nothing. The demo brings its own list prices, dated 2026-11-13, the earliest day any of them was read.
 
+## Checking what is in force
+
+You raised a ceiling in the project file and want to know whether Intakt took it.
+
+1. Open **Settings** in the dashboard's menu (under **More** on a phone).
+2. Find the row, such as **Weekly ceiling**. It shows the value Intakt runs with and where it comes from: "Default", "Project file" or "Config".
+3. Still the old value? Run `php bin/console cache:clear` and reload.
+
+The page changes nothing itself: each row says how to change it today, or that it is not built yet.
+
 ## Running on a subscription
 
 A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex subscription works for reviewers too.

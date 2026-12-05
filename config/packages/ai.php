@@ -31,10 +31,15 @@ use Intakt\Core\Budget\Domain\CeilingStartGuard;
 use Intakt\Core\Budget\Infrastructure\BudgetConfiguration;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Infrastructure\BuildRoutingConfiguration;
+use Intakt\Core\Dashboard\Contract\DashboardServices;
+use Intakt\Core\Dashboard\Infrastructure\InstallSettings;
+use Intakt\Core\Dashboard\Infrastructure\ProjectFileKeys;
 use Intakt\Core\Disk\Contract\DiskServices;
 use Intakt\Core\Disk\Infrastructure\DiskConfiguration;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Infrastructure\ProtectedPathsConfiguration;
+use Intakt\Core\Lanes\Contract\LanesServices;
+use Intakt\Core\Lanes\Infrastructure\WeeklyShareConfiguration;
 use Intakt\Core\Maintainer\Contract\MaintainerServices;
 use Intakt\Core\Maintainer\Infrastructure\MaintainerConfiguration;
 use Intakt\Core\Memory\Infrastructure\EmbeddingsNotConfigured;
@@ -98,11 +103,28 @@ return static function (ContainerConfigurator $container): void {
     $projectsFile = $environmentValue('INTAKT_CONFIG') ?? __DIR__.'/../intakt.yaml';
     /** @var array<string, mixed> $contents */
     $contents = is_file($projectsFile) ? Yaml::parseFile($projectsFile) ?? [] : [];
+    // Under the key that files each project's sections below, because a listed entry names itself in its name attribute and its position names no project.
+    $fileKeyed = $contents;
+    if (is_array($contents['projects'] ?? null)) {
+        $fileKeyed['projects'] = [];
+        foreach ($contents['projects'] as $name => $project) {
+            $fileKeyed['projects'][ReviewSizeLimitConfiguration::keyOf($name, is_array($project) ? $project['name'] ?? null : null)] ??= $project;
+        }
+    }
+    // Before the trees take their parts, so the page tells set values from defaults.
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_KEYS, ProjectFileKeys::escaped($fileKeyed));
+    // Null for the built-in path, so the page can name the origin.
+    $container->parameters()->set(DashboardServices::PROJECT_FILE_VARIABLE, $environmentValue('INTAKT_CONFIG'));
     $contentProjects = $contents['projects'] ?? [];
+    // Names 0 to n-1 (a lone project named 0) make the map a PHP list, which the trees read as entries naming themselves in a name attribute, so the attribute is set from the key.
+    $keyedByName = static fn (array $projects): array => array_is_list($projects)
+        ? array_map(static fn (mixed $project, int $name): mixed => is_array($project) && !array_key_exists('name', $project) ? ['name' => $name] + $project : $project, $projects, array_keys($projects))
+        : $projects;
     // Each module's tree refuses keys it does not know, so a project's review section goes to the review tree only and its mode to the mode tree only; a projects value that is no map stays as written for the projects tree to refuse.
     $reviews = [];
     $reviewJobs = [];
     $sizeLimits = [];
+    $weeklyShares = [];
     $modes = [];
     $watches = [];
     $builds = [];
@@ -110,60 +132,67 @@ return static function (ContainerConfigurator $container): void {
     $branchCleanups = [];
     if (is_array($contentProjects)) {
         foreach ($contentProjects as $name => $project) {
+            // Every section is filed under the key the projects tree gives the entry, because an entry of a list names itself in its name attribute and its position names no project.
+            $key = ReviewSizeLimitConfiguration::keyOf($name, is_array($project) ? $project['name'] ?? null : null);
             // Both spellings, because the design writes keep-branches and the cleanup tree normalizes either to the underscored key.
             foreach (['clean_other_branches', 'clean-other-branches', 'keep_branches', 'keep-branches'] as $cleanupKey) {
                 if (is_array($project) && array_key_exists($cleanupKey, $project)) {
-                    $branchCleanups[$name][$cleanupKey] = $project[$cleanupKey];
+                    $branchCleanups[$key][$cleanupKey] = $project[$cleanupKey];
                     unset($project[$cleanupKey]);
                     $contentProjects[$name] = $project;
                 }
             }
 
             if (is_array($project) && array_key_exists('protected_paths', $project)) {
-                $protectedPaths[$name] = ['protected_paths' => $project['protected_paths']];
+                $protectedPaths[$key] = ['protected_paths' => $project['protected_paths']];
                 unset($project['protected_paths']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('review', $project)) {
-                $reviews[$name] = $project['review'];
+                $reviews[$key] = $project['review'];
                 unset($project['review']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists(ReviewSizeLimitConfiguration::KEY, $project)) {
-                // Filed under the key the projects tree gives the entry, or it would be lost and read as the default.
-                $sizeLimits[ReviewSizeLimitConfiguration::keyOf($name, $project['name'] ?? null)] = $project[ReviewSizeLimitConfiguration::KEY];
+                $sizeLimits[$key] = $project[ReviewSizeLimitConfiguration::KEY];
                 unset($project[ReviewSizeLimitConfiguration::KEY]);
                 $contentProjects[$name] = $project;
             }
 
+            if (is_array($project) && array_key_exists(WeeklyShareConfiguration::KEY, $project)) {
+                $weeklyShares[$key] = $project[WeeklyShareConfiguration::KEY];
+                unset($project[WeeklyShareConfiguration::KEY]);
+                $contentProjects[$name] = $project;
+            }
+
             if (is_array($project) && array_key_exists('review_job', $project)) {
-                $reviewJobs[$name] = $project['review_job'];
+                $reviewJobs[$key] = $project['review_job'];
                 unset($project['review_job']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('watch', $project)) {
-                $watches[$name] = $project['watch'];
+                $watches[$key] = $project['watch'];
                 unset($project['watch']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('build', $project)) {
-                $builds[$name] = ['build' => $project['build']];
+                $builds[$key] = ['build' => $project['build']];
                 unset($project['build']);
                 $contentProjects[$name] = $project;
             }
 
             if (is_array($project) && array_key_exists('mode', $project)) {
-                $modes[$name] = ['mode' => $project['mode']];
+                $modes[$key] = ['mode' => $project['mode']];
                 unset($project['mode']);
                 $contentProjects[$name] = $project;
             }
         }
 
-        $contents['projects'] = $contentProjects;
+        $contents['projects'] = $keyedByName($contentProjects);
     }
 
     // The ceilings and prices are the owner's for every account, so they sit beside the projects and go to the budget tree only.
@@ -203,23 +232,25 @@ return static function (ContainerConfigurator $container): void {
     $configuration = new Processor()->processConfiguration(new ProjectsConfiguration(), [$contents]);
     $projects = $configuration['projects'];
     $tierProviders = array_map(static fn (array $project): array => array_map(static fn (array $tier): string => $tier['provider'], $project['tiers']), $projects);
-    $panels = new Processor()->processConfiguration(new PanelConfiguration($tierProviders), [['projects' => $reviews]])['projects'];
+    $panels = new Processor()->processConfiguration(new PanelConfiguration($tierProviders), [['projects' => $keyedByName($reviews)]])['projects'];
     /** @var array<string, array{image: string}> $projectReviewJobs */
-    $projectReviewJobs = new Processor()->processConfiguration(new ReviewJobConfiguration(), [['projects' => $reviewJobs]])['projects'];
+    $projectReviewJobs = new Processor()->processConfiguration(new ReviewJobConfiguration(), [['projects' => $keyedByName($reviewJobs)]])['projects'];
     // A project without the setting reads the default, so every configured project has a limit.
     $projectSizeLimits = ReviewSizeLimitConfiguration::limitsOf(array_keys($projects), $sizeLimits);
+    // A project without the setting reads the default, so every configured project has a share.
+    $projectWeeklyShares = WeeklyShareConfiguration::sharesOf(array_keys($projects), $weeklyShares);
     /** @var array<string, array{mode: string}> $projectModes */
-    $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $modes]])['projects'];
+    $projectModes = new Processor()->processConfiguration(new ProjectModeConfiguration(), [['projects' => $keyedByName($modes)]])['projects'];
     /** @var array<string, array{repository: string, base: string, task: string, github?: string, eligibility_label: string}> $projectWatches */
-    $projectWatches = new Processor()->processConfiguration(new WatchConfiguration(), [['projects' => $watches]])['projects'];
+    $projectWatches = new Processor()->processConfiguration(new WatchConfiguration(), [['projects' => $keyedByName($watches)]])['projects'];
     /** @var array<string, array{protected_paths: list<string>}> $projectProtectedPaths */
-    $projectProtectedPaths = new Processor()->processConfiguration(new ProtectedPathsConfiguration(), [['projects' => $protectedPaths]])['projects'];
+    $projectProtectedPaths = new Processor()->processConfiguration(new ProtectedPathsConfiguration(), [['projects' => $keyedByName($protectedPaths)]])['projects'];
     /** @var array<string, array{clean_other_branches: bool, keep_branches: list<string>}> $projectBranchCleanups */
-    $projectBranchCleanups = new Processor()->processConfiguration(new BranchCleanupConfiguration(), [['projects' => $branchCleanups]])['projects'];
+    $projectBranchCleanups = new Processor()->processConfiguration(new BranchCleanupConfiguration(), [['projects' => $keyedByName($branchCleanups)]])['projects'];
     // A project without a build section routes by the defaults, so every configured project has rules.
     $builds = array_replace(array_fill_keys(array_keys($projects), []), $builds);
     /** @var array<string, array{build: array{tier: string, sensitive_paths: list<string>, escalate_on: list<string>}}> $projectBuilds */
-    $projectBuilds = new Processor()->processConfiguration(new BuildRoutingConfiguration(), [['projects' => $builds]])['projects'];
+    $projectBuilds = new Processor()->processConfiguration(new BuildRoutingConfiguration(), [['projects' => $keyedByName($builds)]])['projects'];
     $catalog = new ProjectModelCatalog($projects);
     $modelCatalog = static fn (Provider $provider): array => ['models' => $catalog->models($provider)];
     $env = static fn (string $variable): string => '%env('.$variable.')%';
@@ -396,6 +427,7 @@ return static function (ContainerConfigurator $container): void {
     $container->parameters()->set(ReviewServices::SIZE_LIMITS, $projectSizeLimits);
     $container->parameters()->set(ReviewServices::JOB_IMAGES, ReviewJobConfiguration::imagesOf($projectReviewJobs));
     $container->parameters()->set(BuildServices::ROUTING, array_map(static fn (array $project): array => $project['build'], $projectBuilds));
+    $container->parameters()->set(LanesServices::WEEKLY_SHARES, $projectWeeklyShares);
     $container->parameters()->set(WatcherServices::PROJECTS, $projectWatches);
     $container->parameters()->set(BranchCleanupServices::PROJECTS, $projectBranchCleanups);
     $container->parameters()->set(GitServices::PROTECTED_PATHS, array_map(static fn (array $project): array => $project['protected_paths'], $projectProtectedPaths));
@@ -419,6 +451,9 @@ return static function (ContainerConfigurator $container): void {
     $container->services()->set(ProbeCodexLoginCommand::class)
         ->autowire()
         ->autoconfigure()
+        ->arg('$codex', new Parameter(Provider::Codex->parameter()));
+    $container->services()->set(InstallSettings::class)
+        ->autowire()
         ->arg('$codex', new Parameter(Provider::Codex->parameter()));
     // Built from the watch sections here, because the Contract class takes typed labels and the parameter holds arrays.
     $container->services()->set(EligibilityLabels::class)

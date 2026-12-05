@@ -1,0 +1,177 @@
+{% extends 'dashboard/base.html.twig' %}
+
+{% block title %}Settings - Intakt{% endblock %}
+
+{# A read-only row: value, origin and how to change it today, as D4 of #3746 asks. #}
+{% macro value(value, from) %}<div class="ctl"><span class="v">{{ value }}</span><span class="from">{{ from }}</span></div>{% endmacro %}
+
+{# Its words, with a key or command between backticks as code. #}
+{% macro words(words) %}<p class="d">{% for part in words|split('`') %}{% if loop.index is even %}<code>{{ part }}</code>{% else %}{{ part }}{% endif %}{% endfor %}</p>{% endmacro %}
+
+{% macro row(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}</div>{{ _self.value(setting.value, setting.origin.words) }}</div>{% endmacro %}
+
+{# A project default, with the projects that set their own. #}
+{% macro default(id, label, setting, words) %}<div class="srow" id="s-{{ id }}"><div class="txt"><span class="l">{{ label }}</span>{{ _self.words(words) }}{{ _self.overrides(setting) }}</div>{{ _self.value(setting.default.value, setting.default.origin.words) }}</div>{% endmacro %}
+
+{% macro overrides(setting) %}{% for override in setting.overrides %}<p class="d">{{ override.project }} uses <code>{{ override.value }}</code> (project file).</p>{% endfor %}{% endmacro %}
+
+{% block body %}
+<div class="settings-layout">
+{# Without Turbo, because its second render of a jump drops the focus. #}
+<nav class="snav" data-turbo="false" aria-label="Setting groups">
+    <a href="#general" aria-current="true">General</a>
+    <a href="#defaults">Project defaults</a>
+    <a href="#notifications">Notifications</a>
+    <a href="#danger">Danger zone</a>
+</nav>
+<div class="settings">
+<div class="page-head">
+    <div>
+        <h1>Settings</h1>
+        <p class="lead">What this install runs with now, and where each value comes from. Nothing changes from this page yet: each row says how to change it today.</p>
+    </div>
+</div>
+
+{# tabindex -1, so a jump moves the keyboard into the group too. #}
+<section class="sgroup" id="general" aria-labelledby="g-general" tabindex="-1">
+    <h2 id="g-general">General</h2>
+    <p>How you reach the dashboard, and the limits that hold for the whole install.</p>
+    {{ _self.row('port', 'Dashboard port', settings.port, 'The port the dashboard answers on. Whoever can reach it can use every button, as there is no login. To change it, set `DASHBOARD_PORT` and publish the same port, then restart Intakt.') }}
+    <div class="srow" id="s-phone">
+        <div class="txt"><span class="l">Phone access</span><p class="d">Planned: you publish the port to a network you trust, such as a VPN, and add the name your phone uses to the dashboard names. No setting adds a name yet, so the dashboard answers only to <code>localhost</code>, <code>127.0.0.1</code> and <code>[::1]</code> today.</p></div>
+        {{ _self.value('Off', 'Not built yet') }}
+    </div>
+    <div class="srow" id="s-file">
+        <div class="txt"><span class="l">Project file</span><p class="d">Where the values marked "Project file" come from. Set <code>INTAKT_CONFIG</code> to use another file. After an edit, run <code>php bin/console cache:clear</code>: until then the values below stay in force.</p></div>
+        {{ _self.value(settings.projectFile.value, settings.projectFile.origin == constant('Intakt\\Core\\Dashboard\\Domain\\SettingOrigin::Config') ? 'Set by INTAKT_CONFIG' : settings.projectFile.origin.words) }}
+    </div>
+    {{ _self.row('five-hour', 'Five-hour ceiling', settings.fiveHourCeiling, 'No AI call starts on an account while its use in the five-hour window is at this share. Set `budget.ceilings.five-hour` in the project file.') }}
+    {{ _self.row('weekly', 'Weekly ceiling', settings.weeklyCeiling, 'The same for the weekly window. Set `budget.ceilings.weekly` in the project file.') }}
+    {{ _self.row('github-reserve', 'GitHub allowance kept back', settings.githubReserve, "The part of GitHub's hourly allowance kept for the calls Intakt cannot do without. Set `github.reserve_percent` in the project file.") }}
+    {{ _self.row('conversations', 'Reviewer conversations kept', settings.conversationsKept, "How long a reviewer's conversation is kept after its last message. Set `retention.conversation_days` in the project file.") }}
+    <div class="srow" id="s-prices">
+        <div class="txt"><span class="l">Model prices</span><p class="d">The prices a review's estimated cost is worked out from. Set <code>budget.prices</code> and <code>budget.price_date</code> in the project file.</p>{% for price in settings.modelPrices %}<p class="d">{{ price.model }}: {{ price.rates }}.</p>{% endfor %}</div>
+        {{ _self.value(settings.prices.value, settings.prices.origin.words) }}
+    </div>
+    {{ _self.row('disk-space', 'Free disk space kept', settings.diskFreeSpace, 'Below this much free space on its folder, new work waits until space is back. Set `disk.min_free_bytes` in the project file.') }}
+    {{ _self.row('disk-files', 'Free file slots kept', settings.diskFreeFiles, 'The same for the number of files the folder can still hold. Set `disk.min_free_inodes` in the project file.') }}
+    {{ _self.row('urgent-share', 'Urgent share', settings.urgentShare, "When more of the open tasks than this are urgent, the Maintainer's report says so. Set `maintainer.urgent_share` (0 to 1) in the project file.") }}
+    {{ _self.row('vendors', 'Trusted package vendors', settings.trustedVendors, "A dependency change goes ahead without you only when it touches none of Composer's own settings and every package it adds or updates passes every check: from one of these vendors, of a routine type, from that vendor's own GitHub repository at the commit of a release tag, with no binaries, no Composer plugin and no autoloading outside its own namespace and folders. Anything else waits for you; the user manual lists every check. Set `composer_policy.trusted_vendors` in the project file.") }}
+    {{ _self.row('package-types', 'Routine package types', settings.packageTypes, 'The Composer package types a routine update may have. Set `composer_policy.package_types` in the project file.') }}
+    {{ _self.row('accounts', 'AI accounts', settings.accounts, "The accounts the project file lists for each provider, in the order Intakt prefers them; an account whose key is not set is skipped. Only names and providers are shown, never a key. List them under `accounts` in the project file; each account's key goes in its own variable.") }}
+    {{ _self.row('codex', 'Codex model and effort', settings.codex, 'The model and reasoning effort every Codex call runs on. Set `codex.model` and `codex.effort` in the project file.') }}
+</section>
+
+<section class="sgroup" id="defaults" aria-labelledby="g-defaults" tabindex="-1">
+    <h2 id="g-defaults">Project defaults</h2>
+    <p>Used by every project unless its section in the project file sets its own.</p>
+    {{ _self.default('label', 'Issue label', settings.issueLabel, "Intakt only picks up issues that carry this label. Set `watch.eligibility_label` in a project's section.") }}
+    {{ _self.default('tier', 'Build tier', settings.buildTier, "The tier an ordinary build starts on. Set `build.tier` in a project's section.") }}
+    {{ _self.default('sensitive', 'Files that need the strong tier', settings.sensitivePaths, "A build that touches these path patterns starts on the strong tier. Set `build.sensitive_paths` in a project's section.") }}
+    {{ _self.default('escalate', 'Setbacks that raise the tier', settings.escalateOn, "After one of these setbacks, the next build runs on the strong tier. Set `build.escalate_on` in a project's section; an empty list turns it off.") }}
+    <div class="srow" id="s-protected">
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'protected', words: 'Protected files'}, with_context = false) }}</span><p class="d">A change to them always waits for you; <code>.gitmodules</code> and submodules always count. List them under <code>protected_paths</code> in a project's section.</p>{{ _self.overrides(settings.protectedFiles) }}</div>
+        {{ _self.value(settings.protectedFiles.default.value, settings.protectedFiles.default.origin.words) }}
+    </div>
+    {{ _self.default('size-limit', 'Review size limit', settings.reviewSizeLimit, "Read and checked at start; reviews do not use it yet. Set `review_size_limit` in a project's section.") }}
+    {{ _self.default('clean-branches', 'Clean up other branches', settings.cleanOtherBranches, "Whether branches without Intakt's prefix are deleted once merged. Set `clean_other_branches` in a project's section.") }}
+    {{ _self.default('keep-branches', 'Branches always kept', settings.keepBranches, "Branches the cleanup never deletes. List them under `keep_branches` in a project's section.") }}
+    {{ _self.default('watch', 'Repository watched', settings.watchedRepository, "The repository Intakt watches, its base branch, its GitHub name and the task each review is given. Set `watch.repository`, `watch.base`, `watch.task` and `watch.github` in a project's section.") }}
+    {{ _self.default('tiers', 'Tier models', settings.tiers, "The provider and model of each tier, their output limit and the substitutes tried in order. Set `tiers` in a project's section.") }}
+    {{ _self.default('panel', 'Review panel', settings.reviewPanel, "Who reviews a pull request, with each reviewer's budget and prompt, and how many must approve. Set `review` in a project's section.") }}
+    {{ _self.default('review-job', 'Review job image', settings.reviewJob, "The container image a project's review checks run in. Set `review_job.image` in a project's section.") }}
+    {{ _self.default('mode', 'Project mode', settings.mode, "`live` builds and reviews; `reviewer-for-loop` only reviews another loop's pull requests. Set `mode` in a project's section.") }}
+    <div class="srow" id="s-share">
+        <div class="txt"><span class="l">{{ include('dashboard/components/term.html.twig', {term: 'share', words: 'Weekly share'}, with_context = false) }} and {{ include('dashboard/components/term.html.twig', {term: 'reserve', words: 'reserve'}, with_context = false) }}</span><p class="d">A project's weekly_share (0 to 100, 100 by default) is read at start, but the build slots do not use it yet and this page does not show it. No project has a reserve yet.</p></div>
+        {{ _self.value('None', 'Not built yet') }}
+    </div>
+</section>
+
+<section class="sgroup" id="notifications" aria-labelledby="g-notifications" tabindex="-1">
+    <h2 id="g-notifications">Notifications</h2>
+    <p class="rule-note">{{ include('dashboard/components/icon.html.twig', {name: 'info', small: true}, with_context = false) }}<span>Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it, and every such item is notified. Everything else stays on the dashboard. This is not a setting.</span></p>
+    <div class="srow" id="s-channels">
+        <div class="txt"><span class="l">Where notices go</span><p class="d">No notifier is built yet, so nothing is sent. Every item that waits on you is listed under You. Channels, quiet hours and the daily summary come with the first notifier.</p></div>
+        {{ _self.value('Nowhere yet', 'Not built yet') }}
+    </div>
+</section>
+
+<section class="sgroup danger" id="danger" aria-labelledby="g-danger" tabindex="-1">
+    <h2 id="g-danger">Danger zone</h2>
+    <p>These stop work.</p>
+    <div class="srow" id="s-pause">
+        <div class="txt"><span class="l">Pause everything</span><p class="d">Pausing comes with the owner controls, as a console command first. Today, stop Intakt to stop all work.</p></div>
+        {{ _self.value('No pause yet', 'Not built yet') }}
+    </div>
+    <div class="srow" id="s-remove">
+        <div class="txt"><span class="l">Remove a project</span><p class="d">Delete its section under <code>projects</code> in the project file, then run <code>php bin/console cache:clear</code>. Your repository and its issues stay as they are.</p></div>
+        {{ _self.value('No button yet', 'Not built yet') }}
+    </div>
+</section>
+<p class="muted">For people building Intakt: <a href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_COMPONENTS')) }}">component reference</a>.</p>
+</div>
+</div>
+{# Turbo reruns this on each visit, so the listeners end with the page. #}
+<script>(() => {
+    const links = [...document.querySelectorAll('.snav a')];
+    const groups = [...document.querySelectorAll('.sgroup')];
+    const mark = (hash) => links.forEach((link) => link.setAttribute('aria-current', String(link.hash === hash)));
+    const BAND = 120;
+    // To the window's bottom at the page's end, for the last groups.
+    const line = () => BAND + (window.innerHeight - BAND) * window.scrollY / Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    // A jump's group, marked until the reader scrolls.
+    let jumped = null;
+    // False while the jump's own scroll runs.
+    let settled = true;
+    // For browsers without scrollend.
+    let quiet = 0;
+    const settleWhenQuiet = () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(settle, 150);
+    };
+    const inView = () => {
+        if (jumped !== null) {
+            return;
+        }
+        const passed = groups.filter((group) => group.getBoundingClientRect().top <= line());
+        mark('#' + (passed.at(-1) ?? groups[0]).id);
+    };
+    // Where a jump puts its group: a CSS scroll offset or the page's end.
+    const landed = (group) => {
+        const off = group.getBoundingClientRect().top - parseFloat(getComputedStyle(group).scrollMarginTop) - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+
+        return Math.abs(off) < 2 || (off > 0 && window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 2);
+    };
+    // Only a moved group was scrolled by the reader, as a jump may fire scroll twice.
+    const settle = () => {
+        clearTimeout(quiet);
+        settled = true;
+        if (jumped !== null && !landed(document.querySelector(jumped))) {
+            jumped = null;
+        }
+        inView();
+    };
+    const left = new AbortController();
+    const { signal } = left;
+    const jump = (hash) => {
+        jumped = hash;
+        settled = false;
+        mark(hash);
+        settleWhenQuiet();
+    };
+    // Enter on a link clicks it too.
+    links.forEach((link) => link.addEventListener('click', () => jump(link.hash), { signal }));
+    ['wheel', 'touchmove'].forEach((type) => window.addEventListener(type, () => { jumped = null; }, { passive: true, signal }));
+    window.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== 'Tab') { jumped = null; } }, { signal });
+    window.addEventListener('scroll', () => { (settled ? settle : settleWhenQuiet)(); inView(); }, { passive: true, signal });
+    window.addEventListener('scrollend', settle, { signal });
+    signal.addEventListener('abort', () => clearTimeout(quiet));
+    ['turbo:before-visit', 'turbo:before-render'].forEach((type) => document.addEventListener(type, () => left.abort(), { once: true, signal }));
+    if (location.hash !== '' && links.some((link) => link.hash === location.hash)) {
+        // The page scrolls to it only after this ran.
+        jump(location.hash);
+    } else {
+        inView();
+    }
+})();</script>
+{% endblock %}

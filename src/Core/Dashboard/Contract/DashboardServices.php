@@ -13,5 +13,7 @@ final readonly class DashboardServices
     public const string HEALTH_SINCE = 'intakt.dashboard.health_since';
     public const string SAMPLE_REPOSITORY = 'intakt.dashboard.sample_repository';
     public const string STATUS_PAGES = 'intakt.dashboard.status_pages';
+    public const string PROJECT_FILE_KEYS = 'intakt.dashboard.project_file_keys';
+    public const string PROJECT_FILE_VARIABLE = 'intakt.dashboard.project_file_variable';
     public const string WAITING_PAGES = 'intakt.dashboard.waiting_pages';
 }

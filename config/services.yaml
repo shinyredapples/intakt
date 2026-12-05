@@ -58,6 +58,7 @@ services:
             - '../src/Core/Budget/Domain/CeilingStartGuard.php'
             - '../src/Core/Ai/UseCase/ProbeCodexLogin/ProbeCodexLoginCommand.php'
             - '../src/Core/Watcher/Contract/EligibilityLabels.php'
+            - '../src/Core/Dashboard/Infrastructure/InstallSettings.php'
 
     # Wired here, because a Domain class carries no container attributes; its ceiling guard is wired in config/packages/ai.php.
     Intakt\Core\Budget\Contract\StartGuard: '@Intakt\Core\Budget\Domain\BudgetGuard'
@@ -177,6 +178,8 @@ services:
     Intakt\Core\Outage\Infrastructure\ProbedConnectivity:
         factory: ['@Intakt\Core\Outage\Infrastructure\ConfiguredProbes', 'connectivity']
     Intakt\Core\Outage\Contract\Connectivity: '@Intakt\Core\Outage\Infrastructure\ProbedConnectivity'
+    # Named, because the day replay has an implementation of its own that is never offline.
+    Intakt\Core\Outage\Contract\OutageStatus: '@Intakt\Core\Outage\Infrastructure\ProbedOutageStatus'
 
     # Built by a factory, because a container parameter holds plain numbers and cannot hold the typed limits.
     Intakt\Core\Review\Contract\ReviewSizeLimits:

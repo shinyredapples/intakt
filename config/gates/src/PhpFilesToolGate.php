@@ -6,6 +6,8 @@ namespace Intakt\Gates;
 
 abstract readonly class PhpFilesToolGate extends PhpFilesGate
 {
+    protected const string TOOL_FAILED = 'tool failed: ';
+
     abstract protected function tool(): string;
 
     /**
@@ -27,36 +29,32 @@ abstract readonly class PhpFilesToolGate extends PhpFilesGate
         }
 
         try {
-            $environment = $this->environment($selection);
+            return $this->checked($workspace, $selection);
         } catch (ScopeFailure $failure) {
             return GateResult::failedBecause($this->name(), $failure->getMessage());
         }
+    }
 
-        $result = $workspace->command([$workspace->tool($this->tool()), ...$this->arguments($workspace, $selection->files)], $environment);
-
-        return $this->resultOf($result, $workspace);
+    protected function checked(Workspace $workspace, PhpFileSelection $selection): GateResult
+    {
+        return GateResult::withFindings($this->name(), $this->findingsWith([], $workspace, $selection));
     }
 
     /**
-     * @return array<string, string|false>
+     * @param array<string, string|false> $environment
+     *
+     * @return list<string>
      */
-    protected function environment(PhpFileSelection $selection): array
+    final protected function findingsWith(array $environment, Workspace $workspace, PhpFileSelection $selection): array
     {
-        return [];
-    }
+        $result = $workspace->command([$workspace->tool($this->tool()), ...$this->arguments($workspace, $selection->files)], $environment);
 
-    private function resultOf(ProcessResult $result, Workspace $workspace): GateResult
-    {
         if ($result->succeeded()) {
-            return GateResult::passed($this->name());
+            return [];
         }
 
         $findings = array_map(static fn (string $finding): string => str_replace($workspace->root.'/', '', $finding), $this->findings($result));
 
-        if ([] === $findings) {
-            $findings = ['tool failed: '.$result->firstErrorLine()];
-        }
-
-        return GateResult::withFindings($this->name(), $findings);
+        return [] === $findings ? [self::TOOL_FAILED.$result->firstErrorLine()] : $findings;
     }
 }
