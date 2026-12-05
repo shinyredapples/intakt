@@ -2138,7 +2138,7 @@
     "docs/guide/demo-walkthrough.md": 1987,
     "docs/guide/glossary.md": 2246,
     "docs/guide/how-intakt-works.md": 4438,
-    "docs/guide/steering-intakt.md": 2384,
+    "docs/guide/steering-intakt.md": 2382,
     "docs/guide/symfony-in-intakt.md": 2648,
     "docs/guide/the-engine-room.md": 6197,
     "docs/guide/the-journey-of-a-task.md": 5354,
@@ -2149,6 +2149,6 @@
     "docs/user/06-trends-and-status.md": 1668,
     "docs/user/08-when-something-goes-wrong.md": 2685,
     "docs/user/09-running-it-for-a-team.md": 1503,
-    "docs/user/README.md": 2475
+    "docs/user/README.md": 2473
   }
 }
