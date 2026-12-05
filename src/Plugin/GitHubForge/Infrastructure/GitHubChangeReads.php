@@ -90,7 +90,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
             $trust[strtolower($review->author)] ??= $this->trustOf($pull, $review->author);
             $byOwnIdentity = in_array($trust[strtolower($review->author)], self::OWN_IDENTITIES, true);
 
-            if ($trust[strtolower($review->author)]->steers() && !($byOwnIdentity && array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review->body, $marker)))) {
+            if ($trust[strtolower($review->author)]->steers() && (!$byOwnIdentity || !array_any(self::OWN_MARKERS, static fn (string $marker): bool => str_contains($review->body, $marker)))) {
                 $kept[] = $review;
             }
         }
