@@ -114,6 +114,16 @@ final class ReviewJobTest extends TestCase
         );
     }
 
+    public function testTheJobRunsWithTheTimeLimitOfItsRequest(): void
+    {
+        $request = new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', null, 900);
+
+        (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($request);
+
+        self::assertNotNull($this->ran);
+        self::assertSame(900, $this->ran->limits->seconds);
+    }
+
     public function testTheJobRunsInTheProjectsReviewImage(): void
     {
         (void) $this->reviews($this->answered(self::CLAUDE_ANSWER))->run($this->request());

@@ -56,10 +56,8 @@ final readonly class ReviewJob
 
     private const float CPUS = 2.0;
 
-    // Fixed, because sizing the limits for each review is plan task T60 (#1710).
-    private const int SECONDS = JobReview::LONGEST_SECONDS;
-
-    private const int LEFT_BEHIND_AFTER_SECONDS = self::SECONDS + 60;
+    // From the longest limit a job can get, because a file left behind does not tell the limit of its job.
+    private const int LEFT_BEHIND_AFTER_SECONDS = JobReview::LONGEST_SECONDS + 60;
 
     private const string PROMPT_PREFIX = 'review-';
 
@@ -98,7 +96,7 @@ final readonly class ReviewJob
         try {
             $login = $request->login instanceof AccountLogin ? $this->inputFile(self::LOGIN_PREFIX, '', $request->login->token()) : null;
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...($login instanceof SplFileObject ? [new JobInput($login->getPathname(), self::LOGIN)] : [])];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
 
             return $this->answerOf($request, $this->ranJob($spec));
         } finally {
