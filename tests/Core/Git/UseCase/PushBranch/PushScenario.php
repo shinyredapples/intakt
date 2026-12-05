@@ -230,7 +230,7 @@ final readonly class PushScenario
         $this->run(['symbolic-ref', 'HEAD', 'refs/heads/'.$branch], $this->remote);
     }
 
-    // The mirror following the remote's default branch, as the next mirror update leaves it.
+    // Moved like this, because the next mirror update points the mirror's HEAD at the remote's new default branch.
     public function makeTheMirrorsMain(string $branch): void
     {
         $this->run(['branch', '--force', $branch, 'main'], $this->repository->path);
