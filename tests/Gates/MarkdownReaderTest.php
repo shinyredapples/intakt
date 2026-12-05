@@ -361,6 +361,20 @@ final class MarkdownReaderTest extends TestCase
         self::assertSame([3, 8], new MarkdownListIndents()->contentIndents("-  -\tBrief."));
     }
 
+    public function testACommentTwoColumnsInUnderAnEmptyTabbedMarkerStaysInsideTheItemSoTheParagraphOutsideItIsMeasured(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/empty.md', "-\t\n  <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/empty.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAMarkerWithNoContentPutsItsContentOneColumnPastTheMarkerWhateverTheGap(): void
+    {
+        self::assertSame([2, 2, 2], array_map(new MarkdownListIndents()->contentIndent(...), ["-\t", '-   ', '-']));
+    }
+
     public function testAMarkerFourColumnsDeepRightAfterAWideItemsTextHidesNoSummaryParagraphs(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/lazy.md', "## In short\n\n12345. Brief.\n    - <!--\n\n".trim(str_repeat('word ', 60))."\n\n".trim(str_repeat('word ', 60))."\n\n## Details\n");

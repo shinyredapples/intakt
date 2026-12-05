@@ -38,11 +38,13 @@ final readonly class MarkdownListIndents
 
     public function contentIndent(string $listItem): int
     {
-        preg_match(self::LIST_MARKER, $this->expanded($listItem), $parts);
+        $expanded = $this->expanded($listItem);
+        preg_match(self::LIST_MARKER, $expanded, $parts);
         $gap = strlen($parts[3] ?? '');
+        $empty = strlen($parts[0] ?? '') === strlen($expanded);
 
-        // A gap of five or more columns starts indented code in the item, so its content starts one column after the marker (CommonMark 5.2).
-        return strlen($parts[1] ?? '') + strlen($parts[2] ?? '') + (0 === $gap || $gap > 4 ? 1 : $gap);
+        // A gap of five or more columns starts indented code in the item, and an item that starts with a blank line has no gap, so in both its content starts one column after the marker (CommonMark 5.2).
+        return strlen($parts[1] ?? '') + strlen($parts[2] ?? '') + ($empty || 0 === $gap || $gap > 4 ? 1 : $gap);
     }
 
     // Because "- - text" opens an item inside an item, the line opens one item per leading marker.

@@ -115,7 +115,7 @@ A list marker right after a paragraph line, also after a quoted one, continues t
 
 A marker starts an item only when it sits at most three columns past the content of the innermost item the line stays in (column 0 outside a list). A marker four or more columns past it is indented code or, right after a paragraph line, lazy text of that paragraph: it opens no item, so a `<!--` after it opens no comment.
 
-A tab in the indent, after a marker or between the markers of one line advances to the next multiple of four columns from the start of the line (`-` and a tab put the content at column 4).
+A tab in the indent, after a marker or between the markers of one line advances to the next multiple of four columns from the start of the line (`-` and a tab put the content at column 4). A marker with nothing after it puts the content one column past the marker, whatever the gap (`-` and a tab alone put it at column 2).
 
 A fence indented less than an item's content ends that item; a fence on a list marker still starts that marker's item. A line opening with `<!--` right after an item's text continues no paragraph, so at a column left of the item's content it ends the item.
 
