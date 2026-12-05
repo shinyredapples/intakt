@@ -320,7 +320,7 @@ A listing without a `definitions` object, with a definition lacking a non-empty 
 
 The rule `CommandsUseTheirAttribute`, which has no console access, judges the answer. Only a reflected class in `Intakt\` (compared without regard to case) is judged, so vendor commands are never findings, also behind a class alias.
 
-An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`) is not one of the attribute's names. A tag without a `command` takes the attribute's name in Symfony, so it passes.
+An `Intakt\` command without `#[AsCommand]` is a finding, and so is one whose tag `command` (split on `|`) is not one of the attribute's names. A tag without a `command`, or with `command: null`, takes the attribute's name in Symfony, so it passes; every other `command` must be a string. A list or a boolean `command` makes the listing unreadable, so the gate fails.
 
 A `command` that is a number is a finding of its own, also when the attribute declares the same name: the gate never converts a number, so it does not depend on how Symfony formats one (`CommandsUseTheirAttribute::findingsOf()`). The findings name the rule and how to comply:
 
