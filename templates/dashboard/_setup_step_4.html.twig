@@ -11,7 +11,7 @@
     <p class="checked-count">{{ project.sentence }}</p>
     <ul class="checks">
         {%- for panel in project.panels %}
-        <li class="check" data-project="{{ panel.project }}" data-panel="{{ panel.configured ? 'ok' : 'broken' }}">{{ (panel.configured ? ok : broken)|raw }}<div><strong>{{ panel.project }}: review panel</strong><p class="muted">{{ panel.description }}</p></div></li>
+        <li class="check" data-project="{{ panel.project }}" data-panel="{{ panel.configured ? 'ok' : 'broken' }}">{{ (panel.configured ? ok : broken)|raw }}<div><strong>{{ panel.project }}: Code reviewers</strong><p class="muted">{{ panel.description }}</p></div></li>
         {%- if panel.mainBootFailure is not null %}
         <li class="check" data-project="{{ panel.project }}" data-boot="failed">{{ broken|raw }}<div><strong>{{ panel.project }}: main does not boot</strong><p class="muted">{{ panel.mainBootFailure }}</p></div></li>
         {%- else %}

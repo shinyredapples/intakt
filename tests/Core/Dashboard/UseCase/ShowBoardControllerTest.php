@@ -52,6 +52,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -99,6 +100,8 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(RememberedForgeVerdict::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
     /**
      * @var list<OutageNotice>
      */
@@ -375,6 +378,16 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/');
 
         self::assertSame('Nothing is running.', $page->filter('.page-head .lead')->text());
+    }
+
+    public function testTheBoardShowsNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->ledger->startRoundOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+
+        $page = $this->browser->request('GET', '/');
+
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testMarkupInAProjectNameIsShownAsTextInTheHeadline(): void

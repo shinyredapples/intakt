@@ -34,6 +34,7 @@ use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Tests\Support\FixedRoundEndings;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -59,6 +60,7 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(ConfiguredPrices::class)]
 final class ShowTrendsControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
     use DownloadedScriptStandIns;
 
     public function testTheTrendsPageLinksToHistoryAsASubTabAndMarksTrendsAsCurrent(): void
@@ -67,6 +69,16 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         self::assertSame('Trends', $crawler->filter('.subtabs a[aria-current="page"]')->text());
         self::assertSame('/history', $crawler->filter('.subtabs a:not([aria-current])')->attr('href'));
+    }
+
+    public function testTheTrendsPageShowsNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->givenAJudgedRoundWithTwoReporters();
+        $this->ledger->useTokens('r-1', 1000, 100);
+
+        $page = $this->browser->request('GET', '/trends');
+
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testAFreshInstallShowsTheWaitingOctopusAndNoTiles(): void
@@ -149,7 +161,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         self::assertSame([
             'passes' => ['code_reviewer', 'Reviews run so far'],
-            'to-fix' => ['judge', 'Serious, kept by the judge'],
+            'to-fix' => ['judge', 'Serious, kept by the Code reviewers'],
             'alone' => ['code_reviewer', 'Findings no one else raised'],
             'verdict-time' => ['judge', 'Median, start to verdict'],
             'trends-cost' => ['judge', 'Mean over priced passes'],

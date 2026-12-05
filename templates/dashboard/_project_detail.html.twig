@@ -7,7 +7,7 @@
         <p class="status-row"><span class="dot {{ project.status.dot }}"></span><span class="state{{ project.failing ? ' failing' : '' }}">{{ project.status.words }}{% if project.problem is not null %}: {{ project.problem }}{% endif %}</span></p>
         <dl class="kv">
             <dt>Running</dt><dd>{{ project.running }}</dd>
-            <dt>Judged</dt><dd>{{ project.judged }}</dd>
+            <dt>Checked</dt><dd>{{ project.judged }}</dd>
             <dt>Failing</dt><dd>{{ project.failing }}</dd>
         </dl>
     </div>
@@ -40,7 +40,7 @@
 <section class="section" aria-labelledby="ph-h">
     <h2 id="ph-h">Recently decided</h2>
     {% if project.recent is empty %}
-    <p class="muted">No change has been judged yet.</p>
+    <p class="muted">No change has been checked yet.</p>
     {% else %}
     <ul class="now">
         {% for outcome in project.recent %}

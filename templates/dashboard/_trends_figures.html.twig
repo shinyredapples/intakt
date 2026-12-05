@@ -49,7 +49,7 @@
 <div class="bench-headline" data-bench-headline>
     {% if trends.anyReview %}{{ include('dashboard/components/character.html.twig', {character: enum('Intakt\\Core\\Dashboard\\Domain\\MascotPose').Conducting, size: 96}, with_context = false) }}{% endif %}
     {% if bench is not null %}<div>
-        <p class="bench-result">The review panel found {{ bench.found }} of {{ bench.planted }} planted defects</p>
+        <p class="bench-result">The Code reviewers found {{ bench.found }} of {{ bench.planted }} planted defects</p>
         <p class="bench-meta">{{ bench.falseAlarms }} {{ bench.falseAlarms == 1 ? 'false alarm' : 'false alarms' }} in all{% if bench.runs is not null %} {{ bench.runs }} {{ bench.runs == 1 ? 'run' : 'runs' }}{% endif %} {{ include('dashboard/components/figure_kind.html.twig', {kind: kinds.Measured, at: 'bench'}, with_context = false) }} <time datetime="{{ bench.ranOn }}">Run of {{ bench.ranOn }}</time></p>
     </div>{% endif %}
 </div>
@@ -58,7 +58,7 @@
 <dl class="tiles" aria-label="Review figures">
     {#- Not the glossary's round, which is a whole build, because this counts every review pass started, a review of its own included. -#}
     {{ _self.tile('Passes', trends.roundsRun, 'Review passes started, whether run on their own or for a build.', 'passes', 'Reviews run so far', reviewer) }}
-    {{ _self.tile('To fix', trends.seriousActFindings, 'P1 and P2 findings the judge kept for the builder to fix (the act list).', 'to-fix', 'Serious, kept by the judge', judge) }}
+    {{ _self.tile('To fix', trends.seriousActFindings, 'P1 and P2 findings the Code reviewers kept for the Developer to fix (the act list).', 'to-fix', 'Serious, kept by the Code reviewers', judge) }}
     {{ _self.tile('One reviewer only', oneReviewerOnly is null ? null : oneReviewerOnly ~ '%', 'Share of the findings kept to fix that only one reviewer of the pass reported, over passes with a full record of who reported what.', 'alone', 'Findings no one else raised', reviewer) }}
     {{ _self.tile('Time to verdict', trends.medianTimeToVerdict, 'Median time from the start of a pass to its verdict.', 'verdict-time', 'Median, start to verdict', judge) }}
     {{ _self.tile('Cost per pass', cost is null ? null : cost.reading, 'Mean of the passes with a cost estimate, ' ~ (cost is null ? '' : cost.priceDateReading) ~ '.', 'trends-cost', 'Mean over priced passes', judge, kinds.Estimated) }}
@@ -118,7 +118,7 @@
     <section class="chart" id="chart-judge" aria-labelledby="chart-judge-title" data-controller="chart" data-action="keydown.esc@window->chart#dismiss turbo:morph-element->chart#restore">
         {{ _self.title('chart-judge', 'Checked findings', kinds.Counted) }}
         <p class="takeaway sr-only">{{ outcomes.takeaway }}</p>
-        {{ include('dashboard/components/bar_chart.html.twig', {name: 'Findings by what the judge did with them, over every checked pass', bars: outcomes.bars, top: outcomes.scaleTop}, with_context = false) }}
+        {{ include('dashboard/components/bar_chart.html.twig', {name: 'Findings by what the Code reviewers did with them, over every checked pass', bars: outcomes.bars, top: outcomes.scaleTop}, with_context = false) }}
         <table class="sr-only">
             <thead><tr><th scope="col">Outcome</th><th scope="col">Findings</th></tr></thead>
             <tbody>
