@@ -34,7 +34,7 @@ final readonly class RecordedCiRuns implements HeadChecks
     public function ciStateOf(string $project, CommitId $head): CiState
     {
         $runs = array_map(
-            static fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], 'pull_request', null === $run['change'] ? null : new ChangeId($run['change'])), CiRunState::from($run['state']), self::momentOf($run['created_at'])),
+            static fn (array $run): CiRun => new CiRun(null === $run['change'] ? new CiRunOrigin($run['name'], 'push', null) : new CiRunOrigin($run['name'], 'pull_request', new ChangeId($run['change'])), CiRunState::from($run['state']), self::momentOf($run['created_at'])),
             $this->read()[$head->hash] ?? [],
         );
 

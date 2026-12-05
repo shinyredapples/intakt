@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -22,10 +23,13 @@ final readonly class StoredChangeRequests implements ChangeRequests
 
     public function areAskedOn(string $project, string $change, CommitId $head): bool
     {
-        $round = $this->rounds->latestJudgedAt($project, $change, $head->hash);
+        // The newest published round of the head, not its newest judged one, because a verdict still queued may never reach the pull request (a publication that refuses its text publishes an error status instead and records no publication), and until it does the pull request still shows the round published before it.
+        $round = array_find(
+            $this->rounds->ofEverySpelling($project, $change),
+            static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $round->identity()->commits->head->hash === $head->hash,
+        );
 
-        // Published only, because a verdict still queued may never reach the pull request: a publication that refuses its text publishes an error status instead and records no publication.
-        if (!$round instanceof ReviewRound || !$round->publishedAt() instanceof DateTimeImmutable) {
+        if (!$round instanceof ReviewRound) {
             return false;
         }
 

@@ -40,6 +40,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -199,6 +200,44 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
     }
 
+    public function testAFailedRunUnderAnotherSpellingThatARerunPassedIsNoRedCi(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRunOf('https://github.com/Acme/Widgets/pull/7', CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded, 60)];
+
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
+    }
+
+    // A fork's pull request on the same commit: the forge names no pull request of such a run.
+    #[TestWith(['pull_request'])]
+    #[TestWith(['pull_request_target'])]
+    public function testAFailedPullRequestRunThatNamesNoPullRequestIsNoRedCiBesideThisOnesPassedRun(string $event): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->unnamedRun($event, CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded, 60)];
+
+        $tester = $this->rework();
+
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $tester->getDisplay());
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'nothing_to_rework']], $this->recorded());
+    }
+
+    public function testAFailedPushRunOnTheHeadStaysRedCiBesideThisOnesPassedRun(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0), $this->ciRunOf(self::PULL, CiRunState::Succeeded, 60)];
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
+    }
+
+    public function testAFailedSuiteOnTheHeadThatNamesNoPullRequestStaysRedCi(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->unnamedRun('check_suite', CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded, 60)];
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
+    }
+
     public function testTheFourthRunIsRefusedAndTheTaskNeedsAPerson(): void
     {
         $this->openedHere();
@@ -261,6 +300,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->openedHere();
         $this->open[] = $this->change('https://github.com/acme/widgets/pull/8', self::HEAD);
         $this->opened('https://github.com/acme/widgets/pull/8', Opening::Created);
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
         foreach (range(1, 3) as $attempt) {
             $this->rework('acme', '8');
             $this->rework('beta', '7');
@@ -277,6 +317,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         }
         $moved = 'https://github.com/acme/gadgets/pull/7';
         $this->open = [$this->change($moved, self::HEAD)];
+        $this->runs = [$this->ciRunOf($moved, CiRunState::Failed)];
         $this->opened($moved, Opening::Created);
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
@@ -375,7 +416,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function listRedPullRequest(): void
     {
         $this->open = [$this->change(self::PULL, self::HEAD)];
-        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Failed)];
     }
 
     private function openedHere(): void
@@ -396,14 +437,20 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 
+    // A push run on the head, which names no pull request.
     private function ciRun(string $workflow, CiRunState $state, int $second): CiRun
     {
-        return new CiRun(new CiRunOrigin($workflow, 'pull_request', null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
+        return new CiRun(new CiRunOrigin($workflow, 'push', null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
     }
 
-    private function ciRunOf(string $change, CiRunState $state): CiRun
+    private function unnamedRun(string $event, CiRunState $state): CiRun
     {
-        return new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId($change)), $state, new DateTimeImmutable('2026-12-01T10:00:00Z'));
+        return new CiRun(new CiRunOrigin('ci', $event, null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z'));
+    }
+
+    private function ciRunOf(string $change, CiRunState $state, int $second = 0): CiRun
+    {
+        return new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId($change)), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
     }
 
     private function rework(string $project = 'acme', string $number = '7'): CommandTester

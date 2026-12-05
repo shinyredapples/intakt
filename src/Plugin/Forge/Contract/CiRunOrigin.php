@@ -14,6 +14,18 @@ final readonly class CiRunOrigin
     ) {
     }
 
+    // By prefix, because pull_request_target runs for a pull request as pull_request does.
+    public static function isPullRequestEvent(string $event): bool
+    {
+        return str_starts_with($event, 'pull_request');
+    }
+
+    // Told apart from a push run, because the forge leaves out the pull request of a run from a fork: such a run belongs to a pull request nobody can name, not to every pull request on its commit.
+    public function isOfAnUnnamedPullRequest(): bool
+    {
+        return !$this->change instanceof ChangeId && self::isPullRequestEvent($this->event);
+    }
+
     public function isSameAs(self $other): bool
     {
         return $this->name === $other->name

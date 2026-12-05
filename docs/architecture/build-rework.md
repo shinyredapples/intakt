@@ -16,12 +16,19 @@ Issue #4394, part 1 of #1817. `intakt:build:rework <project> <number>` decides w
 
 1. **Open:** `OpenChanges::listOpen(<project>, null)` (`GitHubWatchReads` in the container); the change whose address `ChangeAddress::pullRequestNumber()` reads as `<number>` is the pull request. None: `not_open`.
 2. **Opened by this install:** `OpenedByThisInstall::isOpenedHere()` looks for one of this install's own `change_opened` rows (the ones `PushRecords` appends) of the project that names the pull request (`ChangeAddress::sameChange()`) with `opening` `created`. Never the forge's author, because two installs of the same App share its bot account, and never the title, a label or the branch name. An `updated` opening, a push to another's pull request, does not count. Otherwise: `not_opened_by_intakt`.
-3. **Sent back on this head:** `SentBackHead::isSentBack()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. A run of another pull request is left out (two pull requests can share a commit); a push run stays. Of the rest, the newest run of each workflow (`CiRun::isNewerRunOf()`) counts; one `failed` run is red CI. Without red CI it asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`.
+3. **Sent back on this head:** `SentBackHead::isSentBack()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without red CI it asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`.
+
+   Which runs count as this pull request's CI:
+
+   - A run that names this pull request (`ChangeAddress::sameChange()`) counts. A run that names another pull request is left out, because two pull requests can share a commit.
+   - A run that names no pull request counts only when its event is not a pull request event (`CiRunOrigin::isOfAnUnnamedPullRequest()`, an event that starts with `pull_request`, so also `pull_request_target`). A push run and a check suite no run links ran on the head itself and stay.
+   - A pull request run without its pull request is left out: GitHub leaves out the pull request of a run from a fork, so a fork's pull request on the same commit cannot turn this one red.
+   - Of the kept runs, the newest of each workflow and event counts (`CiRun::isNewerRunOf()`), and one `failed` run is red CI. Each kept run that names the pull request is compared under the listed address, so a passed rerun replaces a failed run the forge listed under another spelling of it.
 4. **Below the limit:** see Counting.
 
-`Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: the newest judged round of exactly that head (`ReviewRounds::latestJudgedAt()`), once its publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
+`Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: of the change's rounds, newest first (`ReviewRounds::ofEverySpelling()`), the first judged round of exactly that head whose publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
 
-A round still queued for publication asks for nothing yet, and so does one whose text the publication refused, which publishes an error status and records no publication. A `failure` without a comment is the withdrawn review of a head that no longer boots, which asks for none.
+A round still queued for publication asks for nothing yet and hides no round published before it on the same head: a published send-back keeps asking until a later round of the head is published. A round whose text the publication refused, which publishes an error status and records no publication, counts as little. A `failure` without a comment is the withdrawn review of a head that no longer boots, which asks for none.
 
 ## Counting
 
@@ -45,11 +52,12 @@ Each decision is one row, so a ledger that refuses it leaves no part of it. Each
 
 `tests/Core/Build/services.yaml` gives `DecideRework` the local git forge's listing, `tests/Core/Build/LocalOpenChanges`, as its `OpenChanges`: every change a `change_opened` row of the project records is open. It gives `SentBackHead` `tests/Core/Build/RecordedCiRuns` as its `HeadChecks`, because the local git forge runs no CI.
 
-That double serves the file `REWORK_RECORDING` names: a map from head to its CI runs, each with `name`, `change` (the pull request the run belongs to, or null), `state` and `created_at`. The opening check reads the install's own ledger in every environment.
+That double serves the file `REWORK_RECORDING` names: a map from head to its CI runs, each with `name`, `change` (the pull request of a `pull_request` run, or null for a `push` run), `state` and `created_at`. The opening check reads the install's own ledger in every environment.
 
 Tests, all three in the `persistence` group:
 
-- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated` or of another project; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
+- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated` or of another project; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI); a passed rerun of a failure listed under another spelling; the fourth run refused with one `task_needs_person`, a fifth with no second.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger.
-- `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing.
+- `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing, and a published send-back that still asks while a later approval of the head awaits publication.
+- `tests/Plugin/Forge/Contract/CiRunOriginTest.php`: which events make a run without a pull request an unnamed pull request run.

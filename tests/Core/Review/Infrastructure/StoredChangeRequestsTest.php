@@ -49,6 +49,22 @@ final class StoredChangeRequestsTest extends KernelTestCase
         self::assertFalse($this->requests()->areAskedOn('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
     }
 
+    public function testAPublishedSendBackStillAsksWhileALaterApprovalOfTheHeadAwaitsPublication(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+        $this->judgedUnpublishedAt(SampleIdentity::HEAD, new Verdict(Decision::Approve, [], [], []));
+
+        self::assertTrue($this->requests()->areAskedOn('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
+    }
+
+    public function testAPublishedApprovalAfterAPublishedSendBackOfTheHeadAsksForNothing(): void
+    {
+        $this->judgedAt(SampleIdentity::HEAD, $this->changes());
+        $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Approve, [], [], []));
+
+        self::assertFalse($this->requests()->areAskedOn('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
+    }
+
     public function testAnApprovingRoundOnTheHeadAsksForNothing(): void
     {
         $this->judgedAt(SampleIdentity::HEAD, new Verdict(Decision::Approve, [], [], []));
@@ -99,11 +115,14 @@ final class StoredChangeRequestsTest extends KernelTestCase
     private function judgedUnpublishedAt(string $head, Verdict $verdict): void
     {
         $vendor = new VerdictPerRole([], null, $verdict);
+        // Only this round's messages and judgings, because a test may judge a second round of the head.
+        $this->fixture->bus->messages = [];
+        $judgedBefore = count($this->fixture->judgings());
         $this->fixture->startAtHead(RoundFixture::CHANGE, $head);
         foreach ($this->fixture->bus->messages as $message) {
             $this->fixture->deliver($message, $vendor);
         }
-        foreach ($this->fixture->judgings() as $judging) {
+        foreach (array_slice($this->fixture->judgings(), $judgedBefore) as $judging) {
             $this->fixture->judge($vendor)($judging);
         }
     }
