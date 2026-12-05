@@ -239,6 +239,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->stream('round_judged', ['round' => 'round-1', 'progress' => new RoundProgress(2, 2, true)]));
 
         self::assertSame('Checked', $updated->filter('#round-round-1-head-state .muted.state-judged')->text());
+        self::assertSame("Checked by the Code reviewers' verdict step", $updated->filter('#round-round-1-head-state .muted.state-judged')->attr('title'));
         self::assertCount(0, $updated->filter('#round-round-1-head-state .chip'));
         self::assertCount(0, $updated->filter('.round-head .state-running'));
         self::assertStringStartsWith('checked?', $updated->filter('#round-round-1-now-phase')->text());

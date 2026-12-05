@@ -149,11 +149,13 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
 
     public function testAFreshInstallsBoardGivesTheThreeStepsToItsFirstTask(): void
     {
-        $panel = $this->browser->request('GET', '/')->filter('#board-octopus');
+        $page = $this->browser->request('GET', '/');
+        $panel = $page->filter('#board-octopus');
 
         self::assertSame('Give Intakt its first task', $panel->filter('h2')->text());
         self::assertSame('board-octopus-h', $panel->attr('aria-labelledby'));
         self::assertCount(3, $panel->filter('ol > li'));
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testAFreshInstallsBoardKeepsSetUpIntaktAsItsOnePrimaryHeadAction(): void

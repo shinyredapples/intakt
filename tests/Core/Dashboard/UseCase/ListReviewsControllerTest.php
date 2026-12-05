@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundEndReasons;
 use Intakt\Tests\Support\FixedRoundEndings;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LogLevel;
 use Symfony\Component\Clock\ClockInterface;
@@ -38,6 +39,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 #[UsesClass(RoundStart::class)]
 final class ListReviewsControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
     public function testTheReviewListShowsEachRoundWithItsProjectNewestFirst(): void
     {
         $this->ledger->startRoundOf('sample-change', 'round-1', 1);
@@ -201,14 +204,24 @@ final class ListReviewsControllerTest extends DashboardPageTestCase
         self::assertSame('2026-10-28T12:00:00+00:00', $time->attr('datetime'));
     }
 
-    public function testAJudgedRoundWithoutAnOutcomeIsListedAsJudged(): void
+    public function testAJudgedRoundWithoutAnOutcomeIsListedAsChecked(): void
     {
         $this->ledger->startRound('round-1', 'alpha');
         $this->ledger->judgeRound('round-1');
 
         $crawler = $this->browser->request('GET', '/reviews');
 
-        self::assertSame('Judged', $crawler->filter('.review-facts .chip.state-judged')->text());
+        self::assertSame('Checked', $crawler->filter('.review-facts .chip.state-judged')->text());
+    }
+
+    public function testTheStateChipOfAJudgedRoundShowsNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->judgeRound('round-1');
+
+        $chip = $this->browser->request('GET', '/reviews')->filter('.review-facts .chip.state-judged');
+
+        self::assertPageNamesNoRemovedTeamName(new Crawler($chip->outerHtml()));
     }
 
     public function testARoundWithoutAJudgeDecisionIsListedAsInProgress(): void

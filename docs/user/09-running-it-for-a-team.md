@@ -35,7 +35,7 @@ The number of days is `retention.conversation_days` in Intakt's installation-wid
 
 The same file can hold a `composer_policy` section: `trusted_vendors` (default `symfony` and `doctrine`, each written without a slash) and `package_types` (default `library`, `symfony-bundle` and the Symfony AI component types). They tell Intakt which Composer changes are routine and which need your decision. `php bin/console intakt:dependencies:decide <project> <head>` shows that decision for one head, compared with where the branch left main. It lists each new package once, in name order; the build loop starts holding a head on it in a later task. The section applies to every project, a list you set replaces its default, and a value Intakt cannot accept (a vendor name Composer would refuse) stops it from starting.
 
-![Step 4 of the setup wizard, "Check the project": "1 project is configured", then "sample: review panel" with its reviewers, correctness on the strong tier and security on the standard tier, both on anthropic, and "sample: no failed boot of main recorded"; below, the Back, Run again and Continue buttons](../assets/guide/add-a-project.webp)
+![Step 4 of the setup wizard, "Check the project": "1 project is configured", then "sample: Code reviewers" with its reviewers, correctness on the strong tier and security on the standard tier, both on anthropic, and "sample: no failed boot of main recorded"; below, the Back, Run again and Continue buttons](../assets/guide/add-a-project.webp)
 
 ## Check the panel, then review
 

@@ -161,7 +161,7 @@ final class ShowTrendsControllerTest extends DashboardPageTestCase
 
         self::assertSame([
             'passes' => ['code_reviewer', 'Reviews run so far'],
-            'to-fix' => ['judge', 'Serious, kept by the Code reviewers'],
+            'to-fix' => ['judge', 'Serious, kept by the Code reviewers\' verdict step'],
             'alone' => ['code_reviewer', 'Findings no one else raised'],
             'verdict-time' => ['judge', 'Median, start to verdict'],
             'trends-cost' => ['judge', 'Mean over priced passes'],

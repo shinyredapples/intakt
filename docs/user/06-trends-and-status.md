@@ -8,9 +8,9 @@ Intakt has reviewed a dozen of your changes. A colleague asks whether the second
 
 ## What Trends shows
 
-![The Trends page in dark mode: the octopus beside "The review panel found 15 of 15 planted defects, 3 false alarms in all 3 runs, measured, run of 2026-11-21"; four tiles: 1 pass, 4 to fix, 60 percent one reviewer only, 34 s time to verdict; below, the chart Catches by reviewer with bars per severity for Correctness and Security; a Demo review toggle at the top right](../assets/guide/trends.webp)
+![The Trends page in dark mode: the octopus beside "The Code reviewers found 15 of 15 planted defects, 3 false alarms in all 3 runs, measured, run of 2026-11-21"; four tiles: 1 pass, 4 to fix, 60 percent one reviewer only, 34 s time to verdict; below, the chart Catches by reviewer with bars per severity for Correctness and Security; a Demo review toggle at the top right](../assets/guide/trends.webp)
 
-**The headline** at the top is the review bench result, such as "The review panel found 15 of 15 planted defects", with the date of the run. It tells you how good the panel was on a test with known answers.
+**The headline** at the top is the review bench result, such as "The Code reviewers found 15 of 15 planted defects", with the date of the run. It tells you how good the Code reviewers were on a test with known answers.
 
 **The tiles** each give one figure:
 
@@ -94,7 +94,7 @@ Now shows what is moving. To see how each project is doing, open **Projects** in
 3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
 4. An orange count means some of its reviews wait on you. Click it to open the board at its **Waiting on you** column, where those reviews are. A pull request handed over to the Maintainer waits on the Maintainer, so it is not counted there.
 5. Click the project's name to see all of its reviews. A long name is cut short on the card; point at it to read it whole.
-6. Click **Open project page** to see the project on a page of its own, with its whole name, however long. It shows how the project is doing, its Running, Judged and Failing counts, what it has used so far (cost and tokens), the model each tier uses, the changes being reviewed now, how the last decided ones ended, and a link to all its reviews. The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
+6. Click **Open project page** to see the project on a page of its own, with its whole name, however long. It shows how the project is doing, its Running, Checked and Failing counts, what it has used so far (cost and tokens), the model each tier uses, the changes being reviewed now, how the last decided ones ended, and a link to all its reviews. The Waiting on you count is on the card only. Click **Projects** in the breadcrumb to go back. Nothing can be changed from this page. A project named `.` or `..` has no **Open project page** link, because a browser drops those names from every address; its card still links to its reviews.
 
 The cards and the project page update by themselves when a reviewer starts, when a round changes and when the watcher records a pull request's state. If the live connection is down, reload the page to see the latest.
 
