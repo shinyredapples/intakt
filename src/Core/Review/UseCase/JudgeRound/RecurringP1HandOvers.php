@@ -15,7 +15,7 @@ final readonly class RecurringP1HandOvers
      */
     public function __construct(
         public array $due,
-        // Each round of the change on a head handed over for any key, because none of its recurrences is reused or escalated, whatever its key.
+        // Each round on a head handed over for any key, because none of its recurrences is reused or escalated.
         private array $handedOverRounds,
     ) {
     }

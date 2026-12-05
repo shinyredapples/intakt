@@ -39,7 +39,7 @@ final readonly class StandingHandOvers
 
         $events = $this->settledEventsOf($heads);
 
-        // Refused either way, because a change that keeps moving shows no state a hand-over was released in; only one with a hand-over names it.
+        // Refused either way, because a moving change shows no released state; only one with a hand-over names it.
         if (null === $events && [] === $this->handOversIn($this->eventsOf($heads))) {
             throw EscalationStillPending::of($change);
         }
@@ -164,16 +164,19 @@ final readonly class StandingHandOvers
         $position = array_flip(array_keys($heads));
         $firstOnItsHead = max($position[$newestReadable], ...array_values(array_intersect_key($position, $this->roundsOnTheHeadOf($newestReadable, $heads))));
 
-        // A judged round that flags a handed-over key holds like a handed-over round, readable or not, because a head at or before it fixes nothing.
+        // A judged round flagging a handed-over key holds like a handed-over round, because a head at or before it fixes nothing.
         $holding = array_filter($flagged, fn (array $keys): bool => $this->handedOverIn($keys, $handOvers));
 
-        // Standing while a round that flags a handed-over key lies under an old spelling, because rounds kept from before the address migration show no order against it.
+        // Standing while a round flagging a handed-over key lies under an old spelling, because such rounds show no order.
         if (array_any(array_keys($holding), static fn (string $id): bool => $old[$id] ?? false)) {
             return true;
         }
 
-        return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round])
-            || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id]);
+        // Also on the latest round's head, because a newer head released only itself.
+        $latest = $this->roundsOnTheHeadOf((string) array_key_first($heads), $heads);
+
+        return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round] || isset($latest[$handOver->round]))
+            || array_any($holding, static fn (array $keys, string $id): bool => $firstOnItsHead >= $position[$id] || isset($latest[$id]));
     }
 
     /**
@@ -213,7 +216,7 @@ final readonly class StandingHandOvers
         return $flagged;
     }
 
-    // Only act entries with a key, as the recording of recurrences reads them, because a P1 that names no regular file gets none and is never handed over.
+    // Only act entries with a key, as the recording reads them, because a P1 naming no regular file gets none.
     /**
      * @return array<string, true>
      */

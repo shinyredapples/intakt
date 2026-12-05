@@ -16,7 +16,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 
-// A round's events are decided only once no earlier round of its spelling waits for its judging, because an event is never taken back and an earlier round judged later could be the first to flag the place; only a waiting round delays settlement, because a round with no end state that releases it (collecting, failed, parked) would otherwise hold the change forever.
+// A round's events are decided only once no earlier round of its spelling waits for its judging, because an event is never taken back and an earlier round judged later could flag the place first; only waiting delays it, as a collecting, failed or parked round would hold the change forever.
 final readonly class RecurringP1s
 {
     private const int HEADS_BEFORE_HAND_OVER = 2;
@@ -121,7 +121,7 @@ final readonly class RecurringP1s
         return $waiting;
     }
 
-    // Per spelling, the rounds up to the first one still waiting for its judging, because only the order within one spelling is known; another round without a judge_done flags nothing.
+    // Per spelling, the rounds up to the first still waiting for its judging, because only the order within one spelling is known; another round without a judge_done flags nothing.
     /**
      * @param list<ReviewRound>                    $ofChange
      * @param array<string, array<string, string>> $flagged

@@ -144,7 +144,7 @@ An escalation review can be queued before its head becomes the third. `EscalateR
 
 A handed-over round then asks no model, records nothing and starts no re-review. Both reads list the change's rounds in every spelling, as the judging does. A call that fails after the hand-over (`EscalationLimited`, `EscalationCallFailed`) is checked under the same locks and dropped: no retry, no `escalation_failed`.
 
-Tests: `RecurringP1sTest`, `JudgingAfterHeadHandOverTest`, `StandingHandOversTest` (also old spellings and unreadable heads), `EscalationAfterHandOverTest`, `EscalateRecurringP1Test`, `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
+Tests: `RecurringP1sTest`, `JudgingAfterHeadHandOverTest`, `StandingHandOversTest`, `EscalationAfterHandOverTest`, `EscalateRecurringP1Test`, `EscalationRecordTest`, `ShowBuildTierCommandTest` and `ChooseBuildModelCommandTest`.
 
 ## The escalation prompt
 
