@@ -137,4 +137,37 @@ final class MachineAddressLinesTest extends TestCase
 
         self::assertSame([1 => ['private network address 10.0.0.1', 'private network address 192.168.0.1', 'machine path /srv/a', 'machine path /srv/b']], $found);
     }
+
+    #[DataProvider('linkTargetsOfAHostPath')]
+    public function testALinkTargetIsRefusedAsThePathLinuxResolvesItTo(string $target): void
+    {
+        $found = new MachineAddressLines($target, 'link')->addressesOfOnePath();
+
+        self::assertSame(['machine path /srv/example'], $found);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function linkTargetsOfAHostPath(): iterable
+    {
+        yield 'a plain target' => ['/srv/example'];
+        yield 'a dot segment' => ['/./srv/example'];
+        yield 'redundant separators' => ['///srv/example'];
+        yield 'a parent segment' => ['/tmp/../srv/example'];
+    }
+
+    public function testALinkTargetWithRedundantSeparatorsIsNoContainerPath(): void
+    {
+        $found = new MachineAddressLines('//home/ci', 'link')->addressesOfOnePath();
+
+        self::assertSame(['machine path /home/ci'], $found);
+    }
+
+    public function testALinkTargetIsAlsoRefusedForTheHostPathItSpellsOut(): void
+    {
+        $found = new MachineAddressLines('/srv/../tmp/example', 'link')->addressesOfOnePath();
+
+        self::assertSame(['machine path /srv/../tmp/example'], $found);
+    }
 }

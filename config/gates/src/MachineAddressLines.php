@@ -73,10 +73,35 @@ final readonly class MachineAddressLines
             return [];
         }
 
-        return [
-            ...$this->privateAddressesIn($this->text),
-            ...array_map(static fn (array $start): string => 'machine path '.rtrim($start[0], '.,'), $this->pathsStartingIn($this->text, 0, [])),
-        ];
+        $paths = [];
+
+        foreach (array_unique([$this->text, $this->resolved()]) as $target) {
+            foreach ($this->pathsStartingIn($target, 0, []) as [$path]) {
+                $paths[] = 'machine path '.rtrim($path, '.,');
+            }
+        }
+
+        return [...$this->privateAddressesIn($this->text), ...array_values(array_unique($paths))];
+    }
+
+    // Because Linux reads `/./srv`, `///srv` and `/tmp/../srv` as `/srv`, while the raw text stays checked as well.
+    private function resolved(): string
+    {
+        if (!str_starts_with($this->text, '/')) {
+            return $this->text;
+        }
+
+        $segments = [];
+
+        foreach (explode('/', $this->text) as $segment) {
+            match ($segment) {
+                '', '.' => null,
+                '..' => array_pop($segments),
+                default => $segments[] = $segment,
+            };
+        }
+
+        return '/'.implode('/', $segments);
     }
 
     // Because $root.'/x' is a suffix, but a comment, heredoc or backtick is no operand.
