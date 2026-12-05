@@ -86,7 +86,9 @@ final class FillBuildSlotLockOrderTest extends KernelTestCase
 
     private function recordingConnection(): Connection
     {
-        $recorder = new class(function (string $line): void { $this->statements[] = $line; }) extends AbstractLogger {
+        $recorder = new class(function (string $line): void {
+            $this->statements[] = $line;
+        }) extends AbstractLogger {
             public function __construct(private readonly Closure $record)
             {
             }
