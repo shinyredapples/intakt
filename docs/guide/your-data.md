@@ -23,6 +23,8 @@ flowchart TD
 | **The branch archive** | the last commit of every branch Intakt deleted, one small repository per project | the commits are gone for good: it is part of the backup and is not rebuilt from GitHub |
 | **Caches** | images and downloads | nothing: rebuilt, just slower once |
 
+**Getting a deleted branch back:** run `bin/console intakt:branches:restore <project> <branch>`. Intakt pushes the last commit it kept of that branch back to the repository, under the same name. It never overwrites a branch that still exists, and it says so when it kept nothing of that branch.
+
 **What is not in Intakt:** your code, issues, pull requests, reviews and approvals all live on GitHub (or Gitea). Intakt never holds the only copy of anything of yours.
 
 ## What Intakt keeps and for how long
