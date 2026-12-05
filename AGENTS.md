@@ -52,7 +52,7 @@ A rule marked "enforced by `bin/check`" is checked by the named gate, whose fail
 - Typed objects across module boundaries, single or in a list or map; array shapes only inside a module (public methods and promoted public properties of a `Contract/` take and return no array shapes, arrays of scalars or untyped arrays; `list<T>` and `array<string, T>` of objects or enums are fine): enforced by `bin/check` (`phpstan`).
 - `DateTimeImmutable` in UTC, `hrtime()` for elapsed time.
 - A handler that ignores its message names it with `handles:` and takes no parameter, because Rector removes an unused one.
-- Routes, commands, listeners and MCP tools use Symfony's attributes (the listener half is enforced by `bin/check` (`architecture`), which refuses `EventSubscriberInterface` in `src/`); route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
+- Routes, commands, listeners and MCP tools use Symfony's attributes (the route and command half is enforced by `bin/check` (`registration`); the listener half is enforced by `bin/check` (`architecture`), which refuses `EventSubscriberInterface` in `src/`); route names are `<module>_<use_case>` (the route-name half is enforced by `bin/check` (`routes`)).
 - Logging, Doctrine mapping and the dependency policy: see [Conventions](docs/architecture/conventions.md).
 
 ## Tests

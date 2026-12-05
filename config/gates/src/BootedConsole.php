@@ -71,22 +71,17 @@ final readonly class BootedConsole
     /**
      * @return list<array<mixed>>|string
      */
+    public function commandListings(): array|string
+    {
+        return $this->withHidden(['debug:container', '--tag=console.command'], 'command list', 'the commands');
+    }
+
+    /**
+     * @return list<array<mixed>>|string
+     */
     public function containerListing(): array|string
     {
-        $listings = [];
-
-        // Because Symfony serves a route from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
-        foreach ([['debug:container'], ['debug:container', '--show-hidden']] as $arguments) {
-            $listed = $this->listing($arguments, 'service list', 'the services');
-
-            if (is_string($listed)) {
-                return $listed;
-            }
-
-            $listings[] = $listed;
-        }
-
-        return $listings;
+        return $this->withHidden(['debug:container'], 'service list', 'the services');
     }
 
     /**
@@ -157,6 +152,29 @@ final readonly class BootedConsole
         $failure = $arguments[0].' exited with '.$result->exitCode;
 
         return ConsoleErrors::Repeated === $this->errors ? $failure.': '.$result->firstErrorLine() : $failure;
+    }
+
+    /**
+     * @param list<string> $arguments
+     *
+     * @return list<array<mixed>>|string
+     */
+    private function withHidden(array $arguments, string $listed, string $subject): array|string
+    {
+        $listings = [];
+
+        // Because Symfony serves a route and registers a command from a hidden service (an ID starting with a dot) too, and --show-hidden lists only those.
+        foreach ([[], ['--show-hidden']] as $hidden) {
+            $listing = $this->listing([...$arguments, ...$hidden], $listed, $subject);
+
+            if (is_string($listing)) {
+                return $listing;
+            }
+
+            $listings[] = $listing;
+        }
+
+        return $listings;
     }
 
     /**

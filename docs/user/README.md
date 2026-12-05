@@ -75,7 +75,7 @@ A controller it cannot load gets a finding that asks you to name an existing ser
 
 A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, when the alias or its class is under `Intakt\`, gets a finding that asks you to name the declared class instead.
 
-Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one, also when a listing prints no JSON after a zero exit status ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
+Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with the console's first error line when there is one ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
 With a pass of the same tree recorded today, `bin/check --reuse` runs only the audit, otherwise every gate ([details](../reference/user-manual.md#running-bincheck-again-on-an-unchanged-tree)).
 
@@ -96,6 +96,8 @@ A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([ex
 `intakt:build:task` runs these steps in order and stops at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
 A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
+
+Intakt config routes and commands unlike their attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
 The `ignored` check of `bin/check` refuses a tracked file that `.gitignore` excludes. Untrack it with `git --literal-pathspecs rm --cached -- '<path>'`, each `'` in the path written as `'\''`, or keep it with a negated rule in `.gitignore` ([how](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 

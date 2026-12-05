@@ -31,7 +31,7 @@ final readonly class PinnedProvider
     }
 
     // What the name holds after the colon, a router provider or a routing policy, read without the options after a question mark, because Symfony AI's catalog takes them from the model name too.
-    private static function tailOf(string $model): ?string
+    public static function tailOf(string $model): ?string
     {
         return 1 === preg_match(self::PINNED, explode('?', $model, 2)[0], $pin) ? $pin[1] : null;
     }
