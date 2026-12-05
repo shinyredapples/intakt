@@ -11,6 +11,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\TraceableHttpClient;
 
 #[CoversClass(ScriptedHttpClient::class)]
 #[UsesClass(ScriptDirectory::class)]
@@ -148,6 +149,23 @@ final class ScriptedHttpClientTest extends TestCase
         }
 
         self::assertSame("data: one\n\n", $chunks);
+    }
+
+    public function testAStreamOverScriptedAndRealResponsesTogetherYieldsTheChunksOfBoth(): void
+    {
+        $clock = new MockClock('@1000');
+        new ScriptDirectory($this->path, $clock)->arm(0.0, [['content_type' => 'text/plain', 'body' => 'scripted']]);
+        $inner = new TraceableHttpClient(new MockHttpClient(new MockResponse('real')));
+        $client = new ScriptedHttpClient($inner, $clock, $this->path);
+        $scripted = $client->request('GET', 'https://localhost/scripted');
+        $real = $inner->request('GET', 'https://localhost/real');
+        $chunks = [];
+
+        foreach ($client->stream([$scripted, $real]) as $response => $chunk) {
+            $chunks[$response === $scripted ? 'scripted' : 'real'][] = $chunk->getContent();
+        }
+
+        self::assertSame(['scripted' => ['', 'scripted', ''], 'real' => ['', 'real', '']], $chunks);
     }
 
     protected function setUp(): void
