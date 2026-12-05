@@ -875,7 +875,7 @@ Replace the address with `localhost`, loopback, a documentation address (`192.0.
 
 A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file's code is a quoted string right after the `.` operator no path (not in a comment, heredoc or backtick command).
 
-The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or `:` and CI mount options), and exempts its own two test files.
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, one of `,;)]}>`, or, in `--tmpfs <path>:<options>`, `:` and CI mount options separated by single commas), and exempts its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 

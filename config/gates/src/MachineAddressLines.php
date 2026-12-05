@@ -24,8 +24,15 @@ final readonly class MachineAddressLines
     // Because a name may hold a comma, a comma does not end a path.
     private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because shell joins a quote and the text after it into one word; `:` ends it only before mount options.
-    private const string WORD_ENDS = '~^(?:$|[\s,;)\]}>]|:(?:(?:rw|exec|(?:uid|gid|mode)=\d+|size=\d+[kmg]?),?)+(?:$|[\s;)\]}>]))~';
+    // Because shell joins a quote and the text after it into one word.
+    private const string WORD_ENDS = '~^(?:$|[\s,;)\]}>])~';
+
+    // Because the CI mounts the container home with `--tmpfs <path>:<options>`, and a colon elsewhere names a longer path.
+    private const string MOUNT_OPTION = '(?:rw|exec|(?:uid|gid|mode)=\d+|size=\d+[kmg]?)';
+
+    private const string MOUNT_OPTIONS = '~^:'.self::MOUNT_OPTION.'(?:,'.self::MOUNT_OPTION.')*(?:$|[\s;)\]}>])~';
+
+    private const string MOUNT_FLAG = '~--tmpfs $~';
 
     // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
@@ -117,7 +124,7 @@ final readonly class MachineAddressLines
         foreach ($matches[0] as [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
 
-            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) && !$this->isContainerPath($path, $after)) {
+            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) && !$this->isContainerPath($path, $after, substr($line, 0, $offset))) {
                 $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
@@ -149,8 +156,13 @@ final readonly class MachineAddressLines
         return 1 !== preg_match(self::PATH_CONTINUES, $before);
     }
 
-    private function isContainerPath(string $path, string $after): bool
+    private function isContainerPath(string $path, string $after, string $before): bool
     {
-        return in_array(substr($path, 1), self::CONTAINER_PATHS, true) && 1 === preg_match(self::WORD_ENDS, $after);
+        if (!in_array(substr($path, 1), self::CONTAINER_PATHS, true)) {
+            return false;
+        }
+
+        return 1 === preg_match(self::WORD_ENDS, $after)
+            || (1 === preg_match(self::MOUNT_FLAG, $before) && 1 === preg_match(self::MOUNT_OPTIONS, $after));
     }
 }

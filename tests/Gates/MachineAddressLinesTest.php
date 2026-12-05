@@ -57,6 +57,9 @@ final class MachineAddressLinesTest extends TestCase
         yield 'PHP concatenation outside PHP' => ["\$root.'/home/x'", 'machine path /home/x'];
         yield 'a colon after the container home' => ['mkdir /home/ci:backup/settings', 'machine path /home/ci'];
         yield 'a colon after the quoted container home' => ['mkdir "/home/ci":backup/settings', 'machine path /home/ci'];
+        yield 'mount options outside a tmpfs mount' => ['mkdir "/home/ci":rw', 'machine path /home/ci'];
+        yield 'mount options without a comma' => ['--tmpfs /home/ci:rwexec', 'machine path /home/ci'];
+        yield 'mount options with a trailing comma' => ['--tmpfs /home/ci:rw,', 'machine path /home/ci'];
     }
 
     #[DataProvider('refusedPhpLines')]
@@ -100,6 +103,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the container home' => ['mkdir /home/ci'];
         yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home as a mount' => ['--tmpfs /home/ci'];
+        yield 'the container home with a few mount options' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000,gid=1000,mode=0755,size=3g \\'];
         yield 'the quoted container home' => ['cd "/home/ci" && ls'];
     }
