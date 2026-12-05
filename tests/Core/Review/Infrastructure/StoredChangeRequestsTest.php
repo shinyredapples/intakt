@@ -74,11 +74,9 @@ final class StoredChangeRequestsTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function requests(): StoredChangeRequests
+    private function changes(): Verdict
     {
-        $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-
-        return new StoredChangeRequests($this->fixture->transactions(), new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision()));
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
     }
 
     private function judgedAt(string $head, Verdict $verdict): void
@@ -93,8 +91,10 @@ final class StoredChangeRequestsTest extends KernelTestCase
         }
     }
 
-    private function changes(): Verdict
+    private function requests(): StoredChangeRequests
     {
-        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
+        $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
+
+        return new StoredChangeRequests($this->fixture->transactions(), new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision()));
     }
 }

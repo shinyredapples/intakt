@@ -352,8 +352,9 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
      */
     private function fieldsOfLastRow(string ...$names): array
     {
-        $rows = [...$this->ledger->readInOrder()];
-        $fields = PayloadFields::of(array_last($rows));
+        $last = array_last([...$this->ledger->readInOrder()]);
+        self::assertInstanceOf(RecordedEvent::class, $last);
+        $fields = PayloadFields::of($last);
 
         return array_map($fields->text(...), array_values($names));
     }

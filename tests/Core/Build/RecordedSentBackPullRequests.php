@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build;
 
 use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
@@ -56,11 +58,18 @@ final readonly class RecordedSentBackPullRequests implements OpenChanges, Change
 
         foreach ($this->read()['pulls'] as $pull) {
             if ($pull['head'] === $head->hash) {
-                $runs = [...$runs, ...array_map(static fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], 'pull_request', null), CiRunState::from($run['state']), new DateTimeImmutable($run['created_at'])), $pull['runs'])];
+                $runs = [...$runs, ...array_map(static fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], 'pull_request', null), CiRunState::from($run['state']), self::momentOf($run['created_at'])), $pull['runs'])];
             }
         }
 
         return new CiState($head, $runs);
+    }
+
+    private static function momentOf(string $recorded): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $recorded, new DateTimeZone('UTC'));
+
+        return false === $moment ? throw new LogicException(sprintf('The recorded run moment "%s" is not an ATOM moment.', $recorded)) : $moment;
     }
 
     /**
