@@ -1955,7 +1955,9 @@ It stops at the first step that fails, prints that step and its reason, exits wi
 
 The event also holds `stop_cause`, which for the build job of a stopped session names why it was stopped (`no_progress`, `runaway_ceiling` or `per_task_total`) and is null otherwise, and `usage`, which for the build job holds the tokens the session spent, read from its log, and is null otherwise (see [What a build spent](#what-a-build-spent); `php bin/console intakt:ledger:events` shows both).
 
-A passed `push` event also holds `branch`, the branch it pushed, and a passed `pull_request` event holds `change`, the pull request it opened; a later run of the task reads both to find that pull request, also when it is run with another branch.
+A passed `push` event also holds `branch` and `head`, the branch and the signed head it pushed, and a passed `pull_request` event holds `change`, the pull request it opened.
+
+A later run of the task reads them to find that pull request, also when it is run with another branch: it takes the `change` of the task's passed `pull_request` events and of every `change_opened` event on a branch and head the task pushed or on the requested branch ([Build task](../architecture/build-task.md#a-second-run)).
 
 An issue number that is not a whole number, a missing option, or a ledger that cannot record a step also fail with a message. A run whose steps all pass ends after the pull request step and exits with 0.
 
@@ -1965,7 +1967,7 @@ The push writes its own ledger events (`push_intended`, then `branch_pushed` or 
 
 The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`).
 
-Running the command again for the same issue is not refused yet. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
+Running the command again for the same issue is refused while a pull request an earlier run opened is still open, as described above. `intakt:status` shows the last step of each task's latest run and its outcome (see [The status document](#the-status-document)), and the dashboard's task page `/tasks/<project>/<issue number>` shows each step of the task's latest run (see [The dashboard](#the-dashboard)). See [Build task](../architecture/build-task.md).
 
 ### Counting the full check runs of a task
 
