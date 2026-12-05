@@ -1384,13 +1384,15 @@ projects:
         review_job: { image: intakt-job/alpha:review }
 ```
 
-A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes. A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs only for Claude Code reviewers so far; a reviewer on another provider, Codex included, reviews inside Intakt.
+A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and at most 30 minutes.
+
+A job gets less when the reviewer's hour has less left, minus 5 minutes to set the job up, and no second job starts once only those 5 minutes are left. Intakt starts review jobs only for Claude Code reviewers so far; a reviewer on another provider, Codex included, reviews inside Intakt.
 
 The job gets a read-only copy of the login of the Claude Code account it runs on (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and of no other account; Intakt removes that token from what the job hands back.
 
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
-With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed. A job that fails while the network is out is no failure: the review is interrupted and starts over from the start once the network is back. A job that a rate limit or a quota of the AI company ended is still recorded as failed, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
+With a container engine set, a Claude Code reviewer of a project without an image, or whose job fails, is recorded as failed. A job that fails while the network is out is no failure: the review is interrupted and starts over once the network is back. A job that a rate limit or a quota ended still counts as failed, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 
 With `INTAKT_CONTAINER_ENGINE` left empty, as on the `docker compose` demo, reviews run inside Intakt as before, with the read-only review tools and without probes. Any other value is refused when a review starts, and the reviewer is recorded as failed.
 
