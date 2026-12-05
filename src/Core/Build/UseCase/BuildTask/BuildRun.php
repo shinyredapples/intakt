@@ -38,6 +38,8 @@ final readonly class BuildRun
             'outcome' => $ended->outcome->value,
             'failure' => $ended->failure,
             'stop_cause' => $ended->stopCause?->value,
+            // Only on a step that ended the run for one of the causes, so the rows of other steps stay as they were written before causes were recorded.
+            ...(null !== $ended->cause ? ['cause' => $ended->cause->value] : []),
             'usage' => $ended->usage?->payload(),
             ...$checked,
             // Only on a passed push, because runs recorded before the pull request step ended at a passed push, and readers tell such a finished run from one still going by this field.

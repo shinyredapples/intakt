@@ -276,6 +276,28 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame(['3', self::PULL], $this->fieldsOfLastRow('runs', 'change'));
     }
 
+    public function testTheTaskThatNeedsAPersonAfterItsReworkRunsRecordsTheReviewCyclesCause(): void
+    {
+        $this->openedHere();
+
+        foreach (range(1, 4) as $attempt) {
+            $this->rework();
+        }
+
+        self::assertSame(['review_cycles'], $this->fieldsOfLastRow('cause'));
+    }
+
+    public function testARefusalBesideTheLimitRecordsNoCause(): void
+    {
+        $this->openedHere();
+
+        foreach (range(1, 5) as $attempt) {
+            $this->rework();
+        }
+
+        self::assertSame([null], $this->fieldsOfLastRow('cause'));
+    }
+
     public function testTheOwnerIsNoticedOnceWhenAFifthRunIsRefusedToo(): void
     {
         $this->openedHere();

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\SessionUsage;
@@ -30,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(BuildUsage::class)]
 #[UsesClass(UsageReading::class)]
 #[UsesClass(ChangeId::class)]
+#[UsesClass(BuildStopCause::class)]
 final class BuildRunTest extends TestCase
 {
     private const string RUN = '0b6f3a52-6c1e-4d0f-9a43-8d2b7e1f5c90';
@@ -83,7 +85,7 @@ final class BuildRunTest extends TestCase
     {
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250)));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"the check failed (exit code 1)","stop_cause":null,"usage":null,"check_seconds":250}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"the check failed (exit code 1)","stop_cause":null,"cause":"failed_checks","usage":null,"check_seconds":250}', $payload);
     }
 
     public function testThePrePushStepOfACheckThatStartedNoJobRecordsNoSeconds(): void
@@ -110,7 +112,73 @@ final class BuildRunTest extends TestCase
 
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(BuildVerdict::NoCommits->reason(), $job));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"failed","failure":"'.BuildVerdict::NoCommits->reason().'","stop_cause":"no_progress","cause":"no_progress","usage":{"reading":"read","input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}', $payload);
+    }
+
+    #[TestWith([BuildStopCause::NoProgress, 'no_progress'])]
+    #[TestWith([BuildStopCause::RunawayCeiling, 'ceiling'])]
+    #[TestWith([BuildStopCause::PerTaskTotal, 'ceiling'])]
+    public function testAFailedBuildJobThatWasStoppedRecordsTheCauseOfItsStop(BuildStopCause $stop, string $cause): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(BuildVerdict::NoCommits->reason(), new BuildJobOutcome(BuildVerdict::NoCommits, stopCause: $stop)));
+
+        self::assertSame($cause, $this->causeIn($payload));
+    }
+
+    public function testABuildJobWhoseEndFailedAfterAStopRecordsTheCauseOfItsStop(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::BuildJob, 'the end of the build job could not be read', BuildStopCause::RunawayCeiling));
+
+        self::assertSame('ceiling', $this->causeIn($payload));
+    }
+
+    public function testABuildJobThatBuiltAfterAStopRecordsNoCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(null, new BuildJobOutcome(BuildVerdict::Built, stopCause: BuildStopCause::NoProgress)));
+
+        self::assertNull($this->causeIn($payload));
+    }
+
+    public function testAPrePushCheckWhoseJobRanAndFailedRecordsTheFailedChecksCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250)));
+
+        self::assertSame('failed_checks', $this->causeIn($payload));
+    }
+
+    public function testAPrePushCheckThatStartedNoJobRecordsNoCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('mirror refresh failed', null)));
+
+        self::assertNull($this->causeIn($payload));
+    }
+
+    public function testAPassedPrePushCheckRecordsNoCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult(null, null, 250)));
+
+        self::assertNull($this->causeIn($payload));
+    }
+
+    public function testAStepThatFailedForACauseRecordsItAfterTheStopCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::failedFor(BuildStep::Push, 'the branch conflicts with main', OutcomeCause::Conflict));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"push","outcome":"failed","failure":"the branch conflicts with main","stop_cause":null,"cause":"conflict","usage":null}', $payload);
+    }
+
+    public function testAnAskedStepRecordsTheQuestionCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::asked(new BuildJobOutcome(BuildVerdict::NoCommits, stopCause: BuildStopCause::NoProgress)));
+
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"build_job","outcome":"asked","failure":null,"stop_cause":"no_progress","cause":"question","usage":null}', $payload);
+    }
+
+    public function testAStepThatFailedForNoneOfTheCausesRecordsNoCause(): void
+    {
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::of(BuildStep::Clone, 'the clone failed'));
+
+        self::assertNull($this->causeIn($payload));
     }
 
     public function testTheStepPayloadOfABuildJobWhoseLogWasRefusedNamesWhy(): void
@@ -120,5 +188,13 @@ final class BuildRunTest extends TestCase
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofBuildJob(null, $job));
 
         self::assertStringEndsWith('"outcome":"passed","failure":null,"stop_cause":null,"usage":{"reading":"too_large","input_tokens":null,"output_tokens":null,"cache_read_input_tokens":null,"cache_creation_input_tokens":null}}', $payload);
+    }
+
+    private function causeIn(string $payload): mixed
+    {
+        $decoded = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+
+        return $decoded['cause'] ?? null;
     }
 }

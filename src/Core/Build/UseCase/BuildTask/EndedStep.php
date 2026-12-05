@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -24,6 +25,7 @@ final readonly class EndedStep
         public ?ChangeId $change = null,
         public ?string $branch = null,
         public ?string $head = null,
+        public ?OutcomeCause $cause = null,
     ) {
     }
 
@@ -46,19 +48,38 @@ final readonly class EndedStep
         return new self(BuildStep::PullRequest, BuildStepOutcome::Passed, null, null, change: $change);
     }
 
-    // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger.
+    // The check job's seconds only for a pre-push check whose job ran, so the per-task count of full check runs reads them from the ledger; failed checks only then too, because a check that could not start judged nothing of the head.
     public static function ofPrePushCheck(PrePushResult $checked): self
     {
-        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds);
+        $failedChecks = null !== $checked->failure && null !== $checked->checkSeconds ? OutcomeCause::FailedChecks : null;
+
+        return new self(BuildStep::PrePushCheck, null === $checked->failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $checked->failure, null, checkSeconds: $checked->checkSeconds, cause: $failedChecks);
     }
 
     public static function of(BuildStep $step, ?string $failure, ?BuildStopCause $stopCause = null): self
     {
-        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause);
+        return new self($step, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $stopCause, cause: self::causeOfStop($failure, $stopCause));
+    }
+
+    public static function failedFor(BuildStep $step, string $failure, OutcomeCause $cause): self
+    {
+        return new self($step, BuildStepOutcome::Failed, $failure, null, cause: $cause);
     }
 
     public static function ofBuildJob(?string $failure, BuildJobOutcome $job): self
     {
-        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage);
+        return new self(BuildStep::BuildJob, null === $failure ? BuildStepOutcome::Passed : BuildStepOutcome::Failed, $failure, $job->stopCause, $job->usage, cause: self::causeOfStop($failure, $job->stopCause));
+    }
+
+    // The job's stop cause and usage too, because a job can ask its question after it was stopped, and its usage still counts toward the per-task total.
+    public static function asked(?BuildJobOutcome $job): self
+    {
+        return new self(BuildStep::BuildJob, BuildStepOutcome::Asked, null, $job?->stopCause, $job?->usage, cause: OutcomeCause::Question);
+    }
+
+    // Only for a failed step, because a job that built after a stop goes on and its outcome may still be a merge.
+    private static function causeOfStop(?string $failure, ?BuildStopCause $stopCause): ?OutcomeCause
+    {
+        return null === $failure ? null : $stopCause?->outcomeCause();
     }
 }

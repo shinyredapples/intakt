@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
@@ -68,6 +71,7 @@ use Throwable;
 #[UsesClass(ChangeText::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(OpenedChange::class)]
+#[UsesClass(EndedStep::class)]
 #[UsesClass(LedgerEvent::class)]
 #[UsesClass(AppendResult::class)]
 #[UsesClass(RecordedEvent::class)]
@@ -115,11 +119,11 @@ final class PushStepTest extends TestCase
         self::assertNull($this->scenario->remoteTip($this->forge));
     }
 
-    public function testABranchThatConflictsWithMainGivesTheCountOfPathsAndNoneOfTheirNames(): void
+    public function testABranchThatConflictsWithMainFailsForTheConflictCauseWithTheCountOfPathsAndNoneOfTheirNames(): void
     {
-        $failure = $this->stepOf($this->pushReturning(new MainConflicts(new Paths('src/<builder chosen>.php', 'b.txt'))))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()));
+        $ended = $this->stepOf($this->pushReturning(new MainConflicts(new Paths('src/<builder chosen>.php', 'b.txt'))))->outcomeOf($this->request(), new AcceptedChange($this->accepted(), $this->text()));
 
-        self::assertSame('the branch conflicts with main, so nothing was pushed (conflicting paths: 2)', $failure);
+        self::assertEquals(EndedStep::failedFor(BuildStep::Push, 'the branch conflicts with main, so nothing was pushed (conflicting paths: 2)', OutcomeCause::Conflict), $ended);
     }
 
     public function testAnUnsignedCommitGivesTheRefusalAsTheFailure(): void
