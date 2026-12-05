@@ -126,6 +126,6 @@ final readonly class DecideRework
 
         $this->runs->recordAccepted($request, $change, $runs + 1);
 
-        return ReworkDecision::accepted($runs + 1);
+        return ReworkDecision::accepted($runs + 1, $change);
     }
 }
