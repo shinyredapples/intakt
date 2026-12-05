@@ -198,7 +198,7 @@ flowchart LR
   ceiling -- yes --> wait[Use another account with room,<br/>or wait until it refills]
 ```
 
-- **Shares:** with several projects, each gets a share of the week, for example 70% and 30%. A project with nothing to do lends its share to the others. A share of 0 pauses the project: a running job finishes, then no builds and no reviews, open pull requests included. Its work resumes when the share is above 0.
+- **Shares:** with several projects, each gets a share of the week, for example 70% and 30%. A project with nothing to do lends its share to the others. A share of 0 keeps the project out of build slots (planned: a full pause, with no reviews either, open pull requests included).
 - **Ceilings:** near the top of a window, no new job starts on that account. Another account with room takes the work first (a build may move to any company's account; a review stays with its own company), and jobs wait for a refill only when no account has room. A running job is never stopped just because the window is nearly full or its estimate was too low.
 
   It is stopped when it is past its allowance and makes no progress for a set time (no new content, no command of its own running), (planned) at its own ceiling (a few times its allowance), or (planned) at the task's total across attempts, and it keeps its commits.
