@@ -847,6 +847,22 @@ The gate drops at most one leading `\` from a name, because it requires the cano
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line) or lists them without JSON, also after a zero exit status (the finding names the first error line, when the console printed one), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
 
+## When `bin/check` reports a registration finding
+
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+
+A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+
+A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+
+A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
+
+A tag without a `command`, or with `command: null`, takes the attribute's name. Any other `command` must be a string: an integer or a float is refused, even when the attribute declares the same name as a string alias, so write the name in `#[AsCommand]` or as a string that matches it. A list or a boolean `command` makes the listing unreadable, so the gate fails.
+
+Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags.
+
+A failure names the exit code when the console exited with a nonzero one; no text the console printed is repeated, since it may hold a configuration value. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
+
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
@@ -1532,6 +1548,12 @@ A Developer's instructions name the task, your decisions on it and, for a rework
 ## What a reviewer can read
 
 A reviewer reads the change through three read-only tools: it can read a file, list a directory and search for text, all at the head under review and nothing else. A request for a file outside the repository (a `../` path, an absolute path, the `.git` folder, or a link pointing out of the checkout or into the `.git` folder) is refused with a message, and the file is never opened. Reading a binary file (one with a NUL byte anywhere, such as a PNG image) gives the reviewer only `Binary file, not shown: <size> bytes` (`1 byte` for a file of one byte), never the file's bytes. A tool that fails, such as a file that does not exist or a text file that is not valid UTF-8, gives the reviewer an error message and the review goes on. A search skips binary files and files over 1 MB, shortens very long matching lines and returns at most 100 matches; a listing of a very large directory is shortened too. The reviewer agent uses these tools; a request it makes that is refused or fails is answered with a message and the review goes on.
+
+A reviewer of a head Intakt built is also told the result of the check Intakt ran on it before the push: the verdict, how long it took, and, when the check's output named them, the gates that passed and the number of tests.
+
+The check runs on the commit the build handed back; when Intakt signs that commit for the push, the result goes with the signed commit, which is the one reviewed, unless the signed commit already has a result of its own, which then stays. It is marked as untrusted text with the source `check result`, and a gate list longer than about 2000 bytes is shortened, with a note of how many gates were left out.
+
+The reviewer is told nothing about a check when there is no result for the exact commit under review: a branch you review yourself with `intakt:review` that Intakt never checked, a newer commit pushed after the checked one, or a round started before Intakt recorded which commit it reviews. A failed or missing result never stops a review.
 
 ## Reviewing a branch
 

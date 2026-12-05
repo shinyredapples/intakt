@@ -10,7 +10,7 @@ Worth knowing:
 - The pull request text check records a first miss as sent back and stops the build before its push, and sends a second miss in a row on to the reviewers, counted apart from the hand-back round; `intakt:build:task` runs it after a passed check job, and the command runs it only when given a repository and a branch.
 - The job gets 4 GiB of memory, 2 CPUs and 1800 seconds, and no network beyond the gate's registry hosts.
 - A second check of the same head while one runs is refused as already running.
-- Each check job that ran stores its result for the head it checked, which `CheckResults` reads back for that exact head only ([The recorded result](#the-recorded-result)).
+- Each check job that ran stores its result for the head it checked, which `CheckResults` reads back for that exact head only, and which the push copies to the signed commit it pushes ([The recorded result](#the-recorded-result)).
 - The code under test runs in the same job and can rewrite its result file, and such a result is believed. A result it cannot rewrite is plan task T78.
 
 When a check reuses a dependency snapshot:
@@ -155,7 +155,13 @@ The passed gates are those whose line says `"ok":true` and which `failed` does n
 
 A log without such a line, or with a gate or result line cut short after it (a line starting with `{"gate"` or `{"result"` that is no JSON), keeps only the verdict and the duration. So does any part of another shape: a reused pass, a `result` that contradicts `failed`, a `failed` that is an object, a name that is no gate name. Other text in braces after the result line, such as `{cleanup complete}`, is just output.
 
-`Infrastructure/StoredCheckResults` writes the row with DBAL to `handback_check_result` (`Domain/CheckResultRecord`, mapping `HandBack`, migration `Version20261130110000`). It implements `Contract/CheckResults::ofHead()`, which returns a `HeadCheckResult` for that exact head and none for any other. A write or read the database refuses is logged as a warning: the check's outcome stays as it was, and the read returns none, so a missing result never holds up a review. Tests: `CheckResultLineTest`, `StoredCheckResultsTest`, `RunCheckJobResultsTest`.
+`Infrastructure/StoredCheckResults` writes the row with DBAL to `handback_check_result` (`Domain/CheckResultRecord`, mapping `HandBack`, migration `Version20261130110000`). It implements `Contract/CheckResults::ofHead()`, which returns a `HeadCheckResult` for that exact head and none for any other. A write, carry or read the database refuses is logged as a warning: the check's outcome stays as it was, and the read returns none, so a missing result never holds up a review. Tests: `CheckResultLineTest`, `StoredCheckResultsTest`, `RunCheckJobResultsTest`.
+
+`Contract/CheckResults::carryToSigned(checked, signed)` is what the push calls to copy the checked head's row to its signed commit. It is one `INSERT ... SELECT ... WHERE NOT EXISTS` statement that never deletes. It copies nothing when the checked head has no row, when both heads are the same, or when the signed commit already has a row, so a retried push keeps a result recorded for the signed commit itself.
+
+A result recorded for the signed commit while the copy runs stays too: the copy then either sees it and inserts nothing, or fails on the table's key, which is logged like any refused carry.
+
+The direct write never deletes either. It updates the head's row, inserts one when there was none, and updates again when that insert meets the key, each as its own statement. So a copy that lands between them is overwritten by the check of the signed commit itself.
 
 ## The pull request text check
 
