@@ -2035,9 +2035,13 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 `php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
 
-It accepts only an open pull request that the forge says this install opened, whose current head has a failed CI run (the newest run of each workflow counts) or a review of the loop asking for changes on that exact head. It prints `rework accepted: run <n> of 3`, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and then exits with 1.
+It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. Its current head needs a failed CI run of this pull request (the newest run of each workflow counts) or a published review of the loop asking for changes on that exact head.
 
-Only accepted decisions count as runs. After the third, every further request is refused with `run_limit_reached`, and the first such refusal also records that the task needs a person, one notice for the owner. When the forge cannot be read, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
+It prints `rework accepted: run <n> of 3`, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`, and then exits with 1.
+
+Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
+
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
 
 ## Sizing a new task
 
