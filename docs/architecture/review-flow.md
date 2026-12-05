@@ -127,7 +127,7 @@ The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()`
 
 A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it.
 
-Only a canonical round on a head with no round under an old spelling releases it, because old spellings number their rounds apart; so when a key's flagging rounds lie under two old spellings and three heads flag it, every flagging head is handed over.
+Rounds kept from before the address migration show no order between stored spellings, the canonical one included (`Version20261122100000` keeps both sets), so only the order within one spelling counts: when a key's flagging rounds lie under two spellings and three heads flag it, every flagging head is handed over; while a round that flags a handed-over key lies under an old spelling, nothing releases it; otherwise only a canonical round on a head with no round under an old spelling does.
 
 A judged round whose head cannot be read still names the keys it flags, so it holds the hand-over in the same way, also after an earlier release. When it flags none, it neither releases nor restores anything: it is skipped, and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
 
