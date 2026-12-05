@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Contract;
 
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use InvalidArgumentException;
 use NoDiscard;
 
 // Set only when the install has a container engine, so the reviewer runs in a review job against a clone of this exact head instead of in the app's own process.
@@ -25,8 +26,13 @@ final readonly class JobReview
     ) {
     }
 
+    // Refused at no time left, because a job of 0 seconds is refused by its limits and that refusal would replace the failure that asked for it.
     public function within(int $seconds): self
     {
+        if ($seconds <= 0) {
+            throw new InvalidArgumentException('A review job needs at least one second.');
+        }
+
         return clone($this, ['seconds' => min(self::LONGEST_SECONDS, $seconds)]);
     }
 
