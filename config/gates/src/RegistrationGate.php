@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Gates;
 
+use Intakt\Gates\Registration\CommandsRegisteredByAttribute;
 use Intakt\Gates\Routing\RouteNamesFollowUseCases;
 use Intakt\Gates\Routing\RoutesUseTheirAttributes;
 use Symfony\Component\Routing\RouteCollection;
@@ -185,6 +186,22 @@ final readonly class RegistrationGate implements RunsTheChangesCode
      * @return list<string>|string
      */
     private function outcomeIn(BootedConsole $console): array|string
+    {
+        $routeFindings = $this->routeFindingsIn($console);
+
+        if (is_string($routeFindings)) {
+            return $routeFindings;
+        }
+
+        $commandFindings = new CommandsRegisteredByAttribute($console)->findings();
+
+        return is_string($commandFindings) ? $commandFindings : [...$routeFindings, ...$commandFindings];
+    }
+
+    /**
+     * @return list<string>|string
+     */
+    private function routeFindingsIn(BootedConsole $console): array|string
     {
         $routes = $console->routes();
 

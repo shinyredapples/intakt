@@ -847,6 +847,22 @@ The gate drops at most one leading `\` from a name, because it requires the cano
 
 The gate builds the kernel in a new temporary cache folder on each run, so a warmed `var/cache/prod` cannot hide a renamed route. A tree without `bin/console` fails the gate, and so does a console that cannot list its routes or its services (the finding names the exit code and the first error line) or lists them without JSON, also after a zero exit status (the finding names the first error line, when the console printed one), or a tree whose controller classes cannot be loaded in the booted console to read their declared names. Run `php bin/console debug:router --show-controllers` to see each route's controller.
 
+## When `bin/check` reports a registration finding
+
+The `registration` gate checks that application code is registered with Symfony's attributes, not in YAML or PHP config. It boots your tree's console in the `prod` environment, in a temporary cache, and reads what Symfony resolved, never the config files. Only classes in the `Intakt\` namespace are judged; a vendor class set up in config is never a finding.
+
+A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
+
+A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+
+A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
+
+A tag without a `command`, or with `command: null`, takes the attribute's name. Any other `command` must be a string: an integer or a float is refused, even when the attribute declares the same name as a string alias, so write the name in `#[AsCommand]` or as a string that matches it. A list or a boolean `command` makes the listing unreadable, so the gate fails.
+
+Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags.
+
+A failure names the exit code when the console exited with a nonzero one; no text the console printed is repeated, since it may hold a configuration value. Run `php bin/console debug:container --tag=console.command --show-hidden --env=prod` (and once without `--show-hidden`) to see the commands.
+
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
@@ -1090,11 +1106,17 @@ A key the provider rejects (revoked or wrong) puts its account into cooldown for
 
 **Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
 
-Only the first model you list on a provider counts for it: a substitute on the tier's own provider, or a second one on a provider listed before, is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
+A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
+
+On `openai_compatible`, a name of the shape `owner/model:tag` is read as a pinned router provider, so two that differ only after the colon (`team/llama3:8b`, `team/llama3:70b`) count as one model; a name without an owner (`llama3:8b`) is not affected.
+
+The same model without a router provider (`moonshotai/Kimi-K3.1-Pro`) or with a routing policy (`moonshotai/Kimi-K3.1-Pro:fastest`) keeps its place in your list, because the router may send it to the paused router provider; when it answers, it owes no catch-up review either. Another model on the own provider is a substitute like the others, and substitutes are tried in the order you listed them except for that rule.
+
+When every router provider of the model is paused, the stop names the shortest wait. On any other provider only the first model you list counts: a second one on a provider listed before is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
 
 When the provider and every substitute are out, the review stops with a reason that names each provider and why it is out (disabled, keys rejected, or the wait in seconds). A call that failed (a refused request) never goes to a substitute. A review that went to a substitute stays on it to the end, counts against that provider's limit on parallel calls, and its approval counts only when that provider can read the project's checkout.
 
-A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because another provider reviewed, the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute and the substitute's model (the first substitute of the tier on that provider), and the reviewer's row keeps the substitute.
+A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because a substitute reviewed (another provider, or another model on the own provider), the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute's provider and the model that answered, and the reviewer's row keeps the substitute.
 
 The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing. The catch-up review itself is planned.
 
@@ -1872,7 +1894,7 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 
   When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less. When neither the router provider's pause nor the account's can be saved, the reviewer waits it out even with substitutes.
 
-  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. Moving on to another router provider instead of waiting comes in a later change.
+  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. A tier that lists a fallback with another router provider on the same provider (see **Substitutes**) moves to it at once instead of waiting.
 
   Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none, and neither does a routing policy (`:fastest`, `:cheapest`, `:preferred`, `:nitro`, `:floor`): a rate limit on such a model pauses the account.
 

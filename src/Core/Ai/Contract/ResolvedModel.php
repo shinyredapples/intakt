@@ -24,4 +24,18 @@ final readonly class ResolvedModel
     {
         return clone ($this, ['maxOutput' => $maxOutput]);
     }
+
+    // The model before the pinned router provider, so a pinned fallback is told apart from a substitute, another model there. Only PinnedProvider's `owner/model:provider` form pins, so `llama3:8b` and `llama3:70b`, or two `ft:` models, stay two. `?options` never decide identity.
+    public function isTheSameModelAs(self $other): bool
+    {
+        return $this->provider === $other->provider && $this->modelPart() === $other->modelPart();
+    }
+
+    private function modelPart(): string
+    {
+        $tail = PinnedProvider::tailOf($this->model);
+        $name = explode('?', $this->model, 2)[0];
+
+        return null === $tail ? $name : substr($name, 0, -strlen($tail) - 1);
+    }
 }

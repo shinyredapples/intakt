@@ -259,6 +259,19 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         self::assertSame(['openai', 'openai-model'], [$ledger->payloads()[0]['substitute'], $ledger->payloads()[0]['model']]);
     }
 
+    // A pinned fallback of the same model may be listed first, so the model the vendor names wins over the first one listed there.
+    public function testAnOwedCatchUpRecordsTheModelTheVendorNamedOverTheFirstListedOnThatProvider(): void
+    {
+        $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('substitutes')->willReturn([new ResolvedModel(Provider::OpenAiCompatible, 'owner/primary:two'), new ResolvedModel(Provider::OpenAiCompatible, 'owner/other:two')]);
+        $ledger = new InMemoryLedger();
+
+        new RoundLedger($ledger, new ConfiguredProjectModes([]), $this->serializer(), $tiers, $this->redactor(), new FindingKeys(), new SettledCode())->catchUpOwed($reviewer, Provider::OpenAiCompatible, 'owner/other:two');
+
+        self::assertSame(['openai_compatible', 'owner/other:two'], [$ledger->payloads()[0]['substitute'], $ledger->payloads()[0]['model']]);
+    }
+
     public function testAnOwedCatchUpWhoseSubstituteIsNoLongerConfiguredRecordsNoModel(): void
     {
         $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
