@@ -144,6 +144,14 @@ final class RegistrationGateTest extends SandboxTestCase
         self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
     }
 
+    public function testAttributeRoutesOfAKernelThatInitializesBeforeItsContainerExistsPassTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "private bool \$initialized = false;\n\n    public function boot(): void\n    {\n        if (!\$this->initialized && null !== \$this->container) {\n            throw new \\LogicException('The first boot must initialize the container.');\n        }\n\n        \$this->initialized = true;\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    protected function configureContainer");
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
     public function testAConfigRouteThatReplacesAnAttributeRouteOfAKernelThatLoadsItsRoutesWhileBootingFailsTheGate(): void
     {
         $sandbox = $this->attributeSandbox();

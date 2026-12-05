@@ -11,25 +11,23 @@ use Symfony\Component\Routing\RouteCollection;
 
 final readonly class RegistrationGate implements RunsTheChangesCode
 {
-    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone; because a later config route replaces an attribute route of the same name with another object, whatever it repeats, each attribute class loader the routing loaders hold, also inside an attribute file or folder loader, is wrapped before the load, and before the bundles and the kernel's own boot, which may load the routes, so the container Kernel::preBoot() makes is patched first, to record the route objects it makes, an import's prefix or host changes those objects in place, and every listed route that is not one of them is answered as configured.
+    // Because a PHP route file may declare a function or class, which a second load in one process would declare again, the classes attribute imports loaded are read in a run whose command loads no routes, so this hook's load is the only one; because the console's JSON turns an object into whatever it serializes to, a controller's type is judged here, on the value Symfony serves, without calling anything of it, and the answer carries route names alone; because a later config route replaces an attribute route of the same name with another object, whatever it repeats, each attribute class loader the routing loaders hold, also inside an attribute file or folder loader, is wrapped before the load, after the kernel booted untouched, since its own boot may expect no container yet, and a collection that boot already loaded is dropped from the router so the wrapped loaders load it again (a PHP route file that declares a function then fails, as it would in any second load), to record the route objects it makes, an import's prefix or host changes those objects in place, and every listed route that is not one of them is answered as configured.
     private const string READ_IMPORTS = <<<'PHP'
         <?php
 
         use Symfony\Component\Config\Loader\LoaderResolver;
         use Symfony\Component\Config\Resource\ReflectionClassResource;
         use Symfony\Component\Config\Resource\ResourceInterface;
-        use Symfony\Component\HttpKernel\Kernel;
         use Symfony\Component\Routing\Loader\AttributeClassLoader;
         use Symfony\Component\Routing\Loader\AttributeFileLoader;
         use Symfony\Component\Routing\Route;
         use Symfony\Component\Routing\RouteCollection;
+        use Symfony\Component\Routing\Router;
 
         register_shutdown_function(static function (): void {
             [$kernelClass] = json_decode((string) file_get_contents(%1$s), true, 512, JSON_THROW_ON_ERROR);
             $kernel = new $kernelClass(%3$s, false);
-            Closure::bind(static function (Kernel $kernel): void {
-                $kernel->preBoot();
-            }, null, Kernel::class)($kernel);
+            $kernel->boot();
             $made = new SplObjectStorage();
             $recorded = static fn (AttributeClassLoader $loader): AttributeClassLoader => new class($loader, $made) extends AttributeClassLoader {
                 public function __construct(private readonly AttributeClassLoader $loader, private readonly SplObjectStorage $made)
@@ -64,8 +62,13 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                 return $loader instanceof AttributeClassLoader ? $recorded($loader) : $loader;
             }, $loading->getResolver()->getLoaders());
             $loading->setResolver(new LoaderResolver($loaders));
-            $kernel->boot();
-            $routes = $kernel->getContainer()->get('router')->getRouteCollection();
+            $router = $kernel->getContainer()->get('router');
+            if ($router instanceof Router) {
+                Closure::bind(static function (Router $router): void {
+                    unset($router->collection);
+                }, null, Router::class)($router);
+            }
+            $routes = $router->getRouteCollection();
             $configured = array_keys(array_filter($routes->all(), static fn (Route $route): bool => !$made->contains($route)));
             $loaded = array_filter($routes->getResources(), static fn (ResourceInterface $resource): bool => $resource instanceof ReflectionClassResource);
             $classes = array_map(static fn (ResourceInterface $resource): string => substr((string) $resource, strlen('reflection.')), array_values($loaded));
