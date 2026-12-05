@@ -65,7 +65,9 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    `opening` is `created` when this push created the pull request and `updated_own` when it updated an open one of Intakt's own App, which does not say which install of the App opened it; `updated`, for an open one someone else opened, is what the GitHub opener answered before it refused such pull requests, so only older lines carry it (see [Pull requests handed to Intakt](handed-to-intakt.md)).
 
-   A step whose record exists for this project, branch and head is not done again (another project's record of the same branch and head counts for nothing, because projects can share history and branch names), except a `change_opened` record that the retry rule below leaves uncounted, such as an `updated_own` one, which asks the forge again; and a step whose record is missing is checked against the outside first (the remote tip, the forge's open pull request), so a crash at any point leaves nothing to repeat and nothing to undo.
+   A step whose record exists for this project, branch and head is not done again (another project's record of the same branch and head counts for nothing, because projects can share history and branch names). A step whose record is missing is checked against the outside first (the remote tip, the forge's open pull request), so a crash at any point leaves nothing to repeat and nothing to undo.
+
+   One record does not count as done: a `change_opened` that the rule below leaves uncounted, such as an `updated_own` one, so its retry asks the forge again.
 
    The record of the push stands only while the remote branch still is that head: the remote tip read on every call decides (step 5), not the ledger alone. A ledger that refuses a record stops the push with `BranchNotPushed`; when it refuses `change_intended`, the forge is not called.
 

@@ -2035,7 +2035,9 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 `php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
 
-It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation. Rework such a pull request by hand, or close it so the next build of the task opens a new one.
+It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
+
+Rework such a pull request by hand, or close it so the next build of the task opens a new one.
 
 Its current head needs a failed CI run of this pull request (the newest run of each workflow and event counts) or a published review of the loop asking for changes on that exact head.
 
