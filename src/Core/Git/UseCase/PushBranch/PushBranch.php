@@ -195,6 +195,8 @@ final readonly class PushBranch implements BranchPush
 
         // Before push_intended and git push, because a push moves the head of every open pull request of the branch, also of one another account opened.
         $this->changes->refuseForeignChange($this->proposedChange($request, $main));
+        // Again, because the forge check is a network call and the default branch can change while it runs.
+        $this->refuseAStaleMain($request, $main);
 
         return $this->pushOnce($request, $head, $remoteTip);
     }
@@ -227,7 +229,10 @@ final readonly class PushBranch implements BranchPush
         $this->records->intendChange($request, $pushed->head);
 
         // The forge looks for an open pull request of the branch first, so a crash after the pull request was opened and before it was recorded opens no second one, and a corrected text of the same commits updates the open one.
+        $this->refuseAStaleMain($request, $pushed->main);
         $opened = $this->changes->openOrUpdate($this->proposedChange($request, $pushed->main));
+        // Not recorded as the pull request of this main when the default branch changed during the write, so a later run asks the forge again.
+        $this->refuseAStaleMain($request, $pushed->main);
         $this->records->open($request, $pushed, $opened);
 
         return $opened->id;

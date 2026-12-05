@@ -397,6 +397,32 @@ final class PushBranchTest extends TestCase
         self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed], $this->scenario->ledger->kinds());
     }
 
+    public function testNothingIsPushedWhenTheRemotesDefaultBranchChangesDuringTheForgeOwnershipCheck(): void
+    {
+        $this->scenario->changes->checking = fn () => $this->scenario->makeTheRemotesDefault('trunk');
+
+        try {
+            (void) $this->scenario->push()->push($this->scenario->request());
+            self::fail('A head checked against the former default branch must not be pushed.');
+        } catch (BranchNotPushed) {
+            self::assertSame([], $this->scenario->ledger->kinds());
+        }
+    }
+
+    public function testAPullRequestWrittenWhileTheDefaultBranchChangesIsNotRecordedAsOpened(): void
+    {
+        $push = $this->scenario->push();
+        $pushed = $this->branchOf($push->push($this->scenario->request()));
+        $this->scenario->changes->during = fn () => $this->scenario->makeTheRemotesDefault('trunk');
+
+        try {
+            $push->openChange($this->scenario->request(), $pushed);
+            self::fail('A pull request written against the former default branch must not be reported.');
+        } catch (BranchNotPushed) {
+            self::assertSame([], $this->scenario->ledger->payloadsOf(LedgerEventKind::ChangeOpened));
+        }
+    }
+
     public function testTheSameHeadAndTextAskTheForgeAgainWithTheNewBaseOnceTheDefaultBranchChanged(): void
     {
         $push = $this->scenario->push();
