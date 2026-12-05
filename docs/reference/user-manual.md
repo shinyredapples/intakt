@@ -1961,7 +1961,9 @@ An issue number that is not a whole number, a missing option, or a ledger that c
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then). The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then).
+
+The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
 
 The pull request step reports a refusal of GitHub or a busy branch lock (`another push of this branch is running`) as its own failure, and stops without writing when, after the push, another run of the task wrote the pull request or tried to, or the project's main became another branch (`the main of <branch> changed since the push`, or `the remote's default branch is not the main of the repository ...` when the remote changed its default branch).
 
