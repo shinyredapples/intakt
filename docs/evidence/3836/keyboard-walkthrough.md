@@ -312,7 +312,7 @@ echo "$n events\n";
 ### lib.js
 
 ```js
-const { chromium } = require('/opt/playwright/node_modules/playwright');
+const { chromium } = require('playwright');
 exports.launch = () => chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 exports.describe = (page) => page.evaluate(() => {
   const el = document.activeElement;
