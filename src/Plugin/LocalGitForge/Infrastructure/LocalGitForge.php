@@ -118,7 +118,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->addWorktree($head, self::KEPT_SNAPSHOT_PREFIX);
     }
 
-    // Asked whether the snapshot is gone only after git failed, never before, because another remover may take it between a check and the removal: a stopped command removes it before the work returns, and RemoveKeptSnapshot removes a kept one once its round is judged, while the command that waited for that round removes it too.
+    // Asked whether the snapshot is gone only after git failed, never before, because another remover may take it between a check and the removal: a stopped command removes it before the work returns, and RemoveKeptSnapshot removes a kept one once its round is judged or its judging failed for good, while the command that waited for that round removes it too.
     public function removeSnapshot(string $snapshot): void
     {
         try {

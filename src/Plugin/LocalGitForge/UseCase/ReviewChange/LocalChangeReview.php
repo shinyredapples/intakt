@@ -59,7 +59,7 @@ final readonly class LocalChangeReview
                 static fn () => $forge->removeSnapshot($snapshot),
                 fn (): ChangeReview => $this->reviews->review($request($snapshot), $progress),
             );
-            // Boundary: kept when a demo stops waiting, because the queued round goes on in the worker and still reads the snapshot; RemoveKeptSnapshot removes it once the round is judged.
+            // Boundary: kept when a demo stops waiting, because the queued round goes on in the worker and still reads the snapshot; RemoveKeptSnapshot removes it once the round is judged or its judging failed for good.
         } catch (DemoProviderBusy $busy) {
             $roundGoesOn = true;
 
@@ -103,7 +103,7 @@ final readonly class LocalChangeReview
         return new LocalGitForge(LocalRepository::existingAt($input->repository, $input->base), new NameStatusParser());
     }
 
-    // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged, DiscardQueuedRoundHandler when the caller's transaction rolls the round back, and this call when the round cannot be queued.
+    // Queues the next round without waiting, so the snapshot outlives this call: RemoveKeptSnapshot removes it once the round is judged or its judging failed for good, DiscardQueuedRoundHandler when the caller's transaction rolls the round back, and this call when the round cannot be queued.
     private function start(LocalGitForge $forge, ReviewChangeInput $input, Change $change): QueuedRound
     {
         $request = $this->requestFor($forge, $input, $change);

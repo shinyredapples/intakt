@@ -14,6 +14,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Judgement;
 use Intakt\Core\Review\Contract\JudgingFailed;
 use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundLeftUnjudged;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\JudgeRound\FailedJudgings;
@@ -59,6 +60,7 @@ use Throwable;
 #[UsesClass(JudgeRound::class)]
 #[UsesClass(JudgeRoundHandler::class)]
 #[UsesClass(PublishVerdict::class)]
+#[UsesClass(RoundLeftUnjudged::class)]
 final class JudgingPublicationTest extends KernelTestCase
 {
     private const string TRANSPORT_DSN = 'MESSENGER_TRANSPORT_DSN';
@@ -88,6 +90,21 @@ final class JudgingPublicationTest extends KernelTestCase
         $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
 
         self::assertSame([sprintf('round %s 2/2', $roundId)], $this->fixture->updates->seen);
+    }
+
+    // No RoundJudged follows a judging that failed for good, so the module that made the round's checkout hears of the failure instead and can remove it.
+    public function testAJudgingThatFailsForGoodAnnouncesTheRoundLeftUnjudgedWithItsCheckoutOnce(): void
+    {
+        $roundId = $this->completedRound();
+        $announced = [];
+        $this->fixture->events->addListener(RoundLeftUnjudged::class, static function (RoundLeftUnjudged $event) use (&$announced): void {
+            $announced[] = [$event->roundId, $event->checkoutRoot];
+        });
+
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+        $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+
+        self::assertSame([[$roundId, dirname(__DIR__).'/RunReviewRound']], $announced);
     }
 
     // The failure leaves the round's counts as they were, so the worker that holds the round's progress must see the failure itself to publish the change another worker could not.

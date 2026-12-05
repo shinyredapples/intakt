@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Core\Review\Contract\RoundJudged;
+use Intakt\Core\Review\Contract\RoundLeftUnjudged;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
@@ -25,6 +26,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
 #[UsesClass(RoundJudged::class)]
+#[UsesClass(RoundLeftUnjudged::class)]
 final class RemoveKeptSnapshotTest extends TestCase
 {
     private TemporaryRepository $repository;
@@ -40,6 +42,23 @@ final class RemoveKeptSnapshotTest extends TestCase
         self::assertDirectoryDoesNotExist($snapshot);
         self::assertCount(1, $this->repository->worktrees());
         self::assertSame([], $this->log->cleanLogs());
+    }
+
+    public function testTheSnapshotKeptForARoundWhoseJudgingFailedForGoodIsRemoved(): void
+    {
+        $snapshot = $this->forge->keepSnapshotOf($this->head());
+
+        $this->listener()->afterFailedJudging(new RoundLeftUnjudged('round-1', $snapshot));
+
+        self::assertDirectoryDoesNotExist($snapshot);
+        self::assertCount(1, $this->repository->worktrees());
+    }
+
+    public function testACheckoutThatIsNoKeptSnapshotIsLeftAloneAfterAFailedJudging(): void
+    {
+        $this->listener()->afterFailedJudging(new RoundLeftUnjudged('round-1', $this->repository->path));
+
+        self::assertFileExists($this->repository->path.'/src/Feature.php');
     }
 
     public function testACheckoutThatIsNoKeptSnapshotIsLeftAlone(): void
