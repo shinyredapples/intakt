@@ -8,7 +8,7 @@ final readonly class MarkdownListIndents
 {
     private const string LIST_MARKER = '/^( *)([-*+]|\d{1,9}[.)])([ \t]*)/';
 
-    private const string MARKER_PREFIX = '/^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)[ \t]*)*/';
+    private const string MARKER_PREFIX = '/^[ \t]*(?:(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)|>)[ \t]*)*/';
 
     // Because CommonMark 5.2 lets only an item with text, numbered 1 when ordered, interrupt a paragraph, other markers continue it.
     private const string INTERRUPTING_ITEM = '/^[ \t]*(?:[-*+]|0{0,8}1[.)])[ \t]+\S/';
@@ -81,6 +81,23 @@ final readonly class MarkdownListIndents
             && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $content);
     }
 
+    // Because "- > - ### Detail" nests items and quotes in any order, every quote marker and the item markers after it are read off together.
+    /**
+     * @return array{int, string} the quote markers read off and the text after the last marker
+     */
+    public function afterQuotes(string $content): array
+    {
+        if (1 !== preg_match(MarkdownPage::QUOTE_MARKER, $content, $marker)) {
+            return [0, $content];
+        }
+
+        $rest = substr($content, strlen($marker[0]));
+        $atMarker = (string) preg_replace('/^ {0,3}/', '', $rest);
+        [$quotes, $inner] = $this->afterQuotes($this->startsANestedItem($atMarker) ? $this->afterMarkers($atMarker) : $rest);
+
+        return [$quotes + 1, $inner];
+    }
+
     public function marker(string $listItem): string
     {
         return rtrim(substr($this->expanded($listItem), 0, $this->contentIndent($listItem)));
@@ -126,7 +143,7 @@ final readonly class MarkdownListIndents
         return $this->indent($line) < $this->innermost($lists) + 4 && 1 === preg_match(self::INTERRUPTING_ITEM, $line);
     }
 
-    // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the markers and the gaps after them are expanded.
+    // Because CommonMark 2.2 expands a tab to the next multiple of four columns where it sets structure, the indent, the list and quote markers and the gaps after them are expanded.
     private function expanded(string $line): string
     {
         preg_match(self::MARKER_PREFIX, $line, $match);

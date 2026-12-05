@@ -189,6 +189,65 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $this->page('# Title', '## In short', '- > ### Detail', '## Body')->summary());
     }
 
+    public function testAHeadingInAQuoteOnAContinuationLineOfAWideItemHoldsNoSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('# T', '## In short', '-   ### A', '', '    > ### Detail', '## Body')->summary());
+    }
+
+    public function testTextInAQuoteOnAContinuationLineOfAWideItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('# T', '## In short', '-   ### A', '', '    > Real text.', '## Body')->summary());
+    }
+
+    #[DataProvider('tabbedQuotedHeadings')]
+    public function testAHeadingAfterATabAfterAQuoteMarkerInsideAListItemHoldsNoSummaryWords(string $line): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', $line, '', '## Body')->summary());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tabbedQuotedHeadings(): array
+    {
+        return [
+            'spaces after the quote marker' => ['-  >    ### Detail'],
+            'a tab after the quote marker' => ["-  > \t### Detail"],
+            'a tab before a nested item' => ["-  > \t- ### Detail"],
+        ];
+    }
+
+    public function testTextAfterATabAfterAQuoteMarkerInsideAListItemCountsAsSummaryWords(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', "-  > \tReal text.", '', '## Body')->summary());
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    #[DataProvider('quotedCommentsInItems')]
+    public function testACommentInAQuoteInsideAListItemHoldsNoSummaryWords(array $lines): void
+    {
+        self::assertEquals(new MarkdownSummary(0, true), $this->page('## In short', '', ...[...$lines, '', '## Body'])->summary());
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function quotedCommentsInItems(): array
+    {
+        return [
+            'a blank quoted line in the comment' => [['- > <!--', '  >', '  > Hidden words', '  > -->']],
+            'a wide item' => [['-   > <!--', '    > Hidden words', '    > -->']],
+            'a wide item with a blank quoted line' => [['-   > <!--', '    >', '    > Hidden words', '    > -->']],
+        ];
+    }
+
+    public function testALineWithoutTheQuoteMarkerEndsACommentInAQuoteInsideAListItem(): void
+    {
+        self::assertEquals(new MarkdownSummary(2, true), $this->page('## In short', '', '- > <!--', '', '  Shown words', '  -->', '', '## Body')->summary());
+    }
+
     public function testACommentOnItsOwnLineAboveTheInShortHeadingLeavesItOpeningThePage(): void
     {
         self::assertEquals(new MarkdownSummary(1, true), $this->page('# Title', '', '<!-- note -->', '', '## In short', 'Text.')->summary());

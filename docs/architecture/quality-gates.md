@@ -127,9 +127,9 @@ A comment block opened in a list item ends earlier, with the item, at a line ind
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. One that opens inside a quote or a list item stops hiding where the quote or the item ends (after `- - <!--`, where the inner item ends).
+A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. One that opens inside a quote or a list item stops hiding where the quote or the item ends (after `- - <!--`, where the inner item ends; after `- > <!--`, at the first line that leaves the item or lacks the `>`).
 
-A heading right after one or more list or quote markers, in any order (`- - ### Detail`, `- > ### Detail`), holds no visible words, and neither does one indented to an open item's content, as in `-` and then `    ### Detail` (`MarkdownLineKinds` reads it as a heading of that item). A line with several markers opens one item per marker (`MarkdownListIndents::contentIndents`).
+A heading right after one or more list or quote markers, in any order (`- - ### Detail`, `- > ### Detail`), holds no visible words, and neither does one indented to an open item's content, as in `-` and then `    ### Detail` (`MarkdownLineKinds` reads it as a heading of that item), or one after quote markers on a line indented to an open item's content (`-   ### A` and then `    > ### Detail`). A tab after a quote marker advances to the next multiple of four columns from the start of the line, like a tab after a list marker. A line with several markers opens one item per marker (`MarkdownListIndents::contentIndents`).
 
 The summary opens the page when at most the page's own title stands above its heading, besides blank lines and comment-only lines. A code block (fenced or indented) or a quoted title there means it does not.
 

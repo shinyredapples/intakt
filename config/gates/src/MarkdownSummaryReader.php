@@ -6,8 +6,6 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownSummaryReader
 {
-    private const string QUOTE_MARKER = '/^ {0,3}>[ \t]?/';
-
     // Because in CommonMark a closing run of hashes counts only after a space, "In short###" is another heading.
     private const string SUMMARY_HEADING = '/^ {0,3}#{1,6}[ \t]+In short(?:[ \t]+#*)?[ \t]*$/i';
 
@@ -16,6 +14,7 @@ final readonly class MarkdownSummaryReader
      * @param list<string>                 $contents
      * @param array<int, MarkdownLineKind> $kinds
      * @param array<int, true>             $headingsInItems
+     * @param list<int>                    $itemColumns
      */
     public function __construct(
         private array $depths,
@@ -23,6 +22,7 @@ final readonly class MarkdownSummaryReader
         private array $kinds,
         private array $headingsInItems,
         private MarkdownComments $comments,
+        private array $itemColumns,
     ) {
     }
 
@@ -88,27 +88,23 @@ final readonly class MarkdownSummaryReader
         }
 
         $text = $this->comments->visible($index);
+        $indents = new MarkdownListIndents();
+        $column = $this->itemColumns[$index] ?? 0;
 
-        if (MarkdownLineKind::ListItem !== $kind) {
+        // Because a quote indented to an open item's content sits in that item, "    > ### Detail" under a wide item holds a heading too.
+        $inItem = match (true) {
+            MarkdownLineKind::ListItem === $kind => $indents->afterMarkers($text),
+            0 < $column && $indents->indent($text) >= $column => $indents->outdented($text, $column),
+            default => null,
+        };
+
+        if (null === $inItem) {
             return new MarkdownWords()->in($text);
         }
 
-        $text = $this->withoutContainerMarkers(new MarkdownListIndents()->afterMarkers($text));
+        [, $text] = $indents->afterQuotes($inItem);
 
         return 1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text);
-    }
-
-    // Because "- > - ### Detail" holds a heading inside items and quotes in any nesting, every list and quote marker at the start of the line goes before the heading check.
-    private function withoutContainerMarkers(string $text): string
-    {
-        if (1 !== preg_match(self::QUOTE_MARKER, $text, $marker)) {
-            return $text;
-        }
-
-        $rest = substr($text, strlen($marker[0]));
-        $atMarker = (string) preg_replace('/^ {0,3}/', '', $rest);
-
-        return $this->withoutContainerMarkers(new MarkdownListIndents()->startsANestedItem($atMarker) ? new MarkdownListIndents()->afterMarkers($atMarker) : $rest);
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.

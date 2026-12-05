@@ -24,16 +24,18 @@ final readonly class MarkdownComments
      * @param array<int, MarkdownLineKind> $kinds
      * @param list<int>                    $depths
      * @param list<int>                    $itemColumns
+     * @param list<int>                    $quoteIndents
      */
     public function __construct(
         private array $contents,
         private array $kinds,
         private array $depths,
         private array $itemColumns,
+        private array $quoteIndents,
     ) {
         $visible = [];
         $hidden = [];
-        $comment = [false, false, 0, 0];
+        $comment = [false, false, 0, 0, 0];
 
         foreach ($contents as $index => $text) {
             $inside = $this->continues($comment, $index);
@@ -58,20 +60,34 @@ final readonly class MarkdownComments
 
     // An HTML block takes no lazy continuation, so it ends where its quote or list item ends; a comment that opened after text stays in its paragraph.
     /**
-     * @param array{bool, bool, int, int} $comment
+     * @param array{bool, bool, int, int, int} $comment
      */
     private function continues(array $comment, int $index): bool
     {
-        [$open, $inline, $depth, $column] = $comment;
+        [$open, $inline, $depth, $column, $quotes] = $comment;
 
-        return $open && ($inline || ($this->depths[$index] >= $depth && !$this->leavesItem($index, $column)));
+        return $open && ($inline || ($this->depths[$index] >= $depth && $this->staysInItem($index, $depth, $column, $quotes)));
     }
 
-    private function leavesItem(int $index, int $column): bool
+    // Because a comment in a quote inside an item goes on only on lines that stay in the item and repeat the quote's markers, those markers are counted from the item's content.
+    private function staysInItem(int $index, int $depth, int $column, int $quotes): bool
     {
+        $deeper = $this->depths[$index] - $depth;
+
+        // A line the page reads as quoted below a top-level item stays in it only when its first ">" sits in the item's content.
+        if (0 === $depth && 0 < $deeper && 0 < $column) {
+            return ($this->quoteIndents[$index] ?? 0) >= $column && $deeper >= $quotes;
+        }
+
         $text = $this->contents[$index];
 
-        return '' !== trim($text) && new MarkdownListIndents()->indent($text) < $column;
+        if ('' === trim($text)) {
+            return $deeper >= $quotes;
+        }
+
+        $indents = new MarkdownListIndents();
+
+        return $indents->indent($text) >= $column && $deeper + $indents->afterQuotes($indents->outdented($text, $column))[0] >= $quotes;
     }
 
     private function afterEnd(string $text): ?string
@@ -88,18 +104,20 @@ final readonly class MarkdownComments
 
     // The rest after "-->" is read like any line outside a comment, so a second comment opened on the closing line is tracked too.
     /**
-     * @param array{bool, bool, int, int} $closed
+     * @param array{bool, bool, int, int, int} $closed
      *
-     * @return array{string, array{bool, bool, int, int}}
+     * @return array{string, array{bool, bool, int, int, int}}
      */
     private function outside(string $text, int $index, array $closed): array
     {
         $text = $this->withoutClosed($text);
         $before = $this->beforeStart($text);
-        $inline = ($this->continues($closed, $index) && $closed[1]) || '' !== trim($this->withoutMarker($before, $this->kinds[$index]));
+        $column = $this->itemColumns[$index] ?? 0;
+        [$quotes, $after] = $this->withoutMarkers($before, $index, $column);
+        $inline = ($this->continues($closed, $index) && $closed[1]) || '' !== trim($after);
         $open = $before !== $text && (!$inline || $this->endsInParagraph($index));
 
-        return [$open ? $before : $text, [$open, $inline, $this->depths[$index], $this->itemColumns[$index] ?? 0]];
+        return [$open ? $before : $text, [$open, $inline, $this->depths[$index], $column, $quotes]];
     }
 
     private function withoutClosed(string $text): string
@@ -114,10 +132,19 @@ final readonly class MarkdownComments
         return false === $start ? $text : substr($text, 0, $start);
     }
 
-    // Because a "<!--" right after list markers starts an HTML block in the innermost item, the markers are no text before it.
-    private function withoutMarker(string $before, MarkdownLineKind $kind): string
+    // Because a "<!--" right after list and quote markers starts an HTML block in the innermost item or quote, the markers are no text before it.
+    /**
+     * @return array{int, string}
+     */
+    private function withoutMarkers(string $before, int $index, int $column): array
     {
-        return MarkdownLineKind::ListItem === $kind ? new MarkdownListIndents()->afterMarkers($before) : $before;
+        $indents = new MarkdownListIndents();
+
+        return match (true) {
+            MarkdownLineKind::ListItem === $this->kinds[$index] => $indents->afterQuotes($indents->afterMarkers($before)),
+            0 < $column && $indents->indent($before) >= $column => $indents->afterQuotes($indents->outdented($before, $column)),
+            default => [0, $before],
+        };
     }
 
     // Because an inline comment cannot cross a paragraph break, a "<!--" after text with a blank line before any "-->" is plain text and hides nothing.
