@@ -312,7 +312,7 @@ final readonly class RoundFixture
     // The fixture's one lock store, because the workers of one install share theirs and a worker on its own store would never find the publication taken.
     public function liveProgress(EntityManagerInterface $entities, ?LockFactory $locks = null): LiveRoundProgress
     {
-        return new LiveRoundProgress($this->rounds($entities), $this->updates, $locks ?? $this->locks,new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
+        return new LiveRoundProgress($this->rounds($entities), $this->updates, $locks ?? $this->locks, new StopRequests($this->ledger, $this->ledgerPayloads()), $this->noFailedJudgings());
     }
 
     // Over the fixture's network, so a test turns it offline between two steps; built anew each time, as each worker builds its own.
