@@ -1004,7 +1004,7 @@ A new PHPStan rule can be switched on before the code is clean: the violations i
 
 The `docs` gate keeps the documentation readable. A paragraph in `README.md` or under `docs/` may hold at most 80 words, and a page under `docs/user/` or `docs/guide/` at most 1500 words. A finding names the file, the line for a paragraph, and the limit, and says how to fix it: split the paragraph or page, or cut words.
 
-A page under `docs/architecture/` over 1500 words must open with an "In short" section, right below its title, of 1 to 120 words a reader sees. Comments and headings in it do not count, and neither does an "In short" heading inside a quote, a list item or after a comment on the same line. Pages that lacked such a summary when the rule arrived are listed under `summaries` in `ratchet/docs.json`.
+A page under `docs/architecture/` over 1500 words must open with an "In short" section, right below its title (or first on a page without a title), of 1 to 120 words a reader sees. Comments and headings in it do not count, and neither does an "In short" heading inside a quote, a list item or after a comment on the same line. Pages that lacked such a summary when the rule arrived are listed under `summaries` in `ratchet/docs.json`.
 
 Paragraphs and pages that were already too long are listed in `ratchet/docs.json`, a list apart from the PHPStan ratchet lists above. It names its cleanup issue in a required `cleanup` key, such as `"cleanup": "#4053"`, and it may only shrink: a new entry, a higher count or another cleanup issue fails. Deleting the list fails; an empty list is valid.
 
