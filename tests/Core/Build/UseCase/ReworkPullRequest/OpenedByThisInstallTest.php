@@ -106,7 +106,7 @@ final class OpenedByThisInstallTest extends TestCase
         self::assertTrue(new OpenedByThisInstall($ledger)->isOpenedHere('widgets', $this->listed($patched)));
     }
 
-    // Recorded with the fields PushRecords writes, the opening being whatever the opener answered.
+    // Recorded with the fields PushRecords writes and the opening the opener answered, because the check reads only such rows.
     private function pushAndRecord(ScriptedGitHub $github, InMemoryLedger $ledger): OpenedChange
     {
         $opened = $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('T', 'B')));
@@ -116,16 +116,16 @@ final class OpenedByThisInstallTest extends TestCase
         return $opened;
     }
 
-    private function listed(OpenedChange $opened): OpenChange
-    {
-        return new OpenChange($opened->id, new CommitId(self::HEAD), new DateTimeImmutable('2026-12-01T10:00:00Z'));
-    }
-
     /**
      * @return list<string>
      */
     private function methodsOf(ScriptedGitHub $github): array
     {
         return array_map(static fn (array $write): string => explode(' ', $write[0])[0], $github->writes);
+    }
+
+    private function listed(OpenedChange $opened): OpenChange
+    {
+        return new OpenChange($opened->id, new CommitId(self::HEAD), new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 }

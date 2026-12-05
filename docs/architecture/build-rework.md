@@ -15,7 +15,9 @@ Issue #4394, part 1 of #1817. `intakt:build:rework <project> <number>` decides w
 `DecideRework::decide()` runs these in order and stops at the first refusal:
 
 1. **Open:** `OpenChanges::listOpen(<project>, null)` (`GitHubWatchReads` in the container); the change whose address `ChangeAddress::pullRequestNumber()` reads as `<number>` is the pull request. None: `not_open`.
-2. **Opened by this install:** `OpenedByThisInstall::isOpenedHere()` looks for one of this install's own `change_opened` rows (the ones `PushRecords` appends) of the project that names the pull request (`ChangeAddress::sameChange()`) with `opening` `created`. Never the forge's author, because two installs of the same App share its bot account, and never the title, a label or the branch name. An `updated` opening, a push to another's pull request, does not count, and neither does `updated_own`, which the GitHub opener answers for a `PATCH` of an open pull request of the App's bot account: another install of the App may have opened it. A later push of the creating install still passes through its earlier `created` row. Otherwise: `not_opened_by_intakt`.
+2. **Opened by this install:** `OpenedByThisInstall::isOpenedHere()` looks for one of this install's own `change_opened` rows (the ones `PushRecords` appends) of the project that names the pull request (`ChangeAddress::sameChange()`) with `opening` `created`. Never the forge's author, because two installs of the same App share its bot account, and never the title, a label or the branch name. Otherwise: `not_opened_by_intakt`.
+
+   An `updated` opening, a push to another's pull request, does not count, and neither does `updated_own`, which the GitHub opener answers for a `PATCH` of an open pull request of the App's bot account: another install of the App may have opened it. A later push of the creating install still passes through its earlier `created` row.
 
    Two limits:
 
