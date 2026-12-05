@@ -65,6 +65,20 @@ final class ReviewFlowHandlerTest extends KernelTestCase
         self::assertLoggedError('info', 'The weekly flow review of project alpha returned 1 findings.');
     }
 
+    public function testEachReviewFlowStartsExactlyOneSessionForItsOwnProject(): void
+    {
+        $this->answer = new FlowReviewAnswer([]);
+        $handler = $this->handler($this->work(new OpenTask(1, 'Task 1', TaskPriority::Normal, [])));
+
+        $handler(new ReviewFlow('alpha'));
+        $handler(new ReviewFlow('beta'));
+
+        self::assertSame(['alpha', 'beta'], array_map(static fn (FlowReviewRequest $session): string => $session->project, $this->sessions));
+        self::assertStringStartsWith('Flow report of project beta:', $this->sessions[1]->report);
+        self::assertLoggedError('info', 'The weekly flow review of project alpha returned 0 findings.');
+        self::assertLoggedError('info', 'The weekly flow review of project beta returned 0 findings.');
+    }
+
     public function testAProjectWhoseOpenWorkCannotBeReadStartsNoSessionAndSaysWhy(): void
     {
         $this->handler(null)(new ReviewFlow('alpha'));

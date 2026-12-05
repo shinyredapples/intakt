@@ -5,16 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Maintainer\UseCase\ReviewFlow;
 
 use Intakt\Core\Maintainer\UseCase\ReviewFlow\MaintainerSchedule;
-use Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlow;
+use Intakt\Core\Maintainer\UseCase\ReviewFlow\ReviewFlowDue;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Scheduler\Generator\MessageGenerator;
 
 #[CoversClass(MaintainerSchedule::class)]
-#[UsesClass(ReviewFlow::class)]
+#[UsesClass(ReviewFlowDue::class)]
 final class MaintainerScheduleTest extends TestCase
 {
     private const array PROJECTS = ['alpha' => [], 'beta' => []];
@@ -57,9 +59,28 @@ final class MaintainerScheduleTest extends TestCase
         self::assertSame(['alpha', 'beta'], $this->projectsReviewed($this->consumer($state, $clock)));
     }
 
-    private function consumer(ArrayAdapter $state, MockClock $clock): MessageGenerator
+    public function testASecondConsumerPollingWhileTheFirstSendsTheDueRunSendsNothing(): void
     {
-        return new MessageGenerator(new MaintainerSchedule(self::PROJECTS, $state), 'maintainer', $clock);
+        $state = new ArrayAdapter();
+        $locks = new LockFactory(new InMemoryStore());
+        $clock = new MockClock('2026-12-07 05:59:00 UTC');
+        $first = $this->consumer($state, $clock, $locks);
+        $second = $this->consumer($state, $clock, $locks);
+        self::assertSame([], $this->projectsReviewed($first));
+        self::assertSame([], $this->projectsReviewed($second));
+        $clock->modify('+1 minute');
+
+        $firstPoll = $first->getMessages();
+        self::assertNotNull($firstPoll->current());
+
+        self::assertSame([], $this->projectsReviewed($second));
+        iterator_to_array($firstPoll, false);
+        self::assertSame([], $this->projectsReviewed($second));
+    }
+
+    private function consumer(ArrayAdapter $state, MockClock $clock, LockFactory $locks = new LockFactory(new InMemoryStore())): MessageGenerator
+    {
+        return new MessageGenerator(new MaintainerSchedule(self::PROJECTS, $state, $locks), 'maintainer', $clock);
     }
 
     /**
@@ -83,7 +104,7 @@ final class MaintainerScheduleTest extends TestCase
     {
         $projects = [];
         foreach ($consumer->getMessages() as $message) {
-            self::assertInstanceOf(ReviewFlow::class, $message);
+            self::assertInstanceOf(ReviewFlowDue::class, $message);
             $projects[] = $message->project;
         }
         sort($projects);

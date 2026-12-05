@@ -1218,9 +1218,9 @@ When the list of open issues comes back incomplete, or a read of comments, miles
 
 ### The weekly flow review
 
-Every Monday at 06:00 UTC, Intakt builds the same report for each project with a `watch` section and hands it to one Maintainer session, on the project's `standard` tier and charged to that project. The image's scheduler process runs it (`messenger:consume scheduler_watcher scheduler_retention scheduler_maintainer`); outside the image, start that consumer and `messenger:consume async`, which runs the session. A week missed while no scheduler ran is reviewed once when it starts again, not once per missed week.
+Every Monday at 06:00 UTC, Intakt builds the same report for each project with a `watch` section and hands it to one Maintainer session, on the project's `standard` tier and charged to that project. The image's scheduler process runs it (`messenger:consume scheduler_watcher scheduler_retention scheduler_maintainer`); outside the image, start that consumer and `messenger:consume async`, which runs the session. A week missed while no scheduler ran is reviewed once when it starts again, not once per missed week, and two schedulers running at once start one session, not two.
 
-The session has no tools and changes nothing: it reads the report as data and answers with findings, each a cause, a change and a check. Today Intakt only checks the answer and logs `The weekly flow review of project <project> returned <n> findings.`; an answer that does not fit logs an error that the session failed. Filing findings as tasks is not built yet. A project whose open work cannot be read gets no session, and the log says so as a warning.
+The session has no tools and changes nothing: it reads the report as data and answers with findings, each a cause, a change and a check, none of them blank. Today Intakt only checks the answer and logs `The weekly flow review of project <project> returned <n> findings.`; an answer that does not fit logs an error that the session failed. Filing findings as tasks is not built yet. A project whose open work cannot be read gets no session, and the log says so as a warning.
 
 ### Closing finished umbrellas
 
