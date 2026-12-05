@@ -2031,7 +2031,7 @@ final class BuildTaskTest extends TestCase
         $file = $this->mirrors.'-key';
         $key = new SigningKey(is_file($file) ? $file : PushScenario::generateKey($file), new Filesystem(), new GuardedRun());
 
-        return new PushBranch($branches, new SignedCommits($branches, $key), new PushRecords(new ReadBackLedger($ledger)), $this->changes, new LockFactory(new InMemoryStore()));
+        return new PushBranch($branches, new SignedCommits($branches, $key), new PushRecords(new ReadBackLedger($ledger)), $this->changes, new LockFactory(new InMemoryStore()), new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()));
     }
 
     // Lists what the test leaves open at the moment of the read, so one run can open a pull request and the next find it open or closed.
