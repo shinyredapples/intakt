@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Gates;
+
+use Intakt\Gates\MachineAddressLines;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(MachineAddressLines::class)]
+final class MachineAddressLinesTest extends TestCase
+{
+    #[DataProvider('refusedLines')]
+    public function testARefusedAddressOrPathIsNamedWithItsLine(string $line, string $named): void
+    {
+        $found = new MachineAddressLines("first line\n".$line."\n", 'docs/notes.md')->addressesByLineNumber();
+
+        self::assertSame([2 => [$named]], $found);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedLines(): iterable
+    {
+        yield 'the 10/8 range' => ['host: 10.1.2.3', 'private network address 10.1.2.3'];
+        yield 'the 172.16/12 range' => ['host=172.20.0.5', 'private network address 172.20.0.5'];
+        yield 'the 192.168/16 range' => ['http://192.168.1.10:80/', 'private network address 192.168.1.10'];
+        yield 'a quoted path' => ["'/srv/x.git'", 'machine path /srv/x.git'];
+        yield 'the root-user directory' => ['HOME=/root', 'machine path /root'];
+        yield 'after a colon' => ['volume:/root/data', 'machine path /root/data'];
+        yield 'ending a sentence' => ['It lives in /root.', 'machine path /root'];
+        yield 'at the start of the text' => ['/home/someone', 'machine path /home/someone'];
+        yield 'inside the container home' => ['cd /home/ci/vendor', 'machine path /home/ci/vendor'];
+        yield 'the container home and a period' => ['cat /home/ci.', 'machine path /home/ci'];
+        yield 'the bare home directory' => ['HOME=/home', 'machine path /home'];
+        yield 'a Markdown link target' => ['[setup](/srv/x)', 'machine path /srv/x'];
+        yield 'a local file URL' => ['file:///home/x', 'machine path /home/x'];
+        yield 'a quote after a parenthesis' => ['See (above). "/root/work" holds it.', 'machine path /root/work'];
+        yield 'a backtick after a parenthesis' => ['See (above). `/home/x` holds it.', 'machine path /home/x'];
+        yield 'a comma in a name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
+        yield 'an escaped space' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
+        yield 'an input redirection' => ['cat </srv/x', 'machine path /srv/x'];
+        yield 'an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
+        yield 'a file URL naming localhost' => ['file://localhost/opt/x', 'machine path /opt/x'];
+        yield 'an upper-case file URL' => ['FILE://LOCALHOST/srv/x', 'machine path /srv/x'];
+        yield 'a plus sign' => ['mkdir /home/ci+backup', 'machine path /home/ci+backup'];
+        yield 'a path in bold' => ['**/srv/data**', 'machine path /srv/data**'];
+        yield 'after a semicolon' => ['ls;/root/x', 'machine path /root/x'];
+        yield 'after a shell and' => ['cd x&&/opt/x', 'machine path /opt/x'];
+        yield 'text after a quoted container home' => ['cd "/home/ci"/backup', 'machine path /home/ci'];
+        yield 'a quote after the container home' => ["cat /home/ci'/backup'", 'machine path /home/ci'];
+        yield 'a shell period' => ['sh -c \'cd "$1"\' . "/srv/x"', 'machine path /srv/x'];
+        yield 'a Markdown period' => ['It is "a"."/srv/x"', 'machine path /srv/x'];
+        yield 'PHP concatenation outside PHP' => ["\$root.'/home/x'", 'machine path /home/x'];
+    }
+
+    #[DataProvider('refusedPhpLines')]
+    public function testARefusedPathInAPhpFileIsNamed(string $line, string $named): void
+    {
+        $found = new MachineAddressLines($line, 'src/Sample.php')->addressesByLineNumber();
+
+        self::assertSame([1 => [$named]], $found);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function refusedPhpLines(): iterable
+    {
+        yield 'after a parenthesis' => ['// See (above). "/root/work"', 'machine path /root/work'];
+        yield 'after a quoted word' => ['// Run "make". "/home/bob/x"', 'machine path /home/bob/x'];
+    }
+
+    #[DataProvider('allowedLines')]
+    public function testAnAllowedAddressOrPathIsNotNamed(string $line): void
+    {
+        self::assertSame([], new MachineAddressLines($line, 'docs/notes.md')->addressesByLineNumber());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function allowedLines(): iterable
+    {
+        yield 'loopback' => ['http://127.0.0.1:8888 and localhost'];
+        yield 'the documentation ranges' => ['192.0.2.10, 198.51.100.7, 203.0.113.9 and 2001:db8::1'];
+        yield 'just outside the 172.16/12 range' => ['172.32.0.1 and 172.15.255.255'];
+        yield 'no address' => ['10.1.2.3.4, 1.10.0.1 and 10.1.2.300'];
+        yield 'a database URL logging in as root' => ['DATABASE_URL: mysql://root@db:3306/intakt'];
+        yield 'a root user in a quoted URL' => ['"mariadb://root@localhost/app"'];
+        yield 'a path inside a URL' => ['https://x.com/home and http://localhost/root'];
+        yield 'a longer directory name' => ['/rootfs, /root-ca and /homes/x'];
+        yield 'a relative path' => ['tests/home/x and var/srv/x'];
+        yield 'the container home' => ['mkdir /home/ci'];
+        yield 'a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
+        yield 'the container home as a mount' => ['--tmpfs /home/ci'];
+        yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
+        yield 'the quoted container home' => ['cd "/home/ci" && ls'];
+    }
+
+    #[DataProvider('allowedPhpLines')]
+    public function testAPhpSuffixAfterConcatenationIsNotNamedInAPhpFile(string $line): void
+    {
+        self::assertSame([], new MachineAddressLines($line, 'src/Sample.php')->addressesByLineNumber());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function allowedPhpLines(): iterable
+    {
+        yield 'a suffix after a variable' => ["\$this->root.'/home/x' and \$tree . '/root'"];
+        yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
+        yield 'a suffix after an index' => ["\$list[0] . '/home'"];
+    }
+
+    public function testASiblingOfTheContainerHomeIsRefused(): void
+    {
+        $found = new MachineAddressLines("--tmpfs /home/ci:rw\n--tmpfs /home/someone:rw\n", 'run.sh')->addressesByLineNumber();
+
+        self::assertSame([2 => ['machine path /home/someone']], $found);
+    }
+
+    public function testEveryRefusedAddressOnALineIsNamed(): void
+    {
+        $found = new MachineAddressLines("10.0.0.1 and [/srv/a, /srv/b] and 192.168.0.1\r\n", 'notes.txt')->addressesByLineNumber();
+
+        self::assertSame([1 => ['private network address 10.0.0.1', 'private network address 192.168.0.1', 'machine path /srv/a', 'machine path /srv/b']], $found);
+    }
+}

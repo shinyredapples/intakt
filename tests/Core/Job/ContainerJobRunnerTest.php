@@ -142,21 +142,21 @@ final class ContainerJobRunnerTest extends TestCase
 
     public function testInputsAreMountedReadOnlyAndTheOutputDirectoryIsTheOnlyWritableMount(): void
     {
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         $mounts = $this->mountsOf('build-1');
         self::assertSame([
-            ['Type' => 'bind', 'Source' => '/srv/mirror/sample.git', 'Target' => '/input/repository', 'ReadOnly' => true],
+            ['Type' => 'bind', 'Source' => '/data/mirror/sample.git', 'Target' => '/input/repository', 'ReadOnly' => true],
             ['Type' => 'bind', 'Source' => $this->root.'/build-1', 'Target' => '/output', 'ReadOnly' => false],
         ], $mounts);
     }
 
     public function testAKeptFolderIsMountedWritableAfterTheOutputDirectoryAndNamedInTheEnvironment(): void
     {
-        $this->whenJobRuns(new JobSpec(new JobId('install-1'), 'sample:latest', new JobCommand('true'), [], new JobLimits(self::MEMORY, 1.0, 60), JobEgress::none(), new JobKeptFolder('/srv/installs/1')));
+        $this->whenJobRuns(new JobSpec(new JobId('install-1'), 'sample:latest', new JobCommand('true'), [], new JobLimits(self::MEMORY, 1.0, 60), JobEgress::none(), new JobKeptFolder('/data/installs/1')));
 
         self::assertSame(
-            ['Type' => 'bind', 'Source' => '/srv/installs/1', 'Target' => '/kept', 'ReadOnly' => false],
+            ['Type' => 'bind', 'Source' => '/data/installs/1', 'Target' => '/kept', 'ReadOnly' => false],
             array_last($this->mountsOf('install-1')),
         );
         $environment = $this->engine->definitionOf('install-1')['Env'];
@@ -717,7 +717,7 @@ final class ContainerJobRunnerTest extends TestCase
 
     public function testTheStartCheckRunsBeforeTheJobsCommandAndChecksItsInputs(): void
     {
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         $definition = $this->engine->definitionOf('build-1');
         self::assertIsArray($definition['Entrypoint']);
@@ -758,7 +758,7 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->jobStandardError('build-1', self::FAILED_INPUT_CHECK);
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'check' => 'input', 'reason' => '/input/repository is not readable'], $this->ledger->payloads()[0]);
@@ -773,7 +773,7 @@ final class ContainerJobRunnerTest extends TestCase
             return [0, false];
         });
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame('input', $this->ledger->payloads()[0]['check'] ?? null);
@@ -783,7 +783,7 @@ final class ContainerJobRunnerTest extends TestCase
     {
         $this->engine->jobStandardError('build-1', self::FAILED_INPUT_CHECK."intakt-start-check: full mode\n");
 
-        $this->whenJobRuns($this->spec('build-1', [new JobInput('/srv/mirror/sample.git', '/input/repository')]));
+        $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
 
         self::assertSame([LedgerEventKind::JobStartCheckFailed, LedgerEventKind::JobEnded], $this->ledger->kinds());
         self::assertSame(['job' => 'build-1', 'check' => 'input', 'reason' => '/input/repository is not readable'], $this->ledger->payloads()[0]);

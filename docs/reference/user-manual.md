@@ -731,7 +731,7 @@ A failed run is never reused, only the latest pass is kept, and a pass counts on
 For example:
 
 ```
-{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins"]}
+{"static":["cs","rector",...,"ratchet","docs","workflows","left-undone","ignored","ai-pins","addresses"],"order":["cs","phpstan","rector",...,"container","ratchet","docs","workflows","left-undone","ignored","routes","registration","ai-pins","addresses"]}
 ```
 
 With any other argument beside it, `bin/check` runs no gate: it prints an `error` line with its usage and exits with 2. A normal `bin/check` run is unchanged: it still starts the static gates before the gates that run your change's code.
@@ -866,6 +866,16 @@ A failure names the exit code when the console exited with a nonzero one; no tex
 ## When `bin/check` reports an event subscriber
 
 Listeners are declared with Symfony's attributes, so the `architecture` gate refuses a class in `src/` that implements `EventSubscriberInterface`, and an interface in `src/` that extends it, with the finding `... should not implement Symfony\Component\EventDispatcher\EventSubscriberInterface because listeners use Symfony's attributes: declare each listener method with #[AsEventListener] instead of implementing EventSubscriberInterface`. Remove the interface and `getSubscribedEvents()`, and put `#[AsEventListener(event: ..., method: ..., priority: ...)]` on the class or the method, keeping the event and priority it subscribed with. Run `php bin/console debug:event-dispatcher <event>` to see the order afterwards. The rule judges named classes and interfaces in `src/`; an anonymous class (`new class implements EventSubscriberInterface`) is a known gap the rule does not check.
+
+## When `bin/check` reports a machine address
+
+The `addresses` gate of `bin/check` (also with `--fast`) reads every tracked file and every untracked file that `.gitignore` does not exclude, skipping binary files and reading a symlink's target, not following it. It refuses a private network address (the RFC 1918 IPv4 ranges) and an absolute path into a Linux host's home, service, add-on software or root-user directory. Each finding names the file, the line and the address, then says how to comply.
+
+Replace the address with `localhost`, loopback, a documentation address (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` or `2001:db8::/32`), or a relative path.
+
+A path starts anywhere except after a letter, a digit, `_`, `.`, `-`, `~` or `/`, so `root` in `mysql://root@db/app` is no path, but a `file://` or `file://localhost` path is. Only in a `.php` file is a quoted string after PHP's `.` operator no path.
+
+The gate allows the exact container paths of the project's CI image only as a whole shell word (followed by the line end, whitespace, `:` or one of `,;)]}>`), and exempts its own two test files.
 
 ## When `bin/check` reports a Symfony AI version that is not pinned
 
