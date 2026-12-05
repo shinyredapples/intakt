@@ -39,6 +39,33 @@ final class CallRecordsTest extends TestCase
         self::assertSame(2, $records->mostAtOnce());
     }
 
+    public function testACallThatEndsAtTheMomentItStartsStillRan(): void
+    {
+        self::assertSame(1, new CallRecords([new ScriptedCall(1, 10, 5, 100.0, 100.0)])->mostAtOnce());
+    }
+
+    public function testACallThatEndsAtTheMomentItStartsOverlapsACallStillRunning(): void
+    {
+        $records = new CallRecords([new ScriptedCall(1, 10, 5, 99.0, 101.0), new ScriptedCall(2, 11, 5, 100.0, 100.0)]);
+
+        self::assertSame(2, $records->mostAtOnce());
+    }
+
+    public function testTheSoleCallOfAScriptDirectoryThatEndedAtOnceRan(): void
+    {
+        $path = new Filesystem()->tempnam(sys_get_temp_dir(), 'records-');
+        new Filesystem()->remove($path);
+        new Filesystem()->mkdir($path);
+        $scripts = new ScriptDirectory($path, new MockClock('@1000'));
+        $scripts->callEnded($scripts->callStarted());
+
+        try {
+            self::assertSame(1, CallRecords::in($scripts)->mostAtOnce());
+        } finally {
+            new Filesystem()->remove($path);
+        }
+    }
+
     public function testNoCallsMeansNothingRanAtOnce(): void
     {
         self::assertSame([0, 0, 0], [new CallRecords([])->count(), new CallRecords([])->mostAtOnce(), new CallRecords([])->processes()]);

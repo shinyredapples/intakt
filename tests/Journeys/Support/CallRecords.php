@@ -23,23 +23,13 @@ final readonly class CallRecords
         return count($this->calls);
     }
 
-    // An unended call keeps running because its end may only be missing, and a call starting when another ends is no overlap because the second needed the first to be done.
+    // Counted at each call's start, where the most at once is always reached: the call itself always counts, even one that ended at the same moment, an unended call keeps running because its end may only be missing, and a call starting when another ends is no overlap because the second needed the first to be done.
     public function mostAtOnce(): int
     {
-        $moments = [];
-
-        foreach ($this->calls as $call) {
-            $moments[] = [$call->startedAt, 1];
-            $moments[] = [$call->endedAt ?? INF, -1];
-        }
-
-        usort($moments, static fn (array $one, array $other): int => [$one[0], $one[1]] <=> [$other[0], $other[1]]);
-        $running = 0;
         $most = 0;
 
-        foreach ($moments as [, $change]) {
-            $running += $change;
-            $most = max($most, $running);
+        foreach ($this->calls as $call) {
+            $most = max($most, count(array_filter($this->calls, static fn (ScriptedCall $other): bool => $other === $call || ($other->startedAt <= $call->startedAt && ($other->endedAt ?? INF) > $call->startedAt))));
         }
 
         return $most;

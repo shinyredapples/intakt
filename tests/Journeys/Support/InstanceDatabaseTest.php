@@ -4,94 +4,137 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Journeys\Support;
 
+use ArrayIterator;
+use ArrayObject;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
+use RecursiveArrayIterator;
+use stdClass;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\Connection as QueueConnection;
+use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use UnexpectedValueException;
 
+// The rows are written by a Doctrine transport with the serializer the app configures, so the helper reads what an install really stores.
 #[CoversClass(InstanceDatabase::class)]
-final class InstanceDatabaseTest extends TestCase
+final class InstanceDatabaseTest extends KernelTestCase
 {
-    private const string WANTED = ScriptedCall::class;
-
     private Connection $connection;
 
-    public function testAMessageWhoseHeadersTypeIsExactlyTheClassCountsAsQueued(): void
-    {
-        $this->insert('body', ['type' => self::WANTED]);
+    private SerializerInterface $serializer;
 
-        self::assertSame(1, new InstanceDatabase($this->connection)->queued(self::WANTED));
+    private DoctrineTransport $queue;
+
+    public function testAMessageOfExactlyTheClassCountsAsQueued(): void
+    {
+        $this->queue->send(new Envelope(new ScriptedCall(1, 10, 5, 1.0, null)));
+        $this->queue->send(new Envelope(new stdClass()));
+
+        self::assertSame(1, $this->records()->queued(ScriptedCall::class));
     }
 
-    public function testAMessageWhoseBodyOnlyMentionsTheClassNameIsNotQueued(): void
+    public function testAMessageThatOnlyMentionsTheClassNameIsNotQueued(): void
     {
-        $this->insert(self::WANTED, ['type' => 'Other\Message']);
+        $this->queue->send(new Envelope(new ArrayObject([ScriptedCall::class => ScriptedCall::class])));
 
-        self::assertSame(0, new InstanceDatabase($this->connection)->queued(self::WANTED));
+        self::assertSame(0, $this->records()->queued(ScriptedCall::class));
     }
 
-    public function testATypeThatOnlyContainsTheClassNameIsNotQueued(): void
+    public function testAMessageOfASubclassIsNotQueuedAsItsParent(): void
     {
-        $this->insert('body', ['type' => self::WANTED.'Later']);
-        $this->insert('body', ['type' => 'Prefix\\'.self::WANTED]);
+        $this->queue->send(new Envelope(new RecursiveArrayIterator()));
 
-        self::assertSame(0, new InstanceDatabase($this->connection)->queued(self::WANTED));
+        self::assertSame([0, 1], [$this->records()->queued(ArrayIterator::class), $this->records()->queued(RecursiveArrayIterator::class)]);
     }
 
-    public function testAMessageWithARedeliveryStampHeaderKeyCountsAsRetried(): void
+    public function testAMessageSentAgainWithARedeliveryStampCountsAsRetried(): void
     {
-        $this->insert('body', ['type' => self::WANTED, 'X-Message-Stamp-'.RedeliveryStamp::class => '[]']);
-        $this->insert('body', ['type' => self::WANTED]);
+        $this->queue->send(new Envelope(new stdClass(), [new RedeliveryStamp(1)]));
+        $this->queue->send(new Envelope(new stdClass()));
 
-        self::assertSame(1, new InstanceDatabase($this->connection)->retried(self::WANTED));
+        self::assertSame([2, 1], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class)]);
     }
 
-    public function testAMessageThatMentionsTheStampOnlyInItsBodyOrAHeaderValueIsNotRetried(): void
+    public function testAMessageThatOnlyMentionsTheStampIsNotRetried(): void
     {
-        $this->insert(RedeliveryStamp::class, ['type' => self::WANTED]);
-        $this->insert('body', ['type' => self::WANTED, 'X-Other' => RedeliveryStamp::class]);
+        $this->queue->send(new Envelope(new ArrayObject([RedeliveryStamp::class => 'X-Message-Stamp-'.RedeliveryStamp::class])));
 
-        self::assertSame(0, new InstanceDatabase($this->connection)->retried(self::WANTED));
+        self::assertSame(0, $this->records()->retried(ArrayObject::class));
     }
 
     public function testARetriedMessageOfAnotherClassIsNotCounted(): void
     {
-        $this->insert('body', ['type' => 'Other\Message', 'X-Message-Stamp-'.RedeliveryStamp::class => '[]']);
+        $this->queue->send(new Envelope(new ArrayObject(), [new RedeliveryStamp(1)]));
 
-        self::assertSame(0, new InstanceDatabase($this->connection)->retried(self::WANTED));
+        self::assertSame(0, $this->records()->retried(stdClass::class));
+    }
+
+    public function testAMessageInTheFailureQueueIsNeitherQueuedNorRetried(): void
+    {
+        new DoctrineTransport(new QueueConnection(['queue_name' => 'failed'], $this->connection), $this->serializer)->send(new Envelope(new stdClass(), [new RedeliveryStamp(0)]));
+
+        self::assertSame([0, 0], [$this->records()->queued(stdClass::class), $this->records()->retried(stdClass::class)]);
     }
 
     public function testHeadersThatAreNotJsonFailInsteadOfCountingAsNothing(): void
     {
-        $this->connection->executeStatement("INSERT INTO messenger_messages (body, headers) VALUES ('body', 'not json')");
+        $this->insertWithHeaders('not json');
 
         $this->expectException(UnexpectedValueException::class);
 
-        new InstanceDatabase($this->connection)->queued(self::WANTED);
+        $this->records()->queued(stdClass::class);
     }
 
-    public function testHeadersThatAreNotAnObjectFail(): void
+    public function testHeadersThatAreAJsonListFail(): void
     {
-        $this->connection->executeStatement("INSERT INTO messenger_messages (body, headers) VALUES ('body', '\"text\"')");
+        $this->insertWithHeaders('["not an object"]');
 
         $this->expectException(UnexpectedValueException::class);
 
-        new InstanceDatabase($this->connection)->retried(self::WANTED);
+        $this->records()->retried(stdClass::class);
+    }
+
+    public function testABodyTheSerializerCannotDecodeFails(): void
+    {
+        $this->connection->executeStatement("INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES ('not a message', '[]', 'default', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
+
+        $this->expectException(UnexpectedValueException::class);
+
+        $this->records()->queued(stdClass::class);
+    }
+
+    public function testAMessageOfAClassThatNoLongerExistsFails(): void
+    {
+        $this->queue->send(new Envelope(new stdClass()));
+        $this->connection->executeStatement("UPDATE messenger_messages SET body = REPLACE(body, 'O:8:\\\"stdClass\\\"', 'O:7:\\\"Missing\\\"')");
+
+        $this->expectException(UnexpectedValueException::class);
+
+        $this->records()->queued(stdClass::class);
     }
 
     protected function setUp(): void
     {
+        $serializer = self::getContainer()->get('messenger.default_serializer');
+        assert($serializer instanceof SerializerInterface);
+        $this->serializer = $serializer;
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $this->connection->executeStatement('CREATE TABLE messenger_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, headers TEXT NOT NULL)');
+        $this->queue = new DoctrineTransport(new QueueConnection([], $this->connection), $this->serializer);
+        $this->queue->setup();
     }
 
-    /**
-     * @param array<string, string> $headers
-     */
-    private function insert(string $body, array $headers): void
+    private function records(): InstanceDatabase
     {
-        $this->connection->executeStatement('INSERT INTO messenger_messages (body, headers) VALUES (?, ?)', [$body, json_encode($headers, JSON_THROW_ON_ERROR)]);
+        return new InstanceDatabase($this->connection, $this->serializer);
+    }
+
+    private function insertWithHeaders(string $headers): void
+    {
+        $this->queue->send(new Envelope(new stdClass()));
+        $this->connection->executeStatement('UPDATE messenger_messages SET headers = ?', [$headers]);
     }
 }
