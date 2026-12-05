@@ -118,7 +118,7 @@ final readonly class MachineAddressLines
         foreach ($matches[0] as [, $offset]) {
             [$path, $after] = $this->wholePathAt($line, $offset);
 
-            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) &&!$this->isContainerPath($path, $after)) {
+            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) && !$this->isContainerPath($path, $after)) {
                 $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
