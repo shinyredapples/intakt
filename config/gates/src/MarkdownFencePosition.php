@@ -13,6 +13,7 @@ final readonly class MarkdownFencePosition
         public array $lists,
         public ?string $fence,
         public MarkdownLineKind $kind,
+        public bool $inComment = false,
     ) {
     }
 }

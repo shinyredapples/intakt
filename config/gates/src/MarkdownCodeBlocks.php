@@ -6,6 +6,10 @@ namespace Intakt\Gates;
 
 final readonly class MarkdownCodeBlocks
 {
+    private const string COMMENT_START = '/^ {0,3}<!--(.*)$/';
+
+    private const string COMMENT_END = '-->';
+
     public function __construct(
         private FencedCodeBlocks $fences,
         private MarkdownListIndents $indents,
@@ -31,6 +35,11 @@ final readonly class MarkdownCodeBlocks
 
     private function after(string $line, MarkdownFencePosition $before): MarkdownFencePosition
     {
+        // An HTML comment block holds no Markdown up to its "-->", so a fence inside it opens no code block.
+        if ($before->inComment) {
+            return new MarkdownFencePosition($before->lists, null, MarkdownLineKind::Blank, !str_contains($line, self::COMMENT_END));
+        }
+
         $open = '' === trim($line) ? $before->lists : $this->indents->within($before->lists, $this->indents->indent($line));
 
         // CommonMark ends an item at a line indented less than its content, so a fence the item holds ends there too.
@@ -63,10 +72,15 @@ final readonly class MarkdownCodeBlocks
      */
     private function opening(string $line, MarkdownFencePosition $before, array $open): MarkdownFencePosition
     {
-        $fence = $this->fences->fenceAfter($this->indents->outdented($line, $this->indents->innermost($open)), null);
+        $content = $this->indents->outdented($line, $this->indents->innermost($open));
+        $fence = $this->fences->fenceAfter($content, null);
 
         if (null !== $fence) {
             return new MarkdownFencePosition($open, $fence, MarkdownLineKind::Code);
+        }
+
+        if (1 === preg_match(self::COMMENT_START, $content, $start)) {
+            return new MarkdownFencePosition($open, null, MarkdownLineKind::Blank, !str_contains($start[1], self::COMMENT_END));
         }
 
         $kind = new MarkdownTextLines($this->fences, $this->indents)->kindOf($line, $before->kind, $open);

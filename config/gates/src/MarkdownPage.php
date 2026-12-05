@@ -21,6 +21,9 @@ final readonly class MarkdownPage
     /** @var array<int, MarkdownLineKind> */
     private array $kinds;
 
+    /** @var array<int, MarkdownLineKind> */
+    private array $fenced;
+
     /**
      * @param list<string> $blankedLines
      * @param list<int>    $fencedLines
@@ -39,10 +42,8 @@ final readonly class MarkdownPage
 
         $this->depths = $depths;
         $this->contents = $contents;
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($depths, $contents, $this->tableRows());
-
-        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
-        $this->kinds = array_replace($kinds, array_intersect_key(array_fill_keys($fencedLines, MarkdownLineKind::Code), $kinds));
+        $this->fenced = array_fill_keys($fencedLines, MarkdownLineKind::Code);
+        $this->kinds = $this->kindsOf($contents);
     }
 
     /**
@@ -85,9 +86,26 @@ final readonly class MarkdownPage
 
     public function summary(): ?MarkdownSummary
     {
-        $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents())->headingsInItems($this->depths, $this->contents, $this->tableRows());
+        $comments = new MarkdownComments($this->contents, $this->kinds, $this->depths);
+        // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
+        $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
+        $kinds = $this->kindsOf($shown);
+        $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents())->headingsInItems($this->depths, $shown, $this->tableRows($shown));
 
-        return new MarkdownSummaryReader($this->depths, $this->contents, $this->kinds, $headingsInItems, new MarkdownComments($this->contents, $this->kinds, $this->depths))->summary();
+        return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, new MarkdownComments($this->contents, $kinds, $this->depths))->summary();
+    }
+
+    /**
+     * @param list<string> $contents
+     *
+     * @return array<int, MarkdownLineKind>
+     */
+    private function kindsOf(array $contents): array
+    {
+        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($this->depths, $contents, $this->tableRows($contents));
+
+        // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
+        return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
     }
 
     /**
@@ -106,25 +124,27 @@ final readonly class MarkdownPage
     }
 
     /**
+     * @param list<string> $contents
+     *
      * @return array<int, true>
      */
-    private function tableRows(): array
+    private function tableRows(array $contents): array
     {
         $rows = [];
 
-        foreach (array_keys($this->contents) as $index) {
+        foreach ($contents as $index => $content) {
             if (isset($rows[$index])) {
                 continue;
             }
 
-            if ($this->startsATable($index)) {
-                $rows += $this->tableFrom($index);
+            if ($this->startsATable($contents, $index)) {
+                $rows += $this->tableFrom($contents, $index);
 
                 continue;
             }
 
             // A framed line without a delimiter row marks only itself, so the prose after a one-row highlights fragment still counts.
-            if (1 === preg_match(self::FRAMED_LINE, $this->contents[$index]) && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $this->contents[$index])) {
+            if (1 === preg_match(self::FRAMED_LINE, $content) && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $content)) {
                 $rows[$index] = true;
             }
         }
@@ -161,29 +181,34 @@ final readonly class MarkdownPage
         return MarkdownLineKind::Code === $this->kinds[$index] ? 0 : new MarkdownWords()->in($this->textOf($index));
     }
 
-    private function startsATable(int $header): bool
+    /**
+     * @param list<string> $contents
+     */
+    private function startsATable(array $contents, int $header): bool
     {
         $delimiter = $header + 1;
 
-        if (!isset($this->contents[$delimiter]) || $this->depths[$header] !== $this->depths[$delimiter]) {
+        if (!isset($contents[$delimiter]) || $this->depths[$header] !== $this->depths[$delimiter]) {
             return false;
         }
 
-        return 1 === preg_match(self::CELL_BORDER, $this->contents[$header])
-            && !$this->startsABlock($this->contents[$header])
-            && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $this->contents[$header])
-            && 1 === preg_match(self::CELL_BORDER, $this->contents[$delimiter])
-            && new MarkdownDelimiterRow()->delimits($this->contents[$header], $this->contents[$delimiter]);
+        return 1 === preg_match(self::CELL_BORDER, $contents[$header])
+            && !$this->startsABlock($contents[$header])
+            && 0 === preg_match(MarkdownLineKinds::INDENTED_CODE, $contents[$header])
+            && 1 === preg_match(self::CELL_BORDER, $contents[$delimiter])
+            && new MarkdownDelimiterRow()->delimits($contents[$header], $contents[$delimiter]);
     }
 
     /**
+     * @param list<string> $contents
+     *
      * @return array<int, true>
      */
-    private function tableFrom(int $header): array
+    private function tableFrom(array $contents, int $header): array
     {
         $rows = [$header => true, $header + 1 => true];
 
-        for ($row = $header + 2; $this->continuesTable($header, $row); ++$row) {
+        for ($row = $header + 2; $this->continuesTable($contents, $header, $row); ++$row) {
             $rows[$row] = true;
         }
 
@@ -195,9 +220,12 @@ final readonly class MarkdownPage
         return 1 === preg_match(MarkdownLineKinds::HEADING, $content) || 1 === preg_match(MarkdownLineKinds::LIST_ITEM, $content);
     }
 
-    private function continuesTable(int $header, int $row): bool
+    /**
+     * @param list<string> $contents
+     */
+    private function continuesTable(array $contents, int $header, int $row): bool
     {
-        if (!isset($this->contents[$row]) || '' === trim($this->contents[$row])) {
+        if (!isset($contents[$row]) || '' === trim($contents[$row])) {
             return false;
         }
 
@@ -206,6 +234,6 @@ final readonly class MarkdownPage
             return false;
         }
 
-        return !$this->startsABlock($this->contents[$row]) && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $this->contents[$row]);
+        return !$this->startsABlock($contents[$row]) && 0 === preg_match(MarkdownLineKinds::THEMATIC_BREAK, $contents[$row]);
     }
 }

@@ -278,6 +278,27 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(0, true), $summary);
     }
 
+    public function testAListInsideAQuoteEndsWithTheQuoteSoAnIndentedHeadingBelowEndsTheSummary(): void
+    {
+        $summary = $this->page('## In short', '', '> - One.', '', '  ## Details', '', 'Body.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAListInsideAQuoteEndsWithTheQuoteSoALaterQuoteIsAParagraphOfItsOwn(): void
+    {
+        $page = $this->page('> - Item.', '', '>   '.$this->words(40), '>     ### '.$this->words(41));
+
+        self::assertSame([1, 81], array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testAListMarkerInsideACommentOpensNoItemForTheHeadingBelowIt(): void
+    {
+        $summary = $this->page('<!--', '- hidden', '-->', '  ## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
     public function testHashesIndentedFourSpacesOutsideAListStillContinueTheParagraph(): void
     {
         $summary = $this->page('# Title', '## In short', '', 'One two', '    ### three', '', '## Details')->summary();

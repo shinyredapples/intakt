@@ -496,7 +496,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testANumericPageKeyMakesTheListMalformed(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {"1": 100}}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {}, "pages": {"1": 100}, "summaries": []}');
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
@@ -507,7 +507,7 @@ final class DocsGateTest extends SandboxTestCase
     public function testAParagraphKeyWithATrailingNewlineMakesTheListMalformed(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"README.md": {"0123456789abcdef\n": 81}}, "pages": {}}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"README.md": {"0123456789abcdef\n": 81}}, "pages": {}, "summaries": []}');
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
@@ -538,8 +538,8 @@ final class DocsGateTest extends SandboxTestCase
         return [
             'not JSON' => ['{"paragraphs":'],
             'not an object' => ['[1, 2]'],
-            'no pages' => ['{'.$paragraphs.'}'],
-            'an unknown key' => ['{'.$paragraphs.', "pages": {}, "extras": {}}'],
+            'no pages' => ['{'.$paragraphs.', "summaries": []}'],
+            'an unknown key' => ['{'.$paragraphs.', "pages": {}, "summaries": [], "extras": {}}'],
             'no summaries' => ['{'.$empty.'}'],
             'summaries that are an object' => ['{'.$empty.', "summaries": {"docs/architecture/a.md": 1}}'],
             'summaries that are a number' => ['{'.$empty.', "summaries": 1}'],
@@ -548,24 +548,24 @@ final class DocsGateTest extends SandboxTestCase
             'a summary that is a number' => ['{'.$empty.', "summaries": [7]}'],
             'a summary that is a list' => ['{'.$empty.', "summaries": [["docs/architecture/a.md"]]}'],
             'a summary listed twice' => ['{'.$empty.', "summaries": ["docs/architecture/a.md", "docs/architecture/a.md"]}'],
-            'a numeric page key in paragraphs' => ['{"cleanup": "#1", "paragraphs": {"7": {"0123456789abcdef": 90}}, "pages": {}}'],
-            'a page key that is not Markdown' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/a.txt": 1600}}'],
-            'a key that is not 16 hex characters' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789ABCDEF": 90}}, "pages": {}}'],
-            'a count that is not a number' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": "1600"}}'],
-            'a count of zero' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": 0}}'],
-            'a page without keys' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {}}, "pages": {}}'],
-            'keys that are a list' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": [90]}, "pages": {}}'],
-            'no cleanup issue' => ['{"paragraphs": {}, "pages": {}}'],
-            'a cleanup issue without its hash' => ['{"cleanup": "4053", "paragraphs": {}, "pages": {}}'],
-            'a cleanup issue that is a number' => ['{"cleanup": 4053, "paragraphs": {}, "pages": {}}'],
-            'a cleanup issue of zero' => ['{"cleanup": "#0", "paragraphs": {}, "pages": {}}'],
+            'a numeric page key in paragraphs' => ['{"cleanup": "#1", "paragraphs": {"7": {"0123456789abcdef": 90}}, "pages": {}, "summaries": []}'],
+            'a page key that is not Markdown' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/a.txt": 1600}, "summaries": []}'],
+            'a key that is not 16 hex characters' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {"0123456789ABCDEF": 90}}, "pages": {}, "summaries": []}'],
+            'a count that is not a number' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": "1600"}, "summaries": []}'],
+            'a count of zero' => ['{"cleanup": "#1", "paragraphs": {}, "pages": {"docs/user/a.md": 0}, "summaries": []}'],
+            'a page without keys' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": {}}, "pages": {}, "summaries": []}'],
+            'keys that are a list' => ['{"cleanup": "#1", "paragraphs": {"docs/a.md": [90]}, "pages": {}, "summaries": []}'],
+            'no cleanup issue' => ['{"paragraphs": {}, "pages": {}, "summaries": []}'],
+            'a cleanup issue without its hash' => ['{"cleanup": "4053", "paragraphs": {}, "pages": {}, "summaries": []}'],
+            'a cleanup issue that is a number' => ['{"cleanup": 4053, "paragraphs": {}, "pages": {}, "summaries": []}'],
+            'a cleanup issue of zero' => ['{"cleanup": "#0", "paragraphs": {}, "pages": {}, "summaries": []}'],
         ];
     }
 
     public function testAJsonListInPlaceOfAnObjectMakesTheListMalformed(): void
     {
         $sandbox = $this->listedTree();
-        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"'.self::LISTED_PAGE.'": {"'.$this->key($this->words(90, 'listed')).'": 90}}, "pages": []}');
+        $sandbox->write('ratchet/docs.json', '{"cleanup": "#1", "paragraphs": {"'.self::LISTED_PAGE.'": {"'.$this->key($this->words(90, 'listed')).'": 90}}, "pages": [], "summaries": []}');
 
         $findings = $sandbox->gateResult($this->gate())->findings;
 
@@ -706,7 +706,7 @@ final class DocsGateTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->startRepository();
-        $sandbox->write('ratchet/docs.json', '{"pages": {"1": 100}}');
+        $sandbox->write('ratchet/docs.json', '{"pages": {"1": 100}, "summaries": []}');
         $sandbox->commitAll('chore: start');
         $sandbox->git('switch', '--quiet', '--create', 'change');
         $this->writeListedTree($sandbox);

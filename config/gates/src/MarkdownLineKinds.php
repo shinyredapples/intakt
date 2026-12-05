@@ -59,11 +59,15 @@ final readonly class MarkdownLineKinds
         $kinds = [];
         $openItems = [];
         $lists = [];
+        $listDepth = 0;
 
         foreach ($contents as $index => $content) {
             $previous = $this->previousKind($kinds, $depths, $index);
-            $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $lists);
-            $lists = $this->continuesAParagraph($kind, $previous) ? $lists : $this->openLists($kind, $content, $lists);
+            // A list inside a quote ends where the quote ends, so a line outside the quote is read without its items.
+            $open = $depths[$index] < $listDepth ? [] : $lists;
+            $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
+            $lists = $this->continuesAParagraph($kind, $previous) ? $lists : $this->openLists($kind, $content, $open);
+            $listDepth = in_array($kind, [MarkdownLineKind::ListItem, MarkdownLineKind::CodeItem], true) ? $depths[$index] : $listDepth;
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;
             $openItems[] = $lists;
         }
