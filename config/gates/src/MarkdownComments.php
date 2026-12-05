@@ -64,17 +64,21 @@ final readonly class MarkdownComments
      */
     private function continues(array $comment, int $index): bool
     {
-        [$open, $inline, $depth, $column, $quotes] = $comment;
+        [$open, $inline, $depth] = $comment;
 
-        return $open && ($inline || ($this->depths[$index] >= $depth && $this->staysInItem($index, $depth, $column, $quotes)));
+        return $open && ($inline || ($this->depths[$index] >= $depth && $this->staysInItem($comment, $index)));
     }
 
     // Because a comment in a quote inside an item goes on only on lines that stay in the item and repeat the quote's markers, those markers are counted from the item's content.
-    private function staysInItem(int $index, int $depth, int $column, int $quotes): bool
+    /**
+     * @param array{bool, bool, int, int, int} $comment
+     */
+    private function staysInItem(array $comment, int $index): bool
     {
+        [, , $depth, $column, $quotes] = $comment;
         $deeper = $this->depths[$index] - $depth;
 
-        // A line the page reads as quoted below a top-level item stays in it only when its first ">" sits in the item's content.
+        // Because the page strips a quoted line's ">" before its indent is read, a line below a top-level item is measured at its first ">".
         if (0 === $depth && 0 < $deeper && 0 < $column) {
             return ($this->quoteIndents[$index] ?? 0) >= $column && $deeper >= $quotes;
         }

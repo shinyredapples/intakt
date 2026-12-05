@@ -83,7 +83,7 @@ final readonly class MarkdownListIndents
 
     // Because "- > - ### Detail" nests items and quotes in any order, every quote marker and the item markers after it are read off together.
     /**
-     * @return array{int, string} the quote markers read off and the text after the last marker
+     * @return array{int, string}
      */
     public function afterQuotes(string $content): array
     {
