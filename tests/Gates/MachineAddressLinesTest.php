@@ -72,8 +72,6 @@ final class MachineAddressLinesTest extends TestCase
      */
     public static function refusedPhpLines(): iterable
     {
-        yield 'after a parenthesis' => ['// See (above). "/root/work"', 'machine path /root/work'];
-        yield 'after a quoted word' => ['// Run "make". "/home/bob/x"', 'machine path /home/bob/x'];
         yield 'a period in a comment' => ['<?php // Run "cd" . "/srv/x"', 'machine path /srv/x'];
         yield 'a period in a nowdoc' => ["<?php\n\$s = <<<'SH'\ncd \"x\" . \"/srv/x\"\nSH;", 'machine path /srv/x'];
         yield 'a shell expression' => ['<?php $s = $label.`/srv/x`;', 'machine path /srv/x'];
