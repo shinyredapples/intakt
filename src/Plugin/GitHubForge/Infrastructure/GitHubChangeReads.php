@@ -73,7 +73,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $id = $review['id'] ?? null;
         $body = $review['body'] ?? '';
         $commit = $review['commit_id'] ?? null;
-        $author = self::authorOf($review);
+        $author = $this->authorOf($review);
 
         // Because a deleted account has no user and says nothing anyone with write access stands behind.
         if (!is_int($id) || !is_string($body) || !is_string($commit) || null === $author || !hash_equals($head->hash, strtolower($commit))) {
@@ -95,19 +95,19 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
         $review = $comment['pull_request_review_id'] ?? null;
         $body = $comment['body'] ?? null;
         $commit = $comment['commit_id'] ?? null;
-        $author = self::authorOf($comment);
+        $author = $this->authorOf($comment);
 
         if (!is_string($body) || '' === trim($body) || !is_string($commit) || null === $author || !hash_equals($head->hash, strtolower($commit))) {
             return null;
         }
 
-        return ['review' => is_int($review) ? $review : null, 'author' => $author, 'text' => self::placeOf($comment).trim($body)];
+        return ['review' => is_int($review) ? $review : null, 'author' => $author, 'text' => $this->placeOf($comment).trim($body)];
     }
 
     /**
      * @param array<mixed> $written
      */
-    private static function authorOf(array $written): ?string
+    private function authorOf(array $written): ?string
     {
         $user = $written['user'] ?? null;
         $login = is_array($user) ? ($user['login'] ?? null) : null;
@@ -119,7 +119,7 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
     /**
      * @param array<mixed> $comment
      */
-    private static function placeOf(array $comment): string
+    private function placeOf(array $comment): string
     {
         $path = $comment['path'] ?? null;
         $line = $comment['line'] ?? null;
@@ -161,9 +161,9 @@ final readonly class GitHubChangeReads implements HeadReviews, ChangeTexts
 
     // A comment goes with its review, so a review with an empty summary is read as its comments; one whose review is not on the head (it moved with the code) stands alone.
     /**
-     * @param list<array{id: int, author: string, body: string}>        $reviews
-     * @param list<array{review: ?int, author: string, text: string}>   $comments
-     * @param array<string, ?SteeringTrust>                             $trust
+     * @param list<array{id: int, author: string, body: string}>      $reviews
+     * @param list<array{review: ?int, author: string, text: string}> $comments
+     * @param array<string, ?SteeringTrust>                           $trust
      *
      * @return list<HeadReview>
      */
