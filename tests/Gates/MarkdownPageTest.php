@@ -306,6 +306,13 @@ final class MarkdownPageTest extends TestCase
         self::assertEquals(new MarkdownSummary(123, true), $summary);
     }
 
+    public function testATopLevelQuoteAfterAListEndsTheListSoTheIndentedHeadingAfterItIsThePagesOwn(): void
+    {
+        $summary = $this->page('## In short', '', '- Summary.', '', '> Aside.', '', '  ## Details', '', $this->words(121))->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
+    }
+
     public function testAListMarkerInsideACommentOpensNoItemForTheHeadingBelowIt(): void
     {
         $summary = $this->page('<!--', '- hidden', '-->', '  ## In short', '', 'Summary.')->summary();

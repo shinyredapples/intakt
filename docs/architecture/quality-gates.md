@@ -113,7 +113,9 @@ A paragraph (`MarkdownParagraph`) carries its word count, the line it starts on 
 
 A list marker right after a paragraph line, also after a quoted one, continues that paragraph unless CommonMark lets it start an item there. A marker that continues a paragraph opens no item and no fence. `MarkdownListIndents::startsItem` holds this rule for the fences (`MarkdownCodeBlocks`) and for the lines (`MarkdownLineKinds`).
 
-A list inside a block quote ends where the quote ends, while a list around the quote stays open past it. Lists are kept per quote depth, so a quote reads none of the items open outside it. A line opening with `<!--`, also right after a list marker, starts a comment block up to the line holding `-->`: a fence in it opens no code block, and for the summary a list marker in it opens no item.
+A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item. Lists are kept per quote depth, so a quote reads none of the items open outside it.
+
+A line opening with `<!--`, also right after a list marker, starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
@@ -127,7 +129,7 @@ Tables count as words but not as paragraphs. A line framed by outer pipes is a t
 
 Only the page's own "In short" heading counts, not one inside a quote, a list item, a code block or a comment. A line that starts with `<!--` is never a heading, also with `## In short` after the comment. The heading may close with hashes after a space (`## In short ##`; `## In short###` is another heading). Only a heading of the page itself, of the same or a higher level, ends the "In short" section.
 
-The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Nor does it handle constructs nested inside list items beyond plain prose and indented or fenced code.
+The reader is not a full CommonMark parser. It does not handle fenced code inside a blockquote, or setext titles (a title underlined with `===` or `---`). Inside list items it handles plain prose, indented or fenced code, headings and HTML comments, and no other nested construct.
 
 ### Typed objects across module boundaries
 

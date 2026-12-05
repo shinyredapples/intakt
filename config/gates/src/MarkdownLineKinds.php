@@ -14,8 +14,13 @@ final readonly class MarkdownLineKinds
 
     public const string INDENTED_CODE = '/^(?: {4}| {0,3}\t)/';
 
-    public function __construct(private MarkdownListIndents $indents)
-    {
+    /**
+     * @param list<int> $quoteIndents
+     */
+    public function __construct(
+        private MarkdownListIndents $indents,
+        private array $quoteIndents,
+    ) {
     }
 
     /**
@@ -62,6 +67,7 @@ final readonly class MarkdownLineKinds
 
         foreach ($contents as $index => $content) {
             $depth = $depths[$index];
+            $listsByDepth = $this->outsideQuote($listsByDepth, $depth, $index);
             $previous = $this->previousKind($kinds, $depths, $index);
             $open = $listsByDepth[$depth] ?? [];
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
@@ -71,6 +77,21 @@ final readonly class MarkdownLineKinds
         }
 
         return [$kinds, $openItems];
+    }
+
+    // Because a quote indented less than an item's content is no part of that item, it ends that item and the lists inside it.
+    /**
+     * @param array<int, list<int>> $listsByDepth
+     *
+     * @return array<int, list<int>>
+     */
+    private function outsideQuote(array $listsByDepth, int $depth, int $index): array
+    {
+        if (0 < $depth) {
+            $listsByDepth[0] = $this->indents->within($listsByDepth[0] ?? [], $this->quoteIndents[$index]);
+        }
+
+        return $listsByDepth;
     }
 
     /**

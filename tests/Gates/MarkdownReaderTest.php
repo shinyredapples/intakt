@@ -173,6 +173,25 @@ final class MarkdownReaderTest extends TestCase
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }
 
+    public function testASecondCommentOpenedOnTheClosingLineHidesTheFenceInsideIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/second.md', "# Title\n\n<!--\n```\nfirst\n--> <!--\n```\nsecond\n-->\n\n## In short\n\nSummary.\n\n## Details\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/second.md'])[0];
+
+        self::assertEquals(new MarkdownSummary(1, true), $page->summary());
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testACommentClosedAndReopenedOnItsOpeningLineHidesTheFenceAfterIt(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/reopened.md', "<!-- a --> <!--\n```\nhidden\n-->\n\nAfter.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/reopened.md'])[0];
+
+        self::assertContains('After.', array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
+    }
+
     public function testAFenceAfterAClosedCommentStillOpensACodeBlock(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/closed.md', "<!-- note -->\n```\nhidden code\n```\n\nAfter.\n");

@@ -18,6 +18,9 @@ final readonly class MarkdownPage
     /** @var list<string> */
     private array $contents;
 
+    /** @var list<int> */
+    private array $quoteIndents;
+
     /** @var array<int, MarkdownLineKind> */
     private array $kinds;
 
@@ -35,13 +38,16 @@ final readonly class MarkdownPage
     ) {
         $depths = [];
         $contents = [];
+        $quoteIndents = [];
 
         foreach ($blankedLines as $line) {
             [$depths[], $contents[]] = $this->unquoted($line);
+            $quoteIndents[] = strspn($line, ' ');
         }
 
         $this->depths = $depths;
         $this->contents = $contents;
+        $this->quoteIndents = $quoteIndents;
         $this->fenced = array_fill_keys($fencedLines, MarkdownLineKind::Code);
         $this->kinds = $this->kindsOf($contents);
     }
@@ -90,7 +96,7 @@ final readonly class MarkdownPage
         // Because a comment holds no Markdown, a list marker inside it opens no item that would take in the heading below it.
         $shown = array_map(static fn (int $index, string $content): string => $comments->hides($index) ? '' : $content, array_keys($this->contents), $this->contents);
         $kinds = $this->kindsOf($shown);
-        $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents())->headingsInItems($this->depths, $shown, $this->tableRows($shown));
+        $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents)->headingsInItems($this->depths, $shown, $this->tableRows($shown));
 
         return new MarkdownSummaryReader($this->depths, $this->contents, $kinds, $headingsInItems, new MarkdownComments($this->contents, $kinds, $this->depths))->summary();
     }
@@ -117,7 +123,7 @@ final readonly class MarkdownPage
      */
     private function kindsOf(array $contents): array
     {
-        $kinds = new MarkdownLineKinds(new MarkdownListIndents())->of($this->depths, $contents, $this->tableRows($contents));
+        $kinds = new MarkdownLineKinds(new MarkdownListIndents(), $this->quoteIndents)->of($this->depths, $contents, $this->tableRows($contents));
 
         // A blanked fence still holds content, so a fenced block before "In short" means the summary does not open the page.
         return array_replace($kinds, array_intersect_key($this->fenced, $kinds));
