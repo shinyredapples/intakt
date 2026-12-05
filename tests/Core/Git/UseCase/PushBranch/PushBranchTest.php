@@ -403,7 +403,18 @@ final class PushBranchTest extends TestCase
 
         $this->assertRefused(fn () => $this->scenario->push()->push($this->scenario->request()));
 
-        self::assertSame([], $this->scenario->ledger->kinds());
+        self::assertSame([LedgerEventKind::PushIntended], $this->scenario->ledger->kinds());
+        self::assertNull($this->scenario->remoteTip());
+    }
+
+    public function testNothingIsPushedWhenTheRemotesDefaultBranchChangesWhileThePushIntentIsRecorded(): void
+    {
+        $this->scenario->ledger->afterAppend = fn (LedgerEvent $event) => LedgerEventKind::PushIntended === $event->kind ? $this->scenario->makeTheRemotesDefault('trunk') : null;
+
+        $this->assertRefused(fn () => $this->scenario->push()->push($this->scenario->request()));
+
+        self::assertSame([LedgerEventKind::PushIntended], $this->scenario->ledger->kinds());
+        self::assertNull($this->scenario->remoteTip());
     }
 
     public function testAPullRequestWrittenWhileTheDefaultBranchChangesIsNotRecordedAsOpened(): void

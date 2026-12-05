@@ -195,10 +195,8 @@ final readonly class PushBranch implements BranchPush
 
         // Before push_intended and git push, because a push moves the head of every open pull request of the branch, also of one another account opened.
         $this->changes->refuseForeignChange($this->proposedChange($request, $main));
-        // Again, because the forge check is a network call and the default branch can change while it runs.
-        $this->refuseAStaleMain($request, $main);
 
-        return $this->pushOnce($request, $head, $remoteTip);
+        return $this->pushOnce($request, $head, $main, $remoteTip);
     }
 
     // Refused before the pull request is written, because a late retry of an earlier head must not overwrite the text of the head that replaced it.
@@ -243,7 +241,7 @@ final readonly class PushBranch implements BranchPush
         return new ProposedChange($request->project, $request->branch, substr($main, strlen(self::BRANCHES)), $request->text);
     }
 
-    private function pushOnce(BranchPushRequest $request, string $head, ?string $remoteTip): ?RefusedPush
+    private function pushOnce(BranchPushRequest $request, string $head, string $main, ?string $remoteTip): ?RefusedPush
     {
         $alreadyThere = $remoteTip === $head;
 
@@ -255,6 +253,9 @@ final readonly class PushBranch implements BranchPush
         if (!$this->records->isIntended($request, $head)) {
             $this->records->intend($request, $head);
         }
+
+        // Last, right before git push, because the forge check and the ledger append are slower than a change of the default branch.
+        $this->refuseAStaleMain($request, $main);
 
         $exitCode = $alreadyThere ? 0 : $this->git->exitCodeAtRemote($request->repository, ['push', '--quiet', '--', $request->remote, $head.':'.self::BRANCHES.$request->branch]);
 

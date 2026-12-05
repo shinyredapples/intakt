@@ -34,7 +34,7 @@ A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason
 
    **How the main is found.** The main is the branch the repository's `HEAD` names (`symbolic-ref --quiet HEAD`), which the [mirror](mirror.md) update points at the remote's default branch. `BranchGit::remoteDefault()` then asks the remote (`git ls-remote --symref -- <remote> HEAD`) and keeps the ref of the exact `ref: refs/heads/<name>`, `HEAD` line. When that is not the main, or the remote advertises no branch (a detached or empty `HEAD`), the push is `BranchNotPushed` ("the remote's default branch is not the main of the repository ...").
 
-   That refusal comes before anything is signed, recorded or pushed, and before the forge is asked. `openChange()` checks the same after its other refusals, so a default branch that changed after the push gets no pull request against either branch.
+   That refusal comes before anything is signed, recorded or pushed, and before the forge is asked. The check runs once more after the `push_intended` append and immediately before `git push`, so a switch during the forge check or the append still pushes nothing (`testNothingIsPushedWhenTheRemotesDefaultBranchChangesWhileThePushIntentIsRecorded`). `openChange()` checks the same after its other refusals, so a default branch that changed after the push gets no pull request against either branch.
 
    The push refuses instead of pointing the mirror's `HEAD` at the new branch, because only the mirror update fetches that branch, and everything before the push ran against the old main; the next `intakt:build:task` updates the mirror first (step 6 of [Build task](build-task.md)).
 

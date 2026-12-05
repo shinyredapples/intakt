@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use LogicException;
+use Closure;
 use Override;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
@@ -20,6 +21,9 @@ use Symfony\Component\Uid\Uuid;
 final class RecordingLedger implements Ledger
 {
     public int $accepts = PHP_INT_MAX;
+
+    /** @var (Closure(LedgerEvent): void)|null */
+    public ?Closure $afterAppend = null;
 
     /** @var list<LedgerEvent> */
     private array $events = [];
@@ -32,6 +36,7 @@ final class RecordingLedger implements Ledger
         }
 
         $this->events[] = $event;
+        $this->afterAppend?->__invoke($event);
 
         return AppendResult::appended(Uuid::v7());
     }
