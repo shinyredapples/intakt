@@ -87,7 +87,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
         return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
     }
 
-    // Published as PublishVerdictHandler records a write the forge took.
+    // Published as PublishVerdictHandler records a write the forge took, because only a published round asks for changes.
     private function judgedAt(string $head, Verdict $verdict): void
     {
         $this->judgedUnpublishedAt($head, $verdict);

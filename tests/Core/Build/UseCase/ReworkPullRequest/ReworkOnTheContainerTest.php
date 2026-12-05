@@ -105,7 +105,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Shaped as PushRecords records an opening, which is the only writer of change_opened; Updated stands for a pull request someone else opened on the branch Intakt pushed.
+    // Shaped as PushRecords records an opening, because the opening check reads only those rows; Updated stands for a pull request someone else opened on the branch Intakt pushed.
     private function opened(int $number, string $head, Opening $opening): void
     {
         $payload = ['project' => 'acme', 'branch' => 'feat/'.$number, 'head' => str_repeat($head, 40), 'change' => 'https://github.com/acme/widgets/pull/'.$number, 'opening' => $opening->value];

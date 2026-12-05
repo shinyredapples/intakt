@@ -186,7 +186,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testTheFailedRunOfAnotherPullRequestOnTheSameCommitIsNoRedCi(): void
     {
         $this->openedHere();
-        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0, 'https://github.com/acme/widgets/pull/8'), $this->ciRun('ci', CiRunState::Succeeded, 0, self::PULL)];
+        $this->runs = [$this->ciRunOf('https://github.com/acme/widgets/pull/8', CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded)];
 
         self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
     }
@@ -194,7 +194,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     public function testAFailedRunOfThisPullRequestUnderAnotherSpellingIsRedCi(): void
     {
         $this->openedHere();
-        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0, 'https://github.com/Acme/Widgets/pull/7')];
+        $this->runs = [$this->ciRunOf('https://github.com/Acme/Widgets/pull/7', CiRunState::Failed)];
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
     }
@@ -384,7 +384,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created);
     }
 
-    // Shaped as PushRecords records an opening, which is the only writer of change_opened.
+    // Shaped as PushRecords records an opening, because the opening check reads only those rows.
     private function opened(string $change, Opening $opening, string $project = 'acme'): void
     {
         $payload = ['project' => $project, 'branch' => 'feat/7', 'head' => self::HEAD, 'change' => $change, 'opening' => $opening->value];
@@ -396,9 +396,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 
-    private function ciRun(string $workflow, CiRunState $state, int $second, ?string $change = null): CiRun
+    private function ciRun(string $workflow, CiRunState $state, int $second): CiRun
     {
-        return new CiRun(new CiRunOrigin($workflow, 'pull_request', null === $change ? null : new ChangeId($change)), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
+        return new CiRun(new CiRunOrigin($workflow, 'pull_request', null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
+    }
+
+    private function ciRunOf(string $change, CiRunState $state): CiRun
+    {
+        return new CiRun(new CiRunOrigin('ci', 'pull_request', new ChangeId($change)), $state, new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 
     private function rework(string $project = 'acme', string $number = '7'): CommandTester
@@ -420,7 +425,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $changes;
     }
 
-    // A listing that changes once the CI is read stands for a push or a close between the checks and the count.
+    // The listing may change once the CI is read, because a push or a close can come between the checks and the count.
     private function headChecks(): HeadChecks
     {
         $checks = self::createStub(HeadChecks::class);
