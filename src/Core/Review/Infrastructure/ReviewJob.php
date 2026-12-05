@@ -101,7 +101,7 @@ final readonly class ReviewJob
 
             return $this->answerOf($request, $this->ranJob($spec));
         } finally {
-            $this->filesystem->remove(array_map(static fn (SplFileObject $held): string => $held->getPathname(), array_filter([$prompt, $login])));
+            $this->removeInputs(array_filter([$prompt, $login]));
         }
     }
 
@@ -290,5 +290,18 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
+    }
+
+    // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.
+    /**
+     * @param array<SplFileObject> $held
+     */
+    private function removeInputs(array $held): void
+    {
+        try {
+            $this->filesystem->remove(array_map(static fn (SplFileObject $file): string => $file->getPathname(), $held));
+        } catch (IOException) {
+            // Left to removeInputsLeftBehind(), because it removes a review's inputs once the job's time limit has passed.
+        }
     }
 }
