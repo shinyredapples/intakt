@@ -93,7 +93,9 @@ Text that is not a comment does not count: a string, a line indented under a YAM
 
 A comment in the form `TODO(#123): <reason>` that names an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
-`intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. The pull request step opens or updates the branch's pull request under Intakt's GitHub App after the push; when GitHub refuses it, the branch stays pushed and the task page and `intakt:status` show `pull_request` as the failed step with GitHub's reason ([building one task](../reference/user-manual.md#building-one-task)).
+`intakt:build:task` runs its steps in this order and stops at the first one that fails: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. When GitHub refuses the pull request, the branch stays pushed and the task page and `intakt:status` show why ([building one task](../reference/user-manual.md#building-one-task)).
+
+A second run for an issue whose pull request from Intakt is still open, also on another branch, stops at the task step.
 
 The `registration` check refuses Intakt config routes unlike their `#[Route]` (name, path, method) and command tags unlike `#[AsCommand]` names ([how to fix](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 

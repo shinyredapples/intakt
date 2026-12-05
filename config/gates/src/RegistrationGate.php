@@ -95,7 +95,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
 
         PHP;
 
-    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; every name a route without a function gives is looked up first, listed or not: an object the booting kernel has set answers for itself, and a name the container cannot give answers null, since Symfony then makes the class of that name; each service is built, and each lazy one made, in a kernel booted for it alone, since a factory may change what another route's service is; a name only function routes give is asked for with has() alone and answers with no name, since Symfony never calls its service; the kernel class comes first in the list, then the IDs to build, an empty name, every name to look up, an empty name and the names only function routes give; an error while building is answered by its class alone, since its message may hold a password, and the gate fails closed.
+    // Because Symfony serves a route named by service ID with the object the container builds, only building that service in the booted kernel tells which class a factory returns; a generated lazy proxy answers for the object it wraps, since Symfony calls that; a closure or an object of an anonymous class names no class and method whose attributes could be read, so it answers with no name; every name a route without a function gives is looked up first, listed or not: an object the booting kernel has set answers for itself, a name the container cannot give answers null, since Symfony then makes the class of that name, and a name it gives that the listing hides and boot has not built is built, since nothing else tells what it serves; each service is built, and each lazy one made, in a kernel booted for it alone, since a factory may change what another route's service is; a name only function routes give is asked for with has() alone and answers with no name, since Symfony never calls its service; the kernel class comes first in the list, then the IDs to build, an empty name, every name to look up, an empty name, those of them the listing does not name, an empty name and the names only function routes give; an error while building is answered by its class alone, since its message may hold a password, and the gate fails closed.
     private const string BUILD_SERVICES = <<<'PHP'
         <?php
 
@@ -119,6 +119,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
             };
             $alone = $next();
             $looked = $next();
+            $unlisted = $next();
             $container = $booted();
             $answer = ['served' => array_map(static fn (string $id): ?string => $container->has($id) ? '' : null, array_combine($ids, $ids))];
             foreach ($looked as $id) {
@@ -131,6 +132,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
                     } else {
                         $answer['served'][$id] = $nameOf($service);
                     }
+                } elseif (in_array($id, $unlisted, true)) {
+                    $alone[] = $id;
                 }
             }
             foreach ($alone as $id) {
@@ -252,7 +255,8 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $named = new RoutesUseTheirAttributes($listed, [], [])->targetsIn($routes);
         $served = $rule->targetsIn($routes);
         $build = $rule->servicesToBuildIn($routes, $this->servicesIn($listings, 'factory_method', 'factory_function'));
-        $classOfService = $this->servedClassesOf([] === $named ? [] : [...$build, '', ...$served, '', ...array_diff($named, $served)], $listed, $console);
+        $unlisted = array_diff($served, array_map(strval(...), array_keys($listed)));
+        $classOfService = $this->servedClassesOf([] === $named ? [] : [...$build, '', ...$served, '', ...$unlisted, '', ...array_diff($named, $served)], $listed, $console);
 
         if (is_string($classOfService)) {
             return 'the controller services that routes name could not be built in the booted console, so the class each serves cannot be told: '.$classOfService;

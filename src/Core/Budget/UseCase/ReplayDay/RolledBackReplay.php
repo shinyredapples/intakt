@@ -75,7 +75,7 @@ final readonly class RolledBackReplay
         $holds = new DoctrineHolds($this->entities, $clock);
         $events->addListener(UsageReadingsStayedAway::class, new DoctrineOutageNotices($this->entities, $this->locks, $logger, $accountLock, $events)->noticeOnce(...));
         $ceilings = new CeilingStartGuard($measured, $clock, $this->ceilings);
-        $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts);
+        $guard = new BudgetGuard($holds, $ceilings, new OutageWatch($measured, $clock, $events), $this->halts, new OnlineThroughTheReplay());
 
         return new DayReplay($measured, $holds, $guard, new MeasuredRoomRanking($holds, $ceilings, $this->picks, $clock));
     }

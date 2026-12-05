@@ -181,7 +181,7 @@ The `routes` gate (`RouteNamesGate`, before `registration` in gate order, in the
 
 It runs the checked tree's `bin/console debug:router --format=json --env=prod` with the running PHP and without the caller's `APP_DEBUG` and `SHELL_VERBOSITY`. `APP_CACHE_DIR` and `APP_BUILD_DIR` are set to a new temporary folder that is removed afterwards, because a warmed `prod` container is never compiled again, so the tree's own `var/cache/prod` could still hold renamed routes.
 
-The gate rebuilds the router's route collection from each route's `path` and `defaults`. A numeric route name such as `123`, which JSON decoding and the collection's PHP array turn into an integer key, is judged as the string it is, and refused by the rule.
+The gate rebuilds the router's route collection from each route's `path`, `defaults` and `host` (Symfony lists `ANY` for a route without a host, which is read as none). A numeric route name such as `123`, which JSON decoding and the collection's PHP array turn into an integer key, is judged as the string it is, and refused by the rule.
 
 It then runs `bin/console debug:container --format=json --env=prod` the same way, in the same temporary folder, once plain and once with `--show-hidden`. That second run lists only the hidden services, those whose ID starts with a dot, which Symfony serves a route from too.
 
@@ -204,7 +204,7 @@ These fail the gate:
 - a tree without `bin/console`, or a temporary folder that cannot be created;
 - a failing command, named by its exit code and first error line;
 - a listing that exits 0 but prints no JSON, named with the console's first error line when it printed one (valid JSON that is not an array gets the plain message);
-- route output that is not a JSON object or list of routes, each with a `path` string and a `defaults` object. A list, which Symfony prints for a router whose names are `0`, `1`, ..., is read like an object keyed by its offsets, so its routes get the numeric-name finding; `[]` is read as no routes;
+- route output that is not a JSON object or list of routes, each with a `path` string, a `defaults` object and, when the `host` key is present, a `host` string (`null` is refused). A list, which Symfony prints for a router whose names are `0`, `1`, ..., is read like an object keyed by its offsets, so its routes get the numeric-name finding; `[]` is read as no routes;
 - service output without a `definitions` object;
 - a reflection run that fails or writes no JSON object with both lists;
 - a `classes` entry that is not a JSON array of exactly two strings. The answer is decoded with its objects kept, so an object with the keys `0` and `1` is no pair.
@@ -221,7 +221,7 @@ Tests of the rule, in `tests/Gates/RouteNamesFollowUseCasesTest.php`:
 - allowed: a declared function named like an Intakt service, under that service class's use case name;
 - skipped: a declared class or function outside `Intakt\`, also one named through an alias outside `Intakt\`, unless the route has a numeric name, refused also without a controller.
 
-Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes).
+Tests of the console listings, in `tests/Gates/BootedConsoleTest.php`: the parameter listing (read, and a console printing no JSON, named with its error line) and the route listing (a JSON list read as routes named by their offsets, a list with an element that is no route refused, valid JSON that is no array refused without an error line, a route named `0` in a JSON object read, `[]` read as no routes, a `null` host refused, a string host kept).
 
 Tests of the gate, in `tests/Gates/RouteNamesGateTest.php`, with the fixture `tests/Gates/Fixtures/routes-misnamed/` (a small kernel with one route that borrows this repository's `vendor/autoload.php`):
 
@@ -260,7 +260,11 @@ A generated lazy proxy answers for the object it wraps. A closure, an object of 
 
 So is a route whose `_controller` default is set but is neither a string nor an array of two strings. The JSON turns an object into whatever it serializes to, which may be a function's name or two strings, so the gate judges the type on the PHP value. The run that answers the imported classes answers the names of those routes too, and calls nothing of the value. The finding names only the route, for a vendor's closure too.
 
-Before anything is built, that run looks up every class or service ID a route without a function names, listed or not: an object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name.
+A route whose path or host holds `{_controller}` (also `{!_controller}`, or with an inline requirement or default) is refused whatever its default, because the matcher merges the path's and the host's values over the defaults, so the request can supply the controller. An omitted optional path segment still uses the default. Such a route's default is neither looked up nor built, so a default service that cannot be built does not hide the finding. The finding names only the route.
+
+Before anything is built, that run looks up every class or service ID a route without a function names, listed or not.
+
+An object the booting kernel has set answers with its class, and a listed service the container cannot give (a private one) with its own ID, because Symfony then makes the class of that name. A service the container gives that `debug:container` does not list (one tagged `container.excluded`) and boot has not built is built like a factory service.
 
 These classes replace the listed ones, and when one differs, a last `debug:router` run reads the attributes again. A route whose `_controller` is a function builds and initializes no service, because Symfony never calls that service's factory: of a name that only such routes give, the run only asks whether the container has it.
 
@@ -279,7 +283,7 @@ A route whose class the console cannot load gets a finding that asks for an exis
 - an unresolved name outside `Intakt\`, such as an unknown service ID;
 - a route without a `_controller` default.
 
-A config route that repeats the name, path and method of an imported attribute route exactly passes. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged.
+A config route that repeats the name, path and method of an imported attribute route exactly passes. An attribute import with a `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own. A host, condition or HTTP method that a config import adds is not judged, except a host that holds `{_controller}`, which is refused as above.
 
 These fail the gate:
 
@@ -294,16 +298,17 @@ These fail the gate:
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
-- rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), and one whose factory builds an application controller, directly or behind a lazy proxy of an interface;
+- rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
+- rejected: a route whose path or host holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default, also one whose default service's factory throws;
 - rejected: a factory service that is a closure or an object of an anonymous class, a synthetic service, one the booting kernel replaces or sets unlisted, one another route's factory replaces, a class that is a private service of another class, and a function that shares the name of a service (also one whose factory throws, built or made lazily, which is neither built nor initialized) or of a class;
 - rejected: a `_controller` that is a closure (also one made from an application method), an object, an array of an object and a method, `null`, a number, a boolean, or an array of anything but two strings, also an object whose JSON form is a function's name, a service ID or two strings, and an enum case;
 - rejected: a copy of an attribute that no import, another environment's import, an import that leaves the class out or an import of only the file's first class loads, and an abstract application class;
 - rejected: a config route whose path is the raw text of an attribute path with a parameter, also one the router cannot resolve;
 - rejected without repeating a parameter's value: a resolved path, method or class name;
-- passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, and one that the factory of a service declared with an application class returns;
+- passing: attribute routes only, a numeric attribute route name `123`, an attribute path with a parameter or `%%`, a vendor controller in config, also from an unlisted `container.excluded` service, and one that the factory of a service declared with an application class returns;
 - passing: attributes imported by service, class, folder, symlink, PSR-4, config file and environment, and a vendor controller from the factory of a service declared with an abstract application class;
 - passing: a function that shares no name, and a PHP route file that declares a function or a class, also imported for one environment;
-- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output beyond the PHP location heading above, and a route service whose factory throws.
+- failing: no console, a console that does not boot, one that prints no JSON, a failed route listing or one with no JSON service list, one whose attributes cannot be read, and one whose attribute run fails, each without the console's error output beyond the PHP location heading above, and a route service whose factory throws, also an unlisted one.
 
 ### Commands use their attribute
 

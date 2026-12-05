@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use DateTimeImmutable;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -37,6 +38,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\OpenPullRequestOfTask;
 use Intakt\Core\Build\UseCase\BuildTask\ParkedTasks;
 use Intakt\Core\Build\UseCase\BuildTask\PrePushCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PullRequestStep;
@@ -89,14 +91,19 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChangeListing;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
+use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -117,6 +124,11 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(BuildTaskInput::class)]
 #[UsesClass(BuildTask::class)]
 #[UsesClass(TaskAdmission::class)]
+#[UsesClass(OpenPullRequestOfTask::class)]
+#[UsesClass(ReadBackLedger::class)]
+#[UsesClass(CommitId::class)]
+#[UsesClass(OpenChange::class)]
+#[UsesClass(OpenChangeListing::class)]
 #[UsesClass(BuildTaskOutcome::class)]
 #[UsesClass(BuildTaskRequest::class)]
 #[UsesClass(BuildRun::class)]
@@ -208,6 +220,24 @@ final class BuildTaskCommandTest extends TestCase
     private ?string $configuredRepository = null;
 
     private ?ForgeWriteFailed $openingFailure = null;
+
+    /** @var list<string> */
+    private array $openPullRequests = [];
+
+    public function testItRefusesASecondRunForAnIssueWithAnOpenPullRequestAndExitsWithFailure(): void
+    {
+        $ledger = new InMemoryLedger();
+        $build = $this->buildTask($this->listing(Issues::task(7)), self::createStub(BuildCheckout::class), $ledger);
+        $first = $this->tester($build, ['project' => 'alpha', 'issue' => '7', ...$this->options]);
+        $this->openPullRequests = ['https://github.com/acme/alpha/pull/1'];
+
+        $second = $this->tester($build, ['project' => 'alpha', 'issue' => '7', ...$this->options]);
+
+        self::assertSame([Command::SUCCESS, Command::FAILURE], [$first->getStatusCode(), $second->getStatusCode()]);
+        self::assertStringNotContainsString('passed', $second->getDisplay());
+        self::assertStringContainsString('task failed: issue 7 of project "alpha" already has an open pull request of this install: https://github.com/acme/alpha/pull/1', (string) preg_replace('/\s+/', ' ', $second->getDisplay()));
+        self::assertSame(['task', 'failed'], [array_last($ledger->payloads())['step'] ?? null, array_last($ledger->payloads())['outcome'] ?? null]);
+    }
 
     public function testItPrintsEachPassedStepAndTheEscapedTitle(): void
     {
@@ -452,8 +482,13 @@ final class BuildTaskCommandTest extends TestCase
         $mirror->method('mirrorOf')->willReturn($this->folder);
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
+        // Read back by the admission, because a later run finds the task's pull request in the step rows an earlier run recorded.
+        $steps = new ReadBackLedger($ledger);
+        $forge = self::createStub(OpenChanges::class);
+        $forge->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => OpenChangeListing::listed(array_map(static fn (string $change): OpenChange => new OpenChange(new ChangeId($change), new CommitId(str_repeat('a', 40)), new DateTimeImmutable('2026-12-01T10:00:00Z')), $this->openPullRequests), null));
+        $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
-        return new BuildTask(new TaskAdmission($issues, $umbrellas), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()));
     }
 
     /**
