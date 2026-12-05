@@ -11,6 +11,7 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\MessageDecodingFailedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\StampInterface;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 use UnexpectedValueException;
 
@@ -40,7 +41,7 @@ final readonly class InstanceDatabase
      */
     public function retried(string $message): int
     {
-        return count(array_filter($this->queuedEnvelopes(), static fn (Envelope $envelope): bool => $envelope->getMessage()::class === $message && null !== $envelope->last(RedeliveryStamp::class)));
+        return count(array_filter($this->queuedEnvelopes(), static fn (Envelope $envelope): bool => $envelope->getMessage()::class === $message && $envelope->last(RedeliveryStamp::class) instanceof StampInterface));
     }
 
     // Each row is decoded by the transport's own serializer, because PhpSerializer keeps the class and the stamps inside the body and writes no headers; the decoded envelope is never searched as text, so a message that only mentions a name counts as neither.
@@ -75,7 +76,7 @@ final readonly class InstanceDatabase
             throw new UnexpectedValueException('A queued message cannot be decoded: '.$failure->getMessage(), 0, $failure);
         }
 
-        return null === $envelope->last(MessageDecodingFailedStamp::class) ? $envelope : throw new UnexpectedValueException('A queued message names a class that does not exist.');
+        return $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface ? throw new UnexpectedValueException('A queued message names a class that does not exist.') : $envelope;
     }
 
     // An empty JSON list passes because json_encode() writes an empty map as one, which is what the Doctrine transport stores for PhpSerializer.
