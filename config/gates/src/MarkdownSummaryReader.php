@@ -87,7 +87,14 @@ final readonly class MarkdownSummaryReader
 
         $text = $this->comments->visible($index);
 
-        return new MarkdownWords()->in(MarkdownLineKind::ListItem === $kind ? (preg_replace(MarkdownLineKinds::LIST_ITEM, '', $text) ?? $text) : $text);
+        if (MarkdownLineKind::ListItem !== $kind) {
+            return new MarkdownWords()->in($text);
+        }
+
+        $text = preg_replace(MarkdownLineKinds::LIST_ITEM, '', $text) ?? $text;
+
+        // A heading right after a list marker is a heading too, so it holds no summary words.
+        return 1 === preg_match(MarkdownLineKinds::HEADING, $text) ? 0 : new MarkdownWords()->in($text);
     }
 
     // Because a reader sees nothing of a blank or comment-only line but sees a code block even when it is blanked here, only code stays in the way.

@@ -87,7 +87,7 @@ final readonly class MarkdownPage
     {
         $headingsInItems = new MarkdownLineKinds(new MarkdownListIndents())->headingsInItems($this->depths, $this->contents, $this->tableRows());
 
-        return new MarkdownSummaryReader($this->depths, $this->contents, $this->kinds, $headingsInItems, new MarkdownComments($this->contents, $this->kinds))->summary();
+        return new MarkdownSummaryReader($this->depths, $this->contents, $this->kinds, $headingsInItems, new MarkdownComments($this->contents, $this->kinds, $this->depths))->summary();
     }
 
     /**

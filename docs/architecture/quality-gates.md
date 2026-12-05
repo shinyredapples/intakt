@@ -115,7 +115,9 @@ A list marker right after a paragraph line, also after a quoted one, continues t
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-A `<!--` left open hides the lines up to its `-->`, also when it opens after text or a list marker. The summary opens the page when at most the page's own title stands above its heading, besides blank lines and comment-only lines. A code block (fenced or indented) or a quoted title there means it does not.
+A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. One that opens inside a quote stops hiding where the quote ends. A heading right after a list marker holds no visible words.
+
+The summary opens the page when at most the page's own title stands above its heading, besides blank lines and comment-only lines. A code block (fenced or indented) or a quoted title there means it does not.
 
 Tables count as words but not as paragraphs. A line framed by outer pipes is a table row by itself. With a delimiter row below its first line (indented less than four spaces, as many cells as that line, each one or more hyphens with an optional colon at either end), a table runs until a blank line, a heading, a list item, a thematic break or a change of quote depth, so a quoted line after a table is measured.
 

@@ -15,6 +15,7 @@ use Intakt\Gates\MarkdownSummary;
 use Intakt\Gates\MarkdownSummaryReader;
 use Intakt\Gates\MarkdownWords;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -191,6 +192,90 @@ final class MarkdownPageTest extends TestCase
     public function testASummaryWithOnlyAHeadingAndACommentHoldsNoWords(): void
     {
         self::assertFalse($this->page('# Title', '## In short', '<!-- soon -->', '### Detail')->summary()?->fits(120));
+    }
+
+    /**
+     * @param list<string> $lines
+     */
+    #[DataProvider('commentsOpenedOnAClosingLine')]
+    public function testACommentOpenedOnTheLineThatClosesAnotherHidesItsLinesToo(array $lines, int $visibleWords): void
+    {
+        $summary = $this->page('# Title', '## In short', '', ...[...$lines, '', '## Details'])->summary();
+
+        self::assertSame($visibleWords, $summary?->words);
+    }
+
+    /**
+     * @return array<string, array{list<string>, int}>
+     */
+    public static function commentsOpenedOnAClosingLine(): array
+    {
+        return [
+            'two comments, text around' => [['Before <!--', 'first hidden line', '--> <!--', 'second hidden line', '--> after.'], 2],
+            'only hidden text' => [['<!--', 'first', '--> <!--', 'hidden words only', '-->'], 0],
+            'closed comment then opener after the end' => [['<!--', 'first', '--> seen <!-- c --> <!--', 'hidden words', '-->'], 1],
+        ];
+    }
+
+    public function testASummaryOfBackToBackCommentsOnlyDoesNotFit(): void
+    {
+        self::assertFalse($this->page('# Title', '## In short', '', '<!--', 'first', '--> <!--', 'hidden words only', '-->')->summary()?->fits(120));
+    }
+
+    public function testAnInlineCommentLeftOpenAcrossABlankLineHidesNoLaterParagraph(): void
+    {
+        $summary = $this->page('# Title', '', '## In short', '', 'See <!--', '', $this->words(200), '', '-->', '', '## Next', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(201, true), $summary);
+    }
+
+    public function testAnInlineCommentLeftOpenAcrossABlankLineKeepsItsOwnParagraphVisible(): void
+    {
+        $summary = $this->page('# Title', '## In short', 'See <!-- this', 'and that', '', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(5, true), $summary);
+    }
+
+    public function testAnInlineCommentClosedInsideItsParagraphHidesItsLines(): void
+    {
+        $summary = $this->page('# Title', '## In short', 'See <!--', 'hidden words', '--> this.', '', 'More.')->summary();
+
+        self::assertEquals(new MarkdownSummary(3, true), $summary);
+    }
+
+    public function testACommentBlockStillHidesItsLinesAcrossABlankLine(): void
+    {
+        $summary = $this->page('# Title', '## In short', '<!--', 'hidden', '', 'still hidden', '-->', 'Seen.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAQuotedCommentOpenerDoesNotHideTheUnquotedTextBelowIt(): void
+    {
+        $summary = $this->page('# Title', '> <!--', 'Intro text a reader sees.', '-->', '', '## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, false), $summary);
+    }
+
+    public function testAQuotedCommentHidesItsQuotedLines(): void
+    {
+        $summary = $this->page('# Title', '> <!--', '> hidden', '> -->', '', '## In short', '', 'Summary.')->summary();
+
+        self::assertEquals(new MarkdownSummary(1, true), $summary);
+    }
+
+    public function testAHeadingRightAfterAListMarkerHoldsNoSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- ### Detail', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(0, true), $summary);
+    }
+
+    public function testAListItemOfProseStillHoldsItsSummaryWords(): void
+    {
+        $summary = $this->page('# Title', '## In short', '', '- One two.', '', '## Details')->summary();
+
+        self::assertEquals(new MarkdownSummary(2, true), $summary);
     }
 
     public function testProseThatStartsWithAPipeIsAParagraph(): void

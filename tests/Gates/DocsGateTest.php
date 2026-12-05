@@ -227,6 +227,8 @@ final class DocsGateTest extends SandboxTestCase
             'a comment over several lines' => ["## In short\n\n<!--\na summary\ncomes here\n-->"],
             'a comment and a subheading' => ["## In short\n\n<!-- soon -->\n\n### Details"],
             'a list item opening a comment over several lines' => ["## In short\n\n- <!--\n  a summary\n  comes here\n  -->"],
+            'a second comment opened on the line that closes the first' => ["## In short\n\n<!--\nfirst\n--> <!--\nhidden words only\n-->"],
+            'a heading inside a list item' => ["## In short\n\n- ### Detail"],
         ];
     }
 
