@@ -1,6 +1,6 @@
 # The Maintainer's flow report
 
-In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow review in plain code, from the open tasks the work source returns. No model reads or counts anything here. The part that runs the weekly session, files findings and opens owner cards is not built yet.
+In short: `Core/Maintainer` counts three figures of the Maintainer's weekly flow review in plain code, from the open tasks the work source returns, and once a week hands that report, as text, to one Maintainer session. The model counts nothing. Its typed answer is validated and logged as a count of findings; filing findings, tunings and owner cards are not built yet.
 
 ## Where the data comes from
 
@@ -20,10 +20,19 @@ The command reads who a task waits on from stored state, never from a `status:` 
 
 ## The figures
 
-`FlowReport::of($work, $holders, $now)` has no clock and no I/O. Its figures (`HandOver`, `Holder`, `PriorityShare`) live in the module's `Contract/`, for the weekly job of part 2 to read.
+`FlowReport::of($work, $holders, $now)` has no clock and no I/O. Its figures (`HandOver`, `Holder`, `PriorityShare`) live in the module's `Contract/`.
 
 - Hand-overs: every open task with a holder, with the number of distinct open tasks that wait on it directly or through a chain (a visited set ends a cycle), most-held first, then by number.
 - Overdue milestones: each milestone, by number, whose due date is before now and that holds an open task; a past-due milestone with no open item at all goes to the list of milestones to close.
 - Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
-The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding cut to four decimals by moving the point in the share's shortest digits that read back as the same number, found without reading a PHP setting, never by multiplying or a rounding format; negative zero prints as `0%`) and strips control characters from titles.
+`Infrastructure/FlowReports::of($project)` reads the open work and the holders and builds the report (null when the work could not be read in full); `Domain/FlowReportText::lines()` renders it as plain lines. The console command and the weekly review both use these two, so the session reads exactly what the command prints (before the command strips control characters).
+
+The console door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); `FlowReports` takes the time from `ClockInterface`, and the text takes the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding cut to four decimals by moving the point in the share's shortest digits that read back as the same number, found without reading a PHP setting, never by multiplying or a rounding format; negative zero prints as `0%`) and strips control characters from titles.
+
+## The weekly review
+
+- **Schedule:** `UseCase/ReviewFlow/MaintainerSchedule` (`#[AsSchedule('maintainer')]`, consumed by `messenger:consume scheduler_maintainer` in the image's scheduler process) adds one `ReviewFlow(<project>)` per watched project (`intakt.watcher.projects`), every week from Monday 2026-11-30 06:00 UTC. The schedule is `stateful()` over the cache pool `intakt.maintainer.schedule_state` and counted from that fixed start, because the consumer restarts every hour and a schedule that started afresh would never reach a weekly run. `processOnlyLastMissedRun(true)` runs weeks missed while no consumer ran once, not once per week. `ReviewFlow` is routed to `async`, so the model call runs in a queue worker, not in the scheduler process.
+- **Handler:** `ReviewFlowHandler` builds the report with `FlowReports`, logs a warning and starts no session when the open work could not be read, and otherwise hands the report's lines, joined, to `FlowReviewVendor::review()` as a `FlowReviewRequest`. The urgent-share line stays a finding for the session; no code relabels a task.
+- **Session:** `SymfonyAiFlowReviewVendor` runs it on the project's `standard` tier, charges its tokens to the project in the usage ledger (as sizing does, without a task) and turns a provider failure into the vendor's typed exception, which Messenger retries. `Infrastructure/FlowReviewAgent` calls a Symfony AI `Agent` with no toolbox and no message store. `FlowReviewPrompt` builds the messages only through `PromptAssembly`, the report fenced as `flow report`.
+- **Answer:** a `FlowReviewAnswer` (`PlatformSubscriber::RESPONSE_FORMAT`): at most 20 `FlowFinding`s, each with `cause`, `change` and `check` of 1 to 2000 characters. An answer the Validator or the mapping refuses, or whose JSON holds another field, a field twice or an object in place of the list, is no answer: the handler logs an error that the session failed. A valid answer is logged as its number of findings only, because its text is model output that may be kept only after redaction and a secret scan, which come with the filing.

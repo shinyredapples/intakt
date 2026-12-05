@@ -41,7 +41,7 @@ retention:
 disk:
     min_free_bytes: 2147483648
     min_free_inodes: 100000
-# Optional: the share of open tasks labeled priority:urgent, from 0 to 1 (exactly a third when left out), above which `intakt:maintainer:flow-report` names a finding for the Maintainer's session; no label is ever changed.
+# Optional: the share of open tasks labeled priority:urgent, from 0 to 1 (exactly a third when left out), above which the flow report (`intakt:maintainer:flow-report` and the weekly review) names a finding for the Maintainer's session; no label is ever changed.
 maintainer:
     urgent_share: 0.5
 # Each project maps the capability tiers to a provider (anthropic, openai, openai_compatible, claude_code, codex) and a model name.

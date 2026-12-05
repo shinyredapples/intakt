@@ -1216,6 +1216,12 @@ Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain
 
 When the list of open issues comes back incomplete, or a read of comments, milestones, pull requests or write access fails, no report is printed (also when GitHub counts open items in a milestone and then lists none, so a milestone is never offered to close on a read that contradicts itself): the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
 
+### The weekly flow review
+
+Every Monday at 06:00 UTC, Intakt builds the same report for each project with a `watch` section and hands it to one Maintainer session, on the project's `standard` tier and charged to that project. The image's scheduler process runs it (`messenger:consume scheduler_watcher scheduler_retention scheduler_maintainer`); outside the image, start that consumer and `messenger:consume async`, which runs the session. A week missed while no scheduler ran is reviewed once when it starts again, not once per missed week.
+
+The session has no tools and changes nothing: it reads the report as data and answers with findings, each a cause, a change and a check. Today Intakt only checks the answer and logs `The weekly flow review of project <project> returned <n> findings.`; an answer that does not fit logs an error that the session failed. Filing findings as tasks is not built yet. A project whose open work cannot be read gets no session, and the log says so as a warning.
+
 ### Closing finished umbrellas
 
 The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. The code that picks the next task does this in each round, but nothing runs that pick yet, so run `php bin/console intakt:umbrellas:close <project>`. It reads the open issues once, like `intakt:queue:show`, and closes each umbrella of a finished split that is still open while none of its parts is: first one comment `All parts are closed (#a, #b), so this umbrella is closed.`, then the close as completed (the installation's `issues:write` permission). It prints `Closed umbrella #<issue>: all parts are closed (#a, #b).` for each, or `No umbrella has every part closed.`
@@ -1652,7 +1658,7 @@ Besides conversations, the same task deletes the session files that Claude Code 
 
 ## The Maintainer's urgent share
 
-The `maintainer` setting in `config/intakt.yaml` sets when the flow report ([Showing the flow report](#showing-the-flow-report)) names too many urgent tasks as a finding:
+The `maintainer` setting in `config/intakt.yaml` sets when the flow report ([Showing the flow report](#showing-the-flow-report)) names too many urgent tasks as a finding, in the console and in the report the weekly flow review reads ([The weekly flow review](#the-weekly-flow-review)):
 
 ```yaml
 maintainer:
