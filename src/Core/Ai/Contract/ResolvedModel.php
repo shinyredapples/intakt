@@ -31,6 +31,14 @@ final readonly class ResolvedModel
         return $this->provider === $other->provider && $this->modelPart() === $other->modelPart();
     }
 
+    // Only a fallback that names another router provider, because an unpinned alias or a routing policy (`:fastest`) may go to the provider whose pin cools; read without `?options`, so the own pin with other options is no fallback of itself.
+    public function isPinnedFallbackOf(self $own): bool
+    {
+        $pinned = PinnedProvider::pinnedBy($this->model);
+
+        return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isTheSameModelAs($own);
+    }
+
     private function modelPart(): string
     {
         $tail = PinnedProvider::tailOf($this->model);

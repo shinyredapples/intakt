@@ -187,6 +187,22 @@ final class RouterModelFallbackTest extends KernelTestCase
         self::assertSame([[self::FALLBACK, self::PINNED]], array_map(static fn (array $row): array => [$row['fallback_model'] ?? null, $row['fallback_for'] ?? null], $this->verdictRows()));
     }
 
+    public function testARoundAnsweredByAnUnpinnedAliasOfTheModelNamesNoFallbackInItsVerdictRow(): void
+    {
+        $this->fixture->start(1);
+        $message = $this->fixture->bus->messages[0];
+        $vendor = $this->vendor([explode(':', self::PINNED, 2)[0]]);
+
+        try {
+            $this->fixture->deliver($message, $vendor);
+        } catch (ReviewerMovesToAnotherAccount) {
+        }
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame([['approve', false, false]], array_map(static fn (array $row): array => [$row['decision'] ?? null, array_key_exists('fallback_model', $row), array_key_exists('fallback_for', $row)], $this->verdictRows()));
+    }
+
     public function testARoundAnsweredByAnotherModelOnTheOwnProviderNamesNoFallbackInItsVerdictRow(): void
     {
         $this->fixture->start(1);

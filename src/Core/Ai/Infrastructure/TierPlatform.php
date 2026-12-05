@@ -10,7 +10,6 @@ use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
-use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -130,12 +129,10 @@ final readonly class TierPlatform implements TierInvoker
         return [$own, ...$fallbacks, ...$others];
     }
 
-    // Only a fallback that names another router provider, because an unpinned alias or a routing policy (`:fastest`) may go to the provider whose pin cools.
+    // By ResolvedModel's rule, so the ledger names as a fallback exactly what the selection ranked as one.
     private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
     {
-        $pinned = PinnedProvider::pinnedBy($model->model);
-
-        return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
+        return $model !== $own && $model->isPinnedFallbackOf($own);
     }
 
     private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool

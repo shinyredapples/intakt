@@ -71,8 +71,6 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $answering = $this->answering($project, $tier);
         $configured = $this->resolver->configured($project, $tier);
-        $substitute = $this->substituteOf($configured, $answering);
-        $fallback = $this->pinnedFallbackOf($configured, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
@@ -86,7 +84,7 @@ final readonly class SymfonyAiVendor implements Vendor
         };
 
         // Around the whole review on the provider that answers it, so a substitute keeps its own limit and a review refused for a busy account reserves and counts no usage.
-        return $this->accounts->run($answering->provider, fn (): VendorReview => new VendorReview($this->blockedWhenCut($answering, fn (): Verdict => $this->retriedOnce($first, $retry)), $substitute?->provider, $substitute?->model, $fallback?->model, $fallback instanceof ResolvedModel ? $configured->model : null));
+        return $this->accounts->run($answering->provider, fn (): VendorReview => $this->reviewedBy($answering, $configured, fn (): Verdict => $this->retriedOnce($first, $retry)));
     }
 
     /**
@@ -129,10 +127,23 @@ final readonly class SymfonyAiVendor implements Vendor
         return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
-    // Read from the same chosen model as the substitute, so a verdict row names the router provider that really answered (issue #3125); compared by name, because the selection may hand back an equal copy of the configured model.
-    private function pinnedFallbackOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason. The fallback pair goes only with a verdict the model gave, so a verdict row names the router provider that really answered (issue #3125); a cut is blocked here without it, because no answer arrived and its evidence already names the call. By the selection's own pin rule, so an unpinned alias or a routing policy is never named as a pinned provider.
+    /**
+     * @param Closure(): Verdict $review
+     */
+    private function reviewedBy(ResolvedModel $answering, ResolvedModel $configured, Closure $review): VendorReview
     {
-        return $answering->model !== $configured->model && $answering->isTheSameModelAs($configured) ? $answering : null;
+        $substitute = $this->substituteOf($configured, $answering);
+
+        try {
+            $verdict = $review();
+        } catch (IncompleteStreamException $incomplete) {
+            return new VendorReview(Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete)), $substitute?->provider, $substitute?->model);
+        }
+
+        $fallback = $answering->isPinnedFallbackOf($configured);
+
+        return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
@@ -218,19 +229,6 @@ final readonly class SymfonyAiVendor implements Vendor
             return $first();
         } catch (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) {
             return $retry($failure);
-        }
-    }
-
-    // Blocked only once no try is left, so every cut try is recorded in the ledger before the reviewer ends with the last cut's reason.
-    /**
-     * @param Closure(): Verdict $review
-     */
-    private function blockedWhenCut(ResolvedModel $answering, Closure $review): Verdict
-    {
-        try {
-            return $review();
-        } catch (IncompleteStreamException $incomplete) {
-            return Verdict::incompleteStream($incomplete->getMessage(), $this->evidenceOfCut($answering, $incomplete));
         }
     }
 

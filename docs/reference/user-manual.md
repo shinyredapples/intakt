@@ -1108,6 +1108,8 @@ A key the provider rejects (revoked or wrong) puts its account into cooldown for
 
 A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
 
+When such a fallback answered, the reviewer's `verdict_received` event in the ledger names it: `fallback_model` is the model that answered (`moonshotai/Kimi-K3.1-Pro:together`) and `fallback_for` the configured model it stood in for (`moonshotai/Kimi-K3.1-Pro:deepinfra`). A verdict from the configured model, a substitute, the same model without a router provider or with a routing policy, and a review that ended blocked because no answer arrived, has neither key.
+
 On `openai_compatible`, a name of the shape `owner/model:tag` is read as a pinned router provider, so two that differ only after the colon (`team/llama3:8b`, `team/llama3:70b`) count as one model; a name without an owner (`llama3:8b`) is not affected.
 
 The same model without a router provider (`moonshotai/Kimi-K3.1-Pro`) or with a routing policy (`moonshotai/Kimi-K3.1-Pro:fastest`) keeps its place in your list, because the router may send it to the paused router provider; when it answers, it owes no catch-up review either. Another model on the own provider is a substitute like the others, and substitutes are tried in the order you listed them except for that rule.
