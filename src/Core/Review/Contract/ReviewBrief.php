@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Intakt\Core\HandBack\Contract\HeadCheckResult;
+
 // Its own value, because a reviewer is always told the change and the open findings together and the request stays at three parts.
 final readonly class ReviewBrief
 {
@@ -18,6 +20,8 @@ final readonly class ReviewBrief
         public int $round,
         // By finding id, the kept escalation verdict of each open finding an earlier round escalated, because the reviewer that holds a rejected finding re-reviews it with the escalation's reasons.
         public array $escalations = [],
+        // The gating check's result of the exact head under review, because a reviewer told what the check already proved does not run it again; none for a head with no recorded check.
+        public ?HeadCheckResult $check = null,
     ) {
     }
 }

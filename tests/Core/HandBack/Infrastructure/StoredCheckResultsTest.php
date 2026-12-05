@@ -93,6 +93,76 @@ final class StoredCheckResultsTest extends KernelTestCase
         self::assertNull($this->withoutTable($logger)->ofHead(self::HEAD));
     }
 
+    public function testACarriedResultIsReadBackForTheSignedHeadToo(): void
+    {
+        $result = new HeadCheckResult(CheckVerdict::Passed, 5000, new PassedGates('cs'), 3);
+        $this->results()->record(self::HEAD, $result);
+
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($result, $this->results()->ofHead(self::OTHER_HEAD));
+        self::assertEquals($result, $this->results()->ofHead(self::HEAD));
+    }
+
+    public function testCarryingAHeadWithoutAResultGivesTheSignedHeadNone(): void
+    {
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertNull($this->results()->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testACarryRetriedAfterACheckOfTheSignedHeadKeepsThatCheck(): void
+    {
+        $this->results()->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 42, null, null));
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+        $direct = new HeadCheckResult(CheckVerdict::Failed, 99, new PassedGates('cs'), 2);
+        $this->results()->record(self::OTHER_HEAD, $direct);
+
+        $this->results()->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($direct, $this->results()->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testACheckOfTheSignedHeadWrittenWhileTheCarryRunsIsKept(): void
+    {
+        $database = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true, 'wrapperClass' => WriteInterleavingConnection::class]);
+        $database->executeStatement('CREATE TABLE handback_check_result (head TEXT PRIMARY KEY, verdict TEXT, duration_ms INTEGER, passed_gates TEXT, test_count INTEGER)');
+        $results = new StoredCheckResults($database, self::createStub(LoggerInterface::class));
+        $results->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 42, null, null));
+        $direct = new HeadCheckResult(CheckVerdict::Failed, 99, null, 2);
+        self::assertInstanceOf(WriteInterleavingConnection::class, $database);
+        $database->beforeNextWrite = static fn () => $results->record(self::OTHER_HEAD, $direct);
+
+        $results->carryToSigned(self::HEAD, self::OTHER_HEAD);
+
+        self::assertEquals($direct, $results->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testACheckOfTheSignedHeadReplacesACarryThatLandsWhileItIsWritten(): void
+    {
+        $database = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true, 'wrapperClass' => WriteInterleavingConnection::class]);
+        $database->executeStatement('CREATE TABLE handback_check_result (head TEXT PRIMARY KEY, verdict TEXT, duration_ms INTEGER, passed_gates TEXT, test_count INTEGER)');
+        $results = new StoredCheckResults($database, self::createStub(LoggerInterface::class));
+        $results->record(self::HEAD, new HeadCheckResult(CheckVerdict::Passed, 42, null, null));
+        $direct = new HeadCheckResult(CheckVerdict::Failed, 99, null, 2);
+        self::assertInstanceOf(WriteInterleavingConnection::class, $database);
+        $database->beforeNextWrite = static function () use ($database, $results): void {
+            $database->beforeNextWrite = static fn () => $results->carryToSigned(self::HEAD, self::OTHER_HEAD);
+        };
+
+        $results->record(self::OTHER_HEAD, $direct);
+
+        self::assertEquals($direct, $results->ofHead(self::OTHER_HEAD));
+    }
+
+    public function testACarryTheDatabaseRefusesIsLoggedAndNotThrown(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with('The check result of a head was not carried to its signed commit.');
+
+        $this->withoutTable($logger)->carryToSigned(self::HEAD, self::OTHER_HEAD);
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();
