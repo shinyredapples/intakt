@@ -104,7 +104,7 @@ final class JudgingPublicationTest extends KernelTestCase
         $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
         $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
 
-        self::assertSame([[$roundId, dirname(__DIR__).'/RunReviewRound']], $announced);
+        self::assertSame([[$roundId, __DIR__.'/../RunReviewRound']], $announced);
     }
 
     // The failure leaves the round's counts as they were, so the worker that holds the round's progress must see the failure itself to publish the change another worker could not.
