@@ -200,7 +200,7 @@ final readonly class EscalateRecurringP1Handler
         }
     }
 
-    // Under the round's and change's locks, as settleOnce() writes, because a head handed over during the call gets no retry and no recorded failure.
+    // Under the round's and change's locks, because a head handed over during the call gets no retry and no recorded failure.
     private function rethrowUnlessHandedOver(ReviewRound $round, EscalationLimited|EscalationCallFailed $failure): void
     {
         $handedOver = false;

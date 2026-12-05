@@ -156,7 +156,7 @@ final readonly class StandingHandOvers
         $flagged = $this->flaggedIn($events);
         $newestReadable = array_find_key($heads, static fn (?string $head, string $id): bool => null !== $head && isset($flagged[$id]));
 
-        // Refused, because without a readable judged head, or with a round under an old spelling on it, nothing shows the hand-over released.
+        // Refused, because without a readable judged head, or with a round under an old spelling on it, nothing shows the release.
         if (null === $newestReadable || array_any(array_keys($this->roundsOnTheHeadOf($newestReadable, $heads)), static fn (string $id): bool => $old[$id])) {
             return true;
         }
@@ -172,7 +172,7 @@ final readonly class StandingHandOvers
             return true;
         }
 
-        // Also on the latest round's head, because a newer head released only itself.
+        // Also on the latest head, because a newer head released only itself.
         $latest = $this->roundsOnTheHeadOf((string) array_key_first($heads), $heads);
 
         return array_any($handOvers, static fn (RecurringP1HandedOver $handOver): bool => $firstOnItsHead >= $position[$handOver->round] || isset($latest[$handOver->round]))

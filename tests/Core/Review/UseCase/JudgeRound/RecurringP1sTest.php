@@ -692,7 +692,7 @@ final class RecurringP1sTest extends KernelTestCase
         }
     }
 
-    // Heads B and C and A on one change, judged B, C, A: B flags the keys first and second, C and A flag first, so C is the third head of first and is handed over.
+    // Judged B, C, A: B flags the keys first and second, C and A flag first, so C is the third head of first and is handed over.
     private function handedOverOnCForTheFirstKeyWhileBAlsoFlaggedTheSecond(): string
     {
         [$a, $b, $c] = $this->startedAt(self::HEAD_A, self::HEAD_B, self::HEAD_C);

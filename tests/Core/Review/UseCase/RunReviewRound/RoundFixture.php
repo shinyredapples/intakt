@@ -359,7 +359,7 @@ final readonly class RoundFixture
         $this->escalationHandler($reviews, $locks ?? $this->locks, $this->ledger)($message);
     }
 
-    // Moved after storing, because only an older install stored a round under another spelling, which migration Version20261122100000 left apart.
+    // Moved after storing, because only an older install stored a round under another spelling.
     public function moveToOldSpelling(string $change, string $oldSpelling): void
     {
         if ($this->entities->getConnection()->getDatabasePlatform() instanceof AbstractMySQLPlatform) {

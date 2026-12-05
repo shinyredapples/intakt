@@ -23,7 +23,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use stdClass;
 
-// The judge_done rows are written directly, so each test names which head is judged and which key it flags, and a round that is only opened stays unjudged.
+// The judge_done rows are written directly, so each test names the judged head and the flagged key, and an opened round stays unjudged.
 #[Group('persistence')]
 #[CoversClass(StandingHandOvers::class)]
 #[CoversClass(EscalationsOfChange::class)]
@@ -655,7 +655,7 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->entities->clear();
     }
 
-    // The given rounds go under one old spelling and the flagging rounds of the later heads under another, so their numbers are no timeline; returns the last one.
+    // The given rounds go under one old spelling and the later heads' flagging rounds under another, so their numbers are no timeline; returns the last one.
     /**
      * @param array<string, ?string> $judged
      * @param non-empty-list<string> $later
@@ -675,7 +675,7 @@ final class StandingHandOversTest extends KernelTestCase
         return $last;
     }
 
-    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones (Version20261122100000 keeps both sets).
+    // Rounds kept under the canonical address from before the migration, older than the old-spelling ones.
     private function flaggedOnABCUnderAnOldSpelling(): string
     {
         $this->judgedOnPullRequest('a');
