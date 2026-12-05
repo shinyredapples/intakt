@@ -53,7 +53,7 @@ Each decision is one row, so a ledger that refuses it leaves no part of it. Each
 
 - `rework_accepted`: `run`, the run number.
 - `rework_refused`: `reason`, the `ReworkRefusal` value.
-- `task_needs_person`: `reason` (`run_limit_reached`) and `runs`. It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
+- `task_needs_person`: `reason` (`run_limit_reached`), `runs` and `cause` (`review_cycles`, see [Outcome causes](outcome-causes.md)). It is the owner notice and the refusal at once: `ReworkRuns::recordLimitReached()` appends it for the first refusal at the limit, while no row of that kind has the pull request's subject, and a `rework_refused` row for every later one, so a fifth request gives no second notice.
 
 ## The test environment
 

@@ -97,6 +97,12 @@ It is Friday afternoon. You started a review half an hour ago, and the page stil
 - **Why:** either the project's mirror holds an `info/attributes` file (git reads it on top of every other attributes source and nothing switches it off), or, for `intakt:check:run`, the ledger could not record a job event.
 - **What to do:** for the first, remove the file named in the message from the mirror and run the command again. For the second, read the reason in the message (for example a full disk) and run the command again once it is fixed.
 
+## You want to know why a task did not merge
+
+- **What you see:** a build or a pull request ended without a merge.
+- **Why:** Intakt records one cause for every such outcome: `no_progress`, `ceiling`, `failed_checks`, `protected_paths`, `review_cycles`, `conflict` or `question`.
+- **What to do:** run `php bin/console intakt:ledger:events` and read `cause` in the task's last row: a failed build step, a parked question, the notice that the rework runs are used up, or the ask for the owner's approval of protected paths. Nothing else shows the cause yet.
+
 ## A step stops because the disk is low
 
 - **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
