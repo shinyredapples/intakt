@@ -210,6 +210,8 @@ The tier's own provider is judged per model, so a cooling pin moves the tier to 
 
 The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon of `owner/model:suffix`; a name without an owner is compared whole); `SymfonyAiVendor` uses it too, so another model on the own provider is returned as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, a pinned fallback of the same model is not, and the ledger records the model that answered.
 
+A pinned fallback that answered is named in the reviewer's `verdict_received` row instead (issue #3125): `fallback_model` is the router model that answered and `fallback_for` the configured model it stood in for, from `VendorReview::$fallbackModel` and `$fallbackFor`; a verdict the configured model or a substitute gave has neither key.
+
 A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback, because the router may then pick a provider that refuses tools together with structured output; each fallback names its router provider, chosen among those the router lists with both.
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).

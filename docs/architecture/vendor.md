@@ -8,6 +8,8 @@
 
 `review(project, tier, ReviewRequest)` returns a `VendorReview` (`#[NoDiscard]`): the `Verdict`, the substitute `Provider` and the substitute's model (`substituteModel`), both null unless another model than the tier's own answered (another provider, or another model on the own provider; a pinned fallback of the same model, `ResolvedModel::isTheSameModelAs()`, is none).
 
+When such a pinned fallback answered instead (the same model under another name, such as `moonshotai/Kimi-K3.1-Pro:together` for a tier configured with `moonshotai/Kimi-K3.1-Pro:deepinfra`), `VendorReview::$fallbackModel` holds the model that answered and `$fallbackFor` the configured model it stood in for (issue #3125); both are null otherwise, also for a substitute.
+
 `judge(project, JudgeRequest)` returns a `Judgement` on the light tier (see "Judge"), on the model `TierInvoker::answering()` chooses, in the same account place and with the same usage rows and provider errors as a review, and turns a cut-off stream into the judgement that marks every blocking finding `act`; a judgement records no substitute.
 
 `Plugin/SymfonyAiVendor/Infrastructure/SymfonyAiVendor` implements it: it asks `TierInvoker::answering()` for the review's model, then wraps the `TierInvoker` in a `TierRoutedPlatform` (a `PlatformInterface` that sends every round to that one model, whatever model name the agent passes, and keeps every round's `DeferredResult`) and hands that platform to the `Reviewer` of `Core/Review` (see [Reviewer agent](reviewer-agent.md)), which runs the agent and returns the parsed verdict.
@@ -62,7 +64,7 @@ At the limit (`intakt.vendor_account_parallel_calls` in `config/services.yaml`, 
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
-The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
+The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text. The fallback pair is read from the same chosen model: set when its name differs from the configured model's while `isTheSameModelAs()` holds.
 
 An approval (or a `changes` of only P3 findings, which the quorum can count as approval: `Verdict::mayCountAsApproval()`, which judges a reviewer's `blocked` with findings as the `changes` it is recorded as) counts only when that provider reads the checkout or the call carried `ReviewServerAccess::OPTION` (a `claude_code` or `codex` call given the per-review MCP server, decided per attempt, so a retry at the output limit is judged on its own options).
 
