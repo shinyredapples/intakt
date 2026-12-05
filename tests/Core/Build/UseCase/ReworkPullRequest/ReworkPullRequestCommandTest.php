@@ -129,6 +129,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     /** @var list<CiRun> */
     private array $runs = [];
 
+    // The runs any later read of the CI answers, because a rerun can pass between two reads.
+    /** @var ?list<CiRun> */
+    private ?array $runsAfterFirstRead = null;
+
     private ?CommitId $answeredHead = null;
 
     /** @var ?list<OpenChange> */
@@ -544,13 +548,48 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $failing = new InMemoryLedger(0);
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), new SentBackHead($this->headChecks(), $this->changeRequests()), $failing);
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), $failing);
 
         $change = $this->change(self::PULL, self::HEAD);
 
         $this->expectException(ReworkInputNotAssembled::class);
         $this->expectExceptionMessageMatches('/did not record the rework input/');
-        $input->assemble(new ReworkRequest('acme', 7), $change);
+        $input->assemble(new ReworkRequest('acme', 7), $change, []);
+    }
+
+    public function testTheInputKeepsTheFailedCheckTheDecisionSawThoughARerunPassedSince(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('lint', CiRunState::Failed, 0)];
+        $this->runsAfterFirstRead = [$this->ciRun('lint', CiRunState::Failed, 0), $this->ciRun('lint', CiRunState::Succeeded, 60)];
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringContainsString('0 other reviews, 1 failed checks', $display);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED check names (fence-[0-9a-f]{16})>>>\nlint\n<<<END \1>>>/', $display);
+    }
+
+    public function testAFailedPushRunAndAFailedPullRequestRunOfOneWorkflowNameOneCheck(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0), $this->ciRunOf(self::PULL, CiRunState::Failed)];
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringContainsString('1 failed checks', $display);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED check names (fence-[0-9a-f]{16})>>>\nci\n<<<END \1>>>/', $display);
+    }
+
+    public function testThePreviewShowsAReviewersMarkupAsTextAndItsControlBytesEscaped(): void
+    {
+        $this->openedHere();
+        $this->reviews = [new HeadReview('alice', "<info>Literal</info>\x07\e[2J\r\u{0085}end")];
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringContainsString('<info>Literal</info>\x07\x1B[2J\x0D\u{85}end', $display);
+        self::assertDoesNotMatchRegularExpression('/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/', $display);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\nalice wrote:\n.*\n<<<END \1>>>/', $display);
     }
 
     public function testTheKeyOfAProjectAndANumberDoesNotCollideWithAShiftedSplit(): void
@@ -629,8 +668,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
-        $sentBack = new SentBackHead($this->headChecks(), $this->changeRequests());
-        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), $sentBack, $this->ledger);
+        $input = new AssembleReworkInput(new TaskOfChange($this->ledger, $this->issues()), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger);
         $application->addCommand(new ReworkPullRequestCommand($decide, $input, new BuilderPrompt(new Fence(), new PromptCut(new Fence()))));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number], $options);
@@ -689,8 +727,10 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $checks = self::createStub(HeadChecks::class);
         $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
             $this->open = $this->openAfterCiRead ?? $this->open;
+            $runs = $this->runs;
+            $this->runs = $this->runsAfterFirstRead ?? $this->runs;
 
-            return new CiState($this->answeredHead ?? $head, $this->runs);
+            return new CiState($this->answeredHead ?? $head, $runs);
         });
 
         return $checks;

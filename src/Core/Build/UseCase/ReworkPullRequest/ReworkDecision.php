@@ -4,22 +4,30 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
 final readonly class ReworkDecision
 {
+    /**
+     * @param list<FailedCheck> $failedChecks
+     */
     private function __construct(
         public ?ReworkRefusal $refusal,
         public int $run,
         public ?OpenChange $change = null,
+        public array $failedChecks = [],
     ) {
     }
 
-    // With the pull request it was decided on, because the input is assembled for exactly that head.
-    public static function accepted(int $run, OpenChange $change): self
+    // With the pull request and the failed checks it was decided on, because the input is assembled for exactly that head and that CI answer.
+    /**
+     * @param list<FailedCheck> $failedChecks
+     */
+    public static function accepted(int $run, OpenChange $change, array $failedChecks): self
     {
-        return new self(null, $run, $change);
+        return new self(null, $run, $change, $failedChecks);
     }
 
     public static function refused(ReworkRefusal $refusal): self

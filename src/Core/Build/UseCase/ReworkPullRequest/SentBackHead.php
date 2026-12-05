@@ -25,15 +25,7 @@ final readonly class SentBackHead
     ) {
     }
 
-    /**
-     * @throws ForgeReadFailed
-     */
-    public function isSentBack(string $project, OpenChange $change): bool
-    {
-        return $this->hasRedCi($project, $change) || $this->requests->areAskedOn($project, $change->id->value, $change->head);
-    }
-
-    // Each name once, because two failed runs of one workflow (a push and a pull request run) name one check to fix.
+    // Each name once, because two failed runs of one workflow (a push and a pull request run) name one check to fix. The decision and the builder's input both take this one answer, because a rerun that passes between two reads would leave an accepted rework with nothing to fix.
     /**
      * @return list<FailedCheck>
      *
@@ -49,9 +41,9 @@ final readonly class SentBackHead
     /**
      * @throws ForgeReadFailed
      */
-    private function hasRedCi(string $project, OpenChange $change): bool
+    public function isAskedToChange(string $project, OpenChange $change): bool
     {
-        return [] !== $this->failedRunsOf($project, $change);
+        return $this->requests->areAskedOn($project, $change->id->value, $change->head);
     }
 
     /**

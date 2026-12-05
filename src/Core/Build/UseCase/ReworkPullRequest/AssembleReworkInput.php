@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
+use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
@@ -26,20 +27,22 @@ final readonly class AssembleReworkInput
         private HeadActList $actLists,
         private HeadReviews $reviews,
         private ChangeTexts $texts,
-        private SentBackHead $sentBack,
         private Ledger $ledger,
     ) {
     }
 
+    // The failed checks the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix.
     /**
+     * @param list<FailedCheck> $failedChecks
+     *
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ReworkInputNotAssembled
      */
-    public function assemble(ReworkRequest $request, OpenChange $change): BuildBrief
+    public function assemble(ReworkRequest $request, OpenChange $change, array $failedChecks): BuildBrief
     {
-        $rework = $this->reworkOf($request, $change);
+        $rework = $this->reworkOf($request, $change, $failedChecks);
         $brief = new BuildBrief($this->tasks->textOf($request, $change), new Decisions(), $rework);
 
         $this->record($request, $change, $rework);
@@ -48,10 +51,12 @@ final readonly class AssembleReworkInput
     }
 
     /**
+     * @param list<FailedCheck> $failedChecks
+     *
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      */
-    private function reworkOf(ReworkRequest $request, OpenChange $change): Rework
+    private function reworkOf(ReworkRequest $request, OpenChange $change, array $failedChecks): Rework
     {
         $published = $this->texts->publishedOf($request->project, $change->id);
 
@@ -59,7 +64,7 @@ final readonly class AssembleReworkInput
             $this->actLists->of($request->project, $change->id->value, $change->head),
             null,
             $published->title."\n\n".$published->body,
-            $this->sentBack->failedChecksOf($request->project, $change),
+            $failedChecks,
             $this->reviews->writtenOn($request->project, $change->id, $change->head),
         );
     }

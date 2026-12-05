@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 #[AsCommand(name: 'intakt:build:rework', description: 'Decide whether a pull request Intakt opened may be reworked, count the accepted rework runs per pull request, record the decision and assemble the builder input; starts no build')]
@@ -62,7 +63,7 @@ final readonly class ReworkPullRequestCommand
         }
 
         try {
-            $brief = $this->input->assemble($request, $decision->change);
+            $brief = $this->input->assemble($request, $decision->change, $decision->failedChecks);
         } catch (ForgeReadFailed|ForgeRateLimited|ChangeNotFound|ReworkInputNotAssembled $failure) {
             $io->writeln('rework input not assembled: '.$failure->getMessage());
 
@@ -72,10 +73,20 @@ final readonly class ReworkPullRequestCommand
         $io->writeln($this->summaryOf($brief->rework));
 
         if ($io->isVerbose()) {
-            $io->writeln($this->prompt->textFor($brief));
+            $io->writeln($this->terminalSafe($this->prompt->textFor($brief)), OutputInterface::OUTPUT_RAW);
         }
 
         return Command::SUCCESS;
+    }
+
+    // Raw, so a reviewer's `<info>` stays the text it is, and each control byte other than a line break or tab shown as `\xNN` (a C1 control as `\u{NN}`), because the prompt carries forge text that could otherwise move the cursor or rewrite the terminal.
+    private function terminalSafe(string $prompt): string
+    {
+        return (string) preg_replace_callback(
+            '/[\x00-\x08\x0B-\x1F\x7F]|\xC2[\x80-\x9F]/',
+            static fn (array $control): string => 1 === strlen($control[0]) ? sprintf('\x%02X', ord($control[0])) : sprintf('\u{%02X}', ord($control[0][1])),
+            $prompt,
+        );
     }
 
     private function summaryOf(?Rework $rework): string
