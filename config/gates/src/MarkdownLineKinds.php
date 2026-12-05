@@ -131,7 +131,6 @@ final readonly class MarkdownLineKinds
         return MarkdownLineKind::Prose === $kind && MarkdownLineKind::Blank !== $previous;
     }
 
-
     /**
      * @param list<int> $lists
      *
