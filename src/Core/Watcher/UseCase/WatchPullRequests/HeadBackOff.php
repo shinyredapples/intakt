@@ -38,7 +38,7 @@ final readonly class HeadBackOff
         try {
             return $step();
         } catch (ForgeRateLimited $paused) {
-            $this->waitForTheReset($project, $head, $paused);
+            $this->waitForTheResetOrTheNetwork($project, $head, $paused);
 
             return null;
             // Boundary: backs off only this head on any failure of its step, because it must not end the tick for the heads after it.
@@ -47,6 +47,18 @@ final readonly class HeadBackOff
 
             return null;
         }
+    }
+
+    // Asked before the reset is stored, because a pause cached before the network dropped must not push the head's next read to the forge reset when the network may return sooner.
+    private function waitForTheResetOrTheNetwork(string $project, OpenChange $head, ForgeRateLimited $paused): void
+    {
+        if (Reachability::Offline === $this->connectivity->reachability()) {
+            $this->waitForTheNetwork($project, $head, $paused);
+
+            return;
+        }
+
+        $this->waitForTheReset($project, $head, $paused);
     }
 
     // No failure, because the forge refused the read before any request and named when it answers again; counted as one, a pause of a few ticks handed a healthy head over.
