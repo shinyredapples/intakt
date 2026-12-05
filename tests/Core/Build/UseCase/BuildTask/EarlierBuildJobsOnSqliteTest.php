@@ -74,6 +74,19 @@ final class EarlierBuildJobsOnSqliteTest extends KernelTestCase
         self::assertEquals(new TaskSoFar(2 * BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($this->ledger)->of(new BuildRun('sample', 42, 'run-now')));
     }
 
+    public function testAJobStampedBeforeItsCloneWithinTheSameSecondCountsAFullSession(): void
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $payload = '{"project":"sample","task":"42","run":"prior","step":"%s","outcome":"passed"}';
+        $late = new DoctrineLedger($registry, new MockClock('2026-11-20T10:00:00.900000Z'));
+        $early = new DoctrineLedger($registry, new MockClock('2026-11-20T10:00:00.100000Z'));
+        self::assertTrue($late->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, sprintf($payload, 'clone')))->succeeded());
+        self::assertTrue($early->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, sprintf($payload, 'build_job')))->succeeded());
+
+        self::assertEquals(new TaskSoFar(BuildLimits::SESSION_SECONDS, 0), new EarlierBuildJobs($early)->of(new BuildRun('sample', 42, 'run-now')));
+    }
+
     protected function setUp(): void
     {
         $registry = self::getContainer()->get('doctrine');

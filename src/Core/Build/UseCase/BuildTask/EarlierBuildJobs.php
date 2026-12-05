@@ -82,9 +82,12 @@ final readonly class EarlierBuildJobs
             return $job instanceof RecordedEvent ? BuildLimits::SESSION_SECONDS : 0;
         }
 
-        $seconds = $job instanceof RecordedEvent ? $this->secondsBetween($clone->recordedAt, $job->recordedAt) : -1;
+        // Compared before the fractions are dropped, because a job stamped 0.1 s after a clone stamped 0.9 s ran backwards although the whole seconds match.
+        if (!$job instanceof RecordedEvent || $job->recordedAt < $clone->recordedAt) {
+            return BuildLimits::SESSION_SECONDS;
+        }
 
-        return $seconds < 0 ? BuildLimits::SESSION_SECONDS : $seconds;
+        return $this->secondsBetween($clone->recordedAt, $job->recordedAt);
     }
 
     // None for a usage that was not read, because a token count only brings a stop forward and the time holds whatever it says.
