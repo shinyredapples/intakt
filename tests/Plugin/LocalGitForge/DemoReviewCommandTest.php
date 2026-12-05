@@ -13,6 +13,7 @@ use Intakt\Core\Mcp\Contract\OwnerToken;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -172,6 +173,18 @@ final class DemoReviewCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('"sample"', $tester->getDisplay());
+        self::assertStringNotContainsString('Open the review', $tester->getDisplay());
+    }
+
+    public function testARateLimitedReviewerFailsWithThePlainBusyMessage(): void
+    {
+        $reviews = self::createStub(ChangeReviews::class);
+        $reviews->method('review')->willThrowException(new DemoProviderBusy());
+
+        $tester = $this->whenTheDemoRuns($reviews);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('The provider is busy', $tester->getDisplay());
         self::assertStringNotContainsString('Open the review', $tester->getDisplay());
     }
 

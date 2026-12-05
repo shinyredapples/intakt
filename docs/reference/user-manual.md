@@ -556,7 +556,7 @@ If its worker stops a second time, the reviewer is recorded as blocked (`reviewe
 
 A reviewer whose result could not be written to the ledger goes back to the queue and is reviewed again.
 
-A reviewer whose call the provider limits (a rate limit or quota) goes back to the queue and its message comes back after the time the provider named, or, when it named none, after a wait that starts at about one second and doubles each time up to at most one minute; a failed attempt does not use up the one restart of a stopped worker.
+A reviewer whose call the provider limits (a rate limit or quota) goes back to the queue and its message comes back after the time the provider named, or, when it named none, after a wait that starts at about one second and doubles each time up to at most one minute; a failed attempt does not use up the one restart of a stopped worker. The `sample` project of `intakt:demo` and of the dashboard's first review does not wait: its reviewer is recorded as failed with `the provider was busy (rate limited)`, and `intakt:demo` prints that the provider is busy, to try again in a minute or add a key or account, and exits with a failure code.
 
 At most 3 calls run at the same time for one provider account (`intakt.vendor_account_parallel_calls` in `config/services.yaml`); a further reviewer waits in the queue the same way. While Messenger will still try a failed message again, its reviewer is left as it is and its next try can still give a verdict.
 

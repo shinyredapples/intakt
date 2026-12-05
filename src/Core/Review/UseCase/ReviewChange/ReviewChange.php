@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailureInWords;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\IgnoredProgress;
 use Intakt\Core\Review\Contract\Panel;
@@ -108,12 +109,25 @@ final readonly class ReviewChange implements ChangeReviews
         $progress->reached($round->progress());
 
         while (!$this->hasEnded($round) && $this->clock->now() < $deadline) {
+            $this->refuseWhenTheProviderIsBusy($round);
             $this->clock->sleep(self::POLL_SECONDS);
             $round = $this->rounds->stored($roundId);
             $progress->reached($round->progress());
         }
 
+        $this->refuseWhenTheProviderIsBusy($round);
+
         return $round;
+    }
+
+    // Before the judge, because a reviewer that stopped for the busy provider never gives the judge a verdict, and the judge's call may be limited too.
+    private function refuseWhenTheProviderIsBusy(ReviewRound $round): void
+    {
+        foreach ($round->reviewers() as $reviewer) {
+            if (DemoProviderBusy::class === $reviewer->failure()) {
+                throw new DemoProviderBusy();
+            }
+        }
     }
 
     private function hasEnded(ReviewRound $round): bool

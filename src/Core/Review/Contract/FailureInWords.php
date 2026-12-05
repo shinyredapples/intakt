@@ -18,6 +18,7 @@ final readonly class FailureInWords
         ProviderFailedTransiently::class => 'the provider kept failing',
         ProviderUnreachable::class => 'the model endpoint could not be reached',
         VerdictUnreadable::class => VerdictUnreadable::IN_WORDS,
+        DemoProviderBusy::class => DemoProviderBusy::IN_WORDS,
         ChangesWithoutFindings::class => 'gave no approval without naming a finding',
     ];
 

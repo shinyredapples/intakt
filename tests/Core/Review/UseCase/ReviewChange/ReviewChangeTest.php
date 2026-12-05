@@ -16,6 +16,10 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\DemoProviderBusy;
+use Intakt\Core\Review\Contract\SampleChange;
+use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use RuntimeException;
 use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FinishedState;
@@ -306,6 +310,26 @@ final class ReviewChangeTest extends KernelTestCase
         self::assertSame('2026-10-30 15:00:00', $this->fixture->clock->now()->format('Y-m-d H:i:s'));
     }
 
+    public function testADemoRoundWhoseReviewerIsProviderBusyEndsLongBeforeTheUpperWaitWithThePlainMessage(): void
+    {
+        $limited = new VerdictPerRole(failure: new ProviderRateLimited(60, new RuntimeException('429')));
+        $work = function () use ($limited): void {
+            foreach ($this->fixture->bus->messages as $message) {
+                $this->fixture->deliver($message, $limited);
+            }
+        };
+        $started = $this->fixture->clock->now();
+
+        try {
+            $this->reviewChange($work)->review($this->request(project: SampleChange::PROJECT));
+            self::fail('The review waited for a rate-limited reviewer.');
+        } catch (DemoProviderBusy $busy) {
+            self::assertStringContainsString('Try again in a minute', $busy->getMessage());
+        }
+
+        self::assertLessThan(10, $this->fixture->clock->now()->getTimestamp() - $started->getTimestamp());
+    }
+
     public function testARoundTheWorkersFinishAtTheLastPollBeforeTheUpperWaitIsJudged(): void
     {
         $vendor = new VerdictPerRole([]);
@@ -558,11 +582,11 @@ final class ReviewChangeTest extends KernelTestCase
         return $transport;
     }
 
-    private function request(?int $round = null): ChangeReviewRequest
+    private function request(?int $round = null, string $project = 'alpha'): ChangeReviewRequest
     {
         $panel = $this->panel();
 
-        return new ChangeReviewRequest('alpha', __DIR__, RoundFixture::TASK, RoundFixture::DIFF, new RequestedRound(RoundFixture::CHANGE, $round), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
+        return new ChangeReviewRequest($project, __DIR__, RoundFixture::TASK, RoundFixture::DIFF, new RequestedRound(RoundFixture::CHANGE, $round), SampleIdentity::of(RoundFixture::TASK, $panel), $panel);
     }
 
     // The roles and prompts RoundFixture's workers answer by, so a scripted verdict reaches the reviewer it names.
