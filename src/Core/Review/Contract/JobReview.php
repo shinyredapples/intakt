@@ -11,6 +11,9 @@ use NoDiscard;
 // Set only when the install has a container engine, so the reviewer runs in a review job against a clone of this exact head instead of in the app's own process.
 final readonly class JobReview
 {
+    // A job's time limit, here so the vendor can tell whether another job still ends inside the reviewer's ceiling.
+    public const int LONGEST_SECONDS = 1800;
+
     public function __construct(
         public CommitId $head,
         // The panel reviewer's role name, so two reviewers of one head run as two jobs.
