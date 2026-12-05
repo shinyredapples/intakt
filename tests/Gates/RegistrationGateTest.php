@@ -978,6 +978,8 @@ final class RegistrationGateTest extends SandboxTestCase
     {
         yield 'an integer' => ['123', 'int'];
         yield 'a float' => ['1.5', 'float'];
+        yield 'the integer zero' => ['0', 'int'];
+        yield 'a whole float the listing prints as an integer' => ['100000000000000.0', 'int'];
     }
 
     #[DataProvider('numericCommandTags')]
