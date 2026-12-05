@@ -98,6 +98,15 @@ final class InstanceDatabaseTest extends KernelTestCase
         $this->records()->retried(stdClass::class);
     }
 
+    public function testHeadersWhoseValueIsNotTextFail(): void
+    {
+        $this->insertWithHeaders('{"type": 1}');
+
+        $this->expectException(UnexpectedValueException::class);
+
+        $this->records()->queued(stdClass::class);
+    }
+
     public function testABodyTheSerializerCannotDecodeFails(): void
     {
         $this->connection->executeStatement("INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES ('not a message', '[]', 'default', '2026-01-01 00:00:00', '2026-01-01 00:00:00')");
@@ -119,9 +128,7 @@ final class InstanceDatabaseTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $serializer = self::getContainer()->get('messenger.default_serializer');
-        assert($serializer instanceof SerializerInterface);
-        $this->serializer = $serializer;
+        $this->serializer = self::getContainer()->get('messenger.default_serializer');
         $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
         $this->queue = new DoctrineTransport(new QueueConnection([], $this->connection), $this->serializer);
         $this->queue->setup();

@@ -53,16 +53,42 @@ final readonly class InstanceDatabase
         $envelopes = [];
 
         foreach ($this->connection->fetchAllAssociative('SELECT body, headers FROM messenger_messages WHERE queue_name = ?', [self::QUEUE]) as $row) {
-            $envelopes[] = $this->decoded($row['body'], $this->headers($row['headers']));
+            $headers = $this->headers($row['headers']);
+            $envelopes[] = $this->decoded(is_string($row['body']) ? $row['body'] : throw new UnexpectedValueException('A queued message has a body that is not text.'), $headers);
         }
 
         return $envelopes;
     }
 
+    // An empty JSON list passes because json_encode() writes an empty map as one, which is what the Doctrine transport stores for PhpSerializer.
     /**
-     * @param array<mixed> $headers
+     * @return array<string, string>
      */
-    private function decoded(mixed $body, array $headers): Envelope
+    private function headers(mixed $json): array
+    {
+        try {
+            $headers = is_string($json) ? json_decode($json, true, 512, JSON_THROW_ON_ERROR) : null;
+        } catch (JsonException $exception) {
+            throw new UnexpectedValueException('A queued message has headers that are not JSON: '.$exception->getMessage(), 0, $exception);
+        }
+
+        $strings = [];
+
+        foreach (is_array($headers) ? $headers : throw new UnexpectedValueException('A queued message has headers that are not a JSON object.') as $name => $value) {
+            if (!is_string($name) || !is_string($value)) {
+                throw new UnexpectedValueException('A queued message has headers that are not a JSON object of strings.');
+            }
+
+            $strings[$name] = $value;
+        }
+
+        return $strings;
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function decoded(string $body, array $headers): Envelope
     {
         try {
             $envelope = $this->serializer->decode(['body' => $body, 'headers' => $headers]);
@@ -77,20 +103,5 @@ final readonly class InstanceDatabase
         }
 
         return $envelope->last(MessageDecodingFailedStamp::class) instanceof StampInterface ? throw new UnexpectedValueException('A queued message names a class that does not exist.') : $envelope;
-    }
-
-    // An empty JSON list passes because json_encode() writes an empty map as one, which is what the Doctrine transport stores for PhpSerializer.
-    /**
-     * @return array<mixed>
-     */
-    private function headers(mixed $json): array
-    {
-        try {
-            $headers = is_string($json) ? json_decode($json, true, 512, JSON_THROW_ON_ERROR) : null;
-        } catch (JsonException $exception) {
-            throw new UnexpectedValueException('A queued message has headers that are not JSON: '.$exception->getMessage(), 0, $exception);
-        }
-
-        return is_array($headers) && ([] === $headers || !array_is_list($headers)) ? $headers : throw new UnexpectedValueException('A queued message has headers that are not a JSON object.');
     }
 }
