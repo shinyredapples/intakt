@@ -17,6 +17,7 @@ enum StartDecision: string
     case FailureBackedOff = 'failure-backed-off';
     case Draining = 'draining';
     case Halted = 'halted';
+    case Offline = 'offline';
 
     public function admits(): bool
     {
