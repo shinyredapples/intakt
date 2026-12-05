@@ -40,11 +40,11 @@ final class CooldownReadTimeTest extends TestCase
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $ceiling = $clock->now()->modify('+61 seconds');
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (): DateTimeImmutable => $clock->now()->modify('+60 seconds'));
         $ranking = new SlowCeilingRanking($clock, 2, $ceiling);
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('model');
+        $platform->secondsUntilStart('model');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
@@ -56,18 +56,18 @@ final class CooldownReadTimeTest extends TestCase
         $ceiling = $clock->now()->modify('+62 seconds');
         $reads = 0;
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function () use ($clock, &$reads): int {
+        $cooldowns->method('freeAt')->willReturnCallback(static function () use ($clock, &$reads): DateTimeImmutable {
             if (2 === ++$reads) {
                 $clock->sleep(5);
             }
 
-            return 60;
+            return $clock->now()->modify('+60 seconds');
         });
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
         $platforms = ['first' => MockPlatformFactory::createPlatform('answer'), 'second' => MockPlatformFactory::createPlatform('answer')];
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, $platforms, $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('model');
+        $platform->secondsUntilStart('model');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
     }
@@ -77,17 +77,17 @@ final class CooldownReadTimeTest extends TestCase
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $ceiling = $clock->now()->modify('+62 seconds');
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn(60);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (): DateTimeImmutable => $clock->now()->modify('+60 seconds'));
         $pinned = self::createStub(PinnedProviderCooldowns::class);
-        $pinned->method('secondsUntilFree')->willReturnCallback(static function () use ($clock): int {
+        $pinned->method('freeAt')->willReturnCallback(static function () use ($clock): DateTimeImmutable {
             $clock->sleep(5);
 
-            return 20;
+            return $clock->now()->modify('+20 seconds');
         });
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('owner/model:router');
+        $platform->secondsUntilStart('owner/model:router');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
@@ -97,17 +97,17 @@ final class CooldownReadTimeTest extends TestCase
     {
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn(10);
+        $cooldowns->method('freeAt')->willReturnCallback(static fn (): DateTimeImmutable => $clock->now()->modify('+10 seconds'));
         $pinned = self::createStub(PinnedProviderCooldowns::class);
-        $pinned->method('secondsUntilFree')->willReturnCallback(static function () use ($clock): int {
+        $pinned->method('freeAt')->willReturnCallback(static function () use ($clock): DateTimeImmutable {
             $clock->sleep(5);
 
-            return 20;
+            return $clock->now()->modify('+20 seconds');
         });
         $ranking = new SlowCeilingRanking($clock, 0, $clock->now()->modify('+1 second'));
         $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), $pinned, $ranking, new PicksInMemory());
 
-        self::assertSame(20, $platform->secondsUntilFree('owner/model:router'));
+        self::assertSame(20, $platform->secondsUntilStart('owner/model:router'));
         self::assertSame(LeftOutCause::CoolingDown, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:25+00:00'), $ranking->recorded->leftOut[0]->resetsAt);
     }
@@ -116,11 +116,10 @@ final class CooldownReadTimeTest extends TestCase
     {
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $ownEnd = $clock->now()->modify('+2 seconds');
-        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor(2), $this->pinReadSlowly($clock, 5, 0), $clock);
+        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor($clock, 2), $this->pinReadSlowly($clock, 5, 0));
 
         $read = $waits->withEnds('router');
 
-        self::assertSame(2, $read->waits['first']);
         self::assertEquals($ownEnd, $read->ends['first']);
     }
 
@@ -129,9 +128,9 @@ final class CooldownReadTimeTest extends TestCase
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
         $ceiling = $clock->now()->modify('+3 seconds');
         $ranking = new SlowCeilingRanking($clock, 0, $ceiling);
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor(2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking, new PicksInMemory());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, ['first' => MockPlatformFactory::createPlatform('answer')], $this->coolingFor($clock, 2), $clock, new NullLogger(), $this->pinReadSlowly($clock, 5, 0), $ranking, new PicksInMemory());
 
-        $platform->secondsUntilFree('owner/model:router');
+        $platform->secondsUntilStart('owner/model:router');
 
         self::assertSame(LeftOutCause::AtWeeklyCeiling, $ranking->recorded?->leftOut[0]->cause);
         self::assertEquals($ceiling, $ranking->recorded->leftOut[0]->resetsAt);
@@ -140,18 +139,17 @@ final class CooldownReadTimeTest extends TestCase
     public function testAFreeAccountUnderACoolingPinEndsWhenThePinDoes(): void
     {
         $clock = new MockClock(new DateTimeImmutable('2026-11-28T12:00:00+00:00'));
-        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor(0), $this->pinReadSlowly($clock, 5, 20), $clock);
+        $waits = new ModelWaits(Provider::ClaudeCode, ['first'], $this->coolingFor($clock, 0), $this->pinReadSlowly($clock, 5, 20));
 
         $read = $waits->withEnds('router');
 
-        self::assertSame(20, $read->waits['first']);
         self::assertEquals(new DateTimeImmutable('2026-11-28T12:00:25+00:00'), $read->ends['first']);
     }
 
-    private function coolingFor(int $seconds): AccountCooldowns
+    private function coolingFor(MockClock $clock, int $seconds): AccountCooldowns
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturn($seconds);
+        $cooldowns->method('freeAt')->willReturn(0 === $seconds ? null : $clock->now()->modify(sprintf('+%d seconds', $seconds)));
 
         return $cooldowns;
     }
@@ -159,10 +157,10 @@ final class CooldownReadTimeTest extends TestCase
     private function pinReadSlowly(MockClock $clock, int $lookupSeconds, int $wait): PinnedProviderCooldowns
     {
         $pins = self::createStub(PinnedProviderCooldowns::class);
-        $pins->method('secondsUntilFree')->willReturnCallback(static function () use ($clock, $lookupSeconds, $wait): int {
+        $pins->method('freeAt')->willReturnCallback(static function () use ($clock, $lookupSeconds, $wait): ?DateTimeImmutable {
             $clock->sleep($lookupSeconds);
 
-            return $wait;
+            return 0 === $wait ? null : $clock->now()->modify(sprintf('+%d seconds', $wait));
         });
 
         return $pins;

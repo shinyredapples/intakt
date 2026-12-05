@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\Setback;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -17,7 +18,7 @@ final readonly class BuildRoutingConfiguration implements ConfigurationInterface
         $tree = new TreeBuilder('intakt');
         $build = $tree->getRootNode()->children()->arrayNode('projects')->useAttributeAsKey('name')->normalizeKeys(false)
             ->arrayPrototype()->children()->arrayNode('build')->addDefaultsIfNotSet()->children();
-        $build->enumNode('tier')->values(array_column(Tier::cases(), 'value'))->defaultValue(Tier::Standard->value);
+        $build->enumNode('tier')->values(array_column(Tier::cases(), 'value'))->defaultValue(BuildRouting::DEFAULT_TIER->value);
         $build->arrayNode('sensitive_paths')->defaultValue([])
             ->stringPrototype()->cannotBeEmpty()
                 ->validate()->ifTrue(static fn (string $glob): bool => !mb_check_encoding($glob, 'UTF-8'))->thenInvalid('A path pattern must be valid UTF-8.')->end()

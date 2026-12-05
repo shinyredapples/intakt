@@ -28,13 +28,13 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
         self::assertSame('Search', $search->filter('.ph-short')->text());
     }
 
-    // A phone's bar holds Now, You, History and Team, as DESIGN.md's bar holds Team, so only Projects is reached through More.
-    public function testTheMoreItemOpensTheSheetWithProjects(): void
+    // DESIGN.md's phone bar holds Team, so Projects and Settings are reached through More.
+    public function testTheMoreItemOpensTheSheetWithProjectsAndSettings(): void
     {
         $page = $this->browser->request('GET', '/projects');
 
         self::assertCount(1, $page->filter('.rail-in button.nav.more[data-more-toggle]'));
-        self::assertSame(['Projects'], $page->filter('#more.menu[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
+        self::assertSame(['Projects', 'Settings'], $page->filter('#more.menu[data-more-sheet] nav a')->each(static fn (Crawler $link): string => trim($link->text())));
     }
 
     public function testTheTeamItemStaysInThePhoneBarAndLeavesMoreNotCurrentOnItsPage(): void
@@ -179,6 +179,11 @@ final class DashboardPhoneShellTest extends DashboardPageTestCase
     public function testOnPhonesTheSectionLinksOfTheComponentsPageAreAtLeast44PixelsTall(): void
     {
         self::assertStringContainsString('min-height: 44px', $this->phoneRules()['.comp-nav a'] ?? '');
+    }
+
+    public function testOnPhonesAGlossaryTermInASettingRowIsAtLeast44PixelsTall(): void
+    {
+        self::assertStringContainsString('min-height: 44px', $this->phoneRules()['.sgroup .srow .term'] ?? '');
     }
 
     public function testOnPhonesTheSmallestTextIs15PixelsAlsoInsideAPaneWithItsOwnTheme(): void
