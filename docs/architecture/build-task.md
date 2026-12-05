@@ -48,7 +48,8 @@ It builds the same `BranchPushRequest` and calls `BranchPush::openChange()`, whi
 - a head without a `branch_pushed` record (`this head of <branch> is not pushed yet, so no pull request is opened`);
 - one the remote branch no longer holds (`the remote branch <branch> moved since this head was pushed`);
 - one whose pull request another run wrote, or tried to, after this run's push (`a later run wrote the pull request of <branch> since this head was pushed`);
-- one pushed for another main than the mirror's `HEAD` names now (`the main of <branch> changed since the push`).
+- one pushed for another main than the mirror's `HEAD` names now (`the main of <branch> changed since the push`);
+- one whose main the remote no longer names as its default branch (`the remote's default branch is not the main of the repository ...`, see [Branch push](branch-push.md#steps)).
 
 Only then does it ask the forge (`ChangeOpening`) to open or update the pull request of the branch with the title and body, writing `change_intended` and `change_opened` around it (see [Branch push](branch-push.md#the-pull-request)). The container's `ChangeOpening` is `GitHubChangeOpener`, so the pull request is opened under Intakt's GitHub App.
 

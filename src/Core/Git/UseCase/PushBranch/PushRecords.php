@@ -6,6 +6,7 @@ namespace Intakt\Core\Git\UseCase\PushBranch;
 
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPushRequest;
+use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -20,6 +21,7 @@ use JsonException;
 final readonly class PushRecords
 {
     private const string TEXT_DIGEST = 'text_digest';
+    private const string BASE = 'base';
     private const array CHANGE_KINDS = [LedgerEventKind::ChangeIntended, LedgerEventKind::ChangeOpened];
 
     public function __construct(
@@ -38,9 +40,9 @@ final readonly class PushRecords
     }
 
     // Only when the last word on the pull request is a record of the text at hand: an intent after it is a write whose outcome the ledger never learned, so the forge may hold another text; a rework can also correct the text alone, and a text that went back to an earlier wording has to reach the forge again.
-    public function openedChange(BranchPushRequest $request, string $head): ?string
+    public function openedChange(BranchPushRequest $request, PushedBranch $pushed): ?string
     {
-        $last = $this->last($this->changeRecords($request), $request, $head);
+        $last = $this->last($this->changeRecords($request), $request, $pushed->head);
 
         if (LedgerEventKind::ChangeOpened !== $last?->kind) {
             return null;
@@ -52,8 +54,10 @@ final readonly class PushRecords
         // Not without its opening, because a record written before openings were recorded must let the forge check the author again: docs/architecture/handed-to-intakt.md
         $opening = $record['opening'] ?? null;
         $known = is_string($opening) && null !== Opening::tryFrom($opening);
+        // Only against the same main, because a pull request opened against a branch the project has since left is not the pull request against its new default; a record without a base is not trusted either.
+        $sameBase = ($record[self::BASE] ?? null) === $pushed->main;
 
-        return $known && is_string($change) && ($record[self::TEXT_DIGEST] ?? null) === $this->digestOf($request->text) ? $change : null;
+        return $known && $sameBase && is_string($change) && ($record[self::TEXT_DIGEST] ?? null) === $this->digestOf($request->text) ? $change : null;
     }
 
     // Of the branch and not of one head, because a later run can write the pull request for the same head or another one; a count, because the ledger only ever appends, so a write after a push raises it.
@@ -109,9 +113,9 @@ final readonly class PushRecords
     /**
      * @throws BranchNotPushed
      */
-    public function open(BranchPushRequest $request, string $head, OpenedChange $change): void
+    public function open(BranchPushRequest $request, PushedBranch $pushed, OpenedChange $change): void
     {
-        $this->append(LedgerEventKind::ChangeOpened, [...$this->keyOf($request, $head), 'change' => $change->id->value, self::TEXT_DIGEST => $this->digestOf($request->text), 'opening' => $change->opening->value]);
+        $this->append(LedgerEventKind::ChangeOpened, [...$this->keyOf($request, $pushed->head), 'change' => $change->id->value, self::TEXT_DIGEST => $this->digestOf($request->text), 'opening' => $change->opening->value, self::BASE => $pushed->main]);
     }
 
     /**
