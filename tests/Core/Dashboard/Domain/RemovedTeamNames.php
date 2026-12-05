@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Domain;
 
+use DOMElement;
 use DOMNode;
 use DOMXPath;
 use Symfony\Component\DomCrawler\Crawler;
@@ -28,17 +29,25 @@ trait RemovedTeamNames
         self::assertNotNull($document);
         $xpath = new DOMXPath($document);
 
-        $body = $xpath->query('//body//text()[not(ancestor::script) and not(ancestor::style)]');
+        $body = $xpath->query('//body//node()[self::* or (self::text() and not(ancestor::script) and not(ancestor::style))]');
         self::assertNotFalse($body);
         // Text nodes inside one block join with nothing between them, so a name split by inline markup (Build<strong>er</strong>) reads as displayed, and a block boundary starts a new run, so a "(formerly ...)" left open in one block never reaches the next.
         $runs = [];
         $current = null;
+        $boundary = true;
         foreach ($body as $node) {
             self::assertInstanceOf(DOMNode::class, $node);
+            if ($node instanceof DOMElement) {
+                // A block ends the run where it opens, also one that holds no text (a rule, an empty list): no text node has it as its block, so comparing blocks alone would read across it.
+                $boundary = $boundary || self::isBlock($node);
+
+                continue;
+            }
             $block = self::blockOf($node);
-            if ([] === $runs || $current !== $block) {
+            if ($boundary || $current !== $block) {
                 $runs[] = ['text' => '', 'nodes' => []];
                 $current = $block;
+                $boundary = false;
             }
             $last = array_key_last($runs);
             $runs[$last]['nodes'][] = [strlen($runs[$last]['text']), strlen($node->nodeValue ?? '')];
@@ -65,12 +74,17 @@ trait RemovedTeamNames
     private static function blockOf(DOMNode $node): ?DOMNode
     {
         for ($parent = $node->parentNode; $parent instanceof DOMNode; $parent = $parent->parentNode) {
-            if (in_array(strtolower($parent->nodeName), self::BLOCKS, true)) {
+            if (self::isBlock($parent)) {
                 return $parent;
             }
         }
 
         return null;
+    }
+
+    private static function isBlock(DOMNode $node): bool
+    {
+        return in_array(strtolower($node->nodeName), self::BLOCKS, true);
     }
 
     private static function assertHoldsNoRemovedTeamName(string $text, ?string $shown = null): void

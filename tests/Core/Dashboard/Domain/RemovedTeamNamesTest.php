@@ -115,6 +115,18 @@ final class RemovedTeamNamesTest extends TestCase
         self::assertPageNamesNoRemovedTeamName(new Crawler($html));
     }
 
+    #[TestWith(['<div>(formerly assistant<hr> judge)</div>'])]
+    #[TestWith(['<div>Developer (formerly builder<div></div> the judge)</div>'])]
+    #[TestWith(['<td>Developer (formerly builder<ul></ul>the judge)</td>'])]
+    #[TestWith(['<div>(formerly assistant<p>x</p> judge)</div>'])]
+    #[TestWith(['<div>judge<hr>1</div>'])]
+    public function testAFormerlyDoesNotReachAcrossABlockWithOrWithoutText(string $html): void
+    {
+        $this->expectException(AssertionFailedError::class);
+
+        self::assertPageNamesNoRemovedTeamName(new Crawler($html));
+    }
+
     #[TestWith(['<p>Build<span>e</span><strong>r</strong></p>'])]
     #[TestWith(['<p><span>judge</span><span>1</span></p>'])]
     public function testARemovedNameAcrossOrNextToInlineMarkupFails(string $html): void
