@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\Domain;
+
+enum ReworkRefusal: string
+{
+    case NotOpen = 'not_open';
+    case NotOpenedByIntakt = 'not_opened_by_intakt';
+    case NothingToRework = 'nothing_to_rework';
+    case RunLimitReached = 'run_limit_reached';
+
+    public function inWords(int $number, int $limit): string
+    {
+        return match ($this) {
+            self::NotOpen => sprintf('pull request %d is not open', $number),
+            self::NotOpenedByIntakt => sprintf('this install did not open pull request %d', $number),
+            self::NothingToRework => sprintf('the current head of pull request %d has no red CI run and no review asking for changes', $number),
+            self::RunLimitReached => sprintf('pull request %d had its %d rework runs, so the task needs a person', $number, $limit),
+        };
+    }
+}

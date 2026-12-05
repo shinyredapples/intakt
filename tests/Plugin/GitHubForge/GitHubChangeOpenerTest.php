@@ -242,14 +242,14 @@ final class GitHubChangeOpenerTest extends TestCase
         }
     }
 
-    public function testAnOpenPullRequestThisAppCreatedBeforeAnInterruptedPushIsAnsweredAsCreatedOnTheRetry(): void
+    public function testAnOpenPullRequestOfThisAppsBotAccountIsAnsweredAsAnUpdateOfItsOwnAndNeverAsCreated(): void
     {
         $github = new ScriptedGitHub();
         $github->openPulls = [['number' => 7, 'head' => ['ref' => 'task'], 'base' => ['ref' => 'main'], 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot']]];
 
         $change = $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('T', 'B')));
 
-        self::assertSame(Opening::Created, $change->opening);
+        self::assertSame(Opening::UpdatedOwn, $change->opening);
         self::assertSame('PATCH '.self::API.'/pulls/7', $github->writes[0][0]);
     }
 
@@ -260,7 +260,7 @@ final class GitHubChangeOpenerTest extends TestCase
 
         $change = $github->opener()->openOrUpdate(new ProposedChange('widgets', 'task', 'main', new ChangeText('T', 'B')));
 
-        self::assertSame(Opening::Created, $change->opening);
+        self::assertSame(Opening::UpdatedOwn, $change->opening);
     }
 
     public function testAnOpenPullRequestAnotherAppCreatedIsRefusedByTheCheck(): void

@@ -161,6 +161,27 @@ final class ChangesHandedToIntaktTest extends KernelTestCase
         self::assertSame([self::PULL], array_column($this->handedToIntakt(), 'change'));
     }
 
+    public function testAnUpdateOfTheAppsOwnPullRequestLeavesTheHandOverToTheForgesAuthor(): void
+    {
+        $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => self::PULL, 'opening' => 'updated_own']);
+        $authorship = self::createStub(ChangeAuthorship::class);
+        $authorship->method('isCreatedByIntakt')->willReturnCallback(static fn (ChangeId $change): bool => self::PULL === $change->value);
+        $this->authorship = $authorship;
+
+        $this->recognize('alpha', $this->change(self::PULL));
+
+        self::assertSame([self::PULL], array_column($this->handedToIntakt(), 'change'));
+    }
+
+    public function testAnUpdateOfTheAppsOwnPullRequestHandsNoPullRequestAnotherAuthorCreatedToIntakt(): void
+    {
+        $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => self::PULL, 'opening' => 'updated_own']);
+
+        $this->recognize('alpha', $this->change(self::PULL));
+
+        self::assertSame([], $this->handedToIntakt());
+    }
+
     public function testThePullRequestsAuthorIsNotAskedForAPullRequestWhoseRecordSaysHowTheForgeGotThere(): void
     {
         $this->record(LedgerEventKind::ChangeOpened, ['project' => 'alpha', 'branch' => 'feat/7', 'head' => str_repeat('a', 40), 'change' => self::PULL, 'opening' => 'created']);

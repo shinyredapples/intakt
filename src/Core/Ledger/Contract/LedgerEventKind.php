@@ -72,4 +72,7 @@ enum LedgerEventKind: string
     case OutageEnded = 'outage_ended';
     case StepInterrupted = 'step_interrupted';
     case StepResumed = 'step_resumed';
+    case ReworkAccepted = 'rework_accepted';
+    case ReworkRefused = 'rework_refused';
+    case TaskNeedsPerson = 'task_needs_person';
 }

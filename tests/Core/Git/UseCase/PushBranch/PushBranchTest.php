@@ -905,6 +905,27 @@ final class PushBranchTest extends TestCase
         self::assertNull($records->openedChange($request, $pushed));
     }
 
+    public function testARecordOfAnUpdateOfTheAppsOwnPullRequestDoesNotStandInForTheSameText(): void
+    {
+        $records = new PushRecords($this->scenario->ledger);
+        $request = $this->scenario->request();
+        $pushed = new PushedBranch(str_repeat('b', 40), 'refs/heads/main', 0);
+        $records->open($request, $pushed, new OpenedChange(new ChangeId('https://github.com/acme/widgets/pull/1'), Opening::UpdatedOwn));
+
+        self::assertNull($records->openedChange($request, $pushed));
+        self::assertSame('updated_own', $this->scenario->ledger->payloadOf(LedgerEventKind::ChangeOpened)['opening']);
+    }
+
+    public function testARecordOfACreatedPullRequestStandsInForTheSameText(): void
+    {
+        $records = new PushRecords($this->scenario->ledger);
+        $request = $this->scenario->request();
+        $pushed = new PushedBranch(str_repeat('b', 40), 'refs/heads/main', 0);
+        $records->open($request, $pushed, new OpenedChange(new ChangeId('https://github.com/acme/widgets/pull/1'), Opening::Created));
+
+        self::assertSame('https://github.com/acme/widgets/pull/1', $records->openedChange($request, $pushed));
+    }
+
     public function testARecordOfAnOpenedPullRequestThatNamesNoTextDoesNotStandInForTheText(): void
     {
         $request = $this->scenario->request();

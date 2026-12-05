@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
+
+use Intakt\Core\Build\Domain\ReworkRefusal;
+use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Symfony\Component\Lock\LockFactory;
+
+// Decides and records only, because this part starts no build: nothing here merges, reviews, labels or schedules (#4394, D5).
+final readonly class DecideRework
+{
+    // Three, because a fourth rework run of one pull request goes to a person instead (#4394, D4).
+    public const int MAX_RUNS = 3;
+
+    public function __construct(
+        private OpenChanges $changes,
+        private OpenedByThisInstall $openings,
+        private SentBackHead $sentBack,
+        private ReworkRuns $runs,
+        private LockFactory $locks,
+    ) {
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    public function decide(ReworkRequest $request): ReworkDecision
+    {
+        $change = $this->openChangeOf($request);
+
+        if (!$change instanceof OpenChange) {
+            return $this->refuse($request, null, ReworkRefusal::NotOpen);
+        }
+
+        if (!$this->openings->isOpenedHere($request->project, $change)) {
+            return $this->refuse($request, $change, ReworkRefusal::NotOpenedByIntakt);
+        }
+
+        if (!$this->sentBack->isSentBack($request->project, $change)) {
+            return $this->refuse($request, $change, ReworkRefusal::NothingToRework);
+        }
+
+        return $this->countedRun($request, $change);
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function openChangeOf(ReworkRequest $request): ?OpenChange
+    {
+        return array_find(
+            $this->changes->listOpen($request->project, null)->changes(),
+            static fn (OpenChange $change): bool => (string) $request->number === ChangeAddress::pullRequestNumber($change->id->value),
+        );
+    }
+
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function refuse(ReworkRequest $request, ?OpenChange $change, ReworkRefusal $refusal): ReworkDecision
+    {
+        $this->runs->recordRefused($request, $change, $refusal);
+
+        return ReworkDecision::refused($refusal);
+    }
+
+    // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function countedRun(ReworkRequest $request, OpenChange $change): ReworkDecision
+    {
+        $lock = $this->locks->createLock(ReworkRuns::subjectOf($change));
+
+        if (!$lock->acquire()) {
+            throw ReworkNotDecided::busy($request);
+        }
+
+        try {
+            $this->confirmUnmoved($request, $change);
+
+            return $this->nextRun($request, $change);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Read again under the lock, because a push while the CI was read leaves the checked head behind, and its run would be counted for work that is no longer there.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function confirmUnmoved(ReworkRequest $request, OpenChange $checked): void
+    {
+        $current = $this->openChangeOf($request);
+
+        if (!$current instanceof OpenChange || !ChangeAddress::sameChange($current->id->value, $checked->id->value) || !$current->head->equals($checked->head)) {
+            throw ReworkNotDecided::moved($request);
+        }
+    }
+
+    /**
+     * @throws ReworkNotDecided
+     */
+    private function nextRun(ReworkRequest $request, OpenChange $change): ReworkDecision
+    {
+        $runs = $this->runs->countOf($change);
+
+        if ($runs >= self::MAX_RUNS) {
+            $this->runs->recordLimitReached($request, $change, $runs);
+
+            return ReworkDecision::refused(ReworkRefusal::RunLimitReached);
+        }
+
+        $this->runs->recordAccepted($request, $change, $runs + 1);
+
+        return ReworkDecision::accepted($runs + 1);
+    }
+}
