@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Support\KernelTestCase;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ContainerEngine::class)]
 #[CoversClass(JobReview::class)]
+#[CoversClass(JobReviews::class)]
 #[UsesClass(CommitId::class)]
 final class ReviewInJobOrInProcessTest extends KernelTestCase
 {

@@ -7,7 +7,6 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Budget\Contract\StartGuard;
-use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -15,8 +14,6 @@ use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\DocsPages;
 use Intakt\Core\Review\Contract\Finding;
-use Intakt\Core\Review\Contract\JobReview;
-use Intakt\Core\Review\Contract\JobReviewer;
 use Intakt\Core\Review\Contract\ReviewBrief;
 use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewLane;
@@ -57,8 +54,7 @@ final readonly class ReviewWithReviewerHandler
         private Connectivity $connectivity,
         private StartGuard $guard,
         private MessageBusInterface $commands,
-        private ContainerEngine $engine,
-        private JobReviewer $jobs,
+        private JobReviews $jobs,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private DocsPages $pages = new DocsPages(),
@@ -172,7 +168,7 @@ final readonly class ReviewWithReviewerHandler
         $escalations = array_intersect_key($this->escalations->ofOpenFindings($round), array_flip(array_map(static fn (Finding $finding): string => $finding->id, $open)));
         $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $this->diffFor($lane, $round->diff())), $open, $round->number(), $escalations);
 
-        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobReviewOf($reviewer));
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round()->identity()->commits->head, $reviewer->roleName()));
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -199,16 +195,6 @@ final readonly class ReviewWithReviewerHandler
         $account = $reviewer->agentSessionAccount();
 
         return null === $stored || null === $account ? AgentSession::startedInto($record) : AgentSession::resuming($stored, $account, $record);
-    }
-
-    // Decided per review from the install's setting, so an install without a container engine keeps reviewing in its own process; the head comes from the round's identity, because the job checks its checkout against it.
-    private function jobReviewOf(RoundReviewer $reviewer): ?JobReview
-    {
-        if (!$this->engine->isConfigured()) {
-            return null;
-        }
-
-        return new JobReview($reviewer->round()->identity()->commits->head, $reviewer->roleName(), $this->jobs);
     }
 
     // Here too and not only in the reviewer agent, because the ledger closes any id a recorded verdict names, whichever vendor answered; not on Intakt's own failure verdicts, because their one finding has no file and holds the reason the review failed.
