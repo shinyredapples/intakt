@@ -233,6 +233,17 @@ final class StandingHandOversTest extends KernelTestCase
         self::assertNull($this->outcome());
     }
 
+    public function testAnUnjudgedRoundBackOnTheHandedOverHeadRefusesAgain(): void
+    {
+        $this->handedOverOnTheThirdHead();
+        $this->judgedAt('d', null);
+        $this->fixture->startAtHead(self::CHANGE, str_repeat('c', 40));
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+
+        $this->outcome();
+    }
+
     public function testAChangeWhoseRoundsAreAllUnjudgedHasNoHandOver(): void
     {
         $this->fixture->startAtHead(self::CHANGE, str_repeat('a', 40));
