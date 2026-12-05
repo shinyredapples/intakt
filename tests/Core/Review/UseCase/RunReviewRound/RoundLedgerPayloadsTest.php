@@ -229,7 +229,17 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
 
     public function testAVerdictAnsweredByAPinnedFallbackIsWrittenWithTheAnsweringAndTheConfiguredModel(): void
     {
-        $received = new VerdictReceived(self::ROUND, self::REVIEWER, 'security', Tier::Strong, Decision::Approve, 0, ProjectMode::Live, fallbackModel: 'owner/model:together', fallbackFor: 'owner/model:deepinfra');
+        $received = new VerdictReceived(
+            self::ROUND,
+            self::REVIEWER,
+            'security',
+            Tier::Strong,
+            Decision::Approve,
+            0,
+            ProjectMode::Live,
+            fallbackModel: 'owner/model:together',
+            fallbackFor: 'owner/model:deepinfra',
+        );
 
         self::assertSame(self::IDENTITY.',"decision":"approve","findings":0,"mode":"live","fallback_model":"owner\/model:together","fallback_for":"owner\/model:deepinfra"}', $this->written($received));
         self::assertEquals($received, $this->serializer()->deserialize($this->written($received), VerdictReceived::class, JsonEncoder::FORMAT));
@@ -240,7 +250,11 @@ final class RoundLedgerPayloadsTest extends KernelTestCase
         $reviewer = new RoundFixture(self::getContainer())->start(1)->reviewers()[0];
         $ledger = new InMemoryLedger();
 
-        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(new Verdict(Decision::Approve, [], [], []), fallbackModel: 'owner/model:together', fallbackFor: 'owner/model:deepinfra'));
+        $this->roundLedger($ledger)->verdictReceived($reviewer, new VendorReview(
+            new Verdict(Decision::Approve, [], [], []),
+            fallbackModel: 'owner/model:together',
+            fallbackFor: 'owner/model:deepinfra',
+        ));
 
         self::assertSame(['owner/model:together', 'owner/model:deepinfra'], [$ledger->payloads()[0]['fallback_model'] ?? null, $ledger->payloads()[0]['fallback_for'] ?? null]);
     }
