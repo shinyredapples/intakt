@@ -249,6 +249,7 @@ final class BuilderPromptTest extends TestCase
     {
         yield 'task' => [UntrustedSource::Task];
         yield 'CI log' => [UntrustedSource::CiLog];
+        yield 'check names' => [UntrustedSource::CheckNames];
         yield 'published pull request text' => [UntrustedSource::PullRequestText];
     }
 
@@ -284,6 +285,7 @@ final class BuilderPromptTest extends TestCase
         return match ($source) {
             UntrustedSource::Task => new BuildBrief($text, new Decisions(), new Rework([], $this->plant(30), $this->plant(31))),
             UntrustedSource::CiLog => new BuildBrief($this->plant(1), new Decisions(), new Rework([], $text, $this->plant(31))),
+            UntrustedSource::CheckNames => new BuildBrief($this->plant(1), new Decisions(), new Rework([], $this->plant(30), $this->plant(31), [new FailedCheck($text)])),
             default => new BuildBrief($this->plant(1), new Decisions(), new Rework([], $this->plant(30), $text)),
         };
     }
