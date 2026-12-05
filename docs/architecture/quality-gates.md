@@ -270,7 +270,7 @@ These classes replace the listed ones, and when one differs, a last `debug:route
 
 A route of an `Intakt\` class passes only when an attribute class loader made it and the attribute routes of its class hold one with the same name, the same path and the same method (compared without regard to case). Anything else could not be verified as an attribute route: config registers or replaces it, or a factory returns a class no import loaded. The finding names the route and its class, and says what to do for either cause.
 
-Which routes an attribute class loader made is answered by the `READ_IMPORTS` run, within its one route load. Before the load, the hook wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns. Every listed route that is not one of those objects is answered by name as configured.
+Which routes an attribute class loader made is answered by the `READ_IMPORTS` run, within its one route load. Before the load, the hook wraps every `AttributeClassLoader` among the routing loaders, also the one inside each `AttributeFileLoader` and `AttributeDirectoryLoader`, so the wrapper records each route object it returns. It wraps them in the container that `Kernel::preBoot()` makes, before the bundles and the kernel boot, so a kernel or bundle that loads the routes while it boots loads them through the wrappers. Every listed route that is not one of those objects is answered by name as configured.
 
 It repeats neither the path nor the method, because the console lists both with their parameters resolved and a value may be a secret:
 
@@ -301,7 +301,7 @@ These fail the gate:
 
 Tests: `tests/Gates/RegistrationGateTest.php`, with the fixture `tests/Gates/Fixtures/registration-attribute/` (a small kernel importing one attribute controller and `config/routes/*.{php,yaml}`, borrowing this repository's `vendor/autoload.php`):
 
-- rejected: a config route that replaces an imported attribute route, in YAML or PHP config, with another default, requirement, host, condition or HTTP methods or repeating it exactly, also under the bare path of a prefixed import or the bare name of a name-prefixed one;
+- rejected: a config route that replaces an imported attribute route, in YAML or PHP config, with another default, requirement, host, condition or HTTP methods or repeating it exactly, also under the bare path of a prefixed import or the bare name of a name-prefixed one, and with another default in a kernel that loads its routes while it boots, whose attribute routes pass;
 - rejected: a route registered in YAML, in PHP config, with an attribute route's name and path but another method, through a class alias outside `Intakt\` (also one that loading a later route's class declares), and a class that cannot be loaded;
 - rejected: a service ID, one with a leading backslash, one holding `::` in an array controller (its keys in either order), one whose factory builds an application controller, directly or behind a lazy proxy of an interface, and an unlisted `container.excluded` service of an application controller under a service ID or a PHP or vendor class name;
 - rejected: a route whose path or host holds `{_controller}`, with a requirement, an inline requirement or `!`, with no default or a vendor or function default, also one whose default service's factory throws;

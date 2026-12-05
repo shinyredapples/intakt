@@ -136,6 +136,23 @@ final class RegistrationGateTest extends SandboxTestCase
         yield 'a default' => ["->defaults(['source' => 'import'])"];
     }
 
+    public function testAttributeRoutesOfAKernelThatLoadsItsRoutesWhileBootingPassTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+
+        self::assertSame([], $sandbox->gateResult(new RegistrationGate())->findings);
+    }
+
+    public function testAConfigRouteThatReplacesAnAttributeRouteOfAKernelThatLoadsItsRoutesWhileBootingFailsTheGate(): void
+    {
+        $sandbox = $this->attributeSandbox();
+        $this->loadRoutesWhileBooting($sandbox);
+        $sandbox->write('config/routes/probe.yaml', "probe_show_probe:\n    path: /probe\n    controller: ".self::CONTROLLER."\n    defaults:\n        source: config\n");
+
+        self::assertStringContainsString('Route "probe_show_probe" of '.self::CONTROLLER.' could not be verified as an attribute route', implode("\n", $sandbox->gateResult(new RegistrationGate())->findings));
+    }
+
     #[DataProvider('copiesOfAnAttributeNobodyImports')]
     public function testAConfigRouteThatCopiesAnAttributeNobodyImportsFailsTheGate(string $import, string $file, string $routes): void
     {
@@ -1255,6 +1272,11 @@ final class RegistrationGateTest extends SandboxTestCase
     private function importControllerWith(Sandbox $sandbox, string $import): void
     {
         $this->replaceIn($sandbox->root.'/src/Kernel.php', "\$routes->import(__DIR__.'/ShowProbeController.php', 'attribute');", $import);
+    }
+
+    private function loadRoutesWhileBooting(Sandbox $sandbox): void
+    {
+        $this->replaceIn($sandbox->root.'/src/Kernel.php', 'protected function configureContainer', "public function boot(): void\n    {\n        parent::boot();\n        \$this->getContainer()->get('router')->getRouteCollection();\n    }\n\n    protected function configureContainer");
     }
 
     private function sandboxWithAttributePath(string $path): Sandbox
