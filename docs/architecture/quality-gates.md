@@ -117,13 +117,13 @@ A marker starts an item only when it sits at most three columns past the content
 
 A fence indented less than an item's content ends that item; a fence on a list marker still starts that marker's item. A line opening with `<!--` right after an item's text continues no paragraph, so at a column left of the item's content it ends the item.
 
-A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item. Lists are kept per quote depth, so a quote reads none of the items open outside it.
+A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item, also for the fences. Lists are kept per quote depth, so a quote reads none of the items open outside it.
 
-A line opening with `<!--`, also right after a list marker, starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item.
+A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item. A comment block opened in a list item ends earlier, with the item, at a line indented less than the item's content.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
-A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. One that opens inside a quote stops hiding where the quote ends.
+A `<!--` left open hides the lines up to its `-->`, also when it opens after a list marker or on the line that closes another comment. One that opens after text hides nothing when a blank line comes before its `-->`. One that opens inside a quote or a list item stops hiding where the quote or the item ends.
 
 A heading right after a list marker holds no visible words, and neither does one indented to an open item's content, as in `-` and then `    ### Detail` (`MarkdownLineKinds` reads it as a heading of that item).
 
