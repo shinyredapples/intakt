@@ -365,6 +365,21 @@ final class StandingHandOversTest extends KernelTestCase
         $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
     }
 
+    public function testWaitingAliasCannotHideThreeJudgedCanonicalHeads(): void
+    {
+        $this->fixture->startAtHead(self::PULL_REQUEST, str_repeat('f', 40));
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE review_round SET state = 'complete', reported_findings = '[]'");
+        $this->fixture->moveToOldSpelling(self::PULL_REQUEST, self::OLD_SPELLING);
+        $record = $this->fixture->recordRecurringP1s($this->fixture->ledger());
+
+        foreach (['a', 'b', 'c'] as $head) {
+            $record->of($this->fixture->round($this->judgedOnPullRequest($head)));
+        }
+
+        $this->expectException(TaskHandedOverOnRecurringP1::class);
+        $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::PULL_REQUEST);
+    }
+
     public function testTheThirdFlaggingHeadIsCoveredWhenCanonicalHistoryPredatesItsAlias(): void
     {
         $this->judgedOnPullRequest('a');

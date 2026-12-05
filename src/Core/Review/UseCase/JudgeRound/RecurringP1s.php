@@ -16,7 +16,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 
-// A round's events are decided only once no earlier round of the change waits for its judging, because an event is never taken back and an earlier round judged later could be the first to flag the place; only a waiting round delays settlement, because a round with no end state that releases it (collecting, failed, parked) would otherwise hold the change forever.
+// A round's events are decided only once no earlier round of its spelling waits for its judging, because an event is never taken back and an earlier round judged later could be the first to flag the place; only a waiting round delays settlement, because a round with no end state that releases it (collecting, failed, parked) would otherwise hold the change forever.
 final readonly class RecurringP1s
 {
     private const int HEADS_BEFORE_HAND_OVER = 2;
@@ -29,15 +29,16 @@ final readonly class RecurringP1s
     ) {
     }
 
-    // Under the change's lock, over every settled round, because judging an earlier round can settle later ones; one read for recurrences and hand-overs, so both see the same rounds.
+    // Under the change's lock, over every settled round; one read for recurrences and hand-overs, so both see the same rounds.
     public function judgingOf(ReviewRound $round): RecurringP1Judging
     {
         $ofChange = $this->oldestFirst($round);
         $rounds = $this->headsOf($ofChange);
+        $spellings = array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
         $flagged = $this->flagged($rounds);
-        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange));
+        $settled = $this->settled($rounds, $flagged, $this->waiting($ofChange), $spellings);
 
-        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($ofChange, $flagged, $settled));
+        return new RecurringP1Judging($this->foundIn($rounds, $flagged, $settled), $this->handOversIn($rounds, $spellings, $flagged, $settled));
     }
 
     /**
@@ -48,7 +49,7 @@ final readonly class RecurringP1s
         return $this->judgingOf($round)->found;
     }
 
-    // Over every spelling of the change, because a head reviewed under an old spelling is an earlier head of the same task; the order holds only within one stored spelling.
+    // Over every spelling of the change; the order holds only within one stored spelling.
     /**
      * @return list<ReviewRound>
      */
@@ -57,7 +58,7 @@ final readonly class RecurringP1s
         return array_reverse($this->rounds->ofEverySpelling($round->project(), $round->change()));
     }
 
-    // Each round's head by its id, in the order the rounds come; a round stored before identities were recorded names no head, so it cannot tell another head from its own and is left out.
+    // Each round's head by its id, in order; a round stored before identities were recorded names no head and is left out.
     /**
      * @param list<ReviewRound> $rounds
      *
@@ -121,23 +122,29 @@ final readonly class RecurringP1s
         return $waiting;
     }
 
-    // Only the rounds up to the first one still waiting for its judging, because only for these the first round that flagged a place is final; any other round without a judge_done flags nothing and holds up no later round.
+    // Per spelling, the rounds up to the first one still waiting for its judging, because only the order within one spelling is known; any other round without a judge_done flags nothing and holds up no later round.
     /**
      * @param array<string, string>                $rounds
      * @param array<string, array<string, string>> $flagged
      * @param array<string, true>                  $waiting
+     * @param array<string, string>                $spellings
      *
      * @return array<string, string>
      */
-    private function settled(array $rounds, array $flagged, array $waiting): array
+    private function settled(array $rounds, array $flagged, array $waiting, array $spellings): array
     {
         $settled = [];
+        $held = [];
 
         foreach ($rounds as $id => $head) {
+            if (isset($held[$spellings[$id]])) {
+                continue;
+            }
+
             if (isset($flagged[$id])) {
                 $settled[$id] = $head;
             } elseif (isset($waiting[$id])) {
-                break;
+                $held[$spellings[$id]] = true;
             }
         }
 
@@ -163,16 +170,15 @@ final readonly class RecurringP1s
         return array_values(array_filter($found, static fn (RecurringP1Found $recurrence): bool => !isset($recorded[$recurrence->round][$recurrence->key])));
     }
 
-    // Over the whole change, because an earlier head judged late makes a head judged before it the third; covered by head over every key, because a head handed over for one P1 gets no reuse or escalation for another.
+    // Over the whole change, because an earlier head judged late makes a head judged before it the third; covered by head over every key.
     /**
-     * @param list<ReviewRound>                    $ofChange
+     * @param array<string, string>                $rounds
+     * @param array<string, string>                $spellings
      * @param array<string, array<string, string>> $flagged
      * @param array<string, string>                $settled
      */
-    private function handOversIn(array $ofChange, array $flagged, array $settled): RecurringP1HandOvers
+    private function handOversIn(array $rounds, array $spellings, array $flagged, array $settled): RecurringP1HandOvers
     {
-        $rounds = $this->headsOf($ofChange);
-        $spellings = array_column(array_map(static fn (ReviewRound $round): array => [$round->id()->toRfc4122(), $round->change()], $ofChange), 1, 0);
         $handedOver = $this->handedOver($rounds);
         $due = [];
         $coveredHeads = array_replace([], ...array_values($handedOver));
@@ -276,7 +282,7 @@ final readonly class RecurringP1s
         return $found;
     }
 
-    // The heads already handed over, by key, read from the ledger, because a redelivered judging or a later round on the head must not hand it over twice.
+    // The heads already handed over, by key, so none is handed over twice.
     /**
      * @param array<string, string> $rounds
      *
