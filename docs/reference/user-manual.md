@@ -1228,6 +1228,8 @@ To choose the model of a build and record it, run `php bin/console intakt:build:
 
 To see the order in which Intakt would pick a project's tasks from its GitHub issues, run `php bin/console intakt:queue:show <project>`. It reads the open issues once and builds nothing. It prints the pick order first, one numbered line per task (`#<issue> <title>`, with `(rework of #<pull request>)` when the task has an open pull request), then the held tasks, each with its reason (for example `waits for #43`). The order that runs today puts the work on open pull requests first (a task an open pull request closes, for example with `Closes #<issue>`, or one whose pull request is on its branch, such as `feat/<issue>-<words>`), then the other tasks; inside each group it goes by priority (`urgent`, `high`, normal, `low`), then the earliest milestone due date. So an `urgent` task not started yet comes after the work on an open pull request. A task with an open pull request gets the `(rework of #<pull request>)` suffix. This is not yet the order the [design](../design/05-architecture/03-choosing-work.md) plans. An issue that is not eligible (without the project's eligibility label, or with `idea`) appears in neither list.
 
+Filling the build slots is one of the callers that read work intake: for each free slot it asks the projects in the order of their [weekly share](#the-weekly-share) and takes the next task of this order from the first project that offers one ([Running a build](#running-a-build)).
+
 When the list of open issues comes back incomplete, or the project has no `watch` section, the command prints no order and exits with an error; the log holds the reason as a warning.
 
 ### Showing the flow report
@@ -1416,7 +1418,9 @@ projects:
         weekly_share: 40
 ```
 
-A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's. A share of 0 is meant to keep the project out of the build slots. Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.`
+A project without `weekly_share` has 100. Shares are weights: 60 and 40 give alpha three builds for every two of beta's: a free build slot goes to the project furthest behind its share, counted in builds started since Monday 00:00 UTC. A share of 0 keeps the project out of the build slots. Reviews do not read the share yet.
+
+Any other value stops Intakt from starting, with `The weekly share of this project (weekly_share) must be a whole number from 0 to 100, for example 40; 0 starts no build for it.`
 
 The share is read and checked at start, but the build slots do not use it yet: they do not yet hand a free slot to the project furthest behind its share of the week's build starts. A project named with digits only (for example `0`) is read by that name, also when it is the only project.
 
