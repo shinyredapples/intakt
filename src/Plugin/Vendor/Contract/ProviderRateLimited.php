@@ -22,10 +22,16 @@ final class ProviderRateLimited extends RuntimeException
         $this->retryAfterSeconds = null === $retryAfterSeconds ? null : min(self::MAX_RETRY_AFTER_SECONDS, max(0, $retryAfterSeconds));
     }
 
-    // The account vendor waits out a transient failure like a limit, so a caller that acts only on a provider's limit can tell the two apart.
+    // The account vendor waits out a transient failure like a limit, so a caller that acts only on a provider's limit can tell the two apart; the whole chain is asked, because the account vendor wraps a wait it carried in a limit of its own.
     public function followsATransientFailure(): bool
     {
-        return $this->getPrevious() instanceof ProviderFailedTransiently;
+        for ($cause = $this->getPrevious(); $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            if ($cause instanceof ProviderFailedTransiently) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Null when the provider sent no reset, so a caller never invents one.

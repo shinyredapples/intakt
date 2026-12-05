@@ -27,7 +27,7 @@ final class TypedProviderFailure
             $failure instanceof RateLimitExceededException => new ProviderRateLimited($failure->getRetryAfter(), $failure),
             $failure instanceof EveryProviderOut => new NoProviderLeft($failure->getMessage(), $failure),
             $failure instanceof AuthenticationException => new ProviderRejectedTheKey($failure),
-            $failure instanceof EveryAccountCoolingDown => new ProviderRateLimited($failure->secondsUntilAnAccountIsFree, $failure),
+            $failure instanceof EveryAccountCoolingDown => new ProviderRateLimited($failure->secondsUntilAnAccountIsFree, $failure->isAfterFailures ? new ProviderFailedTransiently($failure) : $failure),
             $failure instanceof RetryableExceptionInterface => new ProviderFailedTransiently($failure),
             $failure instanceof TransportExceptionInterface => new ProviderUnreachable($failure),
             default => $failure,

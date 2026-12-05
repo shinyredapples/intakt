@@ -110,7 +110,7 @@ final readonly class TierPlatform implements TierInvoker
 
         $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
-            throw new EveryAccountCoolingDown($own->provider, $wait);
+            throw $this->cooldowns->isCoolingDownOnlyAfterFailures($own->provider) ? EveryAccountCoolingDown::afterFailures($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
         }
 
         return $own;

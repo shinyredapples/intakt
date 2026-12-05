@@ -60,10 +60,19 @@ final readonly class RecordFailedJudgingHandler
             try {
                 $this->logger->error('The judging of round {round} failed for good; the round stays unjudged and is published as not reviewed.', ['round' => $command->roundId]);
             } finally {
-                $this->progress->publishLatest(Uuid::fromString($command->roundId));
-                // Announced only after a committed record, like RoundJudged, because a listener removes the checkout that a judging still in time would read.
-                $this->events->dispatch(new RoundJudgingFailed($command->roundId, $checkoutRoot));
+                $this->publishThenAnnounce($command->roundId, $checkoutRoot);
             }
+        }
+    }
+
+    // Announced even when the progress cannot be published, because a redelivery finds the failure recorded and announces nothing, so the listener that removes the checkout would never run.
+    private function publishThenAnnounce(string $roundId, string $checkoutRoot): void
+    {
+        try {
+            $this->progress->publishLatest(Uuid::fromString($roundId));
+        } finally {
+            // Announced only after a committed record, like RoundJudged, because a listener removes the checkout that a judging still in time would read.
+            $this->events->dispatch(new RoundJudgingFailed($roundId, $checkoutRoot));
         }
     }
 

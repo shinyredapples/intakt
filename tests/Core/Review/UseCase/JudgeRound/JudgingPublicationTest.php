@@ -39,6 +39,7 @@ use RuntimeException;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineTransport;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Middleware\StackMiddleware;
@@ -186,6 +187,27 @@ final class JudgingPublicationTest extends KernelTestCase
         self::assertCount(1, $announced);
         self::assertSame($roundId, $announced[0]->roundId);
         self::assertSame($this->fixture->round($roundId)->checkoutRoot(), $announced[0]->checkoutRoot);
+    }
+
+    // Retried after the progress failed, as a redelivery would, which finds the failure recorded and announces nothing itself.
+    public function testAJudgingThatFailsForGoodAnnouncesTheRoundEvenWhenItsProgressCannotBePublished(): void
+    {
+        $roundId = $this->completedRound();
+        $announced = 0;
+        $this->fixture->events->addListener(RoundJudgingFailed::class, static function () use (&$announced): void {
+            ++$announced;
+        });
+        $locks = self::createStub(LockFactory::class);
+        $locks->method('createLock')->willThrowException(new RuntimeException('The progress lock is unavailable.'));
+
+        try {
+            $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log, $locks)(new RecordFailedJudging($roundId));
+            self::fail('The progress was published.');
+        } catch (RuntimeException) {
+            $this->fixture->failedJudgingRecorder($this->commands(), $this->fixture->log)(new RecordFailedJudging($roundId));
+        }
+
+        self::assertSame(1, $announced);
     }
 
     public function testAJudgingThatFailsForGoodAfterAnotherWorkerJudgedTheRoundAnnouncesNoFailure(): void

@@ -11,6 +11,8 @@ final class EveryAccountCoolingDown extends RuntimeException
 {
     public private(set) bool $isInAStore = true;
 
+    public private(set) bool $isAfterFailures = false;
+
     public function __construct(
         Provider $provider,
         public readonly int $secondsUntilAnAccountIsFree,
@@ -23,6 +25,15 @@ final class EveryAccountCoolingDown extends RuntimeException
     {
         $out = new self($provider, $seconds);
         $out->isInAStore = false;
+
+        return $out;
+    }
+
+    // Apart from a limit, because a provider whose calls failed transiently is out, not busy, and a caller that cannot wait must not call it rate limited (ProviderOutage::coolingDownAfterFailures()).
+    public static function afterFailures(Provider $provider, int $seconds): self
+    {
+        $out = new self($provider, $seconds);
+        $out->isAfterFailures = true;
 
         return $out;
     }

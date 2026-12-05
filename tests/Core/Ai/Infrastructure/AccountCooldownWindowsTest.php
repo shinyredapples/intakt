@@ -17,6 +17,8 @@ use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Budget\Contract\WindowUse;
+use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -33,6 +35,7 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
 
 // On the native clock, because the RateLimiter reads the system time itself (symfony/rate-limiter has no clock option), so a mocked moment would not match its windows.
 #[CoversClass(AccountCooldownWindows::class)]
@@ -579,6 +582,24 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
     }
 
+    // Read by another worker while the cooldown's ledger record is written, the first moment the window can be seen.
+    public function testAnotherWorkerThatSeesAFailuresCooldownAlsoSeesItsCause(): void
+    {
+        $locks = new LockFactory(new InMemoryStore());
+        $reader = $this->cooldownsWith($locks, $this->ledger);
+        $seen = [];
+        $ledger = $this->createStub(Ledger::class);
+        $ledger->method('append')->willReturnCallback(function () use ($reader, &$seen): AppendResult {
+            $seen = [$reader->isCoolingDown($this->default()), $reader->isCoolingDownOnlyAfterFailures(Provider::Anthropic)];
+
+            return AppendResult::appended(Uuid::v7());
+        });
+
+        $this->cooldownsWith($locks, $ledger)->coolDownAfterAFailure($this->default());
+
+        self::assertSame([true, true], $seen);
+    }
+
     public function testAProviderWithALimitedAccountBesideAFailedOneIsNotCoolingDownOnlyAfterFailures(): void
     {
         $cooldowns = $this->cooldowns();
@@ -659,6 +680,11 @@ final class AccountCooldownWindowsTest extends TestCase
     private function cooldownsAt(ClockInterface $clock): AccountCooldownWindows
     {
         return new AccountCooldownWindows($this->readings, $this->pool, new LockFactory(new InMemoryStore()), $clock, $this->ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
+    }
+
+    private function cooldownsWith(LockFactory $locks, Ledger $ledger): AccountCooldownWindows
+    {
+        return new AccountCooldownWindows($this->readings, $this->pool, $locks, new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), $this->accounts());
     }
 
     /**
