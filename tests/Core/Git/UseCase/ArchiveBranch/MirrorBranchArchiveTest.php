@@ -241,6 +241,63 @@ final class MirrorBranchArchiveTest extends TestCase
         self::assertSame([$archived->ref], $seen);
     }
 
+    public function testTheNewestArchiveOfABranchIsFoundAmongOlderOnesAndCountedClashes(): void
+    {
+        $this->mirror();
+        $main = $this->remote->objectAt('main');
+        $this->archiver()->archive($this->head('topic', $this->topicHead));
+        $this->archiverAt('2026-11-24 09:30:07')->archive($this->head('topic', $main));
+        $this->git($this->archivePath(), 'update-ref', 'refs/intakt/archive/20261124T093007Z-9/topic', $this->topicHead);
+        $this->git($this->archivePath(), 'update-ref', 'refs/intakt/archive/20261124T093007Z-10/topic', $main);
+        $this->git($this->archivePath(), 'update-ref', 'refs/intakt/archive/20261124T093006Z-12/topic', $this->topicHead);
+
+        $newest = $this->archiver()->newestOf('alpha', 'topic');
+
+        self::assertSame('refs/intakt/archive/20261124T093007Z-10/topic', $newest->ref);
+        self::assertSame($main, $newest->head->commit);
+        self::assertSame('topic', $newest->head->branch);
+        self::assertSame('2026-11-24T09:30:07+00:00', $newest->archivedAt->format('c'));
+    }
+
+    public function testAnArchiveOfABranchNestedBelowAnotherNameIsNotTakenForThatBranch(): void
+    {
+        $this->mirror();
+        $this->archiver()->archive($this->head('topic', $this->topicHead));
+        $this->archiverAt('2026-11-24 09:30:09')->archive($this->head('topic/child', $this->remote->objectAt('main')));
+
+        $newest = $this->archiver()->newestOf('alpha', 'topic');
+
+        self::assertSame('refs/intakt/archive/20261124T093005Z/topic', $newest->ref);
+        self::assertSame($this->topicHead, $newest->head->commit);
+        self::assertSame('refs/intakt/archive/20261124T093009Z/topic/child', $this->archiver()->newestOf('alpha', 'topic/child')->ref);
+    }
+
+    public function testABranchWithNoArchiveIsReportedAsNotArchived(): void
+    {
+        $this->mirror();
+        $this->archiver()->archive($this->head('topic', $this->topicHead));
+
+        $this->expectException(BranchNotArchived::class);
+        $this->expectExceptionMessage('The branch was not archived: the project "alpha" has no archive of the branch "top"');
+
+        $this->archiver()->newestOf('alpha', 'top');
+    }
+
+    public function testAProjectWithNoArchiveRepositoryIsReportedAsNotArchived(): void
+    {
+        $this->expectException(BranchNotArchived::class);
+        $this->expectExceptionMessage('the project "alpha" has no branch archive');
+
+        $this->archiver()->newestOf('alpha', 'topic');
+    }
+
+    public function testAProjectNameThatLeavesTheArchiveDirectoryFindsNoArchive(): void
+    {
+        $this->expectException(BranchNotArchived::class);
+
+        $this->archiver()->newestOf('../escape', 'topic');
+    }
+
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir().'/intakt-archive-'.bin2hex(random_bytes(6));
@@ -265,7 +322,12 @@ final class MirrorBranchArchiveTest extends TestCase
 
     private function archiver(): MirrorBranchArchive
     {
-        $clock = new MockClock(new DateTimeImmutable('2026-11-24 09:30:05', new DateTimeZone('UTC')));
+        return $this->archiverAt('2026-11-24 09:30:05');
+    }
+
+    private function archiverAt(string $moment): MirrorBranchArchive
+    {
+        $clock = new MockClock(new DateTimeImmutable($moment, new DateTimeZone('UTC')));
 
         return new MirrorBranchArchive(new HardenedGit(), new Filesystem(), new LockFactory(new InMemoryStore()), $clock, new Mirrors($this->root.'/mirrors'), new Mirrors($this->root.'/archive'));
     }
