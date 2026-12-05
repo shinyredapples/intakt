@@ -198,6 +198,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private InMemoryLedger $ledger;
     private MockClock $clock;
     private FlippableOutageStatus $network;
+    // Apart from the start gate's network, because a test turns one and keeps the other.
+    private ScriptedConnectivity $connectivity;
     private StandingQueryBus $queries;
     private BeforeChangeLockStore $locks;
     private RecordingLogger $logger;
@@ -844,6 +846,82 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertCount(2, $this->commands->started);
         self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
         self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testAHeadStepThatFailsWhileTheNetworkIsOfflineRecordsNoHeadFailureAndNoInstallWideFailure(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $installWide = $this->createMock(InstallWideFailures::class);
+        $installWide->expects(self::never())->method(self::anything());
+        $this->handler = $this->handler($installWide);
+        $connectivity = $this->connectivity;
+        $this->commands->whileStarting = static function () use ($connectivity): void {
+            $connectivity->answer = Reachability::Offline;
+
+            throw new RuntimeException('the review start failed while the network was down');
+        };
+
+        $this->tick();
+
+        self::assertSame(0, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertSame([], $this->ledger->kinds());
+        self::assertSame(0, $this->entities->getRepository(ItemFailureRecord::class)->count([]));
+    }
+
+    public function testAHeadWhoseStepFailedWhileOfflineStartsItsRoundOnTheNextTickOnceOnlineWithoutAClockAdvance(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $connectivity = $this->connectivity;
+        $this->commands->whileStarting = static function () use ($connectivity): void {
+            $connectivity->answer = Reachability::Offline;
+
+            throw new RuntimeException('the review start failed while the network was down');
+        };
+        $this->tick();
+        $connectivity->answer = Reachability::Online;
+        $this->commands->whileStarting = null;
+
+        $this->tick();
+
+        self::assertCount(2, $this->commands->started);
+        self::assertSame([LedgerEventKind::RoundQueued], $this->ledger->kinds());
+    }
+
+    public function testATickWhileTheNetworkIsOfflineStartsNoLookAtHeads(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->connectivity->answer = Reachability::Offline;
+
+        $this->tick();
+
+        self::assertSame([], $this->listing->received);
+        self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+        self::assertSame([], $this->commands->started);
+        self::assertSame([], $this->ledger->kinds());
+    }
+
+    public function testAHeadStepThatFailsWhileOnlineCountsOneHeadFailureAndOneInstallWideFailureAsBefore(): void
+    {
+        $green = RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z');
+        $this->listing->opens('alpha', $green);
+        $this->commands->whileStarting = $this->failAlways();
+
+        $this->tick();
+
+        self::assertSame(1, new PendingHeads($this->entities, $this->clock)->failuresOf('alpha', $green));
+        self::assertSame([LedgerEventKind::HeadFailed], $this->ledger->kinds());
+        self::assertSame(1, $this->entities->getRepository(ItemFailureRecord::class)->count([]));
+    }
+
+    public function testATickWhoseHeadsAllSucceedAsksTheNetworkOnlyOnceAtItsStart(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::NEXT_GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertCount(2, $this->commands->started);
+        self::assertSame(1, $this->connectivity->asked);
     }
 
     public function testAStartThatFailsInsideTheReviewForAnotherReasonIsStillAHeadFailure(): void
@@ -1703,6 +1781,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
         $this->network = new FlippableOutageStatus();
+        $this->connectivity = new ScriptedConnectivity();
         $recorded = new VerdictIdentity(new CommitRange(new CommitId(str_repeat(self::BASE, 40)), new CommitId(str_repeat(self::GREEN, 40))), ReviewTerms::of('Review it.', 'bin/check', $this->panel()));
         $this->queries = new StandingQueryBus($recorded, $entities);
         $this->locks = new BeforeChangeLockStore();
@@ -1877,7 +1956,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnArgument(0);
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
-        $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $waits ?? $pending, $doctrine, $logger);
+        $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
         $decisions = new HeadDecisions(new AdmitHeads($this->checks, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
@@ -1893,7 +1972,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses);
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $settle), $statuses, $this->connectivity);
     }
 
     // Each lookup goes to the stored rounds except one of a change the test made unreadable, because the decisions need one pull request's lookup to fail alone.

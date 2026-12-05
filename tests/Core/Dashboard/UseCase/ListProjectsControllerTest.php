@@ -22,6 +22,7 @@ use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
 use Intakt\Core\Dashboard\UseCase\ListProjects\ListProjectsController;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
+use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -43,6 +44,8 @@ use Twig\Environment;
 #[UsesClass(TierProviderDisabled::class)]
 final class ListProjectsControllerTest extends DashboardPageTestCase
 {
+    use RemovedTeamNames;
+
     public function testTheReviewsOfTwoChangesOfOneProjectShareOneCard(): void
     {
         $this->ledger->startRoundOf('feat/z', 'round-1', 1);
@@ -76,6 +79,16 @@ final class ListProjectsControllerTest extends DashboardPageTestCase
         self::assertResponseIsSuccessful();
         self::assertSame(['idle-project'], $this->namesOn($crawler));
         self::assertSame('Quiet', $crawler->filter('[data-project="idle-project"] .state')->text());
+    }
+
+    public function testTheProjectCardsShowNoRemovedTeamNameOutsideFormerly(): void
+    {
+        $this->ledger->startRound('round-1', 'alpha');
+        $this->ledger->judgeRound('round-1');
+
+        $page = $this->browser->request('GET', '/projects');
+
+        self::assertPageNamesNoRemovedTeamName($page);
     }
 
     public function testACardCountsRunningAndJudgedReviewsOfItsOwnProjectOnly(): void
