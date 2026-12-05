@@ -14,18 +14,18 @@ final readonly class MachineAddressLines
     // Because only real container paths may pass, each entry is an exact path of the project's own CI image (its WORKDIR, the CI user's home), never a whole home or service prefix.
     private const array CONTAINER_PATHS = ['home/ci'];
 
-    private const string PATH_STARTS = " \t\"'`=:(";
+    private const string PATH_STARTS = " \t\"'`=:([{<>|,";
 
     private const string QUOTES = "\"'`";
 
-    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it.
-    private const string UNQUOTED_PATH_ENDS = " \t\"'`:()[]<>{},;";
+    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it; a comma does not, since a directory name may hold one.
+    private const string UNQUOTED_PATH_ENDS = " \t\r\"'`:()[]<>{};";
 
-    // Because a sentence ends with a period too, only an operand that PHP code ends with ($variable, a property, a call, an index or a string) makes the period a concatenation.
-    private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])\s*\.\s*$~';
+    // Because a sentence ends in the same characters as a PHP operand, the spacing decides: the period after an operand is a concatenation only with no whitespace on either side or with whitespace on both.
+    private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])(?:\.|\s+\.\s+)$~';
 
-    // Because a URL authority such as scheme://root@host is no path, a slash before the match counts only after an empty authority, as in a local file URL with three slashes.
-    private const string EMPTY_AUTHORITY = '://';
+    // Because a URL authority such as scheme://root@host is no path, a path follows a URL scheme only after an empty authority or the localhost of a file URL.
+    private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~';
 
     public function __construct(private string $text)
     {
@@ -85,7 +85,7 @@ final readonly class MachineAddressLines
             $path = $this->wholePathAt($line, $offset);
 
             if (!$this->isContainerPath($path)) {
-                $paths[] = 'machine path '.rtrim($path, '.');
+                $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
 
@@ -109,8 +109,8 @@ final readonly class MachineAddressLines
         $before = substr($line, 0, $offset);
         $last = $before[-1];
 
-        if ('/' === $last) {
-            return str_ends_with($before, self::EMPTY_AUTHORITY);
+        if (1 === preg_match(self::LOCAL_AUTHORITY, $before)) {
+            return true;
         }
 
         if (!str_contains(self::PATH_STARTS, $last)) {

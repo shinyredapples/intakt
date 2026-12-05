@@ -63,7 +63,7 @@ Before a build's pull request goes out, you can check its text yourself: `intakt
 
 Intakt can start a change in a scratch copy to see that it boots. A change that takes too long to install or to start counts as a failed boot, not as a fault of Intakt, so when main boots, the change can be sent back. [Details](../reference/user-manual.md)
 
-The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so such a helper is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
+The helper-order check does not recognize a call from a property hook, a `[$this, 'helper']` callable array or a `$this::helper()` call, so a private helper reached only that way is never reported ([the method-order rules](../reference/user-manual.md#when-bincheck-reports-the-order-of-methods)).
 
 `bin/check` refuses a catch in `src/` that takes any failure instead of naming the ones it expects ([generic catches](../reference/user-manual.md#when-bincheck-reports-a-generic-catch)).
 
@@ -85,11 +85,11 @@ A reviewer's role prompt must come from the owner's panel configuration or the s
 
 Modules hand each other typed objects: the `phpstan` gate refuses plain arrays in a public `Contract/` signature; a list of objects passes ([details](../reference/user-manual.md#when-bincheck-reports-an-array-in-a-contract)).
 
-The `addresses` check refuses private network addresses and host paths ([fixes](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
+`addresses` refuses private addresses and host paths ([fixes](../reference/user-manual.md#when-bincheck-reports-a-machine-address)).
 
 Every setting, option and rule is in the [complete reference](../reference/user-manual.md).
 
-The `left-undone` check refuses a new TODO, FIXME or XXX comment in the PHP, Twig, JavaScript, shell and YAML lines a change adds.
+The `left-undone` check refuses a new TODO, FIXME or XXX comment in PHP, Twig, JavaScript, shell and YAML lines a change adds.
 
 Text that is not a comment does not count: a string, a line indented under a YAML `run: |`, or a shell here-document body (from `cat <<EOF` up to the `EOF` line). A comment after such a body still counts.
 

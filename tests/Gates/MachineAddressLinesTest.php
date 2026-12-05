@@ -50,9 +50,18 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a later entry of a search path' => ['PATH=/bin:/opt/tools', 'machine path /opt/tools'];
         yield 'a local file URL' => ['file:///home/person/work', 'machine path /home/person/work'];
         yield 'a backtick path after a sentence' => ['Clone it. `/home/alice/project` holds the work.', 'machine path /home/alice/project'];
-        yield 'a quoted path after a sentence' => ["Done. '/srv/data/x'", 'machine path /srv/data/x'];
+        yield 'a quoted path after a sentence' => ['Done. "/root/work" contains the checkout.', 'machine path /root/work'];
         yield 'a quoted path after an ellipsis' => ['and so on... "/opt/tool/bin"', 'machine path /opt/tool/bin'];
-        yield 'a quoted root-user path after a sentence' => ['Use the working directory. "/root/work" contains the checkout.', 'machine path /root/work'];
+        yield 'a quoted path after a sentence ending in a parenthesis' => ['See the setup step (above). "/root/work" contains the checkout.', 'machine path /root/work'];
+        yield 'a backtick path after a sentence ending in a parenthesis' => ['See the setup step (above). `/home/sample/work` contains the checkout.', 'machine path /home/sample/work'];
+        yield 'a quoted path after a sentence ending in a bracket' => ['See the list [1]. \'/srv/sample/x\' holds it.', 'machine path /srv/sample/x'];
+        yield 'a quoted path after a sentence ending in a quote' => ['It is called "base". "/opt/sample/bin" holds it.', 'machine path /opt/sample/bin'];
+        yield 'a quoted path after a sentence ending in a variable' => ['Set $HOME. "/root/work" holds it.', 'machine path /root/work'];
+        yield 'a comma inside a directory name' => ['mkdir /home/ci,backup', 'machine path /home/ci,backup'];
+        yield 'an escaped space after the container home' => ['mkdir /home/ci\\ backup', 'machine path /home/ci\\'];
+        yield 'a path after an input redirection' => ['cat </srv/sample/input', 'machine path /srv/sample/input'];
+        yield 'a path after an output redirection' => ['echo x >/root/out', 'machine path /root/out'];
+        yield 'a file URL naming localhost' => ['file://localhost/opt/sample/input', 'machine path /opt/sample/input'];
     }
 
     #[DataProvider('allowedLines')]
@@ -77,12 +86,14 @@ final class MachineAddressLinesTest extends TestCase
         yield 'an octet above 255' => ['10.1.2.300'];
         yield 'a database URL logging in as root' => ['DATABASE_URL: mysql://root@db:3306/intakt'];
         yield 'a root user in a quoted URL' => ['"mariadb://root@localhost/app"'];
-        yield 'a path inside a URL' => ['https://example.com/home/page and https://example.com/root'];
+        yield 'a path inside a URL' => ['https://example.com/home/page and https://example.com/root and http://localhost/opt/x'];
         yield 'a longer directory name' => ['/rootfs and /root-ca and /homes/x'];
         yield 'a path inside a relative path' => ['tests/home/fixture and var/srv/x'];
         yield 'a suffix after PHP concatenation' => ["\$this->root.'/home/review-server-*' and \$tree . '/root'"];
         yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
+        yield 'a suffix after an index and a spaced operator' => ["\$list[0] . '/home'"];
         yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
+        yield 'the container home before a carriage return' => ["WORKDIR /home/ci\r\ndocs: 192.0.2.4\r"];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
         yield 'the container home in backticks ending a sentence' => ['the working copy is in `/home/ci`.'];
     }
@@ -96,8 +107,8 @@ final class MachineAddressLinesTest extends TestCase
 
     public function testEveryRefusedAddressOnALineIsNamed(): void
     {
-        $found = new MachineAddressLines('10.0.0.1 and /srv/data and 192.168.0.1')->addressesByLineNumber();
+        $found = new MachineAddressLines("10.0.0.1 and [/srv/a, /srv/b] and 192.168.0.1\r\n")->addressesByLineNumber();
 
-        self::assertSame([1 => ['private network address 10.0.0.1', 'private network address 192.168.0.1', 'machine path /srv/data']], $found);
+        self::assertSame([1 => ['private network address 10.0.0.1', 'private network address 192.168.0.1', 'machine path /srv/a', 'machine path /srv/b']], $found);
     }
 }
