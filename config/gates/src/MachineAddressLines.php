@@ -84,7 +84,7 @@ final readonly class MachineAddressLines
         return [...$this->privateAddressesIn($this->text), ...array_values(array_unique($paths))];
     }
 
-    // Because Linux reads `/./srv`, `///srv` and `/tmp/../srv` as `/srv`, while the raw text stays checked as well.
+    // Because Linux skips `.` segments and repeated separators and climbs at `..`, while the raw text stays checked as well.
     private function resolved(): string
     {
         if (!str_starts_with($this->text, '/')) {
