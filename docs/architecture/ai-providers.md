@@ -122,7 +122,7 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 `answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
 
-So a call writes one row per provider it reaches, and two for the own provider when its own model's pin is refused and a pinned fallback there starts (the refused pick, then the pick): when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute.
+So a call writes one row per provider it reaches, and two for the own provider when its own model is refused and another model there starts, a pinned fallback of the same model or a different model listed as a substitute (the refused pick, then the pick): when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute.
 
 A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
 

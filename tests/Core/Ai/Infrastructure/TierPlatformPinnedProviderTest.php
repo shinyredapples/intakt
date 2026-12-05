@@ -24,7 +24,10 @@ use Intakt\Core\Ai\Infrastructure\PinnedProviderCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\SendFailures;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Ai\Infrastructure\TypedRejectionConverter;
+use Intakt\Core\Budget\Contract\AccountRanking;
+use Intakt\Core\Budget\Contract\RankedAccounts;
 use Intakt\Tests\Core\Budget\PicksInMemory;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -232,7 +235,7 @@ final class TierPlatformPinnedProviderTest extends TestCase
         $this->logger = $logger;
         $answering = $this->tiers($this->router(MockPlatformFactory::createPlatform('first')), [self::OTHER_MODEL])->answering('demo', Tier::Strong);
 
-        self::assertSame(['owner/other:free-router', ['Provider {own} is out, so the review goes to the substitute {substitute}.']], [$answering->model, $logger->messages]);
+        self::assertSame(['owner/other:free-router', ['Model {own} cannot be served right now, so the review goes to the substitute {substitute} on the same provider.']], [$answering->model, $logger->messages]);
     }
 
     public function testWhenEveryPinCoolsTheReportedWaitIsTheShortestOne(): void
@@ -256,22 +259,36 @@ final class TierPlatformPinnedProviderTest extends TestCase
         self::assertSame([Provider::Anthropic, 'other'], [$answering->provider, $answering->model]);
     }
 
-    // Forced order: the own model's pin is read cooling, then every key of the provider is rejected while its platform is built, so the fallback's read is the later one and no wait brings the provider back.
+    // Forced order: the own model's pin is read cooling and its refused pick recorded, every key of the provider is rejected as that pick is recorded (`AccountRanking::record()`), so the fallback's read is the later one and no wait brings the provider back.
     public function testKeysRejectedAfterThePinWasReadCoolingAreReportedInsteadOfThePinsWait(): void
     {
         $this->pins->coolDown($this->pin(), 120);
-        $router = $this->router(MockPlatformFactory::createPlatform('first'));
         $accounts = $this->accounts;
-        $built = static function () use ($router, $accounts): PlatformInterface {
-            $accounts->coolDownRejected(new Account(self::ROUTER, Account::DEFAULT));
+        $ranking = new class(static fn () => $accounts->coolDownRejected(new Account(self::ROUTER, Account::DEFAULT))) implements AccountRanking {
+            public int $recorded = 0;
 
-            return $router;
+            public function __construct(private readonly Closure $reject)
+            {
+            }
+
+            #[Override]
+            public function rank(array $accounts): RankedAccounts
+            {
+                return new RankedAccounts($accounts, []);
+            }
+
+            #[Override]
+            public function record(RankedAccounts $ranked): void
+            {
+                ++$this->recorded;
+                ($this->reject)();
+            }
         };
 
-        $out = $this->failureOf(fn (): object => $this->tiers($router, [self::FALLBACK], $built)->answering('demo', Tier::Strong));
+        $out = $this->failureOf(fn (): object => $this->tiers($this->router(MockPlatformFactory::createPlatform('first'), $ranking), [self::FALLBACK])->answering('demo', Tier::Strong));
 
         self::assertInstanceOf(EveryProviderOut::class, $out);
-        self::assertSame(['keys rejected', null], [$out->outages[0]->reason, $out->outages[0]->secondsUntilFree]);
+        self::assertSame([1, 'keys rejected', null], [$ranking->recorded, $out->outages[0]->reason, $out->outages[0]->secondsUntilFree]);
     }
 
     // The whole call, because selection alone does not show that the account still serves the fallback after the pinned 429 (issue #2825).
@@ -306,9 +323,9 @@ final class TierPlatformPinnedProviderTest extends TestCase
         return new PinnedProvider(new Account(self::ROUTER, Account::DEFAULT), 'router');
     }
 
-    private function router(PlatformInterface $account): AccountFailoverPlatform
+    private function router(PlatformInterface $account, AccountRanking $ranking = new OwnersOrderRanking()): AccountFailoverPlatform
     {
-        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $account], $this->accounts, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory());
+        return new AccountFailoverPlatform(self::ROUTER, [Account::DEFAULT => $account], $this->accounts, $this->clock, new NullLogger(), $this->pins, $ranking, new PicksInMemory());
     }
 
     /**

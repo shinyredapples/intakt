@@ -13,7 +13,7 @@ A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its
 
 A tier with substitutes configured (true even when every substitute is on a disabled provider) takes its own model from `configured()` and returns the first whose provider can answer, in this order: the own model, its pinned fallbacks (below), then the other entries of `TierResolver::substitutes()` as listed. A provider can answer when it is not disabled (`isDisabled()`), not every account of it is rejected, and an account is free for that model.
 
-For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which records a refused pick at most once per provider, see [AI providers](ai-providers.md)).
+For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which lets the call start and records nothing there; a wait above zero records the refused pick, at most once per provider, see [AI providers](ai-providers.md)).
 
 For any other platform `AccountCooldowns::secondsUntilAnAccountIsFree()` is zero. On the tier's own provider every model is judged by itself. A substitute there is a pinned fallback only when it is the same model on another router provider (`ResolvedModel::isTheSameModelAs()`: the same `owner/model` in the `owner/model:provider` form `PinnedProvider::tailOf()` reads, or the same id, never counting `?options`; `llama3:8b` and `llama3:70b`, or two `ft:` models, differ), such as `moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`.
 
@@ -23,7 +23,7 @@ Only a fallback pinned to another router provider goes before an earlier substit
 
 Another model on the own provider is a substitute like any other. On every other provider only the first model listed is judged (its first substitute there); a later substitute on a provider already judged is skipped.
 
-`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those. A switch is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`).
+`EveryProviderOut` lists each provider once, by the reason of its first model judged, except the tier's own provider, which is reported with the shortest wait across its pins, unless a later read of it finds every key rejected or the provider disabled, because no wait ends those. A switch to another provider is logged at info level (`Provider {own} is out, so the review goes to the substitute {substitute}.`); a switch to another model on the own provider names both models instead, because the provider still answers.
 
 A rejection lasts as long as the window that ran when it came; after that a later cooldown replaces it and is reported as a wait.
 
