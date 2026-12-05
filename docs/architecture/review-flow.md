@@ -138,7 +138,7 @@ Rounds from before the address migration have no order between stored spellings,
 
 A judged round whose head cannot be read still names its keys, so it holds the hand-over the same way, also after a release. When it flags none, it is skipped and the newest judged round with a readable head decides. Without any readable judged head the hand-over stands.
 
-The judged rounds and the hand-overs are read until two reads in a row are equal (three at most), because the ledger reads a change of more than 200 rounds in parts and a judging can commit in between. For a change that keeps moving the hand-over stands; one without a hand-over throws `Contract\EscalationStillPending`.
+The judged rounds and hand-overs are read until two reads in a row agree (three at most), as the ledger reads a change of over 200 rounds in parts and a judging can commit in between. A moving change keeps the hand-over; one without throws `Contract\EscalationStillPending`.
 
 An escalation review can be queued before its head becomes the third. `EscalateRecurringP1Handler` asks `EscalationsOfChange::handedOver(round)` (`StandingHandOvers::coverHeadOf()`) before it settles, and again under the round's and the change's locks before every write.
 
@@ -257,7 +257,7 @@ Tests for the limits and failures, in the same file: busy accounts, rate limits 
 
 `EscalationsOfChange` implements `Contract\ChangeEscalations::outcomeAtLatestHead(project, change)` for the build routing (issue #3287, see [Model choice](model-choice.md)).
 It reads only the change's own spellings (`ReviewRounds::ofEverySpelling()`: an exact match on the stored address, or for a GitHub pull request a substring search for `/pull/<n>` in SQL (not `LIKE`, whose SQLite form stops at a NUL byte) followed by the match by canonical form in PHP, which drops `/pull/123` for `/pull/12`), takes the latest (the canonical sequence's highest number, else the highest number left under an old spelling) and every round on that round's head.
-It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times, then throws `Contract\EscalationStillPending`.
+It reads those rounds again after the ledger; while they changed (a round opened in between), it reads again, at most three times (what it then throws is below).
 A `recurring_p1_found` of those rounds without an `escalation_reviewed`, `escalation_verdict_reused` or `escalation_failed` for its round and key throws `Contract\EscalationStillPending`.
 Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed, else the first verdict's outcome, else null (no recurrence, or only failed escalations).
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
