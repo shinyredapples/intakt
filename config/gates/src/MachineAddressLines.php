@@ -37,7 +37,7 @@ final readonly class MachineAddressLines
     // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
 
-    public function __construct(private string $text, private string $path, private bool $textIsOnePath = false)
+    public function __construct(private string $text, private string $path)
     {
     }
 
@@ -61,6 +61,22 @@ final readonly class MachineAddressLines
         }
 
         return $found;
+    }
+
+    // Because git stores a link target as one literal path, shell word rules do not apply to it.
+    /**
+     * @return list<string>
+     */
+    public function addressesOfOnePath(): array
+    {
+        if (in_array($this->text, array_map(static fn (string $path): string => '/'.$path, self::CONTAINER_PATHS), true)) {
+            return [];
+        }
+
+        return [
+            ...$this->privateAddressesIn($this->text),
+            ...array_map(static fn (array $start): string => 'machine path '.rtrim($start[0], '.,'), $this->pathsStartingIn($this->text, 0, [])),
+        ];
     }
 
     // Because $root.'/x' is a suffix, but a comment, heredoc or backtick is no operand.
@@ -117,19 +133,37 @@ final readonly class MachineAddressLines
      */
     private function machinePathsIn(string $line, int $lineStart, array $suffixes): array
     {
-        preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?![\w-]|\.\w)~', $line, $matches, PREG_OFFSET_CAPTURE);
-
         $paths = [];
 
-        foreach ($matches[0] as [, $offset]) {
-            [$path, $after] = $this->wholePathAt($line, $offset);
-
-            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1]) && !$this->isContainerPath($path, $after, substr($line, 0, $offset))) {
+        foreach ($this->pathsStartingIn($line, $lineStart, $suffixes) as [$path, $after, $before]) {
+            if (!$this->isContainerPath($path, $after, $before)) {
                 $paths[] = 'machine path '.rtrim($path, '.,');
             }
         }
 
         return $paths;
+    }
+
+    /**
+     * @param array<int, true> $suffixes
+     *
+     * @return list<array{string, string, string}>
+     */
+    private function pathsStartingIn(string $line, int $lineStart, array $suffixes): array
+    {
+        preg_match_all('~/(?:'.implode('|', self::REFUSED_PATH_ROOTS).')(?![\w-]|\.\w)~', $line, $matches, PREG_OFFSET_CAPTURE);
+
+        $starts = [];
+
+        foreach ($matches[0] as [, $offset]) {
+            [$path, $after] = $this->wholePathAt($line, $offset);
+
+            if ($this->startsAPath($line, $offset) && !isset($suffixes[$lineStart + $offset - 1])) {
+                $starts[] = [$path, $after, substr($line, 0, $offset)];
+            }
+        }
+
+        return $starts;
     }
 
     // Because a quoted path may hold any character up to its closing quote.
@@ -160,11 +194,6 @@ final readonly class MachineAddressLines
     {
         if (!in_array(substr($path, 1), self::CONTAINER_PATHS, true)) {
             return false;
-        }
-
-        // Because git stores a link target as one literal path, shell word rules do not apply to it.
-        if ($this->textIsOnePath) {
-            return '' === $before && '' === $after;
         }
 
         return 1 === preg_match(self::WORD_ENDS, $after)

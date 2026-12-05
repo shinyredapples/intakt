@@ -37,7 +37,7 @@ final readonly class MachineAddressesGate implements Gate
         $findings = [];
 
         foreach (array_diff($workspace->repositoryFiles(), self::OWN_FIXTURES) as $path) {
-            foreach ($this->linesOf($workspace->root.'/'.$path, $path)->addressesByLineNumber() as $line => $addresses) {
+            foreach ($this->addressesByLineNumberOf($workspace->root.'/'.$path, $path) as $line => $addresses) {
                 $findings[] = $path.':'.$line.': '.implode(', ', $addresses).'; '.self::HOW_TO_COMPLY;
             }
         }
@@ -45,11 +45,18 @@ final readonly class MachineAddressesGate implements Gate
         return $findings;
     }
 
-    private function linesOf(string $file, string $path): MachineAddressLines
+    /**
+     * @return array<int, list<string>>
+     */
+    private function addressesByLineNumberOf(string $file, string $path): array
     {
-        return is_link($file)
-            ? new MachineAddressLines($this->linkTargetOf($file), $path, textIsOnePath: true)
-            : new MachineAddressLines($this->textOf($file), $path);
+        if (!is_link($file)) {
+            return new MachineAddressLines($this->textOf($file), $path)->addressesByLineNumber();
+        }
+
+        $addresses = new MachineAddressLines($this->linkTargetOf($file), $path)->addressesOfOnePath();
+
+        return [] === $addresses ? [] : [1 => $addresses];
     }
 
     private function textOf(string $file): string
