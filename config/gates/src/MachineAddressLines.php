@@ -9,14 +9,23 @@ final readonly class MachineAddressLines
     private const string IPV4 = '~(?<![\w.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\w|\.\d)~';
 
     // Written without the leading slash so the gate's own code is no match: the home, service, add-on software and root-user directories of a Linux host.
-    private const array REFUSED_PATH_ROOTS = ['home/', 'srv/', 'opt/', 'root'];
+    private const array REFUSED_PATH_ROOTS = ['home', 'srv', 'opt', 'root'];
 
     // Because only real container paths may pass, each entry is an exact path of the project's own CI image (its WORKDIR, the CI user's home), never a whole home or service prefix.
     private const array CONTAINER_PATHS = ['home/ci'];
 
-    private const string PATH_STARTS = " \t\"'`=:";
+    private const string PATH_STARTS = " \t\"'`=:(";
 
     private const string QUOTES = "\"'`";
+
+    // Because an unquoted path ends where a shell word, a mount option or a Markdown link ends, these characters close it.
+    private const string UNQUOTED_PATH_ENDS = " \t\"'`:()[]<>{},;";
+
+    // Because a sentence ends with a period too, only an operand that PHP code ends with ($variable, a property, a call, an index or a string) makes the period a concatenation.
+    private const string CONCATENATION = '~(?:\$\w+(?:(?:\??->|::)\w+)*|[)\]\'"])\s*\.\s*$~';
+
+    // Because a URL authority such as scheme://root@host is no path, a slash before the match counts only after an empty authority, as in a local file URL with three slashes.
+    private const string EMPTY_AUTHORITY = '://';
 
     public function __construct(private string $text)
     {
@@ -68,11 +77,15 @@ final readonly class MachineAddressLines
 
         $paths = [];
 
-        foreach ($matches[0] as [$match, $offset]) {
-            $path = rtrim($match, '.');
+        foreach ($matches[0] as [, $offset]) {
+            if (!$this->startsAPath($line, $offset)) {
+                continue;
+            }
 
-            if ($this->startsAPath($line, $offset) && !$this->isContainerPath($path)) {
-                $paths[] = 'machine path '.$path;
+            $path = $this->wholePathAt($line, $offset);
+
+            if (!$this->isContainerPath($path)) {
+                $paths[] = 'machine path '.rtrim($path, '.');
             }
         }
 
@@ -81,12 +94,9 @@ final readonly class MachineAddressLines
 
     private function pathPattern(): string
     {
-        $roots = array_map(
-            static fn (string $root): string => preg_quote($root, '~').(str_ends_with($root, '/') ? '' : '(?![\w-]|\.\w)'),
-            self::REFUSED_PATH_ROOTS,
-        );
+        $roots = array_map(static fn (string $root): string => preg_quote($root, '~'), self::REFUSED_PATH_ROOTS);
 
-        return '~/(?:'.implode('|', $roots).')[\w./-]*~';
+        return '~/(?:'.implode('|', $roots).')(?![\w-]|\.\w)~';
     }
 
     // Because a quote after PHP's concatenation operator opens a suffix of a longer path, such as $root.'/home', it starts no absolute path.
@@ -96,17 +106,33 @@ final readonly class MachineAddressLines
             return true;
         }
 
-        $before = $line[$offset - 1];
+        $before = substr($line, 0, $offset);
+        $last = $before[-1];
 
-        if (!str_contains(self::PATH_STARTS, $before)) {
+        if ('/' === $last) {
+            return str_ends_with($before, self::EMPTY_AUTHORITY);
+        }
+
+        if (!str_contains(self::PATH_STARTS, $last)) {
             return false;
         }
 
-        return !str_contains(self::QUOTES, $before) || !str_ends_with(rtrim(substr($line, 0, $offset - 1)), '.');
+        return !str_contains(self::QUOTES, $last) || 1 !== preg_match(self::CONCATENATION, substr($before, 0, -1));
+    }
+
+    // Because a quoted path may hold any character up to its closing quote, it is compared whole, so only the exact container path passes.
+    private function wholePathAt(string $line, int $offset): string
+    {
+        $quote = $offset > 0 && str_contains(self::QUOTES, $line[$offset - 1]) ? $line[$offset - 1] : null;
+        $rest = substr($line, $offset);
+
+        return null === $quote
+            ? substr($rest, 0, strcspn($rest, self::UNQUOTED_PATH_ENDS))
+            : substr($rest, 0, strcspn($rest, $quote));
     }
 
     private function isContainerPath(string $path): bool
     {
-        return in_array(ltrim($path, '/'), self::CONTAINER_PATHS, true);
+        return in_array(substr($path, 1), self::CONTAINER_PATHS, true);
     }
 }

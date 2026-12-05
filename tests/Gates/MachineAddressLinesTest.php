@@ -38,6 +38,21 @@ final class MachineAddressLinesTest extends TestCase
         yield 'the root-user directory ending a sentence' => ['It lives in /root.', 'machine path /root'];
         yield 'a path at the start of the text' => ['/home/someone', 'machine path /home/someone'];
         yield 'a path inside the container home' => ['cd /home/ci/vendor', 'machine path /home/ci/vendor'];
+        yield 'a container home with a plus sign' => ["cat '/home/ci+backup/private'", 'machine path /home/ci+backup/private'];
+        yield 'a container home with a suffix after a period' => ['cat /home/ci.x', 'machine path /home/ci.x'];
+        yield 'a container home ending in a period' => ['cat /home/ci.', 'machine path /home/ci'];
+        yield 'a container home with a trailing period in quotes' => ["cat '/home/ci.'", 'machine path /home/ci'];
+        yield 'a quoted path with a space after the container home' => ["cat '/home/ci backup/private'", 'machine path /home/ci backup/private'];
+        yield 'the bare home directory' => ['HOME=/home', 'machine path /home'];
+        yield 'the bare service directory' => ['WORK=/srv', 'machine path /srv'];
+        yield 'the bare add-on software directory' => ['TOOLS=/opt', 'machine path /opt'];
+        yield 'a Markdown link target' => ['[setup](/srv/service)', 'machine path /srv/service'];
+        yield 'a later entry of a search path' => ['PATH=/bin:/opt/tools', 'machine path /opt/tools'];
+        yield 'a local file URL' => ['file:///home/person/work', 'machine path /home/person/work'];
+        yield 'a backtick path after a sentence' => ['Clone it. `/home/alice/project` holds the work.', 'machine path /home/alice/project'];
+        yield 'a quoted path after a sentence' => ["Done. '/srv/data/x'", 'machine path /srv/data/x'];
+        yield 'a quoted path after an ellipsis' => ['and so on... "/opt/tool/bin"', 'machine path /opt/tool/bin'];
+        yield 'a quoted root-user path after a sentence' => ['Use the working directory. "/root/work" contains the checkout.', 'machine path /root/work'];
     }
 
     #[DataProvider('allowedLines')]
@@ -66,6 +81,7 @@ final class MachineAddressLinesTest extends TestCase
         yield 'a longer directory name' => ['/rootfs and /root-ca and /homes/x'];
         yield 'a path inside a relative path' => ['tests/home/fixture and var/srv/x'];
         yield 'a suffix after PHP concatenation' => ["\$this->root.'/home/review-server-*' and \$tree . '/root'"];
+        yield 'a suffix after a call or a string' => ["sys_get_temp_dir().'/srv' and 'base'.'/opt'"];
         yield 'the container home of the CI image' => ['WORKDIR /home/ci'];
         yield 'the container home in a mount option' => ['--tmpfs /home/ci:rw,exec,uid=1000'];
         yield 'the container home in backticks ending a sentence' => ['the working copy is in `/home/ci`.'];
