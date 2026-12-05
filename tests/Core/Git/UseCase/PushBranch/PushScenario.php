@@ -181,10 +181,10 @@ final readonly class PushScenario
         return $forge;
     }
 
-    // The forge's work tree on the task branch before it exists, because git refuses a push into the branch a work tree has checked out.
+    // A second work tree of the forge on the task branch before it exists, because git refuses a push into the branch any work tree has checked out; not the forge's own work tree, whose HEAD names the default branch the push checks.
     public function checkOutTheBranchIn(string $forge): void
     {
-        $this->run(['checkout', '--quiet', '--orphan', self::BRANCH], $forge);
+        $this->run(['worktree', 'add', '--quiet', '--orphan', '-b', self::BRANCH, $forge.'-'.self::BRANCH], $forge);
     }
 
     // A hook that names the forge's path in its refusal, because a forge's own error output must never reach the recorded reason.
@@ -195,9 +195,10 @@ final readonly class PushScenario
         chmod($hook, 0o755);
     }
 
-    public function checkOutMainIn(string $forge): void
+    // The task branch's work tree gone, so no work tree of the forge has the branch checked out any more.
+    public function leaveTheBranchIn(string $forge): void
     {
-        $this->run(['checkout', '--quiet', '--force', 'main'], $forge);
+        $this->run(['worktree', 'remove', '--force', $forge.'-'.self::BRANCH], $forge);
     }
 
     // Another writer's commit on the remote branch, because a second builder or a person can leave one there.
@@ -220,6 +221,26 @@ final readonly class PushScenario
         $this->repository->checkout('main');
 
         return $head;
+    }
+
+    // A branch at main's tip that the remote names as its default, because a project can rename or replace its default branch on the forge.
+    public function makeTheRemotesDefault(string $branch): void
+    {
+        $this->run(['push', '--quiet', $this->remote, 'main:refs/heads/'.$branch], $this->repository->path);
+        $this->run(['symbolic-ref', 'HEAD', 'refs/heads/'.$branch], $this->remote);
+    }
+
+    // The mirror following the remote's default branch, as the next mirror update leaves it.
+    public function makeTheMirrorsMain(string $branch): void
+    {
+        $this->run(['branch', '--force', $branch, 'main'], $this->repository->path);
+        $this->run(['symbolic-ref', 'HEAD', 'refs/heads/'.$branch], $this->repository->path);
+    }
+
+    // A remote whose HEAD is detached, because git advertises then a commit and no branch.
+    public function detachTheRemotesHead(): void
+    {
+        $this->run(['update-ref', '--no-deref', 'HEAD', $this->run(['rev-parse', 'main'], $this->remote)], $this->remote);
     }
 
     public function deleteRemoteBranch(): void

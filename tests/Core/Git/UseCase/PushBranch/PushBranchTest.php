@@ -349,6 +349,81 @@ final class PushBranchTest extends TestCase
         $this->assertNoPullRequestAgainstAnotherMain($push, $this->branchOf($push->push($this->scenario->request())));
     }
 
+    public function testNothingIsPushedOrOpenedWhenTheRemotesDefaultBranchChangedAndTheMirrorStillNamesTheOldOne(): void
+    {
+        $this->scenario->makeTheRemotesDefault('trunk');
+
+        try {
+            (void) $this->scenario->push()->push($this->scenario->request());
+            self::fail('A main the remote no longer names as its default must not be pushed against.');
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('the remote\'s default branch is not the main of the repository', $refused->getMessage());
+        }
+
+        self::assertNull($this->scenario->remoteTip());
+        self::assertSame([], $this->scenario->ledger->kinds());
+        self::assertSame(0, $this->scenario->changes->calls);
+    }
+
+    public function testNothingIsPushedWhenTheRemotesHeadNamesNoBranch(): void
+    {
+        $this->scenario->detachTheRemotesHead();
+
+        try {
+            (void) $this->scenario->push()->push($this->scenario->request());
+            self::fail('A remote without a default branch must not be pushed to.');
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('the remote\'s default branch is not the main of the repository', $refused->getMessage());
+        }
+
+        self::assertNull($this->scenario->remoteTip());
+        self::assertSame(0, $this->scenario->changes->calls);
+    }
+
+    public function testAPullRequestIsNotOpenedWhenTheRemotesDefaultBranchChangedAfterThePush(): void
+    {
+        $push = $this->scenario->push();
+        $pushed = $this->branchOf($push->push($this->scenario->request()));
+        $this->scenario->makeTheRemotesDefault('trunk');
+
+        try {
+            $push->openChange($this->scenario->request(), $pushed);
+            self::fail('A pull request must not be opened against a branch the remote no longer names as its default.');
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('the remote\'s default branch is not the main of the repository', $refused->getMessage());
+        }
+
+        self::assertSame(0, $this->scenario->changes->calls);
+        self::assertSame([LedgerEventKind::PushIntended, LedgerEventKind::BranchPushed], $this->scenario->ledger->kinds());
+    }
+
+    public function testTheSameHeadAndTextAskTheForgeAgainWithTheNewBaseOnceTheDefaultBranchChanged(): void
+    {
+        $push = $this->scenario->push();
+        $this->pushAndOpen($push, $this->scenario->request());
+        $this->scenario->makeTheRemotesDefault('trunk');
+        $this->scenario->makeTheMirrorsMain('trunk');
+
+        $this->pushAndOpen($push, $this->scenario->request());
+
+        self::assertSame(2, $this->scenario->changes->calls);
+        self::assertSame('trunk', $this->scenario->changes->base);
+        self::assertSame(['refs/heads/main', 'refs/heads/trunk'], array_map(static fn (array $record): mixed => $record['base'] ?? null, $this->scenario->ledger->payloadsOf(LedgerEventKind::ChangeOpened)));
+    }
+
+    public function testARecordOfAnOpenedPullRequestThatNamesNoBaseDoesNotStandInForTheSameText(): void
+    {
+        $request = $this->scenario->request();
+        $head = $this->scenario->signedCommits()->of($this->scenario->gitDirectory(), $request->accepted, 'refs/heads/main');
+        $digest = hash('sha256', strlen($request->text->title).':'.$request->text->title.$request->text->body);
+        $this->scenario->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode(['project' => $request->project, 'branch' => $request->branch, 'head' => $head, 'change' => 'https://github.com/acme/widgets/pull/9', 'text_digest' => $digest, 'opening' => 'created'], JSON_THROW_ON_ERROR)));
+
+        $change = $this->pushAndOpen($this->scenario->push(), $request);
+
+        self::assertSame(1, $this->scenario->changes->calls);
+        self::assertSame('https://github.com/acme/widgets/pull/1', $change->value);
+    }
+
     public function testAnOlderRunDoesNotOverwriteTheTextANewerRunWroteForTheSameHead(): void
     {
         $push = $this->scenario->push();
@@ -790,13 +865,13 @@ final class PushBranchTest extends TestCase
     {
         $records = new PushRecords($this->scenario->ledger);
         $request = $this->scenario->request();
-        $head = str_repeat('b', 40);
-        $records->intendChange($request, $head);
-        $records->open($request, $head, new OpenedChange(new ChangeId('https://github.com/acme/widgets/pull/1'), Opening::Created));
+        $pushed = new PushedBranch(str_repeat('b', 40), 'refs/heads/main', 0);
+        $records->intendChange($request, $pushed->head);
+        $records->open($request, $pushed, new OpenedChange(new ChangeId('https://github.com/acme/widgets/pull/1'), Opening::Created));
 
-        $records->intendChange($request, $head);
+        $records->intendChange($request, $pushed->head);
 
-        self::assertNull($records->openedChange($request, $head));
+        self::assertNull($records->openedChange($request, $pushed));
     }
 
     public function testARecordOfAnOpenedPullRequestThatNamesNoTextDoesNotStandInForTheText(): void
