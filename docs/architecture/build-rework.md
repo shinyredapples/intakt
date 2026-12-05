@@ -56,7 +56,8 @@ That double serves the file `REWORK_RECORDING` names: a map from head to its CI 
 
 Tests, all three in the `persistence` group:
 
-- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated` or of another project; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI); a passed rerun of a failure listed under another spelling; the fourth run refused with one `task_needs_person`, a fifth with no second.
+- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated` or of another project; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
+- The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing, and a published send-back that still asks while a later approval of the head awaits publication.

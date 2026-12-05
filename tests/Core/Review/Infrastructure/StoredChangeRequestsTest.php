@@ -116,10 +116,10 @@ final class StoredChangeRequestsTest extends KernelTestCase
     {
         $vendor = new VerdictPerRole([], null, $verdict);
         // Only this round's messages and judgings, because a test may judge a second round of the head.
-        $this->fixture->bus->messages = [];
+        $sentBefore = count($this->fixture->bus->messages);
         $judgedBefore = count($this->fixture->judgings());
         $this->fixture->startAtHead(RoundFixture::CHANGE, $head);
-        foreach ($this->fixture->bus->messages as $message) {
+        foreach (array_slice($this->fixture->bus->messages, $sentBefore) as $message) {
             $this->fixture->deliver($message, $vendor);
         }
         foreach (array_slice($this->fixture->judgings(), $judgedBefore) as $judging) {

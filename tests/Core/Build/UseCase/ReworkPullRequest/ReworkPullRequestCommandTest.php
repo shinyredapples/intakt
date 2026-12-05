@@ -208,7 +208,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
     }
 
-    // A fork's pull request on the same commit: the forge names no pull request of such a run.
+    // Shaped as a run of a fork's pull request on the same commit, because the forge names no pull request of such a run.
     #[TestWith(['pull_request'])]
     #[TestWith(['pull_request_target'])]
     public function testAFailedPullRequestRunThatNamesNoPullRequestIsNoRedCiBesideThisOnesPassedRun(string $event): void
@@ -437,7 +437,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 
-    // A push run on the head, which names no pull request.
+    // A push run, because a run that names no pull request counts only when it ran on the head itself.
     private function ciRun(string $workflow, CiRunState $state, int $second): CiRun
     {
         return new CiRun(new CiRunOrigin($workflow, 'push', null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
