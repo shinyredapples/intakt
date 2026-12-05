@@ -178,6 +178,8 @@ services:
     Intakt\Core\Outage\Infrastructure\ProbedConnectivity:
         factory: ['@Intakt\Core\Outage\Infrastructure\ConfiguredProbes', 'connectivity']
     Intakt\Core\Outage\Contract\Connectivity: '@Intakt\Core\Outage\Infrastructure\ProbedConnectivity'
+    # Named, because the day replay has an implementation of its own that is never offline.
+    Intakt\Core\Outage\Contract\OutageStatus: '@Intakt\Core\Outage\Infrastructure\ProbedOutageStatus'
 
     # Built by a factory, because a container parameter holds plain numbers and cannot hold the typed limits.
     Intakt\Core\Review\Contract\ReviewSizeLimits:

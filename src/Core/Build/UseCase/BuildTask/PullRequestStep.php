@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
@@ -22,15 +23,14 @@ final readonly class PullRequestStep
     ) {
     }
 
-    public function failureOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): ?string
+    // A passed step names the pull request it opened, because its step row is the only record that ties the pull request to the issue, which a later run of the task reads to find it.
+    public function outcomeOf(BuildTaskRequest $request, AcceptedChange $change, PushedBranch $pushed): EndedStep
     {
         try {
-            $this->branches->openChange($this->pushOf($request, $change), $pushed);
+            return EndedStep::ofPullRequest($this->branches->openChange($this->pushOf($request, $change), $pushed));
         } catch (BuildCheckoutFailed|BranchNotPushed|ChangeTextHoldsSecret|ForgeWriteFailed $failure) {
-            return $failure->getMessage();
+            return EndedStep::of(BuildStep::PullRequest, $failure->getMessage());
         }
-
-        return null;
     }
 
     // The same request as the push step's, because the pull request carries its text and the Git module checks its head under the same branch lock.
