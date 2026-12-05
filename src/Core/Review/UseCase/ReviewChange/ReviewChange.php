@@ -11,8 +11,8 @@ use Intakt\Core\Review\Contract\ChangeReview;
 use Intakt\Core\Review\Contract\ChangeReviewRequest;
 use Intakt\Core\Review\Contract\ChangeReviews;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\DemoProviderBusy;
+use Intakt\Core\Review\Contract\FailureInWords;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\IgnoredProgress;
 use Intakt\Core\Review\Contract\Panel;
@@ -120,16 +120,6 @@ final readonly class ReviewChange implements ChangeReviews
         return $round;
     }
 
-    // Before the judge, because a reviewer that stopped for the busy provider never gives the judge a verdict, and the judge's call may be limited too.
-    private function refuseWhenTheProviderIsBusy(ReviewRound $round): void
-    {
-        foreach ($round->reviewers() as $reviewer) {
-            if (DemoProviderBusy::class === $reviewer->failure()) {
-                throw new DemoProviderBusy();
-            }
-        }
-    }
-
     private function hasEnded(ReviewRound $round): bool
     {
         return RoundState::Judged === $round->state() || $this->judgingFailed($round);
@@ -139,6 +129,16 @@ final readonly class ReviewChange implements ChangeReviews
     private function judgingFailed(ReviewRound $round): bool
     {
         return RoundState::Complete === $round->state() && $this->failedJudgings->hasFailed($round->id()->toRfc4122());
+    }
+
+    // Before the judge, because a reviewer that stopped for the busy provider never gives the judge a verdict, and the judge's call may be limited too.
+    private function refuseWhenTheProviderIsBusy(ReviewRound $round): void
+    {
+        foreach ($round->reviewers() as $reviewer) {
+            if (DemoProviderBusy::class === $reviewer->failure()) {
+                throw new DemoProviderBusy();
+            }
+        }
     }
 
     private function conclude(ChangeReviewRequest $request, ReviewRound $round, int $seconds): ChangeReview
