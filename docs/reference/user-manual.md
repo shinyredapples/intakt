@@ -857,7 +857,7 @@ A route that repeats an attribute route's name, path and method exactly passes. 
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
-A `command` in the tag must be a string: a number or any other value that is not a string is refused, even when the attribute declares the same name, so write the name in `#[AsCommand]` or as a string that matches it.
+A tag without a `command`, or with `command: null`, takes the attribute's name. Any other `command` must be a string: an integer or a float is refused, even when the attribute declares the same name as a string alias, so write the name in `#[AsCommand]` or as a string that matches it. A list or a boolean `command` makes the listing unreadable, so the gate fails.
 
 Commands of hidden services (an ID starting with a dot) are judged too. The gate fails when the console does not boot, prints no JSON, or lists a command without its class and tags.
 
