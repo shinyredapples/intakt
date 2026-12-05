@@ -297,7 +297,7 @@ flowchart TD
 - **Accounts:** the AI accounts and the reviewers and Developers on them are shown once, each with what it is doing now.
 - **Trends:** **History** in the menu, then its **Trends** sub-tab, opens a page that starts with tiles, three to a row on a phone, each a big number with a short label; point at the label or reach it with Tab to read what it counts.
 
-  Above them, shown even before any review when the install's [bench page](../bench.md#review-bench) has its review bench table, is the bench result in words, such as "The review panel found 24 of 30 planted defects", with the false alarms in all, "measured" and the date of that run. Each tile carries a small role character in its corner and a few words saying what it counts.
+  Above them, shown even before any review when the install's [bench page](../bench.md#review-bench) has its review bench table, is the bench result in words, such as "The Code reviewers found 24 of 30 planted defects", with the false alarms in all, "measured" and the date of that run. Each tile carries a small role character in its corner and a few words saying what it counts.
 
   - **Passes**: how many review rounds ran.
   - **To fix**: how many P1 and P2 findings the judge put on the act lists (the lists of things to fix; left out while no judged round has the severity of every entry on its act list written down).
