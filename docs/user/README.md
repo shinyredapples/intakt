@@ -55,7 +55,7 @@ When Intakt builds a task, these inputs decide its tier, the first that applies 
 4. A `model:<tier>` label on the task.
 5. The project's default tier.
 
-`intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head, it chooses none: the task is handed over to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
+`intakt:build:tier <project> --change=<change>` shows the choice and its reason. After the same P1 on a third head it chooses none: the task goes to the Maintainer (decision planned). No build lane passes the change yet ([details](../reference/user-manual.md#which-tier-a-build-starts-on)).
 
 `intakt.build.slots` sets the number of build slots. `intakt:lanes:fill <project>` fills each free slot with the next task in order, after the write-access check, never two per branch; a queue worker does it. A task that cannot start frees its slot with `intakt:lanes:release <project> <task> <reason>`; a restarted worker resumes from the database. Planned: starting the build itself and freeing the slot afterwards ([details](../reference/user-manual.md#running-a-build)).
 
