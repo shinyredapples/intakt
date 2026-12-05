@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot;
 
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -59,7 +60,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(LaneTaskMarkingStore::class)]
 final class FillBuildSlotHandlerTest extends KernelTestCase
 {
-    private const string WEDNESDAY = '2026-12-02 10:00:00 UTC';
+    private const string WEDNESDAY = '2026-12-02 10:00:00';
 
     public function testEachOfTwoSlotsTakesOneTaskInTheGivenOrder(): void
     {
@@ -249,7 +250,7 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
             self::getContainer()->get('state_machine.lane_task'),
             32768,
             ['demo' => 100],
-            new MockClock(self::WEDNESDAY),
+            new MockClock($this->utc(self::WEDNESDAY)),
         );
 
         $handler(new FillBuildSlot('demo', 32768));
@@ -301,6 +302,23 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
         self::assertEquals([8], $this->heldBySlots());
     }
 
+    public function testTheSlotStopsAtTheFirstProjectThatOffersAnEligibleTaskAndAsksNoLaterProject(): void
+    {
+        $this->recordStarts('beta');
+        $asked = [];
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project) use (&$asked): WorkPick {
+            $asked[] = $project;
+
+            return WorkPick::picked(new Task('alpha' === $project ? 7 : 8, 'Task', null, null));
+        });
+
+        $this->fillAmong(1, $source, ['alpha' => 50, 'beta' => 50]);
+
+        self::assertSame(['alpha'], $asked);
+        self::assertEquals([7], $this->heldBySlots());
+    }
+
     public function testAProjectNamedWithDigitsIsAskedByItsName(): void
     {
         $this->fillAmong(1, $this->sourceByProject(['7' => $this->tasksNumbered(3)]), ['7' => 100]);
@@ -328,18 +346,19 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     public function testAStartIsChargedToTheWeekWhoseStandingAdmittedItWhenTheClockCrossesMidnight(): void
     {
         $this->recordStarts('beta');
-        $readings = [new DateTimeImmutable('2026-12-06 23:59:58 UTC'), new DateTimeImmutable('2026-12-06 23:59:59 UTC')];
+        $readings = [$this->utc('2026-12-06 23:59:58'), $this->utc('2026-12-06 23:59:59')];
+        $monday = $this->utc('2026-12-07 00:00:00');
         $clock = self::createStub(ClockInterface::class);
-        $clock->method('now')->willReturnCallback(static function () use (&$readings): DateTimeImmutable {
-            return array_shift($readings) ?? new DateTimeImmutable('2026-12-07 00:00:00 UTC');
+        $clock->method('now')->willReturnCallback(static function () use (&$readings, $monday): DateTimeImmutable {
+            return array_shift($readings) ?? $monday;
         });
 
         $this->handler($this->sourceByProject(['alpha' => $this->tasksNumbered(7), 'beta' => $this->tasksNumbered(8)]), ['alpha' => 50, 'beta' => 50], $clock)(new FillBuildSlot('demo', 1));
 
         self::assertEquals([7], $this->heldBySlots());
         self::assertSame([1, 0], [
-            $this->starts()->thisWeek(new DateTimeImmutable('2026-12-06 23:59:59 UTC'))->of('alpha'),
-            $this->starts()->thisWeek(new DateTimeImmutable('2026-12-07 00:00:00 UTC'))->of('alpha'),
+            $this->starts()->thisWeek($this->utc('2026-12-06 23:59:59'))->of('alpha'),
+            $this->starts()->thisWeek($monday)->of('alpha'),
         ]);
     }
 
@@ -392,70 +411,6 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     }
 
     /**
-     * @param array<int|string, int> $shares
-     */
-    private function fillAmong(int $slot, WorkSource $source, array $shares): void
-    {
-        $this->handler($source, $shares, new MockClock(self::WEDNESDAY))(new FillBuildSlot('demo', $slot));
-    }
-
-    /**
-     * @param array<int|string, int> $shares
-     */
-    private function handler(WorkSource $source, array $shares, ClockInterface $clock): FillBuildSlotHandler
-    {
-        return new FillBuildSlotHandler(
-            $source,
-            $this->slots(),
-            $this->tasks(),
-            $this->starts(),
-            $this->manager(),
-            self::getContainer()->get('state_machine.lane_task'),
-            2,
-            $shares,
-            $clock,
-        );
-    }
-
-    private function recordStarts(string ...$projects): void
-    {
-        foreach ($projects as $project) {
-            $this->starts()->record($project, new DateTimeImmutable(self::WEDNESDAY));
-        }
-    }
-
-    // Each project offers its own tasks in the given order; the hook runs once, after the first pick of any project is made and before it is returned.
-    /**
-     * @param array<int|string, list<Task>> $byProject
-     */
-    private function sourceByProject(array $byProject, ?Closure $afterFirstPick = null): WorkSource
-    {
-        $source = self::createStub(WorkSource::class);
-        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($byProject, &$afterFirstPick): WorkPick {
-            $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
-            if ($afterFirstPick instanceof Closure) {
-                $hook = $afterFirstPick;
-                $afterFirstPick = null;
-                $hook();
-            }
-
-            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
-        });
-
-        return $source;
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function startsThisWeekOf(string ...$projects): array
-    {
-        $week = $this->starts()->thisWeek(new DateTimeImmutable(self::WEDNESDAY));
-
-        return array_values(array_map($week->of(...), $projects));
-    }
-
-    /**
      * @return list<string>
      */
     private function placesOf(int ...$numbers): array
@@ -496,5 +451,77 @@ final class FillBuildSlotHandlerTest extends KernelTestCase
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function recordStarts(string ...$projects): void
+    {
+        foreach ($projects as $project) {
+            $this->starts()->record($project, $this->utc(self::WEDNESDAY));
+        }
+    }
+
+    // The hook runs once, after the first pick of any project is made and before it is returned, because that is the gap another slot can fill in production.
+    /**
+     * @param array<int|string, list<Task>> $byProject
+     */
+    private function sourceByProject(array $byProject, ?Closure $afterFirstPick = null): WorkSource
+    {
+        $source = self::createStub(WorkSource::class);
+        $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver) use ($byProject, &$afterFirstPick): WorkPick {
+            $next = array_find($byProject[$project] ?? [], static fn (Task $task): bool => !$passedOver->contains($task->number));
+            if ($afterFirstPick instanceof Closure) {
+                $hook = $afterFirstPick;
+                $afterFirstPick = null;
+                $hook();
+            }
+
+            return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
+        });
+
+        return $source;
+    }
+
+    /**
+     * @param array<int|string, int> $shares
+     */
+    private function fillAmong(int $slot, WorkSource $source, array $shares): void
+    {
+        $this->handler($source, $shares, new MockClock($this->utc(self::WEDNESDAY)))(new FillBuildSlot('demo', $slot));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function startsThisWeekOf(string ...$projects): array
+    {
+        $week = $this->starts()->thisWeek($this->utc(self::WEDNESDAY));
+
+        return array_values(array_map($week->of(...), $projects));
+    }
+
+    private function utc(string $moment): DateTimeImmutable
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $moment, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $parsed);
+
+        return $parsed;
+    }
+
+    /**
+     * @param array<int|string, int> $shares
+     */
+    private function handler(WorkSource $source, array $shares, ClockInterface $clock): FillBuildSlotHandler
+    {
+        return new FillBuildSlotHandler(
+            $source,
+            $this->slots(),
+            $this->tasks(),
+            $this->starts(),
+            $this->manager(),
+            self::getContainer()->get('state_machine.lane_task'),
+            2,
+            $shares,
+            $clock,
+        );
     }
 }

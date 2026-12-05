@@ -98,7 +98,7 @@ final readonly class FillBuildSlotHandler
         return array_map(strval(...), array_keys($shared));
     }
 
-    // Nobody is left to ask once the slot is taken or every project offered nothing; an outranked claim leaves the projects not found empty for the next walk, which reads the order again.
+    // An outranked claim keeps the projects not found empty, because they still have work and the next walk orders them again by the starts committed since.
     /**
      * @param list<string> $contenders
      *

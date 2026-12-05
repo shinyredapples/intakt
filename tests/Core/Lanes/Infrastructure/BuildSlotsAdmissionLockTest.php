@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Lanes\Infrastructure;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception as DbalException;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -32,7 +32,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(LaneTaskState::class)]
 final class BuildSlotsAdmissionLockTest extends KernelTestCase
 {
-    // PostgreSQL's lock_not_available, which DBAL turns into no RetryableException.
+    // Named here, because DBAL maps PostgreSQL's lock_not_available to no RetryableException of its own.
     private const string LOCK_NOT_AVAILABLE = '55P03';
 
     private Connection $second;
@@ -105,6 +105,20 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         $slots->lockAdmission();
     }
 
+    private function admitOnTheSecondConnection(int $slot, int $task): void
+    {
+        $this->second->beginTransaction();
+        try {
+            $this->admit(new BuildSlots($this->second), $slot, $task);
+        } catch (Exception $refused) {
+            $this->second->rollBack();
+
+            throw $refused;
+        }
+
+        $this->second->commit();
+    }
+
     private function refused(Closure $admission): bool
     {
         try {
@@ -120,26 +134,17 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
         return false;
     }
 
-    private function admitOnTheSecondConnection(int $slot, int $task): void
-    {
-        $this->second->beginTransaction();
-        try {
-            $this->admit(new BuildSlots($this->second), $slot, $task);
-        } catch (DbalException $refused) {
-            $this->second->rollBack();
-
-            throw $refused;
-        }
-
-        $this->second->commit();
-    }
-
     /**
      * @return list<mixed>
      */
     private function heldBySlots(): array
     {
         return $this->first()->fetchFirstColumn('SELECT l.task FROM build_slot b JOIN lane_task l ON l.id = b.task ORDER BY b.number');
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function waitingBriefly(Connection $connection): void
@@ -150,10 +155,5 @@ final class BuildSlotsAdmissionLockTest extends KernelTestCase
             $platform instanceof PostgreSQLPlatform => "SET lock_timeout = '200ms'",
             default => 'SET SESSION innodb_lock_wait_timeout = 1',
         });
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }
