@@ -102,14 +102,14 @@ final class MarkdownPageTest extends TestCase
 
     public function testAFencedBlockBetweenTheTitleAndTheInShortHeadingMeansTheSummaryDoesNotOpenThePage(): void
     {
-        $page = new MarkdownPage('docs/page.md', ['# Title', '', '', '', '', '', '## In short', 'Summary.'], [2, 3, 4]);
+        $page = new MarkdownPage('docs/page.md', ['# Title', '', '', '', '', '', '## In short', 'Summary.'], [2 => '```', 3 => 'example', 4 => '```']);
 
         self::assertEquals(new MarkdownSummary(1, false), $page->summary());
     }
 
     public function testAFencedBlockAfterTheInShortSectionLeavesTheSummaryOpeningThePage(): void
     {
-        $page = new MarkdownPage('docs/page.md', ['# Title', '', '## In short', 'Summary.', '', '', '', ''], [5, 6, 7]);
+        $page = new MarkdownPage('docs/page.md', ['# Title', '', '## In short', 'Summary.', '', '', '', ''], [5 => '```', 6 => 'example', 7 => '```']);
 
         self::assertEquals(new MarkdownSummary(1, true), $page->summary());
     }

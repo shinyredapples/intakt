@@ -15,11 +15,13 @@ final readonly class MarkdownLineKinds
     public const string INDENTED_CODE = '/^(?: {4}| {0,3}\t)/';
 
     /**
-     * @param list<int> $quoteIndents
+     * @param list<int>       $quoteIndents
+     * @param array<int, int> $fenceIndents
      */
     public function __construct(
         private MarkdownListIndents $indents,
         private array $quoteIndents,
+        private array $fenceIndents = [],
     ) {
     }
 
@@ -69,7 +71,7 @@ final readonly class MarkdownLineKinds
             $depth = $depths[$index];
             $listsByDepth = $this->outsideQuote($listsByDepth, $depth, $index);
             $previous = $this->previousKind($kinds, $depths, $index);
-            $open = $listsByDepth[$depth] ?? [];
+            $open = $this->indents->within($listsByDepth[$depth] ?? [], $this->fenceIndents[$index] ?? PHP_INT_MAX);
             $kind = isset($tableRows[$index]) ? MarkdownLineKind::Table : $this->kindOf($content, $previous, $open);
             $listsByDepth = $this->continuesAParagraph($kind, $previous) ? $listsByDepth : $this->listsAfter($listsByDepth, $depth, $this->openLists($kind, $content, $open));
             $kinds[] = MarkdownLineKind::CodeItem === $kind ? MarkdownLineKind::Code : $kind;

@@ -211,6 +211,33 @@ final class MarkdownReaderTest extends TestCase
         self::assertSame(['<!-- note -->', 'After.'], array_map(static fn (MarkdownParagraph $paragraph): string => $paragraph->text, $page->paragraphs()));
     }
 
+    public function testAListMarkerOnAnIndentedCodeLineOpensNoCommentThatWouldReadTheNextFenceBackward(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/indented.md', "    - <!--\n\n```\n-->\n```\n\n".trim(str_repeat('body ', 81))."\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/indented.md'])[0];
+
+        self::assertContains(81, array_map(static fn (MarkdownParagraph $paragraph): int => $paragraph->words, $page->paragraphs()));
+    }
+
+    public function testATopLevelFenceAfterAListEndsTheListSoTheIndentedHeadingAfterItIsThePagesOwn(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/fenced.md', "## In short\n\n- Summary.\n\n```\ncode\n```\n\n  ## Details\n\n".trim(str_repeat('body ', 61))."\n\n".trim(str_repeat('more ', 60)));
+
+        $page = $this->reader()->pages($this->root, ['docs/fenced.md'])[0];
+
+        self::assertSame(1, $page->summary()?->words);
+    }
+
+    public function testAFenceInsideAListItemKeepsTheItemOpenSoTheHeadingAfterItBelongsToTheItem(): void
+    {
+        new Filesystem()->dumpFile($this->root.'/docs/item.md', "## In short\n\n- Summary.\n\n  ```\n  code\n  ```\n\n  ## Details\n\nMore words here.\n");
+
+        $page = $this->reader()->pages($this->root, ['docs/item.md'])[0];
+
+        self::assertSame(4, $page->summary()?->words);
+    }
+
     public function testAListItemLineInsideAFenceStartsNoItem(): void
     {
         new Filesystem()->dumpFile($this->root.'/docs/inside.md', "- Item.\n  ```\n  - not an item\n  more code\n  ```\n\nAfter.\n");

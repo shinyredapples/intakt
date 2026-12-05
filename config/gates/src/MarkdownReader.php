@@ -44,6 +44,6 @@ final readonly class MarkdownReader
         $blanked = $this->codeBlocks->blanked($lines);
 
         // The lines the blanking changed are the fenced code lines, so fences are found only once.
-        return new MarkdownPage($path, $blanked, array_keys(array_diff_assoc($lines, $blanked)));
+        return new MarkdownPage($path, $blanked, array_diff_assoc($lines, $blanked));
     }
 }
