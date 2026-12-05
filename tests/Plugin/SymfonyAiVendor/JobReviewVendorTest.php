@@ -11,6 +11,8 @@ use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Ledger\Contract\AppendResult;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Decision;
@@ -213,6 +215,35 @@ final class JobReviewVendorTest extends TestCase
         }
     }
 
+    // The retry's reservation is the ledger's third write; it takes the last second, so a second count of the time left would ask for a job of 0 seconds.
+    public function testARetryKeepsTheTimeLeftWhenItWasDecidedEvenIfItsReservationTakesTheLastSecond(): void
+    {
+        $limits = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use (&$limits): JobVerdict {
+            $limits[] = $job->seconds;
+            if (1 === count($limits)) {
+                $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS - 1);
+
+                return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+            }
+
+            return new JobVerdict($this->approve(), true, [$this->spent()], null);
+        });
+        $ledger = self::createStub(Ledger::class);
+        $writes = 0;
+        $ledger->method('append')->willReturnCallback(function () use (&$writes): AppendResult {
+            if (3 === ++$writes) {
+                $this->clock->sleep(1);
+            }
+
+            return AppendResult::appended(new UuidV7());
+        });
+
+        self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class), $ledger)->verdict);
+        self::assertSame([JobReview::LONGEST_SECONDS, 1], $limits);
+    }
+
     /**
      * @return iterable<string, array{Provider}>
      */
@@ -284,14 +315,14 @@ final class JobReviewVendorTest extends TestCase
         return $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class));
     }
 
-    private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer): Verdict
+    private function reviewedOn(Provider $provider, JobReviewer $jobs, Reviewer $reviewer, ?Ledger $ledger = null): Verdict
     {
         $answering = new ResolvedModel($provider, 'review-model');
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('answering')->willReturn($answering);
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => $provider->value, 'model' => 'review-model']]]], []);
         $clock = $this->clock;
-        $usage = new UsageLedger($this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
+        $usage = new UsageLedger($ledger ?? $this->ledger, $clock, new NullLogger(), StoredSerializerFactory::create());
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
         $vendor = new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(Judge::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
         $request = new ReviewRequest(
