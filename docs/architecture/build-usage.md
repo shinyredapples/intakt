@@ -41,7 +41,13 @@ The child prints one JSON line. `Domain/SessionUsage::fromAnswer()` checks it li
 
 `RunBuildJob` reads `usage.log` (`RunBuildJob::USAGE`) for every job the runner ran, whatever the verdict, and puts the result on `BuildJobOutcome::$usage` as a `SessionUsage`: the `UsageReading` and, when read, the `BuildUsage` counts. A job without a `usage.log` is `not_reported`; usage records in `build.log` are not counted. A job whose output the runner refused carries none (null), because nothing was read.
 
-`BuildTask` writes it into the `usage` key of the build job step's `build_step_ended` row (`EndedStep::ofBuildJob()`); for a parked task, `ParkedTasks::park()` writes it into the `asked` row it appends instead, from the `?BuildJobOutcome` it gets. The key holds `reading` and the four counts; a reading without counts (`not_reported`, `malformed`, `too_large`, `line_too_long`, `reader_failed`) holds the reading and four nulls. The whole key is null when nothing was read: on every row of another step, on the row of a job that never ran or whose end failed, on the row of a job whose output the runner refused, and on an `asked` row without a job outcome. `EarlierBuildJobs` reads the key of a task's earlier build job rows and adds their counts into `TaskSoFar`; the watch of a running build does not use that total yet (#3965, planned).
+`BuildTask` writes it into the `usage` key of the build job step's `build_step_ended` row (`EndedStep::ofBuildJob()`); for a parked task, `ParkedTasks::park()` writes it into the `asked` row it appends instead, from the `?BuildJobOutcome` it gets.
+
+The key holds `reading` and the four counts; a reading without counts (`not_reported`, `malformed`, `too_large`, `line_too_long`, `reader_failed`) holds the reading and four nulls.
+
+The whole key is null when nothing was read: on every row of another step, on the row of a job that never ran or whose end failed, on the row of a job whose output the runner refused, and on an `asked` row without a job outcome.
+
+`EarlierBuildJobs` reads the key of a task's earlier build job rows and adds their counts into `TaskSoFar`; the watch of a running build does not use that total yet (#3965, planned).
 
 ## The console door
 
