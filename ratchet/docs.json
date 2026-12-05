@@ -246,7 +246,6 @@
       "aa4b67a71be6fee2": 1672,
       "acf6196b6bdbc160": 387,
       "ae8547c2fa3c9ab7": 401,
-      "b192078f1de06376": 259,
       "b2ea3ede81739827": 183,
       "b30a57ba3acab575": 614,
       "b5a4afdccf6dfd12": 2117,
@@ -2068,7 +2067,6 @@
       "fb4b5c53d5ee497c": 122,
       "fb6bcdb6d88fdcfa": 110,
       "fbb54ed6cb66dc47": 154,
-      "fc0a26c82de92e96": 227,
       "fd3fac413f52b1cd": 151,
       "ff77d7ca1e452ef8": 380,
       "ffd6c7966790a883": 110
@@ -2100,9 +2098,6 @@
     "docs/user/04-reading-the-verdict.md": {
       "07eaddf29f8b7a51": 165,
       "9679b3fb36b2ea36": 133
-    },
-    "docs/user/06-trends-and-status.md": {
-      "386f1152c1fdb0f4": 116
     },
     "docs/user/07-keys-providers-and-costs.md": {
       "602cf84fa3dff0c4": 89
