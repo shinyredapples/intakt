@@ -853,7 +853,7 @@ The `registration` gate checks that application code is registered with Symfony'
 
 A route finding names the route and its controller class. Remove the route from config and declare `#[Route(name: '<name>')]` on the controller method. A controller named by service ID counts as its class.
 
-A route that repeats an attribute route's name, path and method exactly passes. An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own.
+A config route that replaces an attribute route of the same name is refused, whatever it repeats or changes (a default, a requirement, the host, the condition or the HTTP methods). An attribute import with `prefix` or `name_prefix` is refused, because the path and name it produces differ from the attribute's own, also when a config route then puts the route back under the attribute's own path or name.
 
 A command finding names the service and its class. Either the class has no `#[AsCommand]`, or config tags it `console.command` with a command that is neither the attribute's name nor one of its aliases. Remove the tag from config and declare `#[AsCommand(name: '<name>')]` on the class; Symfony tags it itself.
 
