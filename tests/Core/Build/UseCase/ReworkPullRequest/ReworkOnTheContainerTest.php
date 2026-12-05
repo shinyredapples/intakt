@@ -105,7 +105,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // Shaped as PushRecords records an opening, because the opening check reads only those rows; Updated stands for a pull request someone else opened on the branch Intakt pushed.
+    // Shaped as PushRecords records an opening, because the opening check reads only those rows; Updated stands for a pull request someone else opened on the branch Intakt pushed. The rows carry hosted addresses, because the local opener writes `project:branch` ids, which have no number, so an install on the local git forge can never resolve a pull request number.
     private function opened(int $number, string $head, Opening $opening): void
     {
         $payload = ['project' => 'acme', 'branch' => 'feat/'.$number, 'head' => str_repeat($head, 40), 'change' => 'https://github.com/acme/widgets/pull/'.$number, 'opening' => $opening->value];

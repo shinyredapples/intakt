@@ -9,4 +9,6 @@ enum Opening: string
 {
     case Created = 'created';
     case Updated = 'updated';
+    // Apart from Created, because the bot account that opened the pull request is shared by every install of the App, so an update does not say this install created it; apart from Updated, because readers take that as someone else's pull request.
+    case UpdatedOwn = 'updated_own';
 }

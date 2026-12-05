@@ -15,7 +15,12 @@ Issue #4394, part 1 of #1817. `intakt:build:rework <project> <number>` decides w
 `DecideRework::decide()` runs these in order and stops at the first refusal:
 
 1. **Open:** `OpenChanges::listOpen(<project>, null)` (`GitHubWatchReads` in the container); the change whose address `ChangeAddress::pullRequestNumber()` reads as `<number>` is the pull request. None: `not_open`.
-2. **Opened by this install:** `OpenedByThisInstall::isOpenedHere()` looks for one of this install's own `change_opened` rows (the ones `PushRecords` appends) of the project that names the pull request (`ChangeAddress::sameChange()`) with `opening` `created`. Never the forge's author, because two installs of the same App share its bot account, and never the title, a label or the branch name. An `updated` opening, a push to another's pull request, does not count. Otherwise: `not_opened_by_intakt`.
+2. **Opened by this install:** `OpenedByThisInstall::isOpenedHere()` looks for one of this install's own `change_opened` rows (the ones `PushRecords` appends) of the project that names the pull request (`ChangeAddress::sameChange()`) with `opening` `created`. Never the forge's author, because two installs of the same App share its bot account, and never the title, a label or the branch name. An `updated` opening, a push to another's pull request, does not count, and neither does `updated_own`, which the GitHub opener answers for a `PATCH` of an open pull request of the App's bot account: another install of the App may have opened it. A later push of the creating install still passes through its earlier `created` row. Otherwise: `not_opened_by_intakt`.
+
+   Two limits:
+
+   - A push that stopped after `POST /pulls` and before its `change_opened` row leaves no `created` row, and its retry records `updated_own`, so that pull request is refused here.
+   - A release before `updated_own` recorded `created` for such a `PATCH` too. A `created` row of that time stays ambiguous: on an install that shared its App with another one then, it can name a pull request the other install opened.
 3. **Sent back on this head:** `SentBackHead::isSentBack()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without red CI it asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`.
 
    Which runs count as this pull request's CI:
@@ -56,9 +61,10 @@ That double serves the file `REWORK_RECORDING` names: a map from head to its CI 
 
 Tests, all three in the `persistence` group:
 
-- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated` or of another project; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
+- `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
 - The same file: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
-- `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger.
+- `OpenedByThisInstallTest.php` (not in the group): through `GitHubChangeOpener` over a scripted GitHub, a `PATCH` of a pull request already open under the shared App is no local creation, and a `POST` then a `PATCH` by the same install is.
+- `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger. Its rows carry hosted addresses: the local opener (`tests/Core/Build/LocalChangeOpening`) writes `project:branch` ids, which have no number, so an install on the local git forge can never resolve a pull request number and every request there ends as `not_open`.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing, and a published send-back that still asks while a later approval of the head awaits publication.
 - `tests/Plugin/Forge/Contract/CiRunOriginTest.php`: which events make a run without a pull request an unnamed pull request run.

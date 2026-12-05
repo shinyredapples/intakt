@@ -109,6 +109,23 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([[LedgerEventKind::ReworkRefused, 'not_opened_by_intakt']], $this->recorded());
     }
 
+    public function testAPullRequestOfTheSharedAppThisInstallOnlyUpdatedIsRefused(): void
+    {
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::UpdatedOwn);
+
+        self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
+    }
+
+    public function testAPullRequestThisInstallCreatedAndLaterUpdatedIsStillAccepted(): void
+    {
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::Created);
+        $this->opened(self::PULL, Opening::UpdatedOwn);
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
+    }
+
     public function testAPullRequestThisInstallRecordedNoOpeningOfIsRefusedThoughTheForgeListsIt(): void
     {
         $this->listRedPullRequest();

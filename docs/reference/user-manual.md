@@ -2013,7 +2013,7 @@ An issue number that is not a whole number, a missing option, or a ledger that c
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then).
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and the `opening` `created` or `updated` (no events then). After an update of its own open pull request (`opening` `updated_own`) it asks GitHub again.
 
 The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
 
@@ -2035,7 +2035,7 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 `php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
 
-It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. Its current head needs a failed CI run of this pull request (the newest run of each workflow counts) or a published review of the loop asking for changes on that exact head.
+It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation. Its current head needs a failed CI run of this pull request (the newest run of each workflow counts) or a published review of the loop asking for changes on that exact head.
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 

@@ -58,8 +58,8 @@ final readonly class GitHubChangeOpener implements ChangeOpening
             return new OpenedChange($repository->pullRequest($this->numberOf($this->send('POST', $repository->path().'/pulls', [...$payload, 'base' => $change->base, 'head' => $change->branch]))), Opening::Created);
         }
 
-        // The update sends no base, because one sent would move back a pull request retargeted after the look-up.
-        return new OpenedChange($repository->pullRequest($this->numberOf($this->send('PATCH', $repository->path().'/pulls/'.$open, $payload))), Opening::Created);
+        // The update sends no base, because one sent would move back a pull request retargeted after the look-up; never answered as created, because another install of this App may have opened it.
+        return new OpenedChange($repository->pullRequest($this->numberOf($this->send('PATCH', $repository->path().'/pulls/'.$open, $payload))), Opening::UpdatedOwn);
     }
 
     private function addressOf(string $project): RepositoryAddress

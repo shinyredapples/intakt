@@ -12,7 +12,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 
-// From this install's own change_opened rows, because the forge's author is the bot account, which another install of the same App shares; only an opening that created the pull request counts, because a push also updates a pull request someone else opened on the branch.
+// From this install's own change_opened rows, because the forge's author is the bot account, which another install of the same App shares; only an opening that created the pull request counts, because a push also updates an open pull request of the branch, which another install of the App or someone else may have opened.
 final readonly class OpenedByThisInstall
 {
     public function __construct(
