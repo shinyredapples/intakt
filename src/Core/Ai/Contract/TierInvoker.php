@@ -18,6 +18,9 @@ interface TierInvoker
      */
     public function answering(string $project, Tier $tier): ResolvedModel;
 
+    // Zero when a call of the model can go out at once; read with the router provider it pins, so a 429 that cooled only the pin is waited for like a cooled account.
+    public function secondsUntilFree(ResolvedModel $model): int;
+
     #[NoDiscard('the answer is only in the result')]
     public function invoke(ResolvedModel $model, TierRequest $request): DeferredResult;
 }

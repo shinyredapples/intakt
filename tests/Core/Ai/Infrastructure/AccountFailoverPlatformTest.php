@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -548,8 +549,8 @@ final class AccountFailoverPlatformTest extends TestCase
     {
         $teamChecks = 0;
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnCallback(static function (Account $account) use (&$teamChecks): int {
-            return 'anthropic.team' === $account->key() && 1 === ++$teamChecks ? 60 : 0;
+        $cooldowns->method('freeAt')->willReturnCallback(static function (Account $account) use (&$teamChecks): ?DateTimeImmutable {
+            return 'anthropic.team' === $account->key() && 1 === ++$teamChecks ? new NativeClock()->now()->modify('+60 seconds') : null;
         });
         $unreachable = static fn (): never => throw new TransportException('Could not resolve host: localhost');
         $platform = new AccountFailoverPlatform(Provider::Anthropic, [Account::DEFAULT => $this->answering($unreachable), 'team' => $this->answering('second')], $cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());

@@ -35,10 +35,11 @@ final class RejectedBeforeInvokeTest extends TestCase
     public function testAKeyRejectionBetweenTierSelectionAndTheCallRecordsNoPick(): void
     {
         $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilFree')->willReturnOnConsecutiveCalls(0, 60);
+        $clock = new MockClock();
+        $cooldowns->method('freeAt')->willReturnOnConsecutiveCalls(null, $clock->now()->modify('+60 seconds'));
         $cooldowns->method('isRejected')->willReturn(true);
         $ranking = new RecordingRanking();
-        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, new MockClock(), new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
+        $platform = new AccountFailoverPlatform(Provider::ClaudeCode, [Account::DEFAULT => MockPlatformFactory::createPlatform('answer')], $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), $ranking, new PicksInMemory());
 
         self::assertSame(0, $platform->secondsUntilFree('model'));
         $this->expectException(EveryKeyRejected::class);

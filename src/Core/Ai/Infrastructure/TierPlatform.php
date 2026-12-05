@@ -78,6 +78,15 @@ final readonly class TierPlatform implements TierInvoker
         return $this->withOutputLimit($model, $request)->invokeOn($this->platforms->get($model->provider->value), $model->model);
     }
 
+    // Records nothing, because a vendor also reads it after a started call.
+    #[Override]
+    public function secondsUntilFree(ResolvedModel $model): int
+    {
+        $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
     private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
     {
         if (null === $model->maxOutput || !$model->provider->limitsOutput()) {
@@ -95,7 +104,7 @@ final readonly class TierPlatform implements TierInvoker
             throw new EveryKeyRejected($own->provider);
         }
 
-        $wait = $this->secondsUntilFree($own);
+        $wait = $this->secondsUntilStart($own);
         if (0 < $wait) {
             throw new EveryAccountCoolingDown($own->provider, $wait);
         }
@@ -115,17 +124,17 @@ final readonly class TierPlatform implements TierInvoker
             return ProviderOutage::keysRejected($provider);
         }
 
-        $wait = $this->secondsUntilFree($model);
+        $wait = $this->secondsUntilStart($model);
 
         return 0 < $wait ? ProviderOutage::coolingDown($provider, $wait) : null;
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
-    private function secondsUntilFree(ResolvedModel $model): int
+    private function secondsUntilStart(ResolvedModel $model): int
     {
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
 
-        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
     private function recordSwitch(ResolvedModel $own, ResolvedModel $answering): void
