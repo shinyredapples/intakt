@@ -95,10 +95,15 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
             $this->commands()->dispatch($queued->with(new ReceivedStamp('async')));
         }
 
-        $usage = array_map(static fn (RecordedEvent $recorded): mixed => json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR), [...$ledger->readOfKind(LedgerEventKind::UsageRecorded)]);
+        $usage = array_map(static function (RecordedEvent $recorded): array {
+            $row = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($row);
+
+            return [$row['phase'] ?? null, $row['project'] ?? null];
+        }, [...$ledger->readOfKind(LedgerEventKind::UsageRecorded)]);
         self::assertCount(1, $this->sent);
         self::assertStringContainsString('Flow report of project alpha:', $this->sent[0]);
-        self::assertSame([['started', 'alpha'], ['settled', null]], array_map(static fn (mixed $row): array => [$row['phase'] ?? null, $row['project'] ?? null], $usage));
+        self::assertSame([['started', 'alpha'], ['settled', null]], $usage);
         self::assertLoggedError('info', 'The weekly flow review of project alpha returned 1 findings.');
     }
 
@@ -128,6 +133,16 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
         }
     }
 
+    private function manager(): EntityManagerInterface
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $manager = $registry->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $manager);
+
+        return $manager;
+    }
+
     private function scriptedVendor(Ledger $ledger): SymfonyAiFlowReviewVendor
     {
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => 'middle']]]], []);
@@ -146,15 +161,5 @@ final class WeeklyFlowHandoffTest extends KernelTestCase
     private function commands(): MessageBusInterface
     {
         return self::getContainer()->get(MessageBusInterface::class);
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        $registry = self::getContainer()->get('doctrine');
-        self::assertInstanceOf(ManagerRegistry::class, $registry);
-        $manager = $registry->getManager();
-        self::assertInstanceOf(EntityManagerInterface::class, $manager);
-
-        return $manager;
     }
 }
