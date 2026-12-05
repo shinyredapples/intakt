@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\HandBack\Contract\FailedPullRequestText;
@@ -22,13 +23,13 @@ final readonly class PullRequestTextCheck
     ) {
     }
 
-    // The round's fixed reason and the missing item numbers, never the text, because what the build wrote is untrusted; a miss handed to the reviewers is no failure, because the head goes on to the push and to review.
-    public function failureOf(BuildTaskRequest $request, string $taskText, string $body): ?string
+    // The round's fixed reason and the missing item numbers, never the text, because what the build wrote is untrusted; a miss handed to the reviewers is no failure, because the head goes on to the push and to review; only a send-back is failed checks, because a round that could not run judged nothing.
+    public function failureOf(BuildTaskRequest $request, string $taskText, string $body): ?PrePushResult
     {
         try {
             $result = $this->round->route(PullRequestTextTask::resolved($this->checkout->mirrorOf($request->project), $request->branch), $taskText, $body);
         } catch (BuildCheckoutFailed|PullRequestTextTaskRefused|PullRequestTextRoundNotRecorded $failure) {
-            return $failure->getMessage();
+            return new PrePushResult($failure->getMessage(), null);
         }
 
         if (!$result instanceof FailedPullRequestText || PullRequestTextRoute::ToReviewers === $result->route) {
@@ -37,6 +38,6 @@ final readonly class PullRequestTextCheck
 
         $missing = $result->outcome->missingItems;
 
-        return 'the pull request text is sent back to the builder: '.$result->outcome->verdict->reason().($missing->isEmpty() ? '' : '; missing: '.$missing->references());
+        return new PrePushResult('the pull request text is sent back to the builder: '.$result->outcome->verdict->reason().($missing->isEmpty() ? '' : '; missing: '.$missing->references()), null, cause: OutcomeCause::FailedChecks);
     }
 }

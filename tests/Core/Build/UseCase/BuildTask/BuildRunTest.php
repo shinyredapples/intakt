@@ -85,7 +85,7 @@ final class BuildRunTest extends TestCase
     {
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250)));
 
-        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"the check failed (exit code 1)","stop_cause":null,"cause":"failed_checks","usage":null,"check_seconds":250}', $payload);
+        self::assertSame('{"project":"alpha","task":"7","run":"'.self::RUN.'","step":"pre_push_check","outcome":"failed","failure":"the check failed (exit code 1)","stop_cause":null,"usage":null,"check_seconds":250}', $payload);
     }
 
     public function testThePrePushStepOfACheckThatStartedNoJobRecordsNoSeconds(): void
@@ -139,23 +139,18 @@ final class BuildRunTest extends TestCase
         self::assertNull($this->causeIn($payload));
     }
 
-    public function testAPrePushCheckWhoseJobRanAndFailedRecordsTheFailedChecksCause(): void
+    #[TestWith([OutcomeCause::FailedChecks, 'failed_checks'])]
+    #[TestWith([OutcomeCause::Conflict, 'conflict'])]
+    public function testAFailedPrePushCheckRecordsTheCauseItNamed(OutcomeCause $cause, string $value): void
     {
-        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250)));
+        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('the check failed (exit code 1)', null, 250, $cause)));
 
-        self::assertSame('failed_checks', $this->causeIn($payload));
+        self::assertSame($value, $this->causeIn($payload));
     }
 
-    public function testAPrePushCheckThatStartedNoJobRecordsNoCause(): void
+    public function testAPrePushCheckThatNamedNoCauseRecordsNone(): void
     {
         $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult('mirror refresh failed', null)));
-
-        self::assertNull($this->causeIn($payload));
-    }
-
-    public function testAPassedPrePushCheckRecordsNoCause(): void
-    {
-        $payload = new BuildRun('alpha', 7, self::RUN)->stepPayload(EndedStep::ofPrePushCheck(new PrePushResult(null, null, 250)));
 
         self::assertNull($this->causeIn($payload));
     }

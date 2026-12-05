@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
@@ -26,6 +27,7 @@ use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Plugin\Forge\Contract\JobCredentials;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -118,6 +120,32 @@ final class PrePushCheckTest extends TestCase
         self::assertSame(['the check command failed (exit code 1)', 90], [$result->failure, $result->checkSeconds]);
     }
 
+    #[TestWith([CheckVerdict::Failed, OutcomeCause::FailedChecks])]
+    #[TestWith([CheckVerdict::LostContent, OutcomeCause::FailedChecks])]
+    #[TestWith([CheckVerdict::TimedOut, OutcomeCause::FailedChecks])]
+    #[TestWith([CheckVerdict::ConflictsWithMain, OutcomeCause::Conflict])]
+    #[TestWith([CheckVerdict::NotMerged, OutcomeCause::Conflict])]
+    public function testACheckJobThatDidNotPassNamesTheCauseOfItsVerdict(CheckVerdict $verdict, OutcomeCause $cause): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome($verdict, jobSeconds: 90))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertSame($cause, $result->cause);
+    }
+
+    public function testAPassedCheckJobNamesNoCause(): void
+    {
+        $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome(CheckVerdict::Passed, jobSeconds: 90))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertNull($result->cause);
+    }
+
+    public function testACheckJobThatCouldNotRunNamesNoCause(): void
+    {
+        $result = $this->checkThrowing(CheckJobNotRecorded::after(60, JobEventNotRecorded::for('job_ended', 'insert failed')))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
+
+        self::assertNull($result->cause);
+    }
+
     public function testACheckThatEndedBeforeItsJobStartedHandsBackNoSeconds(): void
     {
         $result = $this->passingCheck(self::createStub(RegressionTests::class), new NullLogger(), new CheckJobOutcome(CheckVerdict::LostContent))->resultOf($this->request(), 'BUNDLE', TaskKind::Task);
@@ -208,9 +236,9 @@ final class PrePushCheckTest extends TestCase
         $regressionTests = self::createStub(RegressionTests::class);
         $regressionTests->method('run')->willReturn(new RegressionRuns(new Paths('tests/FooTest.php'), RegressionRun::Passed, RegressionRun::Passed));
 
-        $failure = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug)->failure;
+        $result = $this->passingCheck($regressionTests, new NullLogger())->resultOf($this->request(), 'BUNDLE', TaskKind::Bug);
 
-        self::assertSame('the new test of a bug also passes on the base, so it proves nothing', $failure);
+        self::assertSame(['the new test of a bug also passes on the base, so it proves nothing', OutcomeCause::FailedChecks], [$result->failure, $result->cause]);
     }
 
     public function testABugHeadWithoutANewTestFailsThePrePushCheckWithTheReason(): void

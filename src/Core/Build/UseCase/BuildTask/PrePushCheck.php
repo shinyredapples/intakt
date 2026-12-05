@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
@@ -11,6 +12,7 @@ use Intakt\Core\HandBack\Contract\CheckJob;
 use Intakt\Core\HandBack\Contract\CheckJobNotRecorded;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
 use Intakt\Core\HandBack\Contract\CheckJobs;
+use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Contract\HandBack;
 use Intakt\Core\HandBack\Contract\HandBackBranchRefused;
 use Intakt\Core\HandBack\Contract\HandBackNotChecked;
@@ -63,9 +65,9 @@ final readonly class PrePushCheck
         }
 
         $failure = $this->failureOfJob($outcome);
-        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null);
+        $result = null === $failure ? $this->regressionResult($request, $handBack, $kind) : new PrePushResult($failure, null, cause: $this->causeOfJob($outcome));
 
-        return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds);
+        return new PrePushResult($result->failure, $result->runs, $outcome->jobSeconds, $result->cause);
     }
 
     private function outcomeIn(BuildTaskRequest $request, HandBack $handBack): CheckJobOutcome|PrePushResult|string
@@ -94,6 +96,15 @@ final readonly class PrePushCheck
         return null === $outcome->exitCode ? $outcome->verdict->reason() : sprintf('%s (exit code %d)', $outcome->verdict->reason(), $outcome->exitCode);
     }
 
+    // A branch that does not merge with current main is a conflict, not a failed check, because the builder resolves it by merging main rather than by fixing its code; every other verdict but a pass ran in the check job and did not pass.
+    private function causeOfJob(CheckJobOutcome $outcome): OutcomeCause
+    {
+        return match ($outcome->verdict) {
+            CheckVerdict::ConflictsWithMain, CheckVerdict::NotMerged => OutcomeCause::Conflict,
+            default => OutcomeCause::FailedChecks,
+        };
+    }
+
     // Only a bug whose check passed, so a head that fails the check is not run twice more; only a missing test or a test that passes on the base fails, because the other results are not proof either way.
     private function regressionResult(BuildTaskRequest $request, HandBack $handBack, TaskKind $kind): PrePushResult
     {
@@ -120,7 +131,7 @@ final readonly class PrePushCheck
 
             $failure = $this->unprovenBy($runs);
 
-            return new PrePushResult($failure, null === $failure ? $runs : null);
+            return null === $failure ? new PrePushResult(null, $runs) : new PrePushResult($failure, null, cause: OutcomeCause::FailedChecks);
         }
 
         return new PrePushResult(null, null);
