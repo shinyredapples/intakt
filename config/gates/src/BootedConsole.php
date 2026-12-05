@@ -198,18 +198,32 @@ final readonly class BootedConsole
                 return null;
             }
 
-            // Because the descriptor never prints a null host, a present key that holds no string fails closed instead of reading as absent.
-            $host = array_key_exists('host', $route) ? $route['host'] : self::ANY_HOST;
+            $host = $this->hostOf($route);
 
-            if (!is_string($host)) {
+            if (null === $host) {
                 return null;
             }
 
-            // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
-            $routes->add((string) $name, new Route($route['path'], $route['defaults'], host: self::ANY_HOST === $host ? '' : $host));
+            $routes->add((string) $name, new Route($route['path'], $route['defaults'], host: $host));
         }
 
         return $routes;
+    }
+
+    /**
+     * @param array<mixed> $route
+     */
+    private function hostOf(array $route): ?string
+    {
+        // Because the descriptor never prints a null host, a present key that holds no string fails closed instead of reading as absent.
+        $host = array_key_exists('host', $route) ? $route['host'] : self::ANY_HOST;
+
+        if (!is_string($host)) {
+            return null;
+        }
+
+        // Because JsonDescriptor lists a route without a host as ANY, and the matcher merges a host's variables over the defaults just like the path's.
+        return self::ANY_HOST === $host ? '' : $host;
     }
 
     /**
