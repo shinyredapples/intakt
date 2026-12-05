@@ -251,7 +251,7 @@ A confirmation starts no round: the next build runs on the strong tier, and the 
 It reads the verdict by the key of the finding's newest recurrence (highest round number), so a verdict on old code is not shown once the finding recurs under a new key.
 `ReviewWithReviewerHandler` puts the verdicts of the lane's own open findings into `ReviewBrief::$escalations`, and `ReviewerPrompt` shows them (see [Reviewer agent](reviewer-agent.md)).
 
-Tests for the re-review, in the same file: the started command, no start after a confirmation or a failure, redeliveries, a round without a repository, a reused rejection, a head reviewed before, a hand-over committed right after the first check, and the next round's brief; `EscalationRecordTest` records three rounds.
+Re-review tests, same file: the started command, no start after a confirmation or a failure, redeliveries, a round without a repository, a reused rejection, a head reviewed before, a hand-over committed right after the first check, and the next round's brief; `EscalationRecordTest` records three rounds.
 
 Tests for the limits and failures, in the same file: busy accounts, rate limits and transient failures retried, a vendor that keeps failing or rejects the key ending in one `escalation_failed`, and a record that finds the round and key settled, the round handed over, or the key's lock held.
 
