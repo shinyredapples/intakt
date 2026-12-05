@@ -119,7 +119,9 @@ A fence indented less than an item's content ends that item; a fence on a list m
 
 A list inside a block quote ends where the quote ends, while a list around the quote stays open past it when the quote's `>` is indented to the item's content; a quote indented less ends that item, also for the fences. Lists are kept per quote depth, so a quote reads none of the items open outside it.
 
-A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item. A comment block opened in a list item ends earlier, with the item, at a line indented less than the item's content.
+A line opening with `<!--`, also right after one or more list markers (`- - <!--` opens it in the inner item), starts a comment block up to the line holding `-->`, and a `<!--` after that `-->` on the same line opens the next one: a fence in it opens no code block, and for the summary a list marker in it opens no item.
+
+A comment block opened in a list item ends earlier, with the item, at a line indented less than the item's content.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
