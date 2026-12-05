@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+// A fake OpenAI-compatible router: 429 for the `:deepinfra` pin while the mode file says "limit", an approving verdict otherwise.
+$body = json_decode((string) file_get_contents('php://input'), true) ?: [];
+$model = (string) ($body['model'] ?? '');
+$mode = trim((string) @file_get_contents(__DIR__.'/mode'));
+file_put_contents(__DIR__.'/calls.log', $_SERVER['REQUEST_URI'].' '.$model.' '.($body['stream'] ?? false ? 'stream' : 'plain').PHP_EOL, FILE_APPEND);
+
+if ('limit' === $mode && str_ends_with($model, ':deepinfra')) {
+    http_response_code(429);
+    header('Content-Type: application/json');
+    header('Retry-After: 600');
+    echo json_encode(['error' => ['message' => 'Rate limit reached for this provider.', 'type' => 'rate_limit_error']]);
+
+    return;
+}
+
+$content = json_encode(['findings' => [], 'verdict' => 'approve', 'resolved' => [], 'follow_ups' => []]);
+$usage = ['prompt_tokens' => 1200, 'completion_tokens' => 40, 'total_tokens' => 1240];
+
+if ($body['stream'] ?? false) {
+    header('Content-Type: text/event-stream');
+    $chunk = static fn (array $delta, ?string $finish, ?array $usage = null): string => 'data: '.json_encode(array_filter(['id' => 'chatcmpl-1', 'object' => 'chat.completion.chunk', 'created' => 1, 'model' => $model, 'choices' => [['index' => 0, 'delta' => $delta, 'finish_reason' => $finish]], 'usage' => $usage], static fn ($v): bool => null !== $v))."\n\n";
+    echo $chunk(['role' => 'assistant', 'content' => str_split($content, 20)[0]], null);
+    echo $chunk([], 'stop');
+    echo 'data: '.json_encode(['id' => 'chatcmpl-1', 'object' => 'chat.completion.chunk', 'created' => 1, 'model' => $model, 'choices' => [], 'usage' => $usage])."\n\n";
+    echo "data: [DONE]\n\n";
+
+    return;
+}
+
+header('Content-Type: application/json');
+echo json_encode(['id' => 'chatcmpl-1', 'object' => 'chat.completion', 'created' => 1, 'model' => $model, 'choices' => [['index' => 0, 'message' => ['role' => 'assistant', 'content' => $content], 'finish_reason' => 'stop']], 'usage' => $usage]);

@@ -1,0 +1,10 @@
+projects:
+    demo:
+        tiers:
+            strong: { provider: openai_compatible, model: 'moonshotai/Kimi-K3.1-Pro:deepinfra', substitutes: [{ provider: openai_compatible, model: 'moonshotai/Kimi-K3.1-Pro:together' }] }
+            standard: { provider: openai_compatible, model: 'moonshotai/Kimi-K3.1-Pro:deepinfra' }
+            light: { provider: openai_compatible, model: 'moonshotai/Kimi-K3.1-Pro:deepinfra' }
+        review:
+            quorum: all
+            reviewers:
+                - { role: correctness, tier: strong, provider: openai_compatible, prompt: Check that the change does what the task asks., budget: 10 }
