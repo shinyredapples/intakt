@@ -113,7 +113,7 @@ A paragraph (`MarkdownParagraph`) carries its word count, the line it starts on 
 
 A list marker right after a paragraph line, also after a quoted one, continues that paragraph unless CommonMark lets it start an item there. A marker that continues a paragraph opens no item and no fence. `MarkdownListIndents::startsItem` holds this rule for the fences (`MarkdownCodeBlocks`) and for the lines (`MarkdownLineKinds`).
 
-A list inside a block quote ends where the quote ends. A line opening with `<!--` starts a comment block up to the line holding `-->`: a fence in it opens no code block, and for the summary a list marker in it opens no item.
+A list inside a block quote ends where the quote ends, while a list around the quote stays open past it. Lists are kept per quote depth, so a quote reads none of the items open outside it. A line opening with `<!--`, also right after a list marker, starts a comment block up to the line holding `-->`: a fence in it opens no code block, and for the summary a list marker in it opens no item.
 
 The summary (`MarkdownSummary`, read by `MarkdownSummaryReader`) holds the visible words of the "In short" section and whether it opens the page. Visible words leave out headings, code and HTML comments (`MarkdownComments`), also over several lines.
 
