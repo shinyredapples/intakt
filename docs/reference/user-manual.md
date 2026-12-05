@@ -1108,11 +1108,17 @@ A key the provider rejects (revoked or wrong) puts its account into cooldown for
 
 **Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
 
-Only the first model you list on a provider counts for it: a substitute on the tier's own provider, or a second one on a provider listed before, is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
+A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
+
+On `openai_compatible`, a name of the shape `owner/model:tag` is read as a pinned router provider, so two that differ only after the colon (`team/llama3:8b`, `team/llama3:70b`) count as one model; a name without an owner (`llama3:8b`) is not affected.
+
+The same model without a router provider (`moonshotai/Kimi-K3.1-Pro`) or with a routing policy (`moonshotai/Kimi-K3.1-Pro:fastest`) keeps its place in your list, because the router may send it to the paused router provider; when it answers, it owes no catch-up review either. Another model on the own provider is a substitute like the others, and substitutes are tried in the order you listed them except for that rule.
+
+When every router provider of the model is paused, the stop names the shortest wait. On any other provider only the first model you list counts: a second one on a provider listed before is skipped. A tier without `substitutes` never leaves its provider: its reviewers wait as described above, and a tier on a disabled provider is refused.
 
 When the provider and every substitute are out, the review stops with a reason that names each provider and why it is out (disabled, keys rejected, or the wait in seconds). A call that failed (a refused request) never goes to a substitute. A review that went to a substitute stays on it to the end, counts against that provider's limit on parallel calls, and its approval counts only when that provider can read the project's checkout.
 
-A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because another provider reviewed, the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute and the substitute's model (the first substitute of the tier on that provider), and the reviewer's row keeps the substitute.
+A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because a substitute reviewed (another provider, or another model on the own provider), the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute's provider and the model that answered, and the reviewer's row keeps the substitute.
 
 The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing. The catch-up review itself is planned.
 
@@ -1869,7 +1875,7 @@ Two things to know when you set up Hugging Face yourself, for example as `openai
 
   When no account can take it, the call ends at once with the pause's length instead of being retried every minute, and then a tier with substitutes moves to the first free substitute, and one without them waits until the first account is free again, never less. When neither the router provider's pause nor the account's can be saved, the reviewer waits it out even with substitutes.
 
-  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. Moving on to another router provider instead of waiting comes in a later change.
+  The account itself does not pause, so another router provider or a model without one on that account is called at once; only when Intakt cannot save the router provider's pause does the account pause instead, so the router provider is not called again at once. A tier that lists a fallback with another router provider on the same provider (see **Substitutes**) moves to it at once instead of waiting.
 
   Intakt counts a model name as naming a router provider only in exactly the form `owner/model:provider`, made of plain ASCII letters, digits and punctuation with no space, line break or other character in it; a name such as `ft:gpt-4o-mini:org:custom:id`, `llama3:8b` or `owner/group/model:router` names none, and neither does a routing policy (`:fastest`, `:cheapest`, `:preferred`, `:nitro`, `:floor`): a rate limit on such a model pauses the account.
 
@@ -2009,7 +2015,7 @@ An issue number that is not a whole number, a missing option, or a ledger that c
 
 The bundle file is not kept (an accepted bundle's commits and their signed copies stay in the mirror, named by no branch, and the unsigned ones on the branch of the build clone), so use `intakt:build:run` when you need the bundle.
 
-The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and a recognized `opening` (no events then).
+The push writes its own ledger events (`push_intended`, then `branch_pushed` or `push_refused`) before the push step's `build_step_ended`, and the pull request step writes `change_intended`, then `change_opened`, before its own. It asks GitHub unless the head's newest record is a `change_opened` with this text, this main as its `base` and the `opening` `created` or `updated` (no events then). After an update of its own open pull request (`opening` `updated_own`) it asks GitHub again.
 
 The step can refuse before either event; a failed write to GitHub, a ledger that refuses `change_opened` after it, or a process stopped in between leaves `change_intended` alone.
 
@@ -2026,6 +2032,26 @@ Each check job the pre-push check ran counts as one run, passed or failed, with 
 Two errors after the job are the exception: a job whose end Intakt could not write to the ledger, or whose bundle file it could not remove afterwards, ran in full, so it counts, although the step fails.
 
 The mirror refresh before the job, the regression tests of a bug and the pull request text check after it are not part of the time. Runs recorded before Intakt measured the job are not counted. Checks a builder runs inside its build job, and CI on the pushed head, are not counted. See [Full check runs per task](../architecture/check-runs.md).
+
+### Deciding a rework
+
+`php bin/console intakt:build:rework <project> <pull request number>` decides whether a pull request may be reworked, and records the decision in the ledger. It starts no build, and nothing runs it on its own yet. It merges, reviews and labels nothing.
+
+It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
+
+Rework such a pull request by hand, or close it so the next build of the task opens a new one.
+
+Its current head needs a failed CI run of this pull request (the newest run of each workflow and event counts) or a published review of the loop asking for changes on that exact head.
+
+A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
+
+The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet.
+
+It prints `rework accepted: run <n> of 3`, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework` or `run_limit_reached`. An accepted decision exits with 0 and a refusal with 1.
+
+The run limit is checked only after the other checks pass. Only accepted decisions count as runs, per pull request address, so a project pointed at another repository starts a new count. After the third, every further request is refused with `run_limit_reached`. The first such refusal is recorded as the notice that the task needs a person, one notice for the owner.
+
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records nothing. See [Rework decision](../architecture/build-rework.md).
 
 ## Sizing a new task
 

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Closure;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
+use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\ProviderOutage;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -49,33 +51,27 @@ final readonly class TierPlatform implements TierInvoker
         $own = $this->resolver->configured($project, $tier);
         $outages = [];
 
-        foreach ([$own, ...$this->resolver->substitutes($project, $tier)] as $model) {
-            // Per provider, judged by the first model listed on it (the tier's own model, else its first substitute there): an outage takes the whole provider out, so a cooling pin never moves the tier to another router of the same provider, and the substitute model the ledger records for a provider is always the one that answers.
+        foreach ($this->inOrderOfPreference($own, $this->resolver->substitutes($project, $tier)) as $model) {
             $key = $model->provider->value;
-            if (array_key_exists($key, $outages)) {
+            // A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
+            if (array_key_exists($key, $outages) && $model->provider !== $own->provider) {
                 continue;
             }
 
-            $outages[$key] = $this->outageOf($model);
-            if (!$outages[$key] instanceof ProviderOutage) {
+            $outage = $this->outageOf($model, $this->waitRead($outages, $key));
+            if (!$outage instanceof ProviderOutage) {
                 $this->recordSwitch($own, $model);
 
                 return $model;
             }
+
+            $outages[$key] = $this->shorter($outages[$key] ?? null, $outage);
         }
 
         /** @var non-empty-list<ProviderOutage> $out */
-        $out = array_values(array_filter($outages));
+        $out = array_values($outages);
 
         throw new EveryProviderOut($out);
-    }
-
-    // Invoked on the provider's own bundle platform because its catalog-based model router and model_catalog already know the configured model.
-    #[Override]
-    #[NoDiscard('the answer is only in the result')]
-    public function invoke(ResolvedModel $model, TierRequest $request): DeferredResult
-    {
-        return $this->withOutputLimit($model, $request)->invokeOn($this->platforms->get($model->provider->value), $model->model);
     }
 
     // Records nothing, because a vendor also reads it after a started call.
@@ -85,6 +81,14 @@ final readonly class TierPlatform implements TierInvoker
         $platform = $this->platforms->has($model->provider->value) ? $this->platforms->get($model->provider->value) : null;
 
         return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
+    // Invoked on the provider's own bundle platform because its catalog-based model router and model_catalog already know the configured model.
+    #[Override]
+    #[NoDiscard('the answer is only in the result')]
+    public function invoke(ResolvedModel $model, TierRequest $request): DeferredResult
+    {
+        return $this->withOutputLimit($model, $request)->invokeOn($this->platforms->get($model->provider->value), $model->model);
     }
 
     private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
@@ -112,8 +116,49 @@ final readonly class TierPlatform implements TierInvoker
         return $own;
     }
 
+    // The own model first, then its pinned fallbacks, then every other substitute in the order listed, because a fallback that serves the same model owes no catch-up.
+    /**
+     * @param list<ResolvedModel> $substitutes
+     *
+     * @return list<ResolvedModel>
+     */
+    private function inOrderOfPreference(ResolvedModel $own, array $substitutes): array
+    {
+        $fallbacks = array_values(array_filter($substitutes, fn (ResolvedModel $model): bool => $this->isPinnedFallbackOfTheOwnModel($own, $model)));
+        $others = array_values(array_filter($substitutes, static fn (ResolvedModel $model): bool => !in_array($model, $fallbacks, true)));
+
+        return [$own, ...$fallbacks, ...$others];
+    }
+
+    // Only a fallback that names another router provider, because an unpinned alias or a routing policy (`:fastest`) may go to the provider whose pin cools.
+    private function isPinnedFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
+    {
+        $pinned = PinnedProvider::pinnedBy($model->model);
+
+        return null !== $pinned && $pinned !== PinnedProvider::pinnedBy($own->model) && $this->isFallbackOfTheOwnModel($own, $model);
+    }
+
+    private function isFallbackOfTheOwnModel(ResolvedModel $own, ResolvedModel $model): bool
+    {
+        return $model !== $own && $model->isTheSameModelAs($own);
+    }
+
+    // A provider judged again records no other refused start, so one selection records at most one per provider.
+    /**
+     * @param array<string, ProviderOutage> $outages
+     *
+     * @return Closure(ResolvedModel): int
+     */
+    private function waitRead(array $outages, string $key): Closure
+    {
+        return array_key_exists($key, $outages) ? $this->secondsUntilFree(...) : $this->secondsUntilStart(...);
+    }
+
     // One read of the cooldowns decides both whether the provider answers and the reason it does not, so a cooldown that ends in between never gives a wait of 0 s. Ends blocked even when every substitute is disabled, because the owner named a way around the outage.
-    private function outageOf(ResolvedModel $model): ?ProviderOutage
+    /**
+     * @param Closure(ResolvedModel): int $wait
+     */
+    private function outageOf(ResolvedModel $model, Closure $wait): ?ProviderOutage
     {
         $provider = $model->provider;
         if ($this->resolver->isDisabled($provider)) {
@@ -124,9 +169,9 @@ final readonly class TierPlatform implements TierInvoker
             return ProviderOutage::keysRejected($provider);
         }
 
-        $wait = $this->secondsUntilStart($model);
+        $seconds = $wait($model);
 
-        return 0 < $wait ? ProviderOutage::coolingDown($provider, $wait) : null;
+        return 0 < $seconds ? ProviderOutage::coolingDown($provider, $seconds) : null;
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
@@ -143,6 +188,28 @@ final readonly class TierPlatform implements TierInvoker
             return;
         }
 
+        if ($this->isFallbackOfTheOwnModel($own, $answering)) {
+            $this->logger->info('Model {own} cannot be served right now, so the review goes to {fallback} on the same provider.', ['own' => $own->model, 'fallback' => $answering->model]);
+
+            return;
+        }
+
+        if ($answering->provider === $own->provider) {
+            $this->logger->info('Model {own} cannot be served right now, so the review goes to the substitute {substitute} on the same provider.', ['own' => $own->model, 'substitute' => $answering->model]);
+
+            return;
+        }
+
         $this->logger->info('Provider {own} is out, so the review goes to the substitute {substitute}.', ['own' => $own->provider->value, 'substitute' => $answering->provider->value]);
+    }
+
+    // The shortest wait, because the call may go on as soon as any one of the provider's pins frees; an outage without a wait (keys rejected, disabled) holds for the whole provider, so the latest read wins over a wait read before it and is never hidden behind one.
+    private function shorter(?ProviderOutage $kept, ProviderOutage $outage): ProviderOutage
+    {
+        if (!$kept instanceof ProviderOutage || null === $kept->secondsUntilFree || null === $outage->secondsUntilFree) {
+            return $outage;
+        }
+
+        return $outage->secondsUntilFree < $kept->secondsUntilFree ? $outage : $kept;
     }
 }

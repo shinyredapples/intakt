@@ -248,7 +248,7 @@ final readonly class ReviewWithReviewerHandler
 
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $verdict = $this->ownerRoutingKept($this->goalposts->applyToVerdict($brief->round, $this->proposalsLowered($lane, $review->verdict->asRecorded()), $brief->open), $brief->open);
-        if ($this->leases->recordVerdict($reviewer, $verdict, $review->substitute)) {
+        if ($this->leases->recordVerdict($reviewer, new VendorReview($verdict, $review->substitute, $review->substituteModel))) {
             $this->progress->publishStopOf($reviewer);
         }
     }

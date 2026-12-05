@@ -120,9 +120,11 @@ Tests: `tests/Core/Ai/Contract/AccountTest.php`, `tests/Core/Ai/Infrastructure/A
 
 **Recorded account pick (issues #4029 and #4125, T81).** `AccountFailoverPlatform` records the ranking a start runs on through `Budget\Contract\AccountRanking::record(RankedAccounts)`; `rank()` alone records nothing, because the waits above rank too. `invoke()` records once per call, before any send and before it throws `EveryAccountCoolingDown`. `secondsUntilStart()` records only when it returns a wait above zero, because `TierPlatform::answering()` reads it right before a start and a start it refuses never reaches `invoke()`, while a free one is recorded there.
 
-`answering()` reads it once per provider. `secondsUntilFree()` is the same read without a record, which `AccountLimitedVendor` makes after a started call failed, when no start is refused.
+`answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
 
-So a call writes one row per provider it reaches: when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute. A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
+So a call writes one row per provider it reaches, and two for the own provider when its own model is refused and another model there starts, a pinned fallback of the same model or a different model listed as a substitute (the refused pick, then the pick): when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute.
+
+A provider whose every key is rejected, or that is disabled, writes no row: `AccountFailoverPlatform::recordPick()` checks the rejections right before it records, so a key rejected between tier selection and `invoke()` writes none either.
 
 The row is the ranking at the start of the call, not the account that answered: the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer (see "Limit read from the answer" below) can still move the call to another account, and a move after a limit on the picked account is recorded as a hand-off.
 
@@ -184,7 +186,9 @@ Runs of spaces are read as one, because asctime pads a one-digit day with a spac
 
 Either is capped at `AccountCooldowns::LONGEST_SECONDS` (a day), and a past date or `0` gives one second, like an exception's own reset of zero or less (Symfony AI's generic bridge drops the header when it builds its exception; symfony/ai#2913 is open for it, reproduced in `upstream/ai-failover-platform-deferred-rate-limit/GenericRetryAfterHeaderTest.php`). Without a header that parses, and for a 429 thrown while the call is sent without its own wait, the wait is 60 seconds (`AccountCooldowns::SECONDS_WITHOUT_RESET`).
 
-The wait cools only the pin (issue #2861): the account keeps no window, so its other models are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries. A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait while its stored cooldown or a ceiling still holds.
+The wait cools only the pin (issue #2861): the account keeps no window, so its other models, a pinned fallback among them, are called at once, and the 429 ends the call with the pin's wait, or the shortest wait of the provider's accounts, instead of being waited on through account retries.
+
+A 429 read from an unpinned model's answer with no other account free also ends as `EveryAccountCoolingDown`, carrying the account's wait while its stored cooldown or a ceiling still holds.
 
 If the account write fails, the 429 stays the result.
 
@@ -198,11 +202,15 @@ Only when the pin write fails (logged at warning level, `The cooldown of pinned 
 
 A call that finds no account free reports the shortest of those waits, which is at least a second, so a window that ends or a pin that another worker extends between two reads can never turn a refused call into a wait of 0.
 
-`TierPlatform` judges a model by the wait its provider platform reports for that model alone: `AccountFailoverPlatform::secondsUntilStart()`, which records the refused pick. It uses the same per-account read of the account window and the pin through `Infrastructure\ModelWaits::withEnds()`, and the same ranking, that `AccountFailoverPlatform` decides its calls by.
+`TierPlatform` judges a model by the wait its provider platform reports for that model alone: `AccountFailoverPlatform::secondsUntilStart()` for the first model it judges on a provider, which records the refused pick, and `secondsUntilFree()`, which records nothing, for a further model of a provider already refused. Both use the same per-account read of the account window and the pin through `Infrastructure\ModelWaits::withEnds()`, and the same ranking, that `AccountFailoverPlatform` decides its calls by.
 
 Only a platform that is not an `AccountFailoverPlatform` is judged by `AccountCooldowns::secondsUntilAnAccountIsFree()`, so one read decides and an account window that ends while the platform is built never keeps the model out; a pin that outlasts its account window, because the account store kept a shorter running window or refused the write, still keeps the model out: a tier with substitutes moves to the first free one, and a tier without them reports the pin's wait.
 
-The outages are kept per provider and judged by the first model listed on it (the tier's own model, else its first substitute there), so a cooling pin never moves a tier to another router of the same provider, and the substitute model the ledger records for a provider (`RoundLedger`, the first substitute on it) is always the model that answered.
+The tier's own provider is judged per model, so a cooling pin moves the tier to the same model on another router provider (the pinned fallback, issue #2825), which the account, not cooled by the pinned 429, serves at once; every other provider is judged by the first model listed on it.
+
+The rule is `ResolvedModel::isTheSameModelAs()` (same provider, same name before the colon of `owner/model:suffix`; a name without an owner is compared whole); `SymfonyAiVendor` uses it too, so another model on the own provider is returned as the substitute (`VendorReview::$substitute`, `$substituteModel`) and owes a catch-up, a pinned fallback of the same model is not, and the ledger records the model that answered.
+
+A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback, because the router may then pick a provider that refuses tools together with structured output; each fallback names its router provider, chosen among those the router lists with both.
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).
 

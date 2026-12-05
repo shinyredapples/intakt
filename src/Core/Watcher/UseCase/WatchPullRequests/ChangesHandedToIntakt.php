@@ -170,7 +170,7 @@ final readonly class ChangesHandedToIntakt
         return $unhanded;
     }
 
-    // Only an opening that created the pull request, because Intakt's push also updates an open pull request someone else opened on the same branch, and it decides before a recorded author answer, because Intakt's own creation is the stronger fact; null leaves it to the forge's author, because a record written before openings were recorded does not say, and a push that stopped between the forge's creation and its record left none, while the branch may have moved since.
+    // Only an opening that created the pull request, because Intakt's push also updates an open pull request someone else opened on the same branch, and it decides before a recorded author answer, because Intakt's own creation is the stronger fact; null leaves it to the forge's author, because a record written before openings were recorded does not say, neither does an update of the App's own pull request (any other opening value, so a release that does not know a value reads it the same way), and a push that stopped between the forge's creation and its record left none, while the branch may have moved since.
     /**
      * @param array<string, list<mixed>> $openings
      * @param array<string, true>        $notHanded

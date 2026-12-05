@@ -78,7 +78,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 - **Checks:** its approval is never the last word (the scarcer vendor reviews the same head), it is never used on a head whose last change is a merge of main, and it never stands in for either Security engineer session: a role that is not configured sends a protected change to the owner, and an outage holds it without a decision ([Merge](08-merge.md#independent-security-review)).
 
 ### Substitute and catch-up reviewer
-- **Reads and can:** a substitute is a reviewer of another vendor's same tier that reviews the final head when every account of the reviewer's vendor is out; unlike a stand-in, its verdict can be the last one at merge, and a catch-up review is owed.
+- **Reads and can:** a substitute is a reviewer of the same tier on another model, of the same provider or another vendor, that reviews the final head when every account of the reviewer's vendor is out for its model and no pinned fallback of that model is free; unlike a stand-in, its verdict can be the last one at merge, and a catch-up review is owed.
 
   The catch-up reviewer is that reviewer once its vendor is back: it reads the merged change (the diff against main as it merged), the task and a read-only checkout at the merge commit, with the same tools and probes as a reviewer, and never the substitute's review.
 - **Holds:** what a reviewer holds, since it runs the same probes at the merge commit.

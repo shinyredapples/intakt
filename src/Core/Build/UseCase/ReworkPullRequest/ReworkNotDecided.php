@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
+
+use Intakt\Core\Platform\Contract\ReportableFailure;
+use RuntimeException;
+
+final class ReworkNotDecided extends RuntimeException implements ReportableFailure
+{
+    public static function busy(ReworkRequest $request): self
+    {
+        return new self(sprintf('Another rework decision of pull request %d of project "%s" is running; run the command again once it ended.', $request->number, $request->project));
+    }
+
+    public static function moved(ReworkRequest $request): self
+    {
+        return new self(sprintf('Pull request %d of project "%s" closed or moved to another head while it was checked; run the command again.', $request->number, $request->project));
+    }
+
+    public static function notRecorded(ReworkRequest $request, string $reason): self
+    {
+        return new self(sprintf('The ledger did not record the rework decision of pull request %d of project "%s": %s', $request->number, $request->project, $reason));
+    }
+}

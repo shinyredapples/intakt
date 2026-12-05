@@ -154,7 +154,7 @@ final readonly class GitHubCiRuns
         // Such a run stays Unfinished, because GitHub leaves out the pull request of a run from a fork and two unknown pull requests are not one origin.
         $pulls = $entry['pull_requests'] ?? null;
 
-        return str_starts_with($this->text($entry, 'event'), 'pull_request') && !is_array(is_array($pulls) ? ($pulls[0] ?? null) : null);
+        return CiRunOrigin::isPullRequestEvent($this->text($entry, 'event')) && !is_array(is_array($pulls) ? ($pulls[0] ?? null) : null);
     }
 
     /**
