@@ -69,6 +69,19 @@ final class MachineAddressesGateTest extends SandboxTestCase
         self::assertStringContainsString('data:1: machine path /srv/x', $run->findingsOf('addresses'));
     }
 
+    public function testASymlinkPassesTheContainerAllowlistOnlyWhenItsWholeTargetIsTheContainerPath(): void
+    {
+        $sandbox = $this->sandboxWithFile('README.md', "Read me.\n");
+        $sandbox->symlink('home', '/home/ci');
+        $sandbox->symlink('spaced', '/home/ci backup');
+        $sandbox->commitAll('feat: link the container home');
+
+        $run = $sandbox->runGate(new MachineAddressesGate());
+
+        self::assertStringContainsString('spaced:1: machine path /home/ci', $run->findingsOf('addresses'));
+        self::assertStringNotContainsString('home:1:', $run->findingsOf('addresses'));
+    }
+
     public function testABinaryFileIsNotRead(): void
     {
         $sandbox = $this->sandboxWithFile('public/logo.png', "\x89PNG\0\0 10.0.0.1 \0");

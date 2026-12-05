@@ -37,7 +37,7 @@ final readonly class MachineAddressLines
     // Because scheme://root@host names a user, not a path.
     private const string LOCAL_AUTHORITY = '~(?:://|\bfile://localhost)$~i';
 
-    public function __construct(private string $text, private string $path)
+    public function __construct(private string $text, private string $path, private bool $textIsOnePath = false)
     {
     }
 
@@ -160,6 +160,11 @@ final readonly class MachineAddressLines
     {
         if (!in_array(substr($path, 1), self::CONTAINER_PATHS, true)) {
             return false;
+        }
+
+        // Because git stores a link target as one literal path, shell word rules do not apply to it.
+        if ($this->textIsOnePath) {
+            return '' === $before && '' === $after;
         }
 
         return 1 === preg_match(self::WORD_ENDS, $after)
