@@ -78,7 +78,7 @@ final readonly class RoutesUseTheirAttributes
         return array_values(array_filter($findings, is_string(...)));
     }
 
-    // Because the request replaces the default of a route whose path or host holds _controller, that default is never served, so it is neither looked up nor built.
+    // Because a route whose path or host holds _controller is refused whatever its default, that default is neither looked up nor built.
     private function servedDefaultOf(Route $route): mixed
     {
         return $this->takesTheControllerFromTheRequest($route) ? null : $route->getDefault('_controller');
