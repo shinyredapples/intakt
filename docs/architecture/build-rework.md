@@ -4,7 +4,7 @@ Issues #4394 and #4395, parts 1 and 2 of #1817. `intakt:build:rework <project> <
 
 ## The door
 
-`UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command with the arguments `project` and `number` (an integer). It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one line:
+`UseCase/ReworkPullRequest/ReworkPullRequestCommand` is an invokable command with the arguments `project` and `number` (an integer). It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input):
 
 - `rework accepted: run <n> of 3`, exit 0 when the input that follows it was assembled (below);
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value;
