@@ -23,7 +23,8 @@ final readonly class StoredChangeRequests implements ChangeRequests
     {
         $round = $this->rounds->latestJudgedAt($project, $change, $head->hash);
 
-        if (!$round instanceof ReviewRound) {
+        // Published only, because a verdict still queued may never reach the pull request: a publication that refuses its text publishes an error status instead and records no publication.
+        if (!$round instanceof ReviewRound || null === $round->publishedAt()) {
             return false;
         }
 

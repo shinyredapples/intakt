@@ -10,9 +10,10 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Counted from the accepted decisions alone, because a refusal starts no run; every row carries the request's key as subject, so a count reads only this pull request's rows, and the decoded fields still decide.
+// Counted from the accepted decisions alone, because a refusal starts no run; every row about a listed pull request carries its subjectOf() as subject, so a count reads only that pull request's rows, and the decoded fields still decide.
 final readonly class ReworkRuns
 {
     public function __construct(
@@ -20,14 +21,20 @@ final readonly class ReworkRuns
     ) {
     }
 
-    public function countOf(ReworkRequest $request): int
+    // The canonical address, not the project and number, because a project pointed at another repository names another pull request under the same number; hashed, so a long address still fits the ledger's subject column.
+    public static function subjectOf(OpenChange $change): string
+    {
+        return 'rework-'.hash('sha256', ChangeAddress::canonical($change->id->value));
+    }
+
+    public function countOf(OpenChange $change): int
     {
         $runs = 0;
 
-        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, $request->key()) as $recorded) {
-            $payload = PayloadFields::of($recorded);
+        foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, self::subjectOf($change)) as $recorded) {
+            $counted = PayloadFields::of($recorded)->text('change');
 
-            if ($request->project === $payload->text('project') && (string) $request->number === $payload->text('number')) {
+            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value)) {
                 ++$runs;
             }
         }
@@ -40,7 +47,7 @@ final readonly class ReworkRuns
      */
     public function recordAccepted(ReworkRequest $request, OpenChange $change, int $run): void
     {
-        $this->append(LedgerEventKind::ReworkAccepted, $request, [...$this->changeFields($change), 'run' => (string) $run]);
+        $this->append(LedgerEventKind::ReworkAccepted, $request, $change, ['run' => (string) $run]);
     }
 
     /**
@@ -48,39 +55,34 @@ final readonly class ReworkRuns
      */
     public function recordRefused(ReworkRequest $request, ?OpenChange $change, ReworkRefusal $refusal): void
     {
-        $this->append(LedgerEventKind::ReworkRefused, $request, [...$this->changeFields($change), 'reason' => $refusal->value]);
+        $this->append(LedgerEventKind::ReworkRefused, $request, $change, ['reason' => $refusal->value]);
     }
 
-    // Once per pull request, because every later refusal at the limit would otherwise tell the owner the same thing again.
+    // One row either way, so a failed append leaves neither a refusal without its notice nor a notice without its refusal; the notice is the first refusal at the limit, once per pull request, because every later one would tell the owner the same thing again.
     /**
      * @throws ReworkNotDecided
      */
-    public function recordNeedsPersonOnce(ReworkRequest $request, OpenChange $change, int $runs): void
+    public function recordLimitReached(ReworkRequest $request, OpenChange $change, int $runs): void
     {
-        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskNeedsPerson, $request->key()) instanceof RecordedEvent) {
+        if ($this->ledger->newestOfKindAbout(LedgerEventKind::TaskNeedsPerson, self::subjectOf($change)) instanceof RecordedEvent) {
+            $this->recordRefused($request, $change, ReworkRefusal::RunLimitReached);
+
             return;
         }
 
-        $this->append(LedgerEventKind::TaskNeedsPerson, $request, [...$this->changeFields($change), 'runs' => (string) $runs, 'cause' => ReworkRefusal::RunLimitReached->value]);
+        $this->append(LedgerEventKind::TaskNeedsPerson, $request, $change, ['reason' => ReworkRefusal::RunLimitReached->value, 'runs' => (string) $runs]);
     }
 
     /**
-     * @return array{change: ?string, head: ?string}
-     */
-    private function changeFields(?OpenChange $change): array
-    {
-        return ['change' => $change?->id->value, 'head' => $change?->head->hash];
-    }
-
-    /**
-     * @param array<string, ?string> $fields
+     * @param array<string, string> $fields
      *
      * @throws ReworkNotDecided
      */
-    private function append(LedgerEventKind $kind, ReworkRequest $request, array $fields): void
+    private function append(LedgerEventKind $kind, ReworkRequest $request, ?OpenChange $change, array $fields): void
     {
-        $payload = json_encode(['project' => $request->project, 'number' => (string) $request->number, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $request->key()));
+        $payload = json_encode(['project' => $request->project, 'number' => (string) $request->number, 'change' => $change?->id->value, 'head' => $change?->head->hash, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $subject = $change instanceof OpenChange ? self::subjectOf($change) : $request->key();
+        $appended = $this->ledger->append(new LedgerEvent($kind, $payload, $subject));
 
         if (!$appended->succeeded()) {
             throw ReworkNotDecided::notRecorded($request, $appended->failure ?? 'no reason given');

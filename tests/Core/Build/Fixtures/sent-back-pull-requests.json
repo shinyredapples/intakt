@@ -1,8 +1,0 @@
-{
-    "repository": "acme/widgets",
-    "pulls": [
-        {"number": 7, "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "created_by_intakt": true, "runs": [{"name": "ci", "state": "failed", "created_at": "2026-12-01T10:00:00+00:00"}]},
-        {"number": 8, "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "created_by_intakt": false, "runs": [{"name": "ci", "state": "failed", "created_at": "2026-12-01T10:00:00+00:00"}]},
-        {"number": 9, "head": "cccccccccccccccccccccccccccccccccccccccc", "created_by_intakt": true, "runs": [{"name": "ci", "state": "succeeded", "created_at": "2026-12-01T10:00:00+00:00"}]}
-    ]
-}

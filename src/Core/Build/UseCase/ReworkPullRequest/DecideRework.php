@@ -6,7 +6,6 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Review\Contract\ChangeAddress;
-use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -21,7 +20,7 @@ final readonly class DecideRework
 
     public function __construct(
         private OpenChanges $changes,
-        private ChangeAuthorship $authorship,
+        private OpenedByThisInstall $openings,
         private SentBackHead $sentBack,
         private ReworkRuns $runs,
         private LockFactory $locks,
@@ -41,7 +40,7 @@ final readonly class DecideRework
             return $this->refuse($request, null, ReworkRefusal::NotOpen);
         }
 
-        if (!$this->authorship->isCreatedByIntakt($change->id)) {
+        if (!$this->openings->isOpenedHere($request->project, $change)) {
             return $this->refuse($request, $change, ReworkRefusal::NotOpenedByIntakt);
         }
 
@@ -74,22 +73,41 @@ final readonly class DecideRework
         return ReworkDecision::refused($refusal);
     }
 
-    // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third.
+    // The count and the record under one lock without waiting, because two decisions that both read two runs would each accept a third; named by the pull request's canonical address, so a project pointed at another repository shares no count with it.
     /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
      * @throws ReworkNotDecided
      */
     private function countedRun(ReworkRequest $request, OpenChange $change): ReworkDecision
     {
-        $lock = $this->locks->createLock($request->key());
+        $lock = $this->locks->createLock(ReworkRuns::subjectOf($change));
 
         if (!$lock->acquire()) {
             throw ReworkNotDecided::busy($request);
         }
 
         try {
+            $this->confirmUnmoved($request, $change);
+
             return $this->nextRun($request, $change);
         } finally {
             $lock->release();
+        }
+    }
+
+    // Read again under the lock, because a push while the CI was read leaves the checked head behind, and its run would be counted for work that is no longer there.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function confirmUnmoved(ReworkRequest $request, OpenChange $checked): void
+    {
+        $current = $this->openChangeOf($request);
+
+        if (!$current instanceof OpenChange || !ChangeAddress::sameChange($current->id->value, $checked->id->value) || !$current->head->equals($checked->head)) {
+            throw ReworkNotDecided::moved($request);
         }
     }
 
@@ -98,11 +116,10 @@ final readonly class DecideRework
      */
     private function nextRun(ReworkRequest $request, OpenChange $change): ReworkDecision
     {
-        $runs = $this->runs->countOf($request);
+        $runs = $this->runs->countOf($change);
 
         if ($runs >= self::MAX_RUNS) {
-            $this->runs->recordRefused($request, $change, ReworkRefusal::RunLimitReached);
-            $this->runs->recordNeedsPersonOnce($request, $change, $runs);
+            $this->runs->recordLimitReached($request, $change, $runs);
 
             return ReworkDecision::refused(ReworkRefusal::RunLimitReached);
         }

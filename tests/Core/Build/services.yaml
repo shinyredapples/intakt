@@ -21,18 +21,17 @@ services:
         autowire: true
         arguments:
             $changes: '@Intakt\Tests\Core\Build\LocalOpenChanges'
-    # Only the rework decision's forge reads, because the watcher's tests list the pull requests of their own recording under bare numbers.
-    Intakt\Tests\Core\Build\RecordedSentBackPullRequests:
-        autowire: true
+    # The rework decision lists the local git forge's pull requests too, and reads the CI the local forge does not run from a recording; only these two, because the watcher's tests list the pull requests of their own recording under bare numbers.
     Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework:
         autowire: true
         arguments:
-            $changes: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
-            $authorship: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
+            $changes: '@Intakt\Tests\Core\Build\LocalOpenChanges'
+    Intakt\Tests\Core\Build\RecordedCiRuns:
+        autowire: true
     Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead:
         autowire: true
         arguments:
-            $checks: '@Intakt\Tests\Core\Build\RecordedSentBackPullRequests'
+            $checks: '@Intakt\Tests\Core\Build\RecordedCiRuns'
     # Only the build and check jobs' runner, because the review jobs keep the container runner their own tests use; the check job reads check-result from the same folder.
     Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob:
         autowire: true

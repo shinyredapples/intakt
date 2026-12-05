@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 use DateTimeImmutable;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\DecideRework;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkNotDecided;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
@@ -16,12 +17,12 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
-use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRun;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
@@ -33,10 +34,12 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -44,8 +47,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
+#[Group('persistence')]
 #[CoversClass(ReworkPullRequestCommand::class)]
 #[CoversClass(DecideRework::class)]
+#[CoversClass(OpenedByThisInstall::class)]
 #[CoversClass(SentBackHead::class)]
 #[CoversClass(ReworkRuns::class)]
 #[CoversClass(ReworkRequest::class)]
@@ -59,12 +64,13 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(CiState::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(LedgerEvent::class)]
+#[UsesClass(Mentions::class)]
 #[UsesClass(OpenChange::class)]
 #[UsesClass(OpenChangeListing::class)]
 #[UsesClass(PayloadFields::class)]
 #[UsesClass(RecordedEvent::class)]
 #[UsesClass(RecordedEvents::class)]
-// On the install's SQLite ledger, so each decision is read back as the next run of the command reads it.
+// On the install's SQLite ledger, so each decision and opening is read back as the next run of the command reads it.
 final class ReworkPullRequestCommandTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -72,17 +78,19 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
 
     private Ledger $ledger;
+    private Ledger $runsLedger;
     private LockFactory $locks;
 
     /** @var list<OpenChange> */
     private array $open = [];
 
-    private bool $createdByIntakt = true;
-
     /** @var list<CiRun> */
     private array $runs = [];
 
     private ?CommitId $answeredHead = null;
+
+    /** @var ?list<OpenChange> */
+    private ?array $openAfterCiRead = null;
 
     private bool $changesAsked = false;
 
@@ -90,8 +98,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testAPullRequestOfAnotherAuthorIsRefusedWithItsReason(): void
     {
-        $this->openRedPullRequest();
-        $this->createdByIntakt = false;
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::Updated);
 
         $tester = $this->rework();
 
@@ -100,9 +108,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([[LedgerEventKind::ReworkRefused, 'not_opened_by_intakt']], $this->recorded());
     }
 
+    public function testAPullRequestThisInstallRecordedNoOpeningOfIsRefusedThoughTheForgeListsIt(): void
+    {
+        $this->listRedPullRequest();
+
+        self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
+    }
+
+    public function testAnOpeningRecordedForAnotherProjectDoesNotMakeThePullRequestThisProjects(): void
+    {
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::Created, 'beta');
+
+        self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
+    }
+
     public function testAHeadWithGreenCiAndNoReviewAskingForChangesIsRefusedWithItsReason(): void
     {
-        $this->open = [$this->change(self::PULL, self::HEAD)];
+        $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
 
         $tester = $this->rework();
@@ -125,7 +148,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testAHeadWithARedCiRunIsAcceptedAsTheFirstRun(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
 
         $tester = $this->rework();
 
@@ -137,7 +160,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testAHeadWhoseReviewAsksForChangesIsAccepted(): void
     {
-        $this->open = [$this->change(self::PULL, self::HEAD)];
+        $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
         $this->changesAsked = true;
 
@@ -146,7 +169,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testAFailedRunThatARerunOfTheSameWorkflowPassedIsNoRedCi(): void
     {
-        $this->open = [$this->change(self::PULL, self::HEAD)];
+        $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0), $this->ciRun('ci', CiRunState::Succeeded, 60)];
 
         self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
@@ -154,15 +177,31 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testAFailedRunOfAnotherWorkflowStaysRedBesideAPassedOne(): void
     {
-        $this->open = [$this->change(self::PULL, self::HEAD)];
+        $this->openedHere();
         $this->runs = [$this->ciRun('lint', CiRunState::Failed, 0), $this->ciRun('ci', CiRunState::Succeeded, 60)];
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
+    }
+
+    public function testTheFailedRunOfAnotherPullRequestOnTheSameCommitIsNoRedCi(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0, 'https://github.com/acme/widgets/pull/8'), $this->ciRun('ci', CiRunState::Succeeded, 0, self::PULL)];
+
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
+    }
+
+    public function testAFailedRunOfThisPullRequestUnderAnotherSpellingIsRedCi(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0, 'https://github.com/Acme/Widgets/pull/7')];
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
     }
 
     public function testTheFourthRunIsRefusedAndTheTaskNeedsAPerson(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
 
         $displays = array_map(fn (int $attempt): string => $this->rework()->getDisplay(), range(1, 4));
 
@@ -176,14 +215,14 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
             [LedgerEventKind::ReworkAccepted, '1'],
             [LedgerEventKind::ReworkAccepted, '2'],
             [LedgerEventKind::ReworkAccepted, '3'],
-            [LedgerEventKind::ReworkRefused, 'run_limit_reached'],
-            [LedgerEventKind::TaskNeedsPerson, '3'],
+            [LedgerEventKind::TaskNeedsPerson, 'run_limit_reached'],
         ], $this->recorded());
+        self::assertSame(['3', self::PULL], $this->fieldsOfLastRow('runs', 'change'));
     }
 
     public function testTheOwnerIsNoticedOnceWhenAFifthRunIsRefusedToo(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
 
         foreach (range(1, 5) as $attempt) {
             $this->rework();
@@ -193,21 +232,35 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([LedgerEventKind::ReworkRefused, 'run_limit_reached'], array_last($this->recorded()));
     }
 
+    public function testALimitDecisionTheLedgerDidNotRecordLeavesNoPartOfIt(): void
+    {
+        $this->openedHere();
+        $this->runsLedger = $runs = new InMemoryLedger(3);
+        foreach (range(1, 3) as $attempt) {
+            $this->rework();
+        }
+
+        $tester = $this->rework();
+
+        self::assertSame("rework not decided: The ledger did not record the rework decision of pull request 7 of project \"acme\": the ledger is down\n", $tester->getDisplay());
+        self::assertSame(3, $runs->count());
+    }
+
     public function testRefusedDecisionsDoNotCountAsRuns(): void
     {
-        $this->openRedPullRequest();
-        $this->createdByIntakt = false;
+        $this->listRedPullRequest();
         $this->rework();
         $this->rework();
-        $this->createdByIntakt = true;
+        $this->opened(self::PULL, Opening::Created);
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
     }
 
     public function testRunsOfAnotherPullRequestOrProjectAreNotCounted(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
         $this->open[] = $this->change('https://github.com/acme/widgets/pull/8', self::HEAD);
+        $this->opened('https://github.com/acme/widgets/pull/8', Opening::Created);
         foreach (range(1, 3) as $attempt) {
             $this->rework('acme', '8');
             $this->rework('beta', '7');
@@ -216,9 +269,54 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
     }
 
+    public function testAProjectPointedAtAnotherRepositoryCountsNoRunOfTheOldOnesPullRequest(): void
+    {
+        $this->openedHere();
+        foreach (range(1, 3) as $attempt) {
+            $this->rework();
+        }
+        $moved = 'https://github.com/acme/gadgets/pull/7';
+        $this->open = [$this->change($moved, self::HEAD)];
+        $this->opened($moved, Opening::Created);
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->rework()->getDisplay());
+    }
+
+    public function testRunsRecordedUnderAnotherSpellingOfThePullRequestAreCounted(): void
+    {
+        $this->openedHere();
+        foreach (range(1, 2) as $attempt) {
+            $this->rework();
+        }
+        $this->open = [$this->change('https://github.com/Acme/Widgets/pull/7', self::HEAD)];
+
+        self::assertSame("rework accepted: run 3 of 3\n", $this->rework()->getDisplay());
+    }
+
+    public function testAHeadThatMovedWhileItsCiWasReadIsNotDecidedAndCountsNoRun(): void
+    {
+        $this->openedHere();
+        $this->openAfterCiRead = [$this->change(self::PULL, self::OTHER_HEAD)];
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame("rework not decided: Pull request 7 of project \"acme\" closed or moved to another head while it was checked; run the command again.\n", $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
+
+    public function testAPullRequestThatClosedWhileItsCiWasReadIsNotDecided(): void
+    {
+        $this->openedHere();
+        $this->openAfterCiRead = [];
+
+        self::assertSame("rework not decided: Pull request 7 of project \"acme\" closed or moved to another head while it was checked; run the command again.\n", $this->rework()->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
+
     public function testAForgeThatCannotBeReadDecidesNothingAndRecordsNothing(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
         $this->forgeFails = true;
 
         $tester = $this->rework();
@@ -230,7 +328,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testTheCiStateOfAnotherHeadDecidesNothing(): void
     {
-        $this->openRedPullRequest();
+        $this->openedHere();
         $this->answeredHead = new CommitId(self::OTHER_HEAD);
 
         self::assertSame("rework not decided: The forge answered the CI state of another head.\n", $this->rework()->getDisplay());
@@ -239,8 +337,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testADecisionTheLedgerDidNotRecordFailsTheCommand(): void
     {
-        $this->ledger = new InMemoryLedger(0);
-        $this->openRedPullRequest();
+        $this->runsLedger = new InMemoryLedger(0);
+        $this->openedHere();
 
         $tester = $this->rework();
 
@@ -250,8 +348,8 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     public function testADecisionWhileAnotherDecisionOfThePullRequestRunsIsNotTakenAndRecordsNothing(): void
     {
-        $this->openRedPullRequest();
-        $other = $this->locks->createLock(new ReworkRequest('acme', 7)->key());
+        $this->openedHere();
+        $other = $this->locks->createLock(ReworkRuns::subjectOf($this->change(self::PULL, self::HEAD)));
         self::assertTrue($other->acquire());
 
         $tester = $this->rework();
@@ -270,14 +368,27 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
-        $this->ledger = self::getContainer()->get(Ledger::class);
+        $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
     }
 
-    private function openRedPullRequest(): void
+    private function listRedPullRequest(): void
     {
         $this->open = [$this->change(self::PULL, self::HEAD)];
         $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+    }
+
+    private function openedHere(): void
+    {
+        $this->listRedPullRequest();
+        $this->opened(self::PULL, Opening::Created);
+    }
+
+    // Shaped as PushRecords records an opening, which is the only writer of change_opened.
+    private function opened(string $change, Opening $opening, string $project = 'acme'): void
+    {
+        $payload = ['project' => $project, 'branch' => 'feat/7', 'head' => self::HEAD, 'change' => $change, 'opening' => $opening->value];
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function change(string $address, string $head): OpenChange
@@ -285,15 +396,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-12-01T10:00:00Z'));
     }
 
-    private function ciRun(string $workflow, CiRunState $state, int $second): CiRun
+    private function ciRun(string $workflow, CiRunState $state, int $second, ?string $change = null): CiRun
     {
-        return new CiRun(new CiRunOrigin($workflow, 'pull_request', null), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
+        return new CiRun(new CiRunOrigin($workflow, 'pull_request', null === $change ? null : new ChangeId($change)), $state, new DateTimeImmutable('2026-12-01T10:00:00Z')->modify(sprintf('+%d seconds', $second)));
     }
 
     private function rework(string $project = 'acme', string $number = '7'): CommandTester
     {
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->runsLedger), $this->locks);
         $application = new Application();
-        $application->addCommand(new ReworkPullRequestCommand(new DecideRework($this->openChanges(), $this->authorship(), new SentBackHead($this->headChecks(), $this->changeRequests()), new ReworkRuns($this->ledger), $this->locks)));
+        $application->addCommand(new ReworkPullRequestCommand($decide));
         $tester = new CommandTester($application->find('intakt:build:rework'));
         $tester->execute(['project' => $project, 'number' => $number]);
 
@@ -308,18 +420,15 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         return $changes;
     }
 
-    private function authorship(): ChangeAuthorship
-    {
-        $authorship = self::createStub(ChangeAuthorship::class);
-        $authorship->method('isCreatedByIntakt')->willReturn($this->createdByIntakt);
-
-        return $authorship;
-    }
-
+    // A listing that changes once the CI is read stands for a push or a close between the checks and the count.
     private function headChecks(): HeadChecks
     {
         $checks = self::createStub(HeadChecks::class);
-        $checks->method('ciStateOf')->willReturnCallback(fn (string $project, CommitId $head): CiState => new CiState($this->answeredHead ?? $head, $this->runs));
+        $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
+            $this->open = $this->openAfterCiRead ?? $this->open;
+
+            return new CiState($this->answeredHead ?? $head, $this->runs);
+        });
 
         return $checks;
     }
@@ -340,8 +449,12 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $rows = [];
 
         foreach ($this->ledger->readInOrder() as $recorded) {
+            if (LedgerEventKind::ChangeOpened === $recorded->event->kind) {
+                continue;
+            }
+
             $fields = PayloadFields::of($recorded);
-            $rows[] = [$recorded->event->kind, $fields->text('reason') ?? $fields->text('run') ?? $fields->text('runs')];
+            $rows[] = [$recorded->event->kind, $fields->text('reason') ?? $fields->text('run')];
         }
 
         return $rows;

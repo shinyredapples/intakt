@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
@@ -39,6 +40,13 @@ final class StoredChangeRequestsTest extends KernelTestCase
         $this->judgedAt(SampleIdentity::HEAD, $this->changes());
 
         self::assertTrue($this->requests()->areAskedOn('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
+    }
+
+    public function testARoundAskingForChangesWhosePublicationIsStillQueuedAsksForNothingYet(): void
+    {
+        $this->judgedUnpublishedAt(SampleIdentity::HEAD, $this->changes());
+
+        self::assertFalse($this->requests()->areAskedOn('alpha', RoundFixture::CHANGE, new CommitId(SampleIdentity::HEAD)));
     }
 
     public function testAnApprovingRoundOnTheHeadAsksForNothing(): void
@@ -79,7 +87,16 @@ final class StoredChangeRequestsTest extends KernelTestCase
         return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
     }
 
+    // Published as PublishVerdictHandler records a write the forge took.
     private function judgedAt(string $head, Verdict $verdict): void
+    {
+        $this->judgedUnpublishedAt($head, $verdict);
+        $round = $this->fixture->transactions()->latestJudgedAt('alpha', RoundFixture::CHANGE, $head);
+        self::assertInstanceOf(ReviewRound::class, $round);
+        $this->fixture->transactions()->recordPublication($round);
+    }
+
+    private function judgedUnpublishedAt(string $head, Verdict $verdict): void
     {
         $vendor = new VerdictPerRole([], null, $verdict);
         $this->fixture->startAtHead(RoundFixture::CHANGE, $head);
