@@ -81,16 +81,24 @@ final readonly class SymfonyAiVendor implements Vendor
         $answering = $this->answering($project, $tier);
         $substitute = $this->substituteOf($project, $tier, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->usage->reserveForReviewer($project, new AnsweringTier($tier, $model), $asked->conversation);
-        $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $this->inTimeLeft($asked, $started));
+        $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
-        $first = fn (): Verdict => $attempt($answering, $request);
-        $retry = fn (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure): Verdict => match (true) {
-            !$this->leavesTimeForAnotherJob($answering, $request, $started) => throw $failure,
-            $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($request)),
-            $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($request)),
-            $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($request)),
-            $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($request))),
-            default => throw $failure,
+        $first = fn (): Verdict => $attempt($answering, $this->inTimeLeft($answering, $request, $this->jobSecondsLeft($started)));
+        // The time left is counted once per attempt, before its reservation, so the job gets the time the decision to retry saw and the reservation cannot take it down to nothing.
+        $retry = function (MaxOutputTokensException|VerdictUnreadable|ChangesWithoutFindings|ProviderUnreachable|IncompleteStreamException $failure) use ($answering, $tier, $request, $started, $attempt, $unstreamed): Verdict {
+            $left = $this->jobSecondsLeft($started);
+            if ($this->runsInAJob($answering, $request) && $left <= 0) {
+                throw $failure;
+            }
+            $timed = $this->inTimeLeft($answering, $request, $left);
+
+            return match (true) {
+                $failure instanceof MaxOutputTokensException, $failure instanceof VerdictUnreadable => $attempt($this->withMoreRoom($answering, $tier), $this->inNewConversation($timed)),
+                $failure instanceof ChangesWithoutFindings => $attempt($answering, $this->askedToNameFindings($timed)),
+                $failure instanceof ProviderUnreachable => $attempt($answering, $this->inNewConversation($timed)),
+                $answering->provider->streams() && !$failure->getPrevious() instanceof RetryableExceptionInterface => $this->unstreamedAfter($failure, fn (): Verdict => $unstreamed($this->inNewConversation($timed))),
+                default => throw $failure,
+            };
         };
 
         // Around the whole review on the provider that answers it, so a substitute keeps its own limit and a review refused for a busy account reserves and counts no usage.
@@ -138,19 +146,20 @@ final readonly class SymfonyAiVendor implements Vendor
     }
 
     // A job gets at most the time left in the reviewer's hold less the setup margin, because a verdict after the hold is discarded as late; the time is counted from the vendor's call, as the reviewer's hold starts just before it.
-    private function inTimeLeft(ReviewRequest $request, DateTimeImmutable $started): ReviewRequest
+    private function inTimeLeft(ResolvedModel $answering, ReviewRequest $request, int $seconds): ReviewRequest
     {
         $job = $request->job;
-        if (!$job instanceof JobReview) {
+        if (!$job instanceof JobReview || !$this->runsInAJob($answering, $request)) {
             return $request;
         }
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($this->secondsLeft($started) - self::JOB_SETUP_SECONDS));
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
     }
 
-    private function secondsLeft(DateTimeImmutable $started): int
+    // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
+    private function jobSecondsLeft(DateTimeImmutable $started): int
     {
-        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp());
+        return ReviewCeiling::SECONDS - ($this->clock->now()->getTimestamp() - $started->getTimestamp()) - self::JOB_SETUP_SECONDS;
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
@@ -176,12 +185,6 @@ final readonly class SymfonyAiVendor implements Vendor
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
-    }
-
-    // No new job starts when only the setup margin is left, because it would have no time of its own.
-    private function leavesTimeForAnotherJob(ResolvedModel $answering, ReviewRequest $request, DateTimeImmutable $started): bool
-    {
-        return !$this->runsInAJob($answering, $request) || $this->secondsLeft($started) > self::JOB_SETUP_SECONDS;
     }
 
     // Only Claude Code, because the job's Codex has no tool that reads a file, so every approval of it would be unread, and an API-key provider has no CLI in the review image.
