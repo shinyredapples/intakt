@@ -21,6 +21,8 @@ use Intakt\Core\Maintainer\Contract\HandOver;
 use Intakt\Core\Maintainer\Contract\Holder;
 use Intakt\Core\Maintainer\Contract\PriorityShare;
 use Intakt\Core\Maintainer\Domain\FlowReport;
+use Intakt\Core\Maintainer\Domain\FlowReportText;
+use Intakt\Core\Maintainer\Infrastructure\FlowReports;
 use Intakt\Core\Maintainer\UseCase\ShowFlowReport\ShowFlowReportCommand;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
@@ -74,6 +76,8 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 // Over the real work source on recorded forge answers and a SQLite database holding the parked questions, so the figures printed are the ones a running install gives.
 #[CoversClass(ShowFlowReportCommand::class)]
+#[CoversClass(FlowReports::class)]
+#[CoversClass(FlowReportText::class)]
 #[CoversClass(GitHubWorkSource::class)]
 #[CoversClass(OpenWorkOfPlan::class)]
 #[CoversClass(IntakePlan::class)]
@@ -441,7 +445,8 @@ final class ShowFlowReportCommandTest extends KernelTestCase
         $rounds = self::createStub(LatestRoundStatus::class);
         $rounds->method('of')->willReturnCallback(fn (string $project, string $change): ?ReviewStatus => $this->rounds[$change] ?? null);
         $application = new Application();
-        $application->addCommand(new ShowFlowReportCommand($source, $parked ?? new StoredParkedQuestions($this->connection), $rounds, new MockClock('2026-11-20 10:00:00'), $urgentShare));
+        $reports = new FlowReports($source, $parked ?? new StoredParkedQuestions($this->connection), $rounds, new MockClock('2026-11-20 10:00:00'));
+        $application->addCommand(new ShowFlowReportCommand($reports, new FlowReportText(), $urgentShare));
         $tester = new CommandTester($application->find('intakt:maintainer:flow-report'));
         $tester->execute(['project' => 'alpha'], ['capture_stderr_separately' => true]);
 
