@@ -59,25 +59,62 @@ final class SampleProjectDataTest extends TestCase
         self::assertNull($this->dataOf($this->valid())->fallbackOf('made-up-strong'));
     }
 
-    public function testAFallbackThatIsNoModelNameIsRefused(): void
+    public function testAModelAMappingDoesNotListHasNone(): void
     {
-        $this->expectExceptionObject($this->broken('fallbacks.made-up-strong'));
-
-        $this->dataOf(['fallbacks' => ['made-up-strong' => '']] + $this->valid())->fallbackOf('made-up-strong');
+        self::assertNull($this->dataOf(['fallbacks' => ['made-up-other' => 'made-up-other:b']] + $this->valid())->fallbackOf('made-up-strong'));
     }
 
-    public function testAListedFallbackWithoutAValueIsRefused(): void
+    public function testAnEmptyFallbacksMappingListsNone(): void
     {
-        $this->expectExceptionObject($this->broken('fallbacks.made-up-strong'));
+        new Filesystem()->dumpFile($this->file(), Yaml::dump($this->valid())."fallbacks: {}\n");
 
-        $this->dataOf(['fallbacks' => ['made-up-strong' => null]] + $this->valid())->fallbackOf('made-up-strong');
+        self::assertNull(new SampleProjectData($this->file())->fallbackOf('made-up-strong'));
     }
 
-    public function testFallbacksThatAreNoMappingAreRefused(): void
+    public function testAListedFallbackIsReturned(): void
     {
+        self::assertSame('made-up-strong:other', $this->dataOf(['fallbacks' => ['made-up-strong' => 'made-up-strong:other']] + $this->valid())->fallbackOf('made-up-strong'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function brokenFallbacks(): iterable
+    {
+        yield 'a word' => ["fallbacks: typo\n"];
+        yield 'null' => ["fallbacks: ~\n"];
+        yield 'mis-indented entries' => ["fallbacks:\n'made-up-strong': 'made-up-strong:other'\n"];
+        yield 'a list' => ["fallbacks: ['made-up-strong:other']\n"];
+        yield 'an empty list' => ["fallbacks: []\n"];
+    }
+
+    #[DataProvider('brokenFallbacks')]
+    public function testFallbacksThatAreNoMappingAreRefused(string $yaml): void
+    {
+        new Filesystem()->dumpFile($this->file(), Yaml::dump($this->valid()).$yaml);
+
         $this->expectExceptionObject($this->broken('fallbacks'));
 
-        $this->dataOf(['fallbacks' => 'typo'] + $this->valid())->fallbackOf('made-up-strong');
+        new SampleProjectData($this->file())->fallbackOf('made-up-strong');
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function brokenFallbackEntries(): iterable
+    {
+        yield 'no model name' => [''];
+        yield 'no value' => [null];
+        yield 'a number' => [3];
+        yield 'a list' => [['made-up-strong:other']];
+    }
+
+    #[DataProvider('brokenFallbackEntries')]
+    public function testAListedFallbackThatIsNoModelNameIsRefused(mixed $fallback): void
+    {
+        $this->expectExceptionObject($this->broken('fallbacks.made-up-strong'));
+
+        $this->dataOf(['fallbacks' => ['made-up-strong' => $fallback]] + $this->valid())->fallbackOf('made-up-strong');
     }
 
     public function testTheShippedRouterUrlHasNoVersionPathBecauseTheBridgeAppendsIt(): void

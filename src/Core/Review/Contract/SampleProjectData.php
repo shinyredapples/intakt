@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Contract;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use LogicException;
+use stdClass;
 use Symfony\Component\Yaml\Yaml;
 use Uri\Rfc3986\Uri;
 
@@ -46,12 +47,21 @@ final readonly class SampleProjectData
     // Null when the file lists none, because an AI lab's own model has no router provider to swap; a malformed entry fails, because a silent null would leave the demo on one rate-limited router provider.
     public function fallbackOf(string $model): ?string
     {
-        $fallbacks = $this->value('fallbacks') ?? [];
-        if (!is_array($fallbacks)) {
+        // Mappings parse as objects here, so a list, a null or a mis-indented `fallbacks` is told apart from an absent one and refused.
+        $root = Yaml::parseFile($this->file, Yaml::PARSE_OBJECT_FOR_MAP);
+        if (!$root instanceof stdClass || !property_exists($root, 'fallbacks')) {
+            return null;
+        }
+        if (!$root->fallbacks instanceof stdClass) {
             throw $this->broken('fallbacks');
         }
+        if (!property_exists($root->fallbacks, $model)) {
+            return null;
+        }
 
-        return array_key_exists($model, $fallbacks) ? $this->text('fallbacks', $model) : null;
+        $fallback = $root->fallbacks->{$model};
+
+        return is_string($fallback) && '' !== $fallback ? $fallback : throw $this->broken('fallbacks', $model);
     }
 
     public function price(string $model): ModelPrice

@@ -34,7 +34,7 @@ A key in `.env.local` or in the secrets always wins over one kept from the setup
 
 A Hugging Face token (`HF_TOKEN`) is the cheapest way to get two labs. In the container, Intakt hands it to `openai_compatible` with the Hugging Face router, unless you set that provider's own variables. The demo then runs `correctness` on Kimi K3.1 Pro and `security` on DeepSeek V4 Pro.
 
-Each model also runs at a second company behind the router, so one company's rate limit does not stop the demo.
+The demo also pins each model at a second company behind the router and uses it when the first company rate-limits the model.
 
 Two separate providers are stronger, though. One token is one outage, one rate limit and one bill. With `HF_TOKEN` and an Anthropic key, correctness stays on Anthropic and security moves to Kimi.
 
