@@ -8,8 +8,6 @@
 
 `review(project, tier, ReviewRequest)` returns a `VendorReview` (`#[NoDiscard]`): the `Verdict`, the substitute `Provider` and the substitute's model (`substituteModel`), both null unless another model than the tier's own answered (another provider, or another model on the own provider; a pinned fallback of the same model, `ResolvedModel::isTheSameModelAs()`, is none).
 
-Its `fallbackModel` and `fallbackFor` are the router model that answered and the configured model it stood in for, both null unless a pinned fallback gave the verdict.
-
 When such a pinned fallback answered instead (the same model under another name, such as `moonshotai/Kimi-K3.1-Pro:together` for a tier configured with `moonshotai/Kimi-K3.1-Pro:deepinfra`), `VendorReview::$fallbackModel` holds the model that answered and `$fallbackFor` the configured model it stood in for (issue #3125); both are null otherwise, also for a substitute.
 
 `judge(project, JudgeRequest)` returns a `Judgement` on the light tier (see "Judge"), on the model `TierInvoker::answering()` chooses, in the same account place and with the same usage rows and provider errors as a review, and turns a cut-off stream into the judgement that marks every blocking finding `act`; a judgement records no substitute.
