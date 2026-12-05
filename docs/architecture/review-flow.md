@@ -130,7 +130,7 @@ Every head from the third on is handed over once per key: `RoundLedger::recurrin
 
 A recurrence on a handed-over head (`RecurringP1HandOvers::covers()`) reuses no kept verdict and queues no `EscalateRecurringP1`, also in a later round on that head and whatever its key. A P1 with no key never counts.
 
-The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverOnRecurringP1` before any outcome, so `intakt:build:tier` and `intakt:build:model` choose no tier. It decides on the newest readable head with a `judge_done`, so a round only opened on a fourth head keeps the refusal.
+The hand-over stops the next build: `EscalationsOfChange::outcomeAtLatestHead()` throws `Contract\TaskHandedOverOnRecurringP1` instead of an outcome, so `intakt:build:tier` and `intakt:build:model` choose no tier. It decides on the newest readable head with a `judge_done`, so a round only opened on a fourth head keeps the refusal.
 
 A judged round that flags a handed-over key counts like a handed-over round, whether its own hand-over is written yet (a head can be judged before it is). The hand-over stands until a head first seen after the newest such round is judged without the key, so a return to an earlier commit never releases it.
 
@@ -263,13 +263,9 @@ Otherwise the outcome is `confirmed` when any verdict of those rounds confirmed,
 Tests in the same file: queued and not yet handled, confirmed, rejected, failed, another round on the confirmed head, a round on a newer head, and a change without rounds.
 Also: a round opened on a newer head during the ledger read (forced with `BeforeEachReadMentioning`), a change moving at every read, the forge's spelling, and rounds left under an old spelling.
 
-After the latest head's events are read, `StandingHandOvers` decides whether a hand-over stands (see [The third time](#the-third-time)). Then the latest head's events and the change's rounds are read again; anything new means another pass.
+Each pass reads every event naming a round of the change and takes the latest head's from that read; `StandingHandOvers` then decides whether a hand-over stands (see [The third time](#the-third-time)), and the events are counted and the change's rounds read again. Anything new, on any head, means another pass, so the refusal and the outcome come from one state (`StandingHandOversTest`).
 
-Only when neither changed does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`, so a refusal decided on a stale list (an older head handed over while a newer head was judged clean) is dropped, not thrown.
-
-So a hand-over committed while the latest head was read still refuses, as does a newer head opened and handed over during the standing read (`StandingHandOversTest`).
-
-A newer head judged into a pending escalation during the standing read still waits (`StandingHandOversTest`). A `recurring_p1_handed_over` of those rounds throws `Contract\TaskHandedOverOnRecurringP1` too, before the pending check and any outcome.
+Only then does a standing hand-over throw `Contract\TaskHandedOverOnRecurringP1`; after three passes that each saw something new, the last pass's refusal is thrown, or else `Contract\EscalationStillPending`.
 
 Tests: `tests/Core/Review/UseCase/EscalateRecurringP1/EscalateRecurringP1Test.php` (group `persistence`: one escalation queued without a kept verdict and none with one, the finding alone with the round's diff in the call, confirmed and rejected verdicts kept and recorded, an unreadable answer, a finding the round did not report, a finding whose cited code is over the ceiling, a kept verdict reused without a call, a later round reusing at its judging, redeliveries after a review, a failure and a reuse, the race of two rounds forced during the call, a busy key retried, a redelivery after the key's lock expired (a review and a failure), a provider failure without its message in the log or the failed message, and `intakt:ledger:events` showing both outcomes, answered by the application's handler behind a queue worker on a Doctrine queue in SQLite, and a later reuse) and `RoundLedgerPayloadsTest` (both payloads as written).
 

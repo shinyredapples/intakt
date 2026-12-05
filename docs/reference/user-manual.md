@@ -1697,6 +1697,8 @@ A hand-over that lands after the escalation worker's first check can still let o
 
 Heads count in the order they first flagged the P1, under any letter case or spelling of the pull request's address, so a round of an earlier head judged late still hands over the third. A second round on a head already flagged is no new head, and a P1 that names no regular file never counts.
 
+When three or more heads flag the P1 and its rounds lie under more than one stored spelling (rounds kept from before the address migration), their order is unknown, so every flagging head is handed over.
+
 ## How long conversations are kept
 
 Intakt stores each reviewer's conversation (the prompts with the reviewed code and diff, and the replies) so a round can be read afterwards. The `retention` setting in `config/intakt.yaml` says how long:
