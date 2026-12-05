@@ -358,7 +358,7 @@ final readonly class RegistrationGate implements RunsTheChangesCode
         $unnamed = $this->stringsIn($answer->unnamed ?? null);
         $configured = $this->stringsIn($answer->configured ?? null);
 
-        if (null === $classes || null === $unnamed || null === $configured) {
+        if (in_array(null, [$classes, $unnamed, $configured], true)) {
             return 'the answer holds no list of imported classes, of routes that name no controller or of routes no attribute loader made';
         }
 
