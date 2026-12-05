@@ -168,7 +168,7 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   While one project rests and another works, the sleeping octopus shows only while the project filter shows a resting project, so never on a phone, which has no filter.
 
-  The block's three steps say to choose **Set up Intakt** and add an AI provider and a project, to start the first review there (it shows up in In review, then in Done once the judge decides), and that reviewers show up on the Status page while they review it. The board keeps its one **Set up Intakt** button.
+  The block's three steps say to choose **Set up Intakt** and add an AI provider and a project, to start the first review there (it shows up in In review while the Code reviewers review the change, then in Done once the Code reviewers' verdict step decides), and that reviewers show up on the Status page while they review it. The board keeps its one **Set up Intakt** button.
 
   The setup wizard's Ready step (`/setup?step=5`) shows the octopus conducting above its title **See a real review**, and bowing once any round of the first review was approved, even when a later round starts or is sent back.
 
