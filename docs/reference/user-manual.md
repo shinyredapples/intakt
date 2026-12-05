@@ -1378,6 +1378,8 @@ projects:
 
 A `review_job` section without an `image` stops Intakt from starting. A review job runs one reviewer on Claude Code (it may reach `api.anthropic.com` only) or Codex (`chatgpt.com` only), with 4 GiB of memory, 2 CPUs and 30 minutes; a reviewer on another provider, or a project without an image, gets no job. The job can carry a Claude Code login (never a Codex one). No review uses review jobs yet: reviews still run inside Intakt.
 
+A review job keeps nothing of its run. If a network outage cuts one off, it starts from scratch when it runs again. Picking it up where it stopped once the network is back is still planned.
+
 The script a review job runs, `docker/job/review.sh`, is not used by any review yet. Before it starts the reviewer's tool (Claude Code with file reads only, or Codex with its shell and other tools switched off), it checks that the reviewer gets exactly the commit under review and cannot change it.
 
 The checkout must be a real folder, not a link, and every file and folder of it must be read-only. It must be at that exact commit, with no changed, deleted or extra file (files your `.gitignore` ignores, such as `vendor/`, are fine), and with no repository setting or local attributes file beyond what a fresh clone writes.
